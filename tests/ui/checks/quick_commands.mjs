@@ -140,7 +140,7 @@ for (const phone of [true, false]) {
     if (r.request().method() === 'GET' && new URL(r.request().url()).pathname === '/api/v2/quick-commands') gets += 1;
     return r.fulfill({ json: { household: 'household', house: true, window_s: 120, recent, commands: [], heard: [], phrases: [] } });
   });
-  await page.goto(`${BASE}/#/agents/gary/activity`); await page.waitForSelector('.activity-top', { timeout: 10000 }); await page.waitForTimeout(800);
+  await page.goto(`${BASE}/#/agents/gary/activity`); await page.waitForSelector('.activity-today', { timeout: 10000 }); await page.waitForTimeout(800);
   ok(await page.locator('.qc-just:not([hidden])').count() === 0, 'nothing done lately: no Just done card');
   recent = [{ id: 'b1', at: Math.floor(Date.now() / 1000), phrase: 'hall on', does: 'hall light on', who: '', agent: 'gary', undone: false, can_undo: true }];
   await page.goto('about:blank'); await page.goto(`${BASE}/#/agents/gary/activity`); await page.waitForSelector('.qc-just:not([hidden])', { timeout: 10000 });

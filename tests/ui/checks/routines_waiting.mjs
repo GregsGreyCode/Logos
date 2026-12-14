@@ -36,10 +36,8 @@ for (const phone of [true, false]) {
   const noSideways = async () => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
   await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card', { timeout: 10000 }); await page.waitForTimeout(300);
-  const last = card.locator('.rc-last');
-  const text = (await last.textContent()).trim();
-  ok(/^Waits for the model/.test(text), `${n}: the card says it waits (${text})`);
-  ok(/rc-last-waiting/.test(await last.getAttribute('class')), `${n}: with its own mark`);
+  // 13 Dec: a wait is no problem to act on, so the row shows no status word; History and the routine's page say it.
+  ok(await card.locator('.rc-last, .rc-flag').count() === 0 || !/waits/i.test(await card.locator('.rc-flag').allInnerTexts().then((t) => t.join(' '))), `${n}: the row has no "waits" word`);
   ok(await noSideways(), `${n}: no sideways scroll on the list`);
   await page.screenshot({ path: `${OUT}/routines-waiting-${n}-list.png` });
 

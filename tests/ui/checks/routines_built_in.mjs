@@ -97,8 +97,9 @@ for (const phone of [true, false]) {
   await tap(back); await page.waitForSelector('.rc-say .rc-quick', { timeout: 8000 }); await page.waitForTimeout(400); await showAll();
   ok(await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'true', `${n}: and lands on When I say, open`);
 
-  // A quick command says how often it was used (7 Dec: the Settings rows did).
-  ok(/Used 4×/.test(await page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' }).textContent()), `${n}: a quick command says how often it was used`);
+  // 13 Dec (density): a quick command's row is its name and one sentence; how often it was used is not on the row.
+  const diskRow = await page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' }).textContent();
+  ok(!/Used 4×/.test(diskRow) && /“the disk lights on” \(\+4 more\): Office lights on/.test(diskRow), `${n}: a quick command is its name and one sentence, no use count`);
   // The old deep link to Built in lands on Ready-made, open, even when it was folded.
   await page.evaluate(() => localStorage.setItem('logos.routines.folded', JSON.stringify(['rc-built'])));
   await page.goto('about:blank'); await page.goto(`${BASE}/#/agents?section=built-in`); await page.waitForSelector('.rc-built .rc-card', { timeout: 8000 }); await page.waitForTimeout(400);

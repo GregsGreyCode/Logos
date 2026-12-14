@@ -22,9 +22,8 @@
 .rc-lists { display: flex; flex-direction: column; gap: 22px; min-width: 0; container: rclists / inline-size; }
 .rc-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-group-head { display: flex; align-items: center; gap: 8px; }
-.rc-group-head .st-h { margin: 0; font-size: var(--t-sm); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.rc-group-glyph { display: inline-flex; color: var(--muted); }
-.rc-group-glyph .icon { width: 14px; height: 14px; }
+.rc-group-head .st-h { margin: 0; }
+.rc-sub-h { margin: var(--s-4) 0 0; font-size: var(--t-md); font-weight: 600; color: var(--text-1); }
 /* Search (7 Dec): over every card's words. Each group folds to its heading and count. */
 .rc-search { flex: 1 1 220px; width: 100%; max-width: 420px; box-sizing: border-box; min-height: 44px; padding: 0 16px; border-radius: var(--r-pill);
   border: 1px solid var(--line); background: var(--chip); color: var(--ink); font: inherit; }
@@ -51,13 +50,10 @@
 .rc-keep-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .rc-keep-body[hidden] { display: none; }
 
-/* The alert row: a failure in the last three runs, even when a later run went well. */
-.rc-alerts { display: flex; flex-direction: column; gap: 6px; }
-.rc-alert { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgb(255 155 155 / .08); border: 1px solid rgb(255 155 155 / .3); font-size: var(--t-sm); }
-.rc-alert-bang { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--bad); color: #2a0b0b; font-weight: 800; font-size: 12px; }
-.rc-alert-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.rc-alert-run { flex: none; margin-left: 0; text-decoration: none; display: inline-flex; align-items: center; }
-.rc-alert-more { align-self: flex-start; padding: 4px 0; }
+/* One warning line: how many routines had a problem lately, and See them (History, problems only). */
+.rc-alerts { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.rc-alert-text { min-width: 0; overflow-wrap: anywhere; }
+.rc-alert-more { flex: none; min-height: 44px; color: inherit; font-weight: 600; text-decoration: underline; }
 
 /* A card (a phone): the name and switch on the first line, then what starts it and the steps as a short chain, then the
    state and Test on one muted line. The whole of it opens it, except the switch and Test. */
@@ -89,56 +85,35 @@
 .rc-card.rc-unnamed .rc-name { font-weight: 500; font-style: italic; }
 .rc-tag { grid-column: 1; align-self: center; justify-self: start; padding: 2px 8px; border-radius: 10px; background: var(--chip); border: 1px solid var(--line); color: var(--muted); font-size: 11px; white-space: nowrap; }
 
-/* The sentence: what starts it, an arrow, each step; the agent's step is outlined. */
-.rc-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; }
-.rc-bit { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 11px; border-radius: 14px; background: var(--chip); border: 1px solid var(--line);
-  font-size: var(--t-sm); color: var(--ink); min-width: 0; max-width: 100%; }
-.rc-bit .icon { flex: none; width: 14px; height: 14px; opacity: .85; }
-.rc-bit-text { overflow-wrap: anywhere; }
-.rc-bit-trig { background: var(--accent-soft); border-color: rgb(124 140 255 / .35); color: var(--accent-text); }
-.rc-bit-ask { border-style: dashed; border-color: rgb(124 140 255 / .55); }
-.rc-arrow { color: var(--muted); font-size: var(--t-sm); }
-.rc-conflict { flex-basis: 100%; font-size: var(--t-xs); color: var(--warn-ink); }
+/* A routine row (13 Dec): name, one sentence, the switch; a word only when the last run went wrong. Flat rows between hairlines. */
+.rc-sent.card { display: flex; flex-direction: row; gap: var(--s-3); background: none; border: 0; border-radius: 0; box-shadow: none; padding: var(--s-3) 0; min-height: 56px; align-items: center; }
+.rc-sent .rc-open { flex: 1 1 auto; }
+.rc-sent .rc-switch { margin: 0; flex: none; }
+.rc-sent + .rc-sent { border-top: 1px solid var(--line); }
+.rc-sent .rc-name { font-size: var(--row-title); }
+.rc-line { color: var(--muted); font-size: var(--row-sub); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.rc-sent.off .rc-line { opacity: .7; }
+.rc-sent .rc-who { font-size: var(--t-xs); margin-left: var(--s-2); }
+.rc-sent .rc-who-block { flex-direction: row; align-items: baseline; flex-wrap: wrap; }
 .rc-end { display: flex; align-items: center; gap: 0; font-size: var(--t-xs); color: var(--muted); }
-.rc-sent .rc-end { position: relative; z-index: 1; grid-column: 1 / -1; justify-content: space-between; gap: 10px; }
-.rc-sent .rc-last { pointer-events: none; font-size: var(--t-sm); }
-.rc-sent .rc-end > *::before { content: none; }
-.rc-sent .rc-last::before { content: ''; }
-.rc-sent .rc-test { margin-left: auto; min-height: 32px; }
-.rc-sent .rc-test[disabled] { opacity: .5; }
-/* A phone: the chain is a short vertical line of its steps. */
-@media (max-width: 599px) {
-  .rc-sent .rc-chain { flex-direction: column; align-items: stretch; gap: 3px; padding-left: 14px; border-left: 2px solid var(--line); margin-left: 4px; }
-  .rc-sent .rc-arrow { display: none; }
-  .rc-sent .rc-bit { background: none; border: 0; padding: 0; min-height: 0; border-radius: 0; font-size: var(--t-sm); position: relative; }
-  .rc-sent .rc-bit::before { content: ''; position: absolute; left: -20px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--surface); border: 1px solid var(--muted); }
-  .rc-sent .rc-bit-trig::before { background: var(--accent); border-color: var(--accent); }
-  .rc-sent .rc-bit-ask .rc-bit-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rc-sent .rc-bit-ask { overflow: hidden; display: flex; }
-  .rc-sent .rc-bit-trig { background: none; }
-  .rc-sent .rc-tag { grid-column: 1 / -1; grid-row: auto; }
-}
+.rc-sent .rc-end { position: relative; z-index: 1; flex: none; }
+.rc-sent .rc-end:empty { display: none; }
+.rc-flag { font-size: var(--t-sm); font-weight: 600; pointer-events: none; }
+.rc-flag.rc-last-failed { color: var(--bad); }
+.rc-flag.rc-last-partial { color: var(--warn-ink); }
+.rc-household-sec { display: flex; flex-direction: column; margin-top: var(--s-4); }
+.rc-household-sec > .rc-sub-h { margin: 0 0 var(--s-1); }
 
 /* A wide list: one row per routine in one grid per section, so the columns line up: switch, name, the sentence, state
    and Test. Each row is a subgrid of it; the opener inside the row too, so the whole row still opens it. */
 @container rclists (min-width: 760px) {
-  .rc-cards { display: grid; column-gap: 20px; row-gap: 0; align-items: center;
-    grid-template-columns: [sw] auto [name] fit-content(15rem) [when] fit-content(18rem) [does] minmax(0, 1fr) [who] fit-content(11rem) [end] fit-content(12rem); }
-  .rc-cards.rc-rows { grid-template-columns: [sw] auto [name] fit-content(14rem) [chain] minmax(0, 1fr) [end] fit-content(17rem); }
+  .rc-cards.rc-bi-list { display: grid; column-gap: 20px; row-gap: 0; align-items: center; }
   .rc-cards.rc-bi-list { grid-template-columns: [name] fit-content(15rem) [when] fit-content(14rem) [does] minmax(0, 1fr) [end] fit-content(12rem); }
-  .rc-card.card, .rc-card.card.rc-keep { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center;
+  .rc-card.card:not(.rc-sent) { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center;
     min-height: 44px; padding: 8px 10px; box-sizing: border-box; background: none; border: 0; border-radius: 6px; box-shadow: none; }
-  .rc-card + .rc-card { border-top: 1px solid var(--line); }        /* lines between rows only */
-  .rc-card.card:hover { background: var(--chip); }
-  .rc-card.rc-again { border-top-color: transparent; }               /* the same routine of another agent: one block */
-  .rc-again .rc-name { color: transparent; user-select: none; }
-  .rc-switch, .rc-tag { grid-column: sw; grid-row: 1; margin: 0; }
-  .rc-open { grid-column: name / -1; grid-row: 1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center; }
-  .rc-sent .rc-open { grid-column: name / end; }
-  .rc-sent .rc-chain { margin-top: 0; }
-  .rc-sent .rc-end { grid-column: end; grid-row: 1; justify-content: flex-end; }
-  .rc-sent .rc-who-block { grid-column: name; }
-  .rc-sent .rc-chain { grid-column: chain; }
+  .rc-card:not(.rc-sent) + .rc-card:not(.rc-sent) { border-top: 1px solid var(--line); }        /* lines between rows only */
+  .rc-card.card:not(.rc-sent):hover { background: var(--chip); }
+  .rc-bi-list .rc-open { grid-column: name / -1; grid-row: 1; display: grid; grid-template-columns: subgrid; column-gap: inherit; align-items: center; }
   /* Ready-made rows keep their plain columns. */
   .rc-meta { display: contents; }
   .rc-name { grid-column: name; grid-row: 1; }
@@ -148,8 +123,6 @@
   .rc-who { grid-column: who; grid-row: 1; }
   .rc-end { grid-column: end; grid-row: 1; }
   .rc-who, .rc-end { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rc-sent .rc-who { grid-column: auto; font-size: var(--t-xs); }
-  .rc-sent .rc-end { overflow: visible; }
   .rc-who + .rc-end::before { content: none; }
   .rc-subfold { grid-column: 1 / -1; justify-self: start; padding-left: 10px; margin-top: 4px; }
   .rc-keep-body { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: inherit; }
@@ -399,3 +372,4 @@
 .rp-places .st-option:has(input:disabled), .rp-places .rp-new:disabled { opacity: 0.6; cursor: default; }
 .rp-sheet input[type=text] { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line);
   border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; }
+@media (max-width: 599px) { .rc-sent.card { padding: var(--s-2) 0; min-height: 52px; } .rc-page { gap: var(--s-3); } }

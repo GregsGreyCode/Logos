@@ -40,6 +40,12 @@ for (const phone of [true, false]) {
       `${n}: odd cron lines read right (${said})`);
   }
 
+  if (phone) {
+    // 13 Dec (density): the default list scrolls under about 1,800 px on a phone, with the fake data (it was 2,619).
+    await page.goto(`${BASE}/#/agents`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(500);
+    const tall = await page.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight)));
+    ok(tall < 1800, `${n}: Routines scrolls ${tall} px on a phone (under 1,800)`);
+  }
   // All: one list across agents, grouped by how they start; the agent-managed ones in it, not in a fold.
   await whoseIs(''); await showAll();
   ok(/#\/agents$/.test(page.url()) && await page.locator('.rc-card[data-agent="bela"]').count() === 0, `${n}: Mine and household drops the filter from the address, and the admin's other rows`);
@@ -77,14 +83,14 @@ for (const phone of [true, false]) {
   // "learned" when the agent taught it; the page never says "quick command".
   await showAll();
   const desk = page.locator('.rc-say .rc-quick', { hasText: 'The disk lights on' });
-  ok(await desk.count() === 1 && (await desk.locator('.rc-tag').textContent()) === 'Household' && /Used 4×/.test(await desk.textContent()) && !/learned/.test(await desk.textContent()),
-    `${n}: a household phrase is a When I say row, tagged Household, used 4× (${(await desk.innerText()).replace(/\n/g, ' / ')})`);
-  ok(/“the disk lights on” \+4/.test(await desk.locator('.rc-bit-trig').textContent()) && /Office lights on, 80%/.test(await desk.locator('.rc-bit:not(.rc-bit-trig)').textContent()),
-    `${n}: its phrase and what it does`);
-  ok(/learned/i.test(await page.locator('.rc-say .rc-quick', { hasText: 'We are out of milk' }).textContent()), `${n}: one the agent taught says learned`);
+  ok(await desk.count() === 1 && await desk.locator('.rc-tag').count() === 0 && await desk.evaluate((e) => !!e.closest('.rc-household-sec')) && !/Used|learned/.test(await desk.textContent()),
+    `${n}: a household phrase is a row of the Household’s section, with no tag and no use count (${(await desk.innerText()).replace(/\n/g, ' / ')})`);
+  ok((await page.locator('.rc-household-sec .rc-sub-h').textContent()) === 'Household’s' && await page.locator('.rc-say > .rc-group-body > .rc-cards .rc-quick').count() === 0, `${n}: under a "Household’s" heading, apart from the person's own`);
+  ok(/“the disk lights on” \(\+4 more\): Office lights on, 80%/.test(await desk.locator('.rc-line').textContent()), `${n}: its phrase and what it does, in one sentence`);
+  ok(!/learned/i.test(await page.locator('.rc-say .rc-quick', { hasText: 'We are out of milk' }).textContent()), `${n}: no "learned" word on a row`);
   // 7 Dec: a wording learnt when a request was said again says so; its page has it with Remove.
   const retry = page.locator('.rc-say .rc-quick', { hasText: 'Turn of the kitchen' });
-  ok(await retry.count() === 1 && /earned from a retry/.test(await retry.textContent()), `${n}: one learnt from a retry says so`);
+  ok(await retry.count() === 1, `${n}: one learnt from a retry is a row`);
   await tap(retry.locator('a.rc-open').first()); await page.waitForSelector('.qc-phrase', { timeout: 10000 }); await page.waitForTimeout(300);
   const said = page.locator('.qc-phrase[data-key="turn of kitchen"]');
   ok(await said.count() === 1 && /Learnt from a retry/.test(await said.textContent()) && await said.locator('button', { hasText: 'Remove' }).count() === 1,
@@ -109,22 +115,15 @@ for (const phone of [true, false]) {
     seen: getComputedStyle(e.querySelector('.rc-name')).color !== 'rgba(0, 0, 0, 0)', prev: e.previousElementSibling && e.previousElementSibling.querySelector('.rc-name').textContent })));
   ok(again.some((g) => g.name === 'Morning briefing' && g.agent === 'bela') && again.some((g) => g.name === 'Weekly digest' && g.agent === 'household')
     && again.every((g) => g.prev && g.prev.toLowerCase() === g.name.toLowerCase()), `${n}: the second of a name follows the first (${again.map((g) => `${g.name}|${g.agent}`)})`);
-  if (!phone) ok(again.every((g) => !g.seen), `${n}: on a computer its name cell is empty to the eye`);
-  else ok(again.every((g) => g.seen), `${n}: on a phone each card keeps its name`);
+  ok(again.every((g) => g.seen), `${n}: every row keeps its name in view (the household agent's is told by its agent's name)`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n}: no sideways scroll with the rows`);
-  if (!phone) {
-    // One row per routine, in columns that line up within a section; no boxed cards.
-    const cols = await page.$$eval('.rc-group', (gs) => gs.map((g) => {
-      const xs = (sel) => [...new Set([...g.querySelectorAll(`.rc-cards > .rc-card ${sel}`)].filter((e) => e.getBoundingClientRect().width).map((e) => Math.round(e.getBoundingClientRect().left)))];
-      const rows = [...g.querySelectorAll('.rc-cards > .rc-card')];
-      return { cls: g.className, name: xs('.rc-name'), chain: xs('.rc-chain'), end: xs('.rc-end'),
-        short: rows.every((r) => r.getBoundingClientRect().height < 130), boxed: rows.some((r) => getComputedStyle(r).borderLeftWidth !== '0px') };
-    }));
-    ok(cols.every((c) => c.name.length === 1 && c.chain.length === 1 && c.end.length === 1),
-      `${n}: the name, the sentence and the state cells of a section share their x (${JSON.stringify(cols.map((c) => [c.name, c.chain, c.end]))})`);
-    ok(cols.every((c) => c.short && !c.boxed), `${n}: rows, not boxed cards`);
-    const tsw = await card('Tea time').locator('.rc-switch').boundingBox(), tnm = await card('Tea time').locator('.rc-name').boundingBox();
-    ok(tsw && tnm && tsw.x < tnm.x && Math.abs((tsw.y + tsw.height / 2) - (tnm.y + tnm.height / 2)) < 12, `${n}: the switch is first in the row, level with the name (${JSON.stringify([tsw, tnm])})`);
+  {
+    // One row per routine: flat rows between hairlines, no boxed cards, the switch at the right end (13 Dec).
+    const rows = await page.$$eval('.rc-sent', (els) => els.map((r) => ({ h: r.getBoundingClientRect().height, boxed: getComputedStyle(r).borderLeftWidth !== '0px' || getComputedStyle(r).backgroundColor !== 'rgba(0, 0, 0, 0)' })));
+    ok(rows.length > 5 && rows.every((r) => r.h < 100 && !r.boxed), `${n}: rows, not boxed cards (${rows.length}, tallest ${Math.round(Math.max(...rows.map((r) => r.h)))} px)`);
+    const tsw = await card('Tea time').locator('.rc-switch').boundingBox(), tnm = await card('Tea time').locator('.rc-name').boundingBox(), trow = await card('Tea time').boundingBox();
+    ok(tsw && tnm && tsw.x > tnm.x && tsw.x + tsw.width > trow.x + trow.width - 8 && Math.abs((tsw.y + tsw.height / 2) - (trow.y + trow.height / 2)) < 20, `${n}: the switch is at the right end of the row`);
+    ok(await page.locator('.rc-bit, .rc-arrow, .rc-test, .rc-tag, .rc-chain').count() === 0, `${n}: no step chips, arrows, Test buttons or tags on the list`);
   }
   await page.screenshot({ path: `${OUT}/routines-all-rows-${n}.png`, fullPage: true });
   await whoseIs('gary');
@@ -171,8 +170,7 @@ for (const phone of [true, false]) {
 
   // Each group folds to its heading and count, and stays folded on this device.
   await showAll();
-  const sayCount = await page.locator('.rc-say .rc-count').textContent();
-  ok(sayCount === String(await page.locator('.rc-say .rc-card').count()), `${n}: When you say shows how many (${sayCount})`);
+  ok(await page.locator('.rc-group .st-h .rc-count, .rc-group > .rc-group-head .rc-count').count() === 0 && !/\(\d+\)/.test(await page.locator('.rc-say .rc-fold').innerText()), `${n}: no count in a section heading`);
   await tap(page.locator('.rc-say .rc-fold')); await page.waitForTimeout(200);
   ok(await page.locator('.rc-say .rc-card:visible').count() === 0 && await page.locator('.rc-say .rc-fold').getAttribute('aria-expanded') === 'false', `${n}: tapped, When you say folds`);
   if (phone) await page.screenshot({ path: `${OUT}/routines-folded-phone.png` });
@@ -191,35 +189,34 @@ for (const phone of [true, false]) {
   ok(await page.locator('.rc-card[data-agent]:not([data-agent="household"])').count() === 0 && await card('Weekly digest').isVisible(), `${n}: the filter shows one agent's`);
   await whoseIs('__all'); await showAll();
 
-  // A routine reads as a sentence: what starts it, then each step, the agent's step last; its state and Test at the end.
+  // A routine is its name, one sentence and a switch (13 Dec); a word only when the last run went wrong.
   const tea = card('Tea time');
-  const chain = await tea.locator('.rc-chain').innerText();
-  ok(/it's tea time” \+1/.test(await tea.locator('.rc-bit-trig').textContent()) && /3 min tea timer/.test(chain) && /Say “Your teas are ready”/.test(chain)
-    && chain.indexOf('tea time') < chain.indexOf('3 min') && chain.indexOf('3 min') < chain.indexOf('Say “Your')
-    && await tea.locator('.rc-arrow').count() === 2 && await tea.locator('.rc-who').textContent() === "Gary's agent" && /Not run yet|Done today/.test(await tea.locator('.rc-last').textContent()),
-  `${n}: a card reads trigger, steps, whose agent, and its state (${(await tea.innerText()).replace(/\n/g, ' / ')})`);
+  const line = await tea.locator('.rc-line').textContent();
+  ok(/it's tea time” \(\+1 more\): 3 min tea timer, Say “Your teas are ready”/.test(line) && await tea.locator('.rc-who').textContent() === "Gary's agent" && await tea.locator('.rc-flag, .rc-last').count() === 0,
+  `${n}: a row reads name, one sentence (and whose agent, under Everyone), and no status word when all is well (${(await tea.innerText()).replace(/\n/g, ' / ')})`);
   const movieCard = card('Movie time');
-  ok(await movieCard.locator('.rc-bit-ask').count() === 1 && /^Ask Gary's agent: what is on tonight$/.test((await movieCard.locator('.rc-bit-ask').textContent()).trim()), `${n}: the agent's step is its own chip, last`);
-  ok(/same words as a household phrase: “film night”/i.test(await card('Eggs').locator('.rc-conflict').textContent()), `${n}: a phrase shared with a household phrase says so on the row`);
-  const movie = await movieCard.innerText();
-  ok(/Gary's agent/.test(movie) && /^1 of 2 failed$/.test((await movieCard.locator('.rc-last').textContent()).trim()) && /rc-last-partial/.test(await movieCard.locator('.rc-last').getAttribute('class')),
-    `${n}: a failure behind a later good run shows as "1 of 2 failed" (${movie.replace(/\n/g, ' / ')})`);
-  const alert = page.locator('.rc-alert', { hasText: 'Movie time' });
-  ok(await alert.count() === 1 && /Kitchen light off failed/.test(await alert.textContent()) && /refused it or did not answer/.test(await alert.textContent()) && await alert.locator('a', { hasText: 'See run' }).count() === 1,
-    `${n}: the alert row shows the failure the later run hides, with why and See run (${(await page.locator('.rc-alerts').innerText()).replace(/\n/g, ' / ')})`);
-  ok(/Failed \S+( \S+)? \d\d:\d\d/.test(await card('Tidy the brain').innerText()), `${n}: a failed last run says so`);
+  ok(/Kitchen light off, Ask Gary's agent: what is on tonight$/.test((await movieCard.locator('.rc-line').textContent()).trim()), `${n}: the agent's step is the last of the sentence`);
+  ok(await card('Eggs').locator('.rc-conflict').count() === 0, `${n}: a phrase shared with a household phrase is warned about in its own page, not on the row`);
+  ok(/^Failed lately$/.test((await movieCard.locator('.rc-flag').textContent()).trim()) && /rc-last-partial/.test(await movieCard.locator('.rc-flag').getAttribute('class')),
+    `${n}: a failure behind a later good run shows as one word (${(await movieCard.innerText()).replace(/\n/g, ' / ')})`);
+  const warn = page.locator('.rc-alerts');
+  ok(await warn.count() === 1 && /^\d+ routines? had a problem lately/.test((await warn.innerText()).trim()) && await warn.locator('.rc-alert-more', { hasText: 'See them' }).count() === 1 && await page.locator('.rc-alert').count() === 0,
+    `${n}: one warning line replaces the stacked banners (${(await warn.innerText()).replace(/\n/g, ' / ')})`);
+  ok(/Failed last time/.test(await card('Tidy the brain').innerText()), `${n}: a failed last run is one word on its row`);
   ok((await card('Morning briefing').innerText()).includes('Weekdays 07:00, weekends 09:00') && (await card('Daily question').innerText()).includes('Daily 10:00'),
     `${n}: times in 24-hour form, one way`);
-  // Test: on every row of yours; Run now on a timed one.
-  ok(await tea.locator('.rc-test').textContent() === 'Test' && await card('Daily question').locator('.rc-test').textContent() === 'Run now', `${n}: Test on a routine, Run now on a timed one`);
-  await tap(tea.locator('.rc-test')); await page.waitForSelector('.rt-steps');
+  // Test lives in the routine's own page (the builder), Run now in a timed one's sheet.
+  await tap(tea.locator('.rc-open')); await page.waitForSelector('.rb-test:visible', { timeout: 8000 });
+  await tap(page.locator('.rb-test:visible').first()); await page.waitForSelector('.rt-steps');
   await page.waitForFunction(() => /All done/.test((document.querySelector('.rt-note') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
-  ok(reqs.some((r) => /^POST \/api\/v2\/agents\/gary\/routines\/spoken\/a[0-9a-f]+\/run/.test(r)) && await page.locator('.rt-step[data-outcome="done"]').count() === 2, `${n}: Test on the row runs it and ticks the steps`);
+  ok(reqs.some((r) => /^POST \/api\/v2\/agents\/gary\/routines\/spoken\/a[0-9a-f]+\/run/.test(r)) && await page.locator('.rt-step[data-outcome="done"]').count() === 2, `${n}: Test in the routine's page runs it and ticks the steps`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(500);
-  ok(/Done today/.test(await tea.locator('.rc-last').textContent()), `${n}: its state follows`);
-  // The alert's See run opens the routine at that run.
-  await tap(page.locator('.rc-alert', { hasText: 'Movie time' }).locator('a', { hasText: 'See run' })); await page.waitForSelector('.rb-run-picked', { timeout: 8000 });
-  ok(/\?run=r[0-9a-f]+$/.test(page.url()) && /Kitchen light off: The house refused it/.test(await page.locator('.rb-run-picked').textContent()), `${n}: See run opens that routine at its failed run, with the step and why`);
+  await page.goto(`${BASE}/#/agents?agent=all`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300); await showAll();
+  // See them: History, problems only; a row opens the routine at that run.
+  await tap(page.locator('.rc-alerts .rc-alert-more')); await page.waitForSelector('.rc-h-row');
+  ok(/tab=history/.test(page.url()) && await page.locator('.rc-only-problems.on').count() === 1, `${n}: See them is History filtered to problems`);
+  await tap(page.locator('.rc-h-row.bad', { hasText: 'Movie time' }).first()); await page.waitForSelector('.rb-run-picked', { timeout: 8000 });
+  ok(/\?run=r[0-9a-f]+$/.test(page.url()) && /Kitchen light off: The house refused it/.test(await page.locator('.rb-run-picked').textContent()), `${n}: a failed run opens that routine at it, with the step and why`);
   await page.goto(`${BASE}/#/agents?agent=all`); await page.waitForSelector('.rc-card'); await page.waitForTimeout(300); await showAll();
   // History: every run, newest first, only problems on request.
   await tap(page.locator('.rc-tab[data-tab=history]')); await page.waitForSelector('.rc-h-row');
@@ -229,9 +226,6 @@ for (const phone of [true, false]) {
   ok((await page.$$eval('.rc-h-row', (els) => els.every((e) => e.classList.contains('bad') && e.textContent.length))) && await page.locator('.rc-h-row').count() >= 2, `${n}: Only problems keeps the failures`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${n}: no sideways scroll in History`);
   await tap(page.locator('.rc-tab[data-tab=routines]')); await page.waitForTimeout(300); await showAll();
-  const sw = await tea.locator('.rc-switch').boundingBox(), nm = await tea.locator('.rc-name').boundingBox(), tb = await tea.boundingBox();
-  if (phone) ok(sw && nm && sw.x > nm.x + 100 && sw.x + sw.width > tb.x + tb.width - 40, `${n}: the switch is on the right of the card`);
-  else ok(sw && nm && sw.x < nm.x && sw.x < tb.x + 40, `${n}: the switch is the row's first column (${JSON.stringify([sw, nm, tb])})`);
   await tap(tea.locator('.rc-switch'));
   await page.waitForTimeout(400);
   ok(reqs.some((r) => r.startsWith('PUT /api/v2/agents/gary/routines/spoken/') && r.includes('"enabled":false')) && /#\/agents(\?agent=all)?$/.test(page.url()), `${n}: the switch switches it and does not open it`);

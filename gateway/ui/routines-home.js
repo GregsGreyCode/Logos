@@ -241,28 +241,29 @@ export async function routinesHome(root) {
   //   on (null: no switch), flip(on), open() or href, cls, again, conflict, tag, test: { word, off, run() } }
   // A row of Ready-made has no `trigger`: its when and does are plain columns. `again`: the same routine as the row
   // above, of another agent, so its name is left out of view (kept for screen readers and the search).
-  const bit = (glyph, text, cls = '') => h('span', { class: `rc-bit${cls ? ` ${cls}` : ''}` }, stepIcon(glyph), h('span', { class: 'rc-bit-text' }, text));
-  const arrow = () => h('span', { class: 'rc-arrow', 'aria-hidden': 'true' }, '→');
+  // 13 Dec (density): a row is its name, one plain sentence and the switch. A word only when the last run went wrong; the
+  // steps, Test and Run now, the last run and same-words warnings are in the routine's own page.
+  const sentenceOf = (it) => {
+    if (it.sentence) return it.sentence;
+    if (!it.trigger) return '';
+    return it.trigger.glyph === 'mic' && (it.steps || []).length ? `${it.trigger.text.replace(/ \+(\d+)$/, ' (+$1 more)')}: ${it.steps.map((x) => x.text).join(', ')}` : it.trigger.text;
+  };
+  // Whose agent, only where the filter does not already say it: Everyone, or the household agent's among yours.
+  const showWho = (it) => !!(it.who && it.agent && (only === ALL || (!only && it.agent.household && agents.some((a) => a.yours && !a.household))));
   function card(it) {
     const opener = it.href ? h('a', { class: 'rc-open', href: it.href }) : h('button', { type: 'button', class: 'rc-open', onclick: it.open });
     const l = it.last;
     const saved = it.key === justSaved ? h('span', { class: 'rc-saved', role: 'status' }, 'Saved') : null;
-    const who = it.who && several() ? h('span', { class: 'rc-who' }, it.who) : null;
+    const who = showWho(it) || (it.who && !it.trigger && several()) ? h('span', { class: 'rc-who' }, it.who) : null;
     const cls = `card rc-card${it.on === false ? ' off' : ''}${it.cls ? ` ${it.cls}` : ''}${it.again ? ' rc-again' : ''}${it.trigger ? ' rc-sent' : ''}`;
     const attrs = { class: cls, 'data-key': it.key, 'data-agent': it.agent ? it.agent.name : null };
     let el;
     if (it.trigger) {
-      // One sentence: what starts it, the steps, the agent's step last. Status and Test are one block at the end.
-      const chain = [bit(it.trigger.glyph, it.trigger.text, 'rc-bit-trig')];
-      for (const s of it.steps || []) chain.push(arrow(), bit(s.glyph, s.text, s.ask ? 'rc-bit-ask' : ''));
       opener.append(h('span', { class: 'rc-who-block' }, h('span', { class: 'rc-name' }, it.name), who),
-        h('span', { class: 'rc-chain' }, ...chain, it.conflict ? h('span', { class: 'rc-conflict' }, it.conflict) : null));
-      const status = l ? h('span', { class: `rc-last rc-last-${l.state}`, title: l.why || null }, statusWords(l))
-        : it.note ? h('span', { class: 'rc-last rc-last-done' }, cap(it.note)) : null;
-      const test = it.test ? h('button', { type: 'button', class: 'btn quiet small rc-test', disabled: it.test.off ? '' : null, title: it.test.off || null,
-        'aria-label': `${it.test.word}: ${it.name}`, onclick: (e) => { e.stopPropagation(); it.test.run(e.currentTarget); } }, it.test.word) : null;
-      el = h('article', attrs, opener, h('span', { class: 'rc-end' }, status, saved, test));
-      if (it.tag) el.prepend(h('span', { class: 'rc-tag' }, it.tag));
+        h('span', { class: 'rc-line' }, sentenceOf(it)));
+      const flag = l && (l.state === 'failed' || l.state === 'partial')
+        ? h('span', { class: `rc-flag rc-last-${l.state}`, title: l.why || null }, l.state === 'failed' ? 'Failed last time' : 'Failed lately') : null;
+      el = h('article', attrs, opener, h('span', { class: 'rc-end' }, flag, saved));
     } else {
       // Ready-made: what it does and says, in plain columns.
       const end = [l ? h('span', { class: `rc-last rc-last-${l.state}` }, statusWords(l)) : null, it.note ? h('span', { class: 'rc-note-text' }, it.note) : null, saved].filter(Boolean);
@@ -508,8 +509,10 @@ export async function routinesHome(root) {
     const job = jobLast((a.timed.jobs || []).filter((j) => BUILT_IN_JOBS[key].includes(j.name)));
     const speaks = (a.timed.jobs || []).filter((j) => BUILT_IN_SPEAKS[key].includes(j.name));
     const where = speaks.length ? postsIn(a, speaks, await placesOf(a)) : null;
+    const firstJob = (a.timed.jobs || []).find((j) => BUILT_IN_JOBS[key].includes(j.name) && j.active) || (a.timed.jobs || []).find((j) => BUILT_IN_JOBS[key].includes(j.name));
+    const runBtn = firstJob && cfg.enabled ? h('button', { type: 'button', class: 'btn quiet rc-run-now', onclick: (e) => { e.preventDefault(); runNow(a, firstJob.id)(); } }, 'Run now') : null;
     formSheet({ title: name, cls: 'rc-sheet', body: [h('div', { class: 'routine-fields' }, ...fields),
-      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lower(lastWords(job))}.`), where],
+      h('p', { class: 'when' }, `${a.display_name} does it at these times. Last run: ${lower(lastWords(job))}.`), runBtn, where],
     onSave: async ({ msg }) => {
       msg.textContent = 'Saving…';
       const value = key === 'briefing' ? { enabled: cfg.enabled, weekdays: val(f.weekdays), weekends: val(f.weekends) }
@@ -729,7 +732,7 @@ export async function routinesHome(root) {
         fold.setAttribute('aria-expanded', String(open));
         if (!words) setFolded(cls, !open);
       } },
-    h('span', { class: 'rc-group-glyph', 'aria-hidden': 'true' }, stepIcon(glyph)), h('h2', { class: 'st-h' }, title), h('span', { class: 'rc-count' }, String(count)), icon(ICONS.chevron));
+    h('h2', { class: 'st-h' }, title), icon(ICONS.chevron));
     return h('section', { class: `rc-group ${cls}`, 'aria-label': title }, h('div', { class: 'rc-group-head' }, fold), body);
   }
   // The household's phrases and Ready-made need the speaker's lists: heard and not understood, left to the agent.
@@ -773,19 +776,13 @@ export async function routinesHome(root) {
     return h('label', { class: 'routine-field rc-household' }, h('span', { class: 'when' }, 'Household'), sel);
   }
 
-  // The alert row (a failure that a later good run hides is still here): the newest few, "See run" opens the routine at
-  // that run, and "and N more" is History. Not hidden by a search: a failure is not a thing to look for.
+  // One warning line (13 Dec: three stacked banners became one): how many routines had a problem lately, and See them,
+  // which is History filtered to problems. Not hidden by a search: a failure is not a thing to look for.
   function alerts(items) {
-    const bad = items.filter((it) => it.alert).sort((x, y) => y.alert.at - x.alert.at);
-    if (!bad.length) return null;
-    const row = (it) => {
-      const a = it.alert;
-      const go = a.href ? h('a', { class: 'btn quiet small rc-alert-run', href: a.href }, 'See run') : h('button', { type: 'button', class: 'btn quiet small rc-alert-run', onclick: a.open }, 'See run');
-      return h('div', { class: 'rc-alert', role: 'alert', 'data-key': it.key }, h('span', { class: 'rc-alert-bang', 'aria-hidden': 'true' }, '!'),
-        h('span', { class: 'rc-alert-text' }, h('strong', {}, `${a.name}: `), a.text), go);
-    };
-    return h('div', { class: 'rc-alerts' }, ...bad.slice(0, 3).map(row),
-      bad.length > 3 ? h('button', { type: 'button', class: 'linkish rc-alert-more', onclick: () => { tab = 'history'; onlyProblems = true; sync(); draw(); } }, `and ${bad.length - 3} more`) : null);
+    const n = new Set(items.filter((it) => it.alert).map((it) => it.key)).size;
+    if (!n) return null;
+    return h('div', { class: 'notice rc-alerts', role: 'alert' }, h('span', { class: 'rc-alert-text' }, `${n === 1 ? '1 routine' : `${n} routines`} had a problem lately`),
+      h('button', { type: 'button', class: 'linkish rc-alert-more', onclick: () => { tab = 'history'; onlyProblems = true; sync(); draw(); } }, 'See them'));
   }
 
   // ── History: every run of every routine you see, newest first (what the last runs kept; a job's last run) ──
@@ -837,6 +834,7 @@ export async function routinesHome(root) {
     const saidAll = [...together(shown.flatMap(spokenItems)), ...(quickShown ? quickItems(built) : [])];
     const timedAll = shown.flatMap(timedItems);
     const said = saidAll.filter(matches);
+    const ownSaid = said.filter((it) => !it.tag), houseSaid = said.filter((it) => it.tag);     // the household's own phrases are a section, not a tag on every row
     // Built in ones of the agent's own first; the rest as they come (built-in times, then ones asked for, then paused);
     // Logos's own jobs in their fold at the end.
     const timed = together(timedAll.filter((it) => it.cls !== 'rc-keep' && matches(it)));
@@ -866,7 +864,8 @@ export async function routinesHome(root) {
         return;
       }
       list.replaceChildren(...[...notices, householdPick(), alerts([...saidAll, ...timedAll]), words && !said.length ? null :
-        section('rc-say', 'When I say', 'mic', said.length, said.length ? grid('rc-rows', said.map(card), 'rc-say') : none(), { open: toSection === 'said' }),
+        section('rc-say', 'When I say', 'mic', said.length, said.length ? [ownSaid.length ? grid('rc-rows', ownSaid.map(card), 'rc-say') : null,
+          houseSaid.length ? h('div', { class: 'rc-household-sec' }, h('h3', { class: 'rc-sub-h' }, 'Household’s'), grid('rc-rows', houseSaid.map(card), 'rc-house')) : null] : none(), { open: toSection === 'said' }),
       words && !timed.length && !keep.length ? null : section('rc-time', 'At a time', 'clock', timed.length + keep.length,
         timed.length || keep.length ? grid('rc-rows', [timed.map(card)], 'rc-time', ownJobs(keep)) : none())].filter(Boolean));
     }
