@@ -4734,3 +4734,13 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 [data-read="sans"][data-look="amber"] .mx-turn .msg, [data-read="sans"][data-look="amber"] .mx-speaker-heard,
 [data-read="sans"][data-look="amber"] .mx-turn .msg :is(p, li, blockquote, h1, h2, h3, h4, td, th) { font-family: Inter, system-ui, sans-serif; }
 [data-read="sans"][data-look="amber"] .mx-turn .msg :is(code, pre, pre *, .mx-meta, .when, .mx-event, .mx-outcome) { font-family: var(--font-mono); }
+
+/* The conversation fits the room the menu and the chats column leave it (14 Dec, Béré: "a horizontal scroll bar appears
+   at the bottom"). Two causes: (1) the main area's 560 px starting width, so with wide columns it fell onto a line of its
+   own, under them, the width of the window; it now starts from nothing and takes what is left. (2) In a page-style answer
+   the keyboard's reactions button sat 32 px outside the message, past the conversation's right edge, so the conversation
+   scrolled sideways; it now sits inside, and the conversation never scrolls sideways (wide tables and code scroll in
+   their own box). */
+@media (min-width: 1100px) { .shell > .main { flex-basis: 0; } }
+.chat .log { overflow-x: hidden; }
+[data-chat="page"] .mx-turn.agent .msg.assistant:not(.person) > .mx-react-open { right: 6px; }
