@@ -164,17 +164,22 @@ export function emailView(root, rest) {
       const btn = h('button', { type: 'button', class: 'em-open', 'aria-current': sel === it.id ? 'true' : null, onclick: () => go(it.id) },
         h('span', { class: 'em-top' }, h('span', { class: 'em-who' }, it.conv && it.conv.unread ? h('span', { class: 'em-dot', role: 'img', 'aria-label': 'Unread' }) : null, it.who || 'Someone'), h('span', { class: 'em-when when' }, ago(it.date))),
         h('span', { class: 'em-subject' }, it.subject || '(no subject)', it.conv && it.conv.count > 1 ? h('span', { class: 'em-n when' }, ` ${it.conv.count}`) : null),
-        it.snippet ? h('span', { class: 'em-snip when' }, it.snippet) : null,
-        h('span', { class: 'em-foot' }, chip ? h('span', { class: `em-chip ${chip[1]}` }, chip[0]) : null,
-          d.boxes.length > 1 && (it.conv || x) ? h('span', { class: 'em-box when' }, (it.conv || x).inbox) : null));
-      // Dismiss (10 Dec): "no reply needed" without opening it; it leaves Needs you, and the Inbox says so.
-      const dismiss = !x && ['reply', 'maybe', 'failed'].includes(it.conv.suggestion) ? h('button', { type: 'button', class: 'icon-btn em-dismiss',
-        'aria-label': `Dismiss, no reply needed: ${it.subject || 'no subject'}`, title: 'Dismiss: no reply needed',
+        it.snippet ? h('span', { class: 'em-snip when' }, it.snippet) : null);
+      // Dismiss (10 Dec), an × on the label itself (14 Dec: "a tick is more done than dismiss"): it takes back Logos's
+      // suggestion ("Needs a reply"), not the email, and it is kept without opening it; the Inbox then says no reply needed.
+      const dismissable = !x && ['reply', 'maybe', 'failed'].includes(it.conv.suggestion);
+      const dismiss = dismissable ? h('button', { type: 'button', class: 'em-dismiss',
+        'aria-label': `${chip[0]}: remove, no reply needed (${it.subject || 'no subject'})`, title: 'Remove: no reply needed',
         onclick: async (e) => { const b = e.currentTarget; b.disabled = true;
           const rr = await api(`/api/v2/mail/inbox/${enc(it.conv.id)}/needs`, { method: 'POST', body: { needs: false } }).catch(() => null);
           if (!rr || !rr.ok) { b.disabled = false; return; }
-          shown = null; load(); } }, icon(ICONS.check)) : null;
-      return h('div', { class: `em-item${sel === it.id ? ' on' : ''}${it.conv && it.conv.unread ? ' unread' : ''}`, role: 'listitem', 'data-item': it.id, ...(x ? { 'data-draft': x.key, 'data-state': x.state } : {}) }, btn, dismiss);
+          shown = null; load(); } }, '\u00d7') : null;
+      // The label and the inbox under the email, beside its open button (a button cannot hold the label's ×); a click on
+      // the rest of that line opens the email as the lines above do.
+      const box = d.boxes.length > 1 && (it.conv || x) ? h('span', { class: 'em-box when' }, (it.conv || x).inbox) : null;
+      const foot = chip || box ? h('div', { class: 'em-foot', onclick: (e) => { if (!e.target.closest('button')) go(it.id); } },
+        chip ? h('span', { class: `em-chip ${chip[1]}${dismiss ? ' has-x' : ''}` }, h('span', {}, chip[0]), dismiss) : null, box) : null;
+      return h('div', { class: `em-item${sel === it.id ? ' on' : ''}${it.conv && it.conv.unread ? ' unread' : ''}`, role: 'listitem', 'data-item': it.id, ...(x ? { 'data-draft': x.key, 'data-state': x.state } : {}) }, h('div', { class: 'em-main' }, btn, foot));
     }) : [h('p', { class: 'when em-none', role: 'status' }, query ? (found ? 'Nothing found.' : 'Searching…') : tab === 'needs' ? 'Nothing needs you.' : tab === 'drafts' ? 'No drafts.' : 'Nothing here.')]));
   }
 
@@ -221,8 +226,11 @@ export function emailView(root, rest) {
     const bare = (t) => String(t || '').replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, '');
     const head = (subject, sub, ...tools) => h('header', { class: 'em-head' },
       wide() ? null : h('button', { type: 'button', class: 'icon-btn em-back', 'aria-label': 'Back to the list', onclick: back }, icon(ICONS.chevron)),
-      h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title', title: subject || null }, bare(subject) || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null),
-      ...tools.filter(Boolean));
+      h('div', { class: 'em-head-text' }, h('h2', { class: 'em-title', title: subject || null }, bare(subject) || '(no subject)'), sub ? h('p', { class: 'when em-sub' }, sub) : null,
+        ...tools.filter(isLabel)),
+      ...tools.filter((t) => t && !isLabel(t)));
+    // On a phone the suggestion's label with its × (14 Dec) goes under the subject, which keeps the row's width.
+    function isLabel(t) { return !!t && t.classList.contains('em-needs-no') && t.classList.contains('icon-btn'); }
     if (!sel) { readBox.replaceChildren(h('p', { class: 'when em-pick-one' }, query || items(d)[tabOf(items(d))].length ? 'Pick an email to read it.' : '')); return; }
     if (sel === 'n/new') { readBox.replaceChildren(head('New email'), compose(d)); return; }
     const [kind, id] = [sel.slice(0, 1), sel.slice(2)];
@@ -320,7 +328,10 @@ export function emailView(root, rest) {
     // "Dismiss" (10 Dec): "No reply needed" read as what the email was, not as something to press.
     // On a phone it is an icon beside the subject (10 Dec: in the bar it was half of what stood between you and the email).
     const needs = (back, words, label) => h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-needs ${back ? 'em-needs-back' : 'em-needs-no'}`,
-      ...(phone ? { 'aria-label': words } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? (back ? h('span', { class: 'em-needs-word' }, 'Needs a reply') : icon(ICONS.check)) : words);
+      ...(phone ? { 'aria-label': back ? words : `${row.suggestion === 'failed' ? 'Not delivered' : row.suggestion === 'maybe' ? 'May need a reply' : 'Needs a reply'}: remove, no reply needed` } : {}), title: label, onclick: (e) => flag(back, e.currentTarget) }, phone ? (back ? h('span', { class: 'em-needs-word' }, 'Needs a reply')
+        // 14 Dec: the label with its ×, as in the list (a tick read as "done", not "not needed").
+        : h('span', { class: `em-chip ${row.suggestion === 'failed' ? 'bad' : row.suggestion === 'maybe' ? 'maybe' : 'need'} has-x` },
+          h('span', {}, row.suggestion === 'failed' ? 'Not delivered' : row.suggestion === 'maybe' ? 'May need a reply' : 'Needs a reply'), h('span', { class: 'em-x', 'aria-hidden': 'true' }, '\u00d7'))) : words);
     const needTool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
       : ['reply', 'maybe', 'failed'].includes(row.suggestion) && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
     // Mark as read (11 Dec): read in the mailbox too, so the mail app agrees. There only while it is unread.

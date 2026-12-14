@@ -29,7 +29,9 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   await page.goto(`${BASE}/#/email`); await page.waitForSelector('.em-item'); await page.waitForTimeout(500);
   ok(/May need a reply/.test(await page.locator('.email-page, .em-page, .page').first().textContent()), `${label}: the email may need a reply`);
   await open();
-  ok(((await page.locator('.em-needs').textContent()).trim() || await page.locator('.em-needs').getAttribute('aria-label')) === 'Dismiss', `${label}: opened, it offers "Dismiss" (10 Dec)`);
+  // A desktop: "Dismiss"; a phone (14 Dec): the label with its ×, under the subject.
+  const nw = (await page.locator('.em-needs').textContent()).trim(), na = await page.locator('.em-needs').getAttribute('aria-label') || '';
+  ok(nw === 'Dismiss' || (/\u00d7$/.test(nw) && /a reply: remove, no reply needed$/.test(na)), `${label}: opened, it offers "Dismiss" (10 Dec), on a phone an \u00d7 on the label (${nw})`);
   await press(page.locator('.em-needs'));
   await page.waitForFunction(() => !document.querySelector('.em-needs-no')); await page.waitForTimeout(500);
   ok(posts.length === 1 && posts[0].needs === false, `${label}: that is kept (${JSON.stringify(posts)})`);

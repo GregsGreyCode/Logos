@@ -40,7 +40,11 @@ const s = await box('.em-search-in'), n = await box('.em-new'), g = await box('.
 ok(n.w <= 46 && g.w <= 46 && rf.w <= 46 && s.w >= W - 200 && await page.locator('.em-new-word').isHidden(), `the list: the search has the row; New email, Refresh and the settings are three icons (${Math.round(s.w)} px of ${W})`);
 ok(await page.locator('.em-new').getAttribute('aria-label') === 'New email' && await page.locator('.em-search .em-settings').getAttribute('href') === '#/settings/email'
   && !/Inboxes and settings/.test(await page.locator('.em-side').innerText()), 'both are named for a screen reader, and no link stands under the list');
-ok(await page.locator('.em-item .em-dismiss').count() === 1 && (await box('.em-item .em-dismiss')).w >= 44, 'an email that may need a reply has Dismiss at its end, big enough for a thumb');
+// 14 Dec: Dismiss is an × on the "Needs a reply" label (a tick read as "done"); small to see, a thumb's size to press.
+const dx = await box('.em-item .em-dismiss');
+const hit = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.em-dismiss'), [dx.l + dx.w / 2 + 20, dx.t + dx.h / 2]);
+ok(await page.locator('.em-item .em-chip.has-x .em-dismiss').count() === 1 && (await page.locator('.em-item .em-dismiss').innerText()).trim() === '\u00d7' && hit
+  && /remove, no reply needed/.test(await page.locator('.em-item .em-dismiss').getAttribute('aria-label')), 'an email that may need a reply has an × on its label, pressable a thumb wide');
 await page.screenshot({ path: `${process.argv[2]}/email-phone-list.png` });
 
 // ── the conversation ──
@@ -48,7 +52,7 @@ await page.locator('.em-item .em-open').tap(); await page.waitForSelector('.em-m
 const t = await box('.em-title'), hd = await box('.em-head');
 ok(!/^RE:/i.test(await page.locator('.em-title').innerText()) && t.h <= 80 && t.w >= W - 130 && hd.h <= 125, `the subject: no "RE:", three lines at most across the screen (${Math.round(t.w)} × ${Math.round(t.h)} px; the head ${Math.round(hd.h)} px)`);
 const nd = await box('.em-head .em-needs');
-ok(await page.locator('.em-sub').count() === 0 && await page.locator('.em-head .em-needs').getAttribute('aria-label') === 'Dismiss' && nd.w >= 44 && nd.w <= 46 && nd.t < t.b && nd.l > t.r - 1, 'nothing under it (one inbox: not its address); Dismiss is an icon at the end of its row');
+ok(await page.locator('.em-sub').count() === 0 && /^(Needs|May need) a reply: remove/.test(await page.locator('.em-head .em-needs').getAttribute('aria-label')) && nd.h >= 36 && nd.t >= t.b - 1 && /(Needs|need) a reply/.test(await page.locator('.em-head .em-needs').innerText()), 'nothing under it but the label with its × (one inbox: not its address)');
 const early = await box('.em-earlier'), newest = await box('.em-msg[open]');
 ok((await page.locator('.em-earlier').innerText()).trim() === '4 earlier emails' && await page.locator('.em-msg:visible').count() === 1 && early.t >= hd.b - 1 && newest.t <= early.b + 2 && newest.t < 300,
   `the earlier emails are one row and the newest starts under it (at ${Math.round(newest.t)} px)`);

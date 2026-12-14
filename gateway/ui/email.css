@@ -140,15 +140,27 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-head-text { flex: 1 1 0; }
 .em-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
 /* The list: Dismiss at the end of an email that may need a reply; New email and the cog beside the search. */
-.em-dismiss { flex: none; align-self: center; width: 40px; height: 40px; margin: 0 4px; color: var(--muted); }
-.em-dismiss:hover { color: var(--ink); background: var(--raised); }
+/* The row (14 Dec): the open button, then the label line under it (outside the button, so the label can hold its ×);
+   the two highlight together. */
+.em-main { flex: 1; min-width: 0; display: grid; border-radius: 12px; }
+.em-main:has(> .em-foot) > .em-open { padding-bottom: 4px; border-radius: 12px 12px 0 0; }
+.em-main > .em-foot { padding: 0 12px 10px; cursor: pointer; }
+.em-main:hover { background: var(--raised); }
+.em-main:hover > .em-open { background: none; }
+.em-item.on .em-main:hover { background: none; }
+/* Dismiss: an × on the label (it takes back the suggestion, not the email). Small to see, a thumb's size to press. */
+.em-chip.has-x { display: inline-flex; align-items: center; gap: 2px; padding-right: 2px; }
+.em-dismiss { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: inherit; font: 600 15px/1 var(--font-body); cursor: pointer; opacity: .75; }
+.em-dismiss::before { content: ''; position: absolute; inset: -13px; }
+.em-dismiss:hover, .em-dismiss:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 18%, transparent); }
 .em-settings { flex: none; width: 40px; height: 40px; color: var(--muted); }
 .em-new .icon { width: 20px; height: 20px; }
 @media (max-width: 899px) {
   .em-new { width: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: 22px; }
   .em-new .icon { display: inline-flex; }
   .em-new-word { display: none; }
-  .em-settings, .em-dismiss { width: 44px; height: 44px; }
+  .em-settings { width: 44px; height: 44px; }
   .em-search-in { min-height: 44px; }
   /* Back: the plain chevron the chat has. */
   .em-back { flex: none; width: 40px; margin-left: -6px; border: 0; }
@@ -183,6 +195,9 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
   .em-earlier { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 8px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
   .em-msg:not(.show-addr) .em-addr, .em-msg:not(.show-addr) .em-msg-to.only-addr { display: none; }
   .em-head > .em-needs { width: 44px; height: 44px; margin-top: 4px; align-self: flex-start; color: var(--muted); }
+  .em-chip .em-x { padding: 0 3px; font: 600 15px/1 var(--font-body); opacity: .75; }
+  .em-head-text > .em-needs.em-needs-no { display: inline-flex; width: auto; height: auto; min-height: 36px; margin: 2px 0 0; padding: 0 4px; border: 0; border-radius: 999px; background: none; box-shadow: none; }
+  .em-head-text > .em-needs.em-needs-no .em-chip { margin: 0; }
   /* Writing it yourself: only the box to write in and Save draft. */
   .em-ask.docked.writing .em-ask-row { display: none; }
 }
