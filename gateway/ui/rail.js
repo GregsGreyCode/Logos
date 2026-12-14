@@ -58,7 +58,20 @@ export function nest(roomPath, nodes) {
   const fresh = nodes[0];
   if (nestRoom === roomPath && nestEl.childElementCount && fresh && !fresh.childElementCount) {
     const mine = ++nestWait;
-    const swap = () => { if (mine !== nestWait || nestRoom !== roomPath) return; obs.disconnect(); nestEl.replaceChildren(...nodes); place(); };
+    const swap = () => {
+      if (mine !== nestWait || nestRoom !== roomPath) return;
+      obs.disconnect();
+      // "Earlier chats" (14 Dec: "refreshes as well"): it is shown once its own list has come, often after the rows; the
+      // same agent has the same earlier chats, so the new one shows straight away as the old one was, count and fold.
+      const was = nestEl.querySelector(':scope > .conv-archive'), now = nodes.find((n) => n?.classList?.contains('conv-archive'));
+      if (was && now && !was.hidden && now.hidden) {
+        const n = now.querySelector('.conv-archive-n'), o = was.querySelector('.conv-archive-n');
+        if (n && o && !n.textContent) n.textContent = o.textContent;
+        now.hidden = false;
+        now.open = was.open;
+      }
+      nestEl.replaceChildren(...nodes); place();
+    };
     const obs = new MutationObserver(() => { if (fresh.childElementCount) swap(); });
     obs.observe(fresh, { childList: true });
     setTimeout(swap, 1500);
