@@ -35,12 +35,12 @@ await post('Turn off the lamp', 'The lamp is off.', false, { by: 'logos', outcom
 let o = await outcomeOf('Turn off the lamp'); ok(o.line === 'Done' && o.kind === 'done', `done by Logos: "Done" (${o.line})`);
 ok(!(await o.turn.locator('.mx-speaker-label').innerText()).includes('done by Logos'), 'the label no longer says done by Logos');
 await post('Start the vacuum', 'Done later.', false, { outcome: 'done', kept: true, asked_at: asked }); await page.waitForTimeout(500);
-o = await outcomeOf('Start the vacuum'); ok(/^Done later \u00b7 asked \d/.test(o.line) && o.kind === 'done', `kept then done: "Done later · asked …" (${o.line})`);
+o = await outcomeOf('Start the vacuum'); ok(/^Done later \u00b7 asked (Yesterday )?\d/.test(o.line) && o.kind === 'done', `kept then done: "Done later · asked …" (${o.line})`);
 await post('Run the dishwasher', 'Will do.', false, { outcome: 'kept', why: 'off' }); await page.waitForTimeout(500);
 o = await outcomeOf('Run the dishwasher'); ok(o.line === 'Kept \u00b7 done when the AI computer is back' && o.kind === 'kept', `kept: ${o.line}`);
 await post('Open the blinds', '', false, { outcome: 'not_done', why: 'game', asked_at: asked }); await page.waitForTimeout(500);
 o = await outcomeOf('Open the blinds'); ok(o.line === 'Not done \u00b7 a game was running' && o.kind === 'not_done', `not done with its reason: ${o.line}`);
-ok(/^Heard \d.* at the house speaker$/.test(await o.turn.locator('.mx-speaker-label').innerText()), `asked long ago: the label has the hour (${await o.turn.locator('.mx-speaker-label').innerText()})`);
+ok(/^Heard (Yesterday )?\d.* at the house speaker$/.test(await o.turn.locator('.mx-speaker-label').innerText()), `asked long ago: the label has the hour (${await o.turn.locator('.mx-speaker-label').innerText()})`);
 ok(await o.turn.locator('.msg > :not(.mx-speaker):not(.mx-react-open)').count() === 0, 'no answer text left: the card alone');
 await post('Water the plants', 'At 19:45. Not done: the AI computer was off.', false); await page.waitForTimeout(500);
 o = await outcomeOf('Water the plants'); ok(o.line === 'Not done \u00b7 the AI computer was off' && o.kind === 'not_done', `older post, read from its words: ${o.line}`);
