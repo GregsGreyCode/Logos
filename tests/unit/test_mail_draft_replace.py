@@ -313,3 +313,74 @@ def test_over_rpc_and_the_tool_says_so(svc):
     tool = next(t for t in ms.TOOLS if t["name"] == "mail_save_draft")
     assert "replaces" in tool["inputSchema"]["properties"] and "replaces" in tool["description"]
     assert not [t["name"] for t in ms.TOOLS if "delete" in t["name"] or "send" in t["name"] or "move" in t["name"]]
+
+
+# ── 14 Dec: every save is read back; the agent says only the line the read-back allows ──
+# An agent said a draft was in its person's Drafts when nothing had been saved.
+
+def test_gmail_save_is_read_back_and_confirmed(svc):
+    out = new(svc, "Oui pour samedi.")
+    assert out["verified"] is True and "unconfirmed" not in out
+    assert out["confirmation"] == ("I've drafted it. It's in the Drafts folder of robin@gmail.example, not sent: open "
+                                   "it in your mail app and send it when you're happy.")
+    assert "say the `confirmation` line word for word" in out["note"]
+    assert [c[0] for c in svc.imap.log][-2:] == ["SEARCH", "FETCH"]                         # looked for after saving
+
+
+def test_gmail_not_found_after_saving_is_unconfirmed(svc, monkeypatch):
+    monkeypatch.setattr(svc.mailboxes[G]["client"], "read_draft", lambda ref: None)
+    out = new(svc, "Oui.")
+    assert out["saved"] is True and out["verified"] is False and "confirmation" not in out
+    assert out["unconfirmed"] == ("I saved it, but I couldn't confirm it is in the Drafts of robin@gmail.example: "
+                                  "please have a look there.")
+
+
+def test_a_read_back_that_fails_is_unconfirmed_not_an_error(svc, monkeypatch):
+    def broken(ref):
+        raise OSError("connection reset")
+    monkeypatch.setattr(svc.mailboxes[G]["client"], "read_draft", broken)
+    out = new(svc, "Oui.")
+    assert out["saved"] is True and out["verified"] is False and "couldn't confirm" in out["unconfirmed"]
+
+
+def test_a_replace_says_updated_or_that_the_old_one_stays(svc):
+    first = new(svc, "Un.")
+    second = new(svc, "Deux.", replaces=first["draft"])
+    assert second["verified"] and second["replaced"] is True
+    assert second["confirmation"].startswith("I've updated it. The new version is in the Drafts folder of "
+                                             "robin@gmail.example and the earlier one was taken out: one draft, not sent.")
+    svc.imap.edit(2, lambda raw: raw.replace(b"Deux.", b"Deux, change."))          # the person edited it
+    third = new(svc, "Trois.", replaces=second["draft"])
+    assert third["verified"] and third["replaced"] is False and third["kept_because"]
+    assert third["confirmation"].startswith("I've drafted the new version. It's in the Drafts folder of "
+                                            "robin@gmail.example, not sent, but the earlier one is still there too (")
+    assert "updated" not in third["confirmation"]
+
+
+def test_an_unconfirmed_replace_still_says_what_became_of_the_old_one(svc, monkeypatch):
+    first = new(svc, "Un.")
+    monkeypatch.setattr(svc.mailboxes[G]["client"], "read_draft", lambda ref: None)
+    second = new(svc, "Deux.", replaces=first["draft"])
+    assert second["replaced"] is True and second["unconfirmed"].endswith("The earlier version was taken out.")
+    third = new(svc, "Trois.", replaces="not-a-draft")
+    assert third["replaced"] is False and third["unconfirmed"].endswith("The earlier version is still there too.")
+
+
+def test_outlook_save_and_replace_are_read_back(svc, monkeypatch):
+    first = svc.mail_save_draft("alex", f"{O}:o:2", "Yes.")
+    assert first["verified"] is True and "Drafts folder of alex@hotmail.example, not sent" in first["confirmation"]
+    second = svc.mail_save_draft("alex", f"{O}:o:2", "Yes, Thursday.", replaces=first["draft"])
+    assert second["verified"] is True and second["confirmation"].startswith("I've updated it.")
+    assert any(m == "GET" and "/me/messages/M2%3D?$select=subject" in u for m, u in svc.graph.calls)   # read back
+    monkeypatch.setattr(svc.mailboxes[O]["client"], "read_draft", lambda ref: None)     # moved or deleted at once
+    third = svc.mail_save_draft("alex", f"{O}:o:2", "Yes, Friday.")
+    assert third["saved"] is True and third["verified"] is False and "couldn't confirm" in third["unconfirmed"]
+
+
+def test_the_rules_say_only_the_confirmation_line():
+    import pathlib
+    soul = " ".join((pathlib.Path(__file__).resolve().parents[2] / "souls/_shared/mail.md").read_text().split())
+    assert "say only the `confirmation` line" in soul and "`unconfirmed`" in soul
+    assert "No `mail_save_draft` in this answer: never say it is in Drafts" in soul
+    tool = next(t for t in ms.TOOLS if t["name"] == "mail_save_draft")
+    assert "`confirmation` (or `unconfirmed`)" in tool["description"]

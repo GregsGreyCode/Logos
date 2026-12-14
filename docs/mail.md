@@ -149,6 +149,13 @@ Send in their own mail app, or in Settings › Email › Drafts to send (E3 step
   only the agent's own earlier draft, below), and saving a draft
   cannot reach a send request (`Outlook._write` refuses any; `tests/unit/test_mail_drafts.py`). The
   one code path that sends is the person's own Send (E3 step 2, below).
+- **Read back, and said only as checked** (14 Dec 2026: an agent said a draft was in its person's Drafts
+  when nothing had been saved). After every save, `replaces` or not, the service reads the draft back
+  (`read_draft`). Found: `verified: true` and `confirmation`, the one line the agent says about where it is
+  ("I've drafted it. It's in the Drafts folder of …", "I've updated it…", or that the earlier one stays too,
+  with `kept_because`). Not found, or the mailbox did not answer: `verified: false` and `unconfirmed` ("I
+  couldn't confirm it is in the Drafts of …: please have a look there"); `saved` stays, as the mailbox took
+  it. The rules (`souls/_shared/mail.md`) allow no other claim, and none without a save in that answer.
 - **Replacing its own draft** (13 Dec 2026, the owner's decision: "only a draft it saved itself"). Asked
   for changes, the agent saves the whole new draft with `replaces`: the earlier draft's `draft` id, which
   each save returns and `your_draft` in `mail_thread` repeats. The new draft is saved **first**; then the

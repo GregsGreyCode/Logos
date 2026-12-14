@@ -129,7 +129,8 @@ def test_outlook_draft_is_a_threaded_reply_saved_never_sent(svc):
     assert out["inbox"] == "alex@hotmail.example" and out["to"] == "clerk@council.example"
     assert out["open"] == f"[Open Outlook](/mail/open?box={G})"         # Logos's own link: it opens the app on a phone
     graph = [(m, u, b) for m, u, h, b in svc.http.calls if not u.endswith("/token")]
-    assert [m for m, _, _ in graph] == ["POST", "PATCH"]
+    assert [m for m, _, _ in graph] == ["POST", "PATCH", "GET"]          # GET: read back (14 Dec); this fake has none
+    assert out["verified"] is False and "confirmation" not in out and "couldn't confirm" in out["unconfirmed"]
     assert graph[0][1].endswith("/me/messages/2/createReply")           # a reply to that email: same conversation
     assert json.loads(graph[0][2])["message"]["internetMessageHeaders"] == [{"name": "X-Logos-Draft", "value": "1"}]
     patch = json.loads(graph[1][2])
@@ -137,7 +138,7 @@ def test_outlook_draft_is_a_threaded_reply_saved_never_sent(svc):
     assert patch == {"body": {"contentType": "HTML",
                               "content": "<div>Hi,<br>\nYes, both passports. &lt;b&gt;Thanks&lt;/b&gt;<br>\nAlex</div>"}}
     tokens = [b.decode() for m, u, h, b in svc.http.calls if u.endswith("/token")]
-    assert len(tokens) == 1 and "Mail.ReadWrite" in tokens[0]          # write scope only to save the draft
+    assert len([t for t in tokens if "Mail.ReadWrite" in t]) == 1      # write scope only to save the draft
     assert not any(re.search(r"/send|sendmail", u, re.I) for _, u, _, _ in svc.http.calls)
 
 

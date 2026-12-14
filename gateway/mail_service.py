@@ -1441,6 +1441,9 @@ DRAFT_NOTE = ("You can never send email: you only write drafts, and only your pe
               "If your person wants a reply, write the draft in the chat for them to copy into their own mail app.")
 READ_ONLY = ("This mailbox was connected read-only: reconnect it in Settings › Email to let me save drafts. "
              "(Write the draft in the chat for now.)")
+#: How the agent says where a draft it saved is (14 Dec: an agent said a draft was in Drafts and nothing was there).
+SAY_CONFIRMATION = ("About where it is, say the `confirmation` line word for word; no `confirmation`: say the "
+                    "`unconfirmed` line instead. Only they can send it. Never say it was sent or that you will send it.")
 # What mail_thread says about drafts for the inbox the conversation is in (``drafts_here``).
 DRAFTS_HERE = {
     "on": ("You can never send email. Drafts are on for this inbox: whenever you write a reply, save it with "
@@ -2046,14 +2049,13 @@ class Service:
         out = {"saved": True, "sent": False, "new_email": True, "inbox": self.address(box), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
                "note": ("Saved in your person's Drafts as a new email, NOT sent. Tell them who it is to and from which "
-                        "inbox, and: \"I've drafted it. It's in your Drafts: open it in your mail app and send it when you're "
-                        "happy\". Only they can send it. Never say it was sent or that you will send it."
+                        "inbox. " + SAY_CONFIRMATION
                         + (f" Their mailbox has never written to or heard from {', '.join(first)}: say so, and ask "
                            "them to check the address." if first else ""))}
         if saved.get("cc"):
             out["cc"] = saved["cc"]
         self._open_link(out, box)
-        return self._replaced(agent, person, box, replaces, key, out)
+        return self._checked(self._replaced(agent, person, box, replaces, key, out), client, saved.get("ref"))
 
     def _open_link(self, out: dict, box: str) -> dict:
         """The link for the chat (13 Dec): Logos's own GET /mail/open, which sends the person on to that mailbox's
@@ -2061,8 +2063,44 @@ class Service:
         kind = self.mailboxes.get(box, {}).get("kind") or ""
         name = {"gmail": "Gmail", "outlook": "Outlook"}.get(kind, "your mail app")
         out["open"] = f"[Open {name}](/mail/open?box={box})"
-        out["note"] += (f" Say it is in the Drafts folder of {self.address(box)}, and end your message with the `open` "
-                        f"link exactly as given: it opens {name} on their phone.")
+        out["note"] += (f" The `confirmation` names the Drafts folder of {self.address(box)}; end your message with the "
+                        f"`open` link exactly as given: it opens {name} on their phone.")
+        return out
+
+    @staticmethod
+    def _checked(out: dict, client: Any, ref: Any) -> dict:
+        """14 Dec (an agent said a draft was in Drafts and nothing was there): after every save, the draft is read
+        back from the mailbox (the client's ``read_draft``). Seen: ``verified`` true and ``confirmation``, the one
+        line the agent says about where it is, which also says truthfully what became of a draft it ``replaces``.
+        Not seen, or no way to look: ``verified`` false and ``unconfirmed`` instead (``saved`` stays: the mailbox
+        took it)."""
+        seen: Optional[bool] = None
+        if ref and hasattr(client, "read_draft"):
+            try:
+                seen = client.read_draft(str(ref)) is not None
+            except Exception:
+                seen = None
+        out["verified"] = seen is True
+        box, replaced = out.get("inbox") or "your inbox", out.get("replaced")
+        app = "open it in your mail app and send it when you're happy."
+        if seen is True:
+            if replaced is True:
+                line = (f"I've updated it. The new version is in the Drafts folder of {box} and the earlier one was "
+                        f"taken out: one draft, not sent. Open it in your mail app and send it when you're happy.")
+            elif replaced is False:
+                line = (f"I've drafted the new version. It's in the Drafts folder of {box}, not sent, but the earlier "
+                        f"one is still there too ({out.get('kept_because') or 'it could not be taken out'}): delete the "
+                        f"old one when you like, and {app}")
+            else:
+                line = f"I've drafted it. It's in the Drafts folder of {box}, not sent: {app}"
+            out["confirmation"] = line
+        else:
+            line = f"I saved it, but I couldn't confirm it is in the Drafts of {box}: please have a look there."
+            if replaced is True:
+                line += " The earlier version was taken out."
+            elif replaced is False:
+                line += " The earlier version is still there too."
+            out["unconfirmed"] = line
         return out
 
     def _draft_text(self, agent: str, body: Any) -> str:
@@ -2118,13 +2156,11 @@ class Service:
         self.log(f"{agent} mail_save_draft: saved in {r['box']}")
         out = {"saved": True, "sent": False, "inbox": self.address(r["box"]), "to": saved.get("to") or "",
                "subject": saved.get("subject") or "",
-               "note": ("Saved in your person's Drafts, NOT sent. Tell them: \"I've drafted it. It's in your Drafts: "
-                        "open it in your mail app and send it when you're happy\". Only they can send it. Never say it "
-                        "was sent or that you will send it.")}
+               "note": "Saved in your person's Drafts, NOT sent. " + SAY_CONFIRMATION}
         if saved.get("cc"):
             out["cc"] = saved["cc"]
         self._open_link(out, r["box"])
-        return self._replaced(agent, person, r["box"], replaces, key, out)
+        return self._checked(self._replaced(agent, person, r["box"], replaces, key, out), client, saved.get("ref"))
 
     def _note_draft(self, agent: str, person: str, box: str, reply_to: str, thread: str, saved: Mapping[str, Any]) -> str:
         """The service's record of a draft an agent saved (E3 step 2: its person can open it in Logos; 13 Dec: and how it
@@ -2182,7 +2218,7 @@ class Service:
                     self._set(old, state="replaced", done_at=iso(now()), why=key)
         if why:
             self.log(f"{agent} mail_save_draft: kept the earlier draft in {box}")
-            out["replaced"] = False
+            out["replaced"], out["kept_because"] = False, why
             out["note"] += (f" Your earlier draft was NOT replaced ({why}): it stays in their Drafts, so both are there "
                             "now. Say so, and that they can delete the old one themselves.")
         else:
@@ -2872,7 +2908,8 @@ TOOLS = [
                      "in the same email conversation, to the sender only unless reply_all (only where mail_thread says "
                      "drafts_here is 'on'). Never put a new subject under an unrelated email conversation. Asked "
                      "for changes to a draft you saved: save the whole new one with replaces (the earlier one's "
-                     "`draft` id) so your earlier draft is taken out."),
+                     "`draft` id) so your earlier draft is taken out. About where it is, say only its `confirmation` "
+                     "(or `unconfirmed`) line."),
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string", "description": "Optional. Only for a reply: the email to answer (mail_thread's reply_to_id). Leave out for a new email."},
          "to": {"type": "string", "description": "New email only: the address it goes to (several: commas). One your person gave or their mail shows; never a guess."},
