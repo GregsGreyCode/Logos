@@ -239,8 +239,10 @@
 .m-head > h1 { display: flex; align-items: center; min-width: 0; }
 .m-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .m-dot.warn { background: var(--warn-ink); } .m-dot.bad { background: var(--bad); }
-.m-live { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
-.m-live .m-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
+/* The "Live · just now" mark in the tools row. Not the Live tab's page (.models-page.m-live), which shares the name:
+   unscoped, this made the whole Live page an inline-flex row, centred on wide screens (14 Dec). */
+.m-tools .m-live { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.m-tools .m-live .m-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
 @media (max-width: 599px) {
   .m-tools > .m-tabs { order: 0; flex: 1 1 100%; display: flex; }
   .m-tools > .m-tabs .act-seg { flex: 1; min-height: 44px; }
@@ -414,7 +416,8 @@ button.pc-chip { cursor: pointer; }
 .tg-earlier > summary::-webkit-details-marker { display: none; }
 .tg-earlier > summary .when { flex: 1 1 auto; min-width: 0; font-size: 11px; }
 .tg-earlier > summary .st-title { font-weight: 600; }
-.tg-show { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: 13px; color: var(--accent-text); }
+/* Change and Settings are the same size as Show, so the three rows' buttons line up (14 Dec). */
+.tg-rows .st-row .st-control > .btn.ghost, .tg-show { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: 13px; color: var(--accent-text); }
 .tg-earlier[open] .tg-show { background: var(--chip); }
 
 /* Who answers: a grid of cells. */
