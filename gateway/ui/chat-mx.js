@@ -288,7 +288,9 @@ export function conversationsOf(c, agents) {
     const room = pickRoom(c, a.matrix_id);
     if (room && room.getJoinedMemberCount() <= 2) {
       const sum = summary(room, true);
-      rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}${sum.open ? `/thread/${encodeURIComponent(sum.open)}` : ''}`, roomId: room.roomId, ...sum });
+      // 14 Dec ("sometimes chats in the wrong threads"): the row opens the main conversation; a notification, pressed, still
+      // goes to its own thread (notify.js). The thread with the new reply shows its dot in the list under the agent.
+      rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, roomId: room.roomId, ...sum });
     }
   }
   for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, members: g.room.getJoinedMemberCount?.() || 0, ...summary(g.room) });
