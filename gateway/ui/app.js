@@ -78,7 +78,7 @@ const NAMES = { home: 'Home', chat: 'Agents', brain: 'Brain', calendar: 'Calenda
 // initial (the account panel) always comes last, after these; Notifications are the bell in the top bar. A screen
 // taken off the bar gets a row in the account panel instead (Agents, Calendar, Lists; the others have one already).
 const TAB_ALSO = { chat: 'brain agents' };
-const PANEL_EXTRA = ['chat', 'calendar', 'lists'];       // in the account panel only while off the bar
+const PANEL_EXTRA = ['chat', 'calendar', 'lists', 'brain'];   // in the account panel only while off the bar (Brain 14 Dec: it had no way in)
 let phoneTabList = DEFAULT_TABS;
 function drawTabs(admin) {
   const tabs = phoneTabs(admin);
@@ -96,7 +96,7 @@ function drawTabs(admin) {
   const sheet = document.getElementById('acct-sheet');
   for (const r of sheet.querySelectorAll('.sheet-row.extra')) r.remove();
   const before = sheet.querySelector('.sheet-row[data-view="agents"]');
-  for (const name of PANEL_EXTRA.filter((s) => !tabs.includes(s))) {
+  for (const name of PANEL_EXTRA.filter((s) => !tabs.includes(s) && (s !== 'brain' || hasAgents()))) {
     const row = h('a', { class: 'sheet-row extra', href: `#/${name}`, 'data-view': name }, icon(ICONS[TAB_SCREENS[name].icon]), NAMES[name]);
     row.addEventListener('click', dropSheet);
     sheet.insertBefore(row, before);
