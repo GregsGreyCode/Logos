@@ -1,6 +1,6 @@
 // Sub-agents in the model's queue (9 Dec, docs/subagents.md): a child run's requests are a kind of their own. On the
 // Models page a row and a chip say "<agent> › sub-agent" (with the names) or "Sub-agent" (without), and Stop works on
-// them; on the agent's Activity page "Now" says so in words and the chip says "Sub-agent".
+// them; on the agent's Activity page "Now" says so in words (one line since 13 Dec: no chips).
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -51,13 +51,13 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 900 
     ? { known: true, off: false, running: queue.running, waiting: [], recent: [], ahead: 0 }
     : { known: true, off: false, running: [], waiting: [queue.waiting[1]], recent: queue.recent, ahead: 1 } }));
   await page.goto(`${BASE}/#/agents/gary/activity`); await page.waitForSelector('.act-now');
-  await page.waitForFunction(() => document.querySelector('.act-now-words').textContent === 'Thinking: a sub-agent, 14 s');
+  await page.waitForFunction(() => document.querySelector('.act-now-words').textContent === 'thinking: a sub-agent, 14 s');
   ok(true, `${label}: Activity's Now says a sub-agent is thinking`);
-  ok((await page.locator('.act-now .mdp-run .mdp-chip.sub .mdp-who').textContent()) === 'Sub-agent', `${label}: its chip says the kind, not the agent's name again`);
+  ok(await page.locator('.act-now .mdp').count() === 0 && !/Alex/.test(await page.locator('.act-now').innerText()), `${label}: Now is one line of words (the picture is on Models), saying the kind, not the agent's name again`);
   await page.locator('.act-now').screenshot({ path: `${OUT}/subagents-now-${label}.png` });
   stage = 'wait';
-  await page.waitForFunction(() => document.querySelector('.act-now-words').textContent === 'Waiting for the model, 1 ahead: a sub-agent, 9 s', null, { timeout: 8000 });
-  ok(await page.locator('.act-now .mdp-wait .mdp-chip.sub').count() === 1 && await page.locator('.act-now .mdp-done .mdp-chip.sub').count() === 1, `${label}: waiting and done, each a sub-agent chip`);
+  await page.waitForFunction(() => document.querySelector('.act-now-words').textContent === 'waiting for the model, 1 ahead: a sub-agent, 9 s', null, { timeout: 8000 });
+  ok(/a sub-agent, 9 s/.test(await page.locator('.act-now').innerText()), `${label}: waiting, still a sub-agent in words`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
   ok(!errs.length, `${label}: no page errors ${errs.join(' | ')}`);
   await ctx.close();
