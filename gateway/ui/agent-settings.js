@@ -3,11 +3,12 @@
 // from its Routines page: #/agents/<name>/settings. The choices are kept on this machine, outside the
 // public repo (gateway/agent_settings.py), each the moment it is made; "Restart now" in the banner at the top
 // recreates the agent's sandbox from them, the same as scripts/logos-agent up. See docs/agent-settings.md.
-import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet } from './util.js';
+import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet, isAdmin } from './util.js';
 import { agentBar } from './agents-void.js';
-import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, OVERRULED } from './setting.js';
+import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, block, OVERRULED } from './setting.js';
 import { reveal } from './settings-search.js';
 import { yourMessages } from './settings.js';
+import { glanceRow } from './activity.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
 
@@ -249,7 +250,7 @@ export async function agentSettingsView(root, name) {
   const modelNote = h('p', { class: 'when', role: 'status' });
   const choices = m.choices.length ? m.choices : [{ id: m.default, loaded: null, vision: m.vision, max_context: 0 }];
   const tagsOf = (c) => [c.loaded ? 'loaded' : c.loaded === false ? 'not loaded' : '', c.vision ? 'sees photos' : '',
-    c.max_context ? `up to ${n(c.max_context)} tokens` : ''].filter(Boolean).join(' · ');
+    c.max_context && isAdmin() ? `up to ${n(c.max_context)} tokens` : ''].filter(Boolean).join(' · ');
   const canModel = m.local && m.server_up && !m.locked;
   // The window (10 Dec): 'auto' follows the window the model is loaded with; a number is a size someone picked.
   let modelV = m.default, windowV = m.auto ? 'auto' : m.context_length;
@@ -311,7 +312,7 @@ export async function agentSettingsView(root, name) {
       more: ['Two at a time, three in a turn, 20 model requests each. They wait behind people and the house speaker.',
         'A turn that uses them takes longer.'] });
   }
-  const model = group('Model', { label: 'Model', cls: 'agent-model', after: modelNote }, modelRow, windowRow, ...(subRow ? [subRow] : []));
+  const model = group('Model', { label: 'Model', cls: 'agent-model', after: modelNote }, modelRow, ...(isAdmin() ? [windowRow] : []), ...(subRow ? [subRow] : []));
 
   // ── Chat ──────────────────────────────────────────────────────────────────────────────────
   const c = v.chat;
@@ -376,7 +377,7 @@ export async function agentSettingsView(root, name) {
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
   // Its own block (11 Dec): the tiles are tall, and beside the other rows they made one column seven times the others.
-  const look = group('Chat look', { label: 'Chat look', cls: 'agent-look', after: lookNote }, ...yourMessages(lookNote, 'Only in this agent’s chat.', name));
+  const look = group('Chat look', { label: 'Chat look', cls: 'agent-look', after: lookNote }, ...yourMessages(lookNote, 'Only in this agent’s chat.', name, { inSheet: true }));
   // What it is made from (10 Dec): its definition with this machine's files and Settings laid over it, to read.
   // Sent to whoever manages Logos only.
   const made = v.definition ? group('Definition', { label: 'Definition', cls: 'agent-made' },
@@ -467,7 +468,7 @@ export async function agentSettingsView(root, name) {
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
-      personality, model, chat, look, history, power, made)))));
+      personality, model, chat, look, history, power, isAdmin() ? block('agent-glance', glanceRow(name).el) : null, made)))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

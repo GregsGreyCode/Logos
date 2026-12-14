@@ -1,6 +1,8 @@
 // The Activity dashboard (30 Nov: "better ways of separating, filtering and understanding activity"): tiles
 // against the period before, charts with names for screen readers and a table view, filters that change the
 // numbers and stay in the link, Today / 7 / 30 days, the admin's All agents; desktop and phone.
+// 13 Dec (density): one chart open (runs by day, failures in red on the same bars); the tiles and the other charts behind "More
+// charts and figures"; the filters behind one Filters button on every width; only problems get a word in the run list.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -12,6 +14,11 @@ const hash = (page) => decodeURIComponent(page.url().split('#')[1] || '');
 
 const desk = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
 await desk.goto(`${base}/#/agents/gary/activity`); await desk.waitForTimeout(1800);
+ok(await desk.locator('.act-chart:visible').count() === 1 && await desk.locator('.act-tiles').isHidden() && await desk.locator('.act-filter-more').isHidden(),
+  'one chart open; the tiles, the other charts and the filters start folded');
+ok(await desk.locator('.act-chart .mark.bad').count() > 0 && await desk.locator('.act-chart .legend').first().innerText().then((t) => /Done/.test(t) && /Failed/.test(t)), 'the one chart draws failures in red on the same bars');
+ok(await desk.locator('.run-outcome', { hasText: 'Done' }).count() === 0, 'no "Done" word on a run: only problems get one');
+await desk.locator('.st-fold', { hasText: 'More charts and figures' }).click(); await desk.locator('.act-fold').click(); await desk.waitForTimeout(200);
 const labels = await desk.locator('.act-tile-label').allInnerTexts();
 ok(['Runs', 'Failure rate', 'Typical time', 'Slowest run', 'Waiting for the AI', 'AI computer off'].every((l) => labels.includes(l)),
   `tiles: ${labels.join(', ')}`);
@@ -19,7 +26,7 @@ ok(await desk.locator('.act-tile .act-trend').count() >= 5 && /vs the 7 days bef
 const runs7 = Number((await tileValue(desk, 'Runs')).replace(/,/g, ''));
 ok(runs7 === await desk.evaluate(async () => (await (await fetch('/api/v2/agents/gary/timeline?days=7')).json()).runs.length), `tiles: runs counts the range (${runs7})`);
 const titles = await desk.locator('.act-chart > h2').allInnerTexts();
-ok(['Runs by day', 'Failures by day', 'Busy hours', 'How long runs take'].every((t) => titles.includes(t)), `charts: ${titles.join(', ')}`);
+ok(['Runs by day', 'Runs by day and kind', 'Busy hours', 'How long runs take'].every((t) => titles.includes(t)), `charts: ${titles.join(', ')}`);
 const named = await desk.$$eval('.act-chart svg[role="img"]', (els) => els.every((e) => e.getAttribute('aria-label') && e.querySelector('title')));
 ok(named && await desk.locator('.act-chart svg[role="img"]').count() >= 3, 'charts: every chart is named for screen readers');
 ok(await desk.locator('.act-chart .legend').first().isVisible() && await desk.locator('.act-chart').first().locator('details.act-table').count() === 1, 'charts: a legend and a table view');
@@ -27,8 +34,6 @@ ok(await desk.locator('.act-chart .hit[aria-label^="Nov"], .act-chart .hit[aria-
 await desk.locator('.act-chart .hit').nth(6).hover(); await desk.waitForTimeout(150);
 ok(await desk.locator('.act-chart .chart-tip:not([hidden])').count() === 1, 'charts: hovering a day shows its numbers');
 await desk.screenshot({ path: `${out}/desk/activity-dashboard.png`, fullPage: true });
-const glance = (await desk.locator('.act-glance').innerText()).replace(/\s+/g, ' ');
-ok(/1\.3 GB on disk 214 files in its vault \(812 MB\) 96 brain pages \(4\.2 MB\) 7 routines on, 1 off 50k tokens before every request/.test(glance) && await desk.locator('.act-glance .act-fig').count() === 5, `glance: disk, vault, brain, routines, fixed prompt (${glance})`);
 
 // Filters: they change the numbers, the charts and the list, and the link.
 await desk.locator('.act-chip', { hasText: 'Failed' }).click(); await desk.waitForTimeout(400);
@@ -42,7 +47,7 @@ await desk.locator('.act-chip', { hasText: 'Failed' }).click(); await desk.waitF
 await desk.locator('.act-chip', { hasText: 'Scheduled jobs' }).click(); await desk.waitForTimeout(300);
 const labelsJobs = await desk.locator('.run-label').allInnerTexts();
 ok(labelsJobs.length && labelsJobs.every((l) => l !== 'Chat reply'), 'filters: a kind keeps only its runs');
-ok(await desk.locator('.act-chart').first().locator('.legend').count() === 0, 'filters: one kind, one colour, no legend');
+ok(await desk.locator('.act-chart', { hasText: 'and kind' }).locator('.legend').count() === 0, 'filters: one kind, one colour, no legend');
 await desk.selectOption('.act-job select', 'Morning briefing (weekdays)'); await desk.waitForTimeout(300);
 ok((await desk.locator('.run-label').allInnerTexts()).every((l) => l === 'Morning briefing (weekdays)') && /job=Morning[+ ]briefing/.test(hash(desk)), 'filters: one job');
 await desk.locator('.act-clear').click(); await desk.waitForTimeout(300);
@@ -83,6 +88,7 @@ await desk.screenshot({ path: `${out}/desk/activity-dashboard-light.png`, fullPa
 // Phone.
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
 await phone.goto(`${base}/#/agents/household/activity`); await phone.waitForTimeout(2000);
+await phone.locator('.st-fold', { hasText: 'More charts and figures' }).tap(); await phone.waitForTimeout(200);
 const wide = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 ok(wide <= 0, `phone: nothing runs off the side (${wide}px)`);
 // Kinds and outcomes fold behind Filters on a phone (30 Nov): hidden at first, shown by one tap.
@@ -100,4 +106,12 @@ ok(/kind=chat/.test(hash(phone)), 'phone: a filter is a tap');
 await phone.locator('.act-clear').tap(); await phone.waitForTimeout(400);
 await phone.locator('.act-charts').screenshot({ path: `${out}/activity-charts-phone.png` });
 await phone.screenshot({ path: `${out}/activity-dashboard-phone.png`, fullPage: true });
+// Phone scroll (13 Dec): about 2,200 px at most, with the fake data (it was 4,942).
+{
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
+  await p.goto(`${base}/#/agents/gary/activity`); await p.waitForSelector('.run-day', { timeout: 10000 }); await p.waitForTimeout(800);
+  const tall = await p.evaluate(() => Math.max(document.documentElement.scrollHeight, ...[...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.scrollHeight)));
+  ok(tall < 2250, `phone: Activity scrolls ${tall} px (under 2,250)`);
+  await p.close();
+}
 await browser.close();

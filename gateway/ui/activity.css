@@ -79,19 +79,17 @@
   .act-seg, .act-digest-seg, .act-chip, .act-job select, .act-clear, .activity-agents .chip-pill { min-height: var(--ctl); }
   .act-range { display: flex; width: 100%; }
   .act-seg, .act-digest-seg { flex: 1; }
-  .act-job, .act-job select { width: 100%; }
+  .act-job { flex: 1 1 0; min-width: 0; }
+  .act-job select { width: 100%; }
+  .act-chart .act-svg { max-height: 220px; }
   .act-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .act-bar-row { grid-template-columns: minmax(0, 8em) minmax(0, 1fr); }
 }
 
-/* Phone: kinds and outcomes fold behind Filters (30 Nov); a wider screen always shows them, without the button. */
-.act-fold { display: none; }
-.act-filter-more { display: contents; }
-@media (max-width: 599px) {
-  .act-fold { display: inline-flex; min-height: 44px; }
-  .act-filter-more { display: none; }
-  .act-filter-more.open { display: flex; flex-direction: column; gap: 8px; }
-}
+/* Kinds and outcomes fold behind one Filters button on every width (13 Dec). */
+.act-fold { display: inline-flex; min-height: 44px; }
+.act-filter-more { display: none; }
+.act-filter-more.open { display: flex; flex-direction: column; gap: 8px; }
 
 /* What failed and why (7 Dec, gateway/failure_digest.py): one line per reason, most first. */
 .act-digest { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -138,3 +136,11 @@
 /* 11 Dec, the look review: the job picker was the browser's own box in every look; now the look's control, with an arrow. */
 .act-job select { -webkit-appearance: none; appearance: none; padding-right: 32px; color: var(--ink); font: inherit; cursor: pointer;
   background: var(--ground) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ba3b2' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center; }
+
+/* The one chart open: no taller than it needs (13 Dec). */
+.act-chart .act-svg { max-height: 260px; }
+@media (max-width: 599px) {
+  .act-figs.activity-today .act-figs-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
+  .act-figs.activity-today .act-fig-n { font-size: var(--t-xl); line-height: 28px; }
+  .act-figs.activity-today .act-fig-l { overflow-wrap: anywhere; }
+}

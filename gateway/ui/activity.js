@@ -21,11 +21,12 @@
 import { h, getJSON, none, loading, reveal } from './util.js';
 import { agentBar } from './agents-void.js';
 import { justDone } from './quick-commands.js';
-import { pipeline, secs, KIND } from './model-queue.js';
-import { tip } from './setting.js';
+import { secs, KIND } from './model-queue.js';
+import { tip, foldMore } from './setting.js';
 import { pager, pageOf, clampPage, dayPages } from './pager.js';
 
-const RUNS_PAGE = 20;                    // runs to a page of the list (pager.js)
+const RUNS_PAGE = 20;                    // runs to a page of the list (pager.js); a phone's is half (13 Dec)
+const runsPage = () => (window.matchMedia('(max-width: 599px)').matches ? 10 : RUNS_PAGE);
 
 // The agent at a glance (7 Dec): disk, vault, brain, routines on and off (gateway/agent_figures.py). Its own line, filled
 // when it answers (the numbers can take a few seconds the first time), and kept across redraws of the page.
@@ -65,7 +66,7 @@ function glanceFigs(f) {
   if (f.prompt) out.push(fig(`${Math.round(f.prompt.fixed / 1000)}k`, 'tokens before every request'));
   return out;
 }
-function glanceRow(name) {
+export function glanceRow(name) {
   const el = h('section', { class: 'act-figs act-glance', 'aria-label': 'This agent' });
   el.hidden = true;
   const refresh = () => getJSON(`/api/v2/agents/${encodeURIComponent(name)}/figures`).then((f) => {
@@ -80,20 +81,20 @@ function glanceRow(name) {
   return { el, refresh };
 }
 
-// Now (9 Dec: "the user feels and sees the agent processing tasks in realtime"): this agent's own requests to the
-// model as the Models page draws them (in line, the model, done), and the same in words. Its own only
-// (/api/v2/models/queue?agent=): nothing of any other agent but how many are ahead of it.
+// Now (9 Dec, one line since 13 Dec): what this agent's own requests to the model are doing, in words. The queue as a
+// picture is on Models › Live. Its own only (/api/v2/models/queue?agent=): nothing of any other agent but how many are
+// ahead of it.
 function nowRow(name) {
-  const pipe = pipeline();
-  const words = h('p', { class: 'act-now-words', role: 'status' }, 'Looking…');
-  const el = h('section', { class: 'act-now', 'aria-label': 'Now' }, h('div', { class: 'act-now-head' }, h('h2', { class: 'act-figs-h' }, 'Now'), words), pipe.node);
+  const words = h('span', { class: 'act-now-words', role: 'status' }, 'Looking…');
+  const el = h('p', { class: 'act-now', 'aria-label': 'Now' }, h('span', { class: 'act-now-dot', 'aria-hidden': 'true' }), 'Now: ', words);
   let alive = true, timer = 0;
   const say = (d) => {
-    if (!d || !d.known) return 'The model’s queue could not be read just now.';
+    if (!d || !d.known) return 'the model’s queue could not be read just now';
     const run = (d.running || [])[0], wait = (d.waiting || [])[0];
-    if (run) return `${run.phase ? run.phase.replace(/^./, (c) => c.toUpperCase()) : 'Working'}: ${KIND[run.who] || 'a request'}, ${secs(run.seconds || 0)}`;
-    if (wait) return `Waiting for the model${d.ahead ? `, ${d.ahead} ahead` : ''}: ${KIND[wait.who] || 'a request'}, ${secs(wait.seconds || 0)}`;
-    return d.off ? 'The AI computer is off.' : 'Idle';
+    const n = (d.waiting || []).length;
+    if (run) return `${run.phase ? run.phase.toLowerCase() : 'working'}: ${(KIND[run.who] || 'a request').toLowerCase()}, ${secs(run.seconds || 0)}${n ? ` · ${n} waiting` : ''}`;
+    if (wait) return `waiting for the model${d.ahead ? `, ${d.ahead} ahead` : ''}: ${(KIND[wait.who] || 'a request').toLowerCase()}, ${secs(wait.seconds || 0)}`;
+    return d.off ? 'the AI computer is off' : 'idle';
   };
   async function look() {
     if (!alive) return;
@@ -103,9 +104,6 @@ function nowRow(name) {
       const text = say(d);
       if (words.textContent !== text) words.textContent = text;
       el.classList.toggle('busy', !!(d && ((d.running || []).length || (d.waiting || []).length)));
-      // One agent's page: each chip says the kind of work, not the agent's name again.
-      const bare = (rows) => (rows || []).map(({ agent, ...r }) => r);
-      if (d && d.known) pipe.update({ ...d, running: bare(d.running), waiting: bare(d.waiting), recent: bare(d.recent) });
     }
     timer = setTimeout(look, 2500);
   }
@@ -201,7 +199,7 @@ function runRow(r) {
   const words = `${hhmm(r.start)} ${r.label}: ${o.word}${meta ? `, ${meta}` : ''}`;
   const cells = [h('span', { class: 'run-time' }, hhmm(r.start)),
     h('span', { class: 'run-what' }, h('span', { class: 'run-label' }, r.label), meta ? h('span', { class: 'run-meta' }, meta) : null),
-    h('span', { class: `pill run-outcome ${o.cls}` }, o.word)];
+    r.outcome === 'done' ? null : h('span', { class: `run-outcome run-flag ${o.cls}` }, o.word)];     // only problems get a word
   const used = (r.used || []).length ? h('p', { class: 'run-used' }, `Used: ${r.used.join(', ')}`) : null;
   const stages = (r.steps || []).length ? h('ol', { class: 'run-steps', 'aria-label': 'What happened, in order' }, r.steps.map((line) => h('li', {}, line))) : null;
   if (!used && !r.open && !stages) return h('div', { class: `run-item kind-${r.kind}`, role: 'listitem' }, h('div', { class: 'run-row', 'aria-label': words }, ...cells));
@@ -404,8 +402,7 @@ function filterBar(s, jobs, change) {
     h('select', { onchange: (e) => { s.job = e.target.value; change(); } },
       h('option', { value: '' }, 'Every job and chat'),
       [...new Set([...jobs, ...(s.job ? [s.job] : [])])].sort().map((j) => h('option', { value: j, selected: s.job === j }, j)))) : null;
-  // On a phone the kind and outcome chips fold behind one Filters button (30 Nov: five rows above the tiles);
-  // a desktop always shows them. The fold stays as it was across redraws.
+  // The kind and outcome chips fold behind one Filters button on every width (13 Dec); the fold stays as it was across redraws.
   const on = s.kinds.size + s.outcomes.size + (s.problems ? 1 : 0) + (s.why ? 1 : 0);
   const fold = h('button', { type: 'button', class: 'chip-pill act-fold', 'aria-expanded': String(filtersOpen),
     onclick: () => { filtersOpen = !filtersOpen; more.classList.toggle('open', filtersOpen); fold.setAttribute('aria-expanded', String(filtersOpen)); } },
@@ -423,6 +420,7 @@ function filterBar(s, jobs, change) {
   return h('div', { class: 'act-filters' }, h('div', { class: 'act-filter-row' }, range, job, fold), more);
 }
 let filtersOpen = false;
+const MORE_KEY = 'logos.activity.more';
 
 function dashboard(d, s) {
   const pass = keep(s);
@@ -445,18 +443,20 @@ function dashboard(d, s) {
   }
   const every = today ? 6 : s.range === 7 ? 1 : 7;
   const what = today ? 'hour' : 'day';
-  const runsChart = chartCard(`Runs by ${what}`, null,
+  // The one chart open (13 Dec): runs by day, the ones that failed or were missed in red on the same bars.
+  const both = slots.map((sl) => { const n = Object.values(sl.v).reduce((x, y) => x + y, 0); return { ...sl, v: { ok: n - sl.f, f: sl.f } }; });
+  const SERIES = [{ key: 'ok', label: 'Done', cls: 'k1' }, { key: 'f', label: 'Failed or missed', cls: 'bad' }];
+  const main = chartCard(`Runs by ${what}`, null,
+    columns(both, SERIES, { label: `Runs by ${what}; failed or missed in red`, every }),
+    tableView([today ? 'Hour' : 'Day', 'Done', 'Failed or missed'], both.filter((sl) => sl.v.ok || sl.v.f).map((sl) => [sl.name, sl.v.ok, sl.v.f])));
+  const byKind = chartCard(`Runs by ${what} and kind`, null,
     columns(slots, series, { label: `Runs by ${what}, by kind`, every }),
     tableView([today ? 'Hour' : 'Day', ...series.map((x) => x.label)], slots.filter((sl) => series.some((x) => sl.v[x.key]))
       .map((sl) => [sl.name, ...series.map((x) => sl.v[x.key] || 0)])));
-  const fails = slots.map((sl) => ({ ...sl, v: { f: sl.f } }));
-  const failChart = chartCard(`Failures by ${what}`, 'Failed or missed.',
-    columns(fails, [{ key: 'f', label: 'Failed or missed', cls: 'bad' }], { label: `Failed or missed runs by ${what}`, every }),
-    tableView([today ? 'Hour' : 'Day', 'Failed or missed'], fails.filter((sl) => sl.v.f).map((sl) => [sl.name, sl.v.f])));
-  const charts = [runsChart, failChart,
+  const extra = [byKind,
     today ? null : chartCard('Busy hours', 'When runs started, by weekday and hour.', ...heatmap(runs)),
     chartCard('How long runs take', 'Typical time for each kind of work, slowest first.', ...durations(runs))];
-  return { runs, tiles: tiles(d, sums(runs), sums(before), keys, prevKeys, period), charts: h('div', { class: 'act-charts' }, charts.filter(Boolean)) };
+  return { runs, tiles: tiles(d, sums(runs), sums(before), keys, prevKeys, period), chart: main, extra: h('div', { class: 'act-charts' }, extra.filter(Boolean)) };
 }
 
 // ── what failed and why ───────────────────────────────────────────────────────
@@ -567,7 +567,6 @@ export async function activityView(root, name) {
   page.append(h('h1', {}, 'Activity'), loading('rows', 6));
   const yours = getJSON('/api/v2/agents').then((d) => d.agents || []).catch(() => []);
   const digest = digestCard();
-  const glance = glanceRow(name);
   const now = nowRow(name);
   const never = tip('what Activity shows', 'How it worked: never what was said.');
   const just = justDone();
@@ -611,7 +610,7 @@ export async function activityView(root, name) {
     // Twenty runs to a page, whole days only (pager.js dayPages: a page never starts mid-day; a day over twenty is a page
     // of its own), each under its day. A day of quick checks only sits with the runs before it.
     const flat = keys.flatMap((k) => byDay.get(k).map((r) => [k, r]));
-    const breaks = dayPages(flat, (e) => e[0], RUNS_PAGE);
+    const breaks = dayPages(flat, (e) => e[0], runsPage());
     runPage = clampPage(runPage, flat.length, breaks);
     const onPage = pageOf(flat, runPage, breaks);
     const firstOf = (n) => (flat[breaks[n]] || [''])[0];
@@ -622,39 +621,38 @@ export async function activityView(root, name) {
       const list = here.get(k), all = byDay.get(k), checks = filtered(s) ? 0 : (d.checks || {})[k] || 0;
       return h('section', { class: 'run-day', 'aria-label': dayName(k) },
         h('h2', { class: 'run-day-head' }, `${dayName(k)}`, h('span', { class: 'act-day-count' }, all.length ? ` · ${plural(all.length, 'run')}` : '')),
-        list.length ? h('div', { class: 'card run-list', role: 'list' }, ...list.map(runRow)) : null,
+        list.length ? h('div', { class: 'run-list', role: 'list' }, ...list.map(runRow)) : null,
         checks ? h('p', { class: 'when run-checks' }, `And ${checks} quick check${checks === 1 ? '' : 's'} that needed no AI.`) : null);
     });
-    const more = pager({ total: flat.length, size: breaks, page: runPage, label: 'Runs', names: ['Newer', 'Older'],
+    const more2 = pager({ total: flat.length, size: breaks, page: runPage, label: 'Runs', names: ['Newer', 'Older'],
       top: () => page.querySelector('.act-list-head'), onPage: (to) => { runPage = to; return draw(); } });
     const todays = (d.runs || []).filter((r) => dayKey(r.start) === dayKey(Date.now() / 1000));
     const failedToday = todays.filter((r) => r.outcome === 'failed').length;
-    const sentN = d.today?.messages || 0;
-    const todayFigs = [fig(todays.length.toLocaleString(), todays.length === 1 ? 'run' : 'runs'),
-      failedToday ? fig(String(failedToday), 'failed', 'bad') : null,
-      fig(sentN.toLocaleString(), `message${sentN === 1 ? '' : 's'} sent`)].filter(Boolean);
+    const inRange = dash.runs.length, badInRange = dash.runs.filter((r) => r.outcome === 'failed' || r.outcome === 'missed').length;
+    const rangeWord = s.range === 1 ? 'today' : `in ${s.range} days`;
+    const figs = [fig(todays.length.toLocaleString(), todays.length === 1 ? 'run today' : 'runs today'),
+      fig(String(failedToday), 'failed today', failedToday ? 'bad' : ''),
+      ...(s.range === 1 ? [] : [fig(inRange.toLocaleString(), `${inRange === 1 ? 'run' : 'runs'} ${rangeWord}`), fig(String(badInRange), 'failed or missed', badInRange ? 'bad' : '')])];
     const side = s.all && admin ? await allAgents(d.agents, s) : null;
     if (!alive) return;
+    // Behind "More charts and figures": the comparison tiles and the other charts; kept open or shut on this device.
+    const more = foldMore('More charts and figures', [dash.tiles, dash.extra], { key: MORE_KEY });
     view.replaceChildren(...[head, page].filter(Boolean));
     page.replaceChildren(...[
       h('h1', { class: `agents-title${head ? ' visually-hidden' : ''}` }, `${d.display_name}: activity`),
       picker,
-      now.el,
-      h('div', { class: 'activity-top' },
-        h('section', { class: 'act-figs activity-today', 'aria-label': 'Today' },
-          h('div', { class: 'act-figs-head' }, h('h2', { class: 'act-figs-h' }, 'Today'), never.btn), never.more,
-          h('div', { class: 'act-figs-row' }, ...todayFigs)),
-        glance.el),
+      h('div', { class: 'act-now-line' }, now.el, never.btn), never.more,
+      h('section', { class: 'act-figs activity-today', 'aria-label': 'Runs' }, h('div', { class: 'act-figs-row' }, ...figs)),
       mine ? just.el : null,
       d.error ? h('div', { class: 'notice' }, `${d.display_name} could not be read just now.`) : null,
       filterBar(s, allJobs, change),
       side,
-      dash.tiles,
-      dash.charts,
+      dash.chart,
       digest.el,
+      more.btn, more.body,
       h('h2', { class: 'act-list-head' }, filtered(s) ? `Runs that match (${dash.runs.length.toLocaleString()})` : 'Every run'),
       sections.length ? h('div', { class: 'run-days' }, ...sections) : none(filtered(s) ? 'No runs match these filters.' : 'Nothing in these days.'),
-      more,
+      more2,
     ].filter(Boolean));
     if (keepFocus) {
       const again = [...page.querySelectorAll('.act-filters button')].find((b) => b.textContent === keepFocus);
@@ -663,6 +661,6 @@ export async function activityView(root, name) {
     reveal(page.querySelector('.run-days'));
   }
   await draw();
-  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); glance.refresh(); just.refresh(); } }, 60000);
+  timer = setInterval(() => { if (alive && !document.hidden) { draw(true); digest.refresh(); just.refresh(); } }, 60000);
   return () => { alive = false; digest.stop(); just.stop(); now.stop(); clearInterval(timer); };
 }

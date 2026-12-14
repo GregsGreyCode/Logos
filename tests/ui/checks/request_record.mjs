@@ -17,7 +17,7 @@ try {
   const quick = row('Done by Logos (quick command)');
   ok(await quick.count() === 1, 'a request Logos did itself is a row');
   const quickText = flat(await quick.locator('.run-row').innerText());
-  ok(/House speaker.*Done by Logos \(quick command\) · 0\.3 s/.test(quickText) && /Done$/.test(quickText), `one line: where, who handled it, how long, how it ended ("${quickText}")`);
+  ok(/House speaker.*Done by Logos \(quick command\) · 0\.3 s/.test(quickText) && !/Done$/.test(quickText), `one line: where, who handled it, how long, the outcome only when it did not end well ("${quickText}")`);
   const answered = flat(await row('Answered by Household agent').locator('.run-row').innerText());
   ok(/House speaker.*Answered by Household agent · 7 s · 2 tools/.test(answered), `the agent's answer says so, with its time and tools ("${answered}")`);
   const game = row('busy with a game');
