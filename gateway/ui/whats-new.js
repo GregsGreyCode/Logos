@@ -343,7 +343,7 @@ export function whatsNewPage(body, extra = null) {
   const sw = showSwitch();
   // The tips and the set-up, once more (11 Dec: they had a page of their own, for two rows); not after an update.
   const more = !since && extra ? extra() : [];
-  body.replaceChildren(blocks(top(), loading('rows', 4), sw, ...more));
+  body.replaceChildren(blocks({ cls: 'wn-blocks' }, top(), loading('rows', 4), sw, ...more));
   getJSON(withZone('/api/v2/whats-new/history', since ? { since } : {})).then((d) => {
     if (!alive) return;
     const any = !!(d && d.first && d.today && (d.calendar || []).length);
@@ -354,7 +354,7 @@ export function whatsNewPage(body, extra = null) {
     fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0, { details: true })) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';
     // Read: the morning sheet need not say it again (whats_new.py: this version is seen).
     if (since && d && d.commit) post('/api/v2/whats-new/seen', { commit: d.commit });
-    body.replaceChildren(blocks(top(), freshBlock,
+    body.replaceChildren(blocks({ cls: 'wn-blocks' }, top(), freshBlock,
       any ? history(d, { picked: since ? null : ((d.groups || [])[0] || {}).day })
         : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' })),
       sw, ...more));

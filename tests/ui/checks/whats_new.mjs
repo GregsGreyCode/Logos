@@ -160,7 +160,9 @@ const calendarFirst = (page) => page.evaluate(() => {
   await cell(page, '2026-12-01').focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Enter'); await page.waitForTimeout(500);
   ok((await shown(page)).includes('Phone: the bottom bar is yours to choose'), 'the arrows go between days with changes, Enter shows one');
   await page.locator('.wn-page').screenshot({ path: `${OUT}/whats-new-calendar-desktop.png` });
-  // A busy day stays short: its first lines, Details at the end of each line (not a row of its own), two columns here.
+  const cols = await page.evaluate(() => new Set([...document.querySelectorAll('.wn-day-lines .wn-items > li')].map((l) => Math.round(l.getBoundingClientRect().left))).size);
+  ok(cols === 1, `a day of a few lines: one under the other, none to the right (${cols})`);
+  // A busy day stays short: its first lines, Details at the end of each line (not a row of its own), the lines one under the other.
   await cell(page, '2026-11-19').click(); await page.waitForTimeout(500);
   const rows = () => page.locator('.wn-day-lines .wn-items > li');
   ok(await rows().count() === 10 && (await shown(page)).includes('30 changes'), `a busy day opens on its first lines (${await rows().count()} of 30)`);
@@ -169,7 +171,7 @@ const calendarFirst = (page) => page.evaluate(() => {
     return [Math.max(...r.map((x) => x.height)), new Set(r.map((x) => Math.round(x.left))).size, b.top >= r[0].top - 3 && b.bottom <= r[0].bottom + 3,
       Math.round(document.querySelector('.wn-switch').getBoundingClientRect().top)]; });
   ok(tight[0] <= 30 && tight[2], `Details sits at the end of its line (rows of ${tight[0]})`);
-  ok(tight[1] === 2, `desktop: the lines in two columns (${tight[1]})`);
+  ok(tight[1] === 1, `desktop: one under the other, none to the right (${tight[1]})`);
   ok(tight[3] < 860, `the switch under it is still on the screen (${tight[3]})`);
   await page.locator('.wn-page').screenshot({ path: `${OUT}/whats-new-busy-day-desktop.png` });
   await rows().first().locator('.wn-details').click(); await page.waitForTimeout(200);

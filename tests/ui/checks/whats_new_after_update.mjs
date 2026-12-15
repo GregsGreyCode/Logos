@@ -112,6 +112,20 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
   await ctx.close();
 }
 
+// ── a wide screen (15 Dec): one column, top to bottom; nothing lands to the right of the calendar ──
+for (const width of [1720, 2400]) {
+  const { ctx, page, errs } = await setup({ width, height: 1100 }, false);
+  await page.goto(`${BASE}/#/settings/whatsnew?since=0000abc`); await page.waitForTimeout(2200);
+  await page.locator('.wn-cell[data-day="2026-12-03"]').click(); await page.waitForTimeout(500);
+  const r = await page.evaluate(() => ['.wn-fresh', '.wn-cal', '.wn-day-view', '.wn-switch'].map((q) => { const b = document.querySelector(`.settings-body ${q}`).getBoundingClientRect();
+    return [Math.round(b.left), Math.round(b.top), Math.round(b.bottom), Math.round(b.width)]; }));
+  ok(r.every((b, i) => i === 0 || b[1] >= r[i - 1][2]), `${width} wide: what is new, the calendar, the day, the switch: each under the one before (${r.map((b) => b[1]).join(' ')})`);
+  ok(r.every((b) => Math.abs(b[0] - r[1][0]) <= 14 && b[3] <= 890), `${width} wide: in one column (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
+  await page.screenshot({ path: `${OUT}/wide/whats-new-after-update-${width}.png` });
+  ok(errs.length === 0, `${width} wide: no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
+
 // ── Details, for whoever manages Logos (4 Dec) ──
 // The server sends `details` to the admin only (tests/unit/test_whats_new.py); here: the admin's page shows a closed
 // Details under each line that has one (one for a day's notes, under its last line), in "New since your last update"

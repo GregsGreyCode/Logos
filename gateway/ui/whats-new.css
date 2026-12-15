@@ -71,9 +71,7 @@ button.wn-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accen
 .wn-day-head { display: flex; align-items: center; gap: 6px; }
 .wn-day-title { margin: 0; font-size: 16px; }
 .wn-day-sum { white-space: nowrap; }
-/* The day's lines: two columns where the page is wide enough for them. */
-.wn-day-lines .wn-items { display: block; columns: 2 300px; column-gap: 28px; }
-.wn-day-lines .wn-items > li { break-inside: avoid; margin-bottom: 6px; }
+/* The day's lines: one under the other at every width (15 Dec: two columns put some "to the right", and looked bad). */
 .wn-all-day { align-self: flex-start; }
 .wn-steps { display: flex; gap: 6px; margin-left: auto; flex: none; }
 .wn-step { flex: none; width: 44px; min-width: 44px; min-height: 40px; padding: 0; font-size: 20px; line-height: 1; }
@@ -86,3 +84,8 @@ button.wn-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accen
   .wn-grid { gap: 3px; }
   .wn-cell { border-radius: 3px; }
 }
+/* A wide screen lays a Settings page's blocks out in columns (setting.css). Not this page: it reads from the top down,
+   what is new, the calendar, the day, then the switch; in columns the day's changes landed to the right of the calendar
+   (15 Dec). One column, wide enough for the whole year. */
+.st-blocks.st-blocks.wn-blocks { display: flex; columns: auto; max-width: 860px; }
+@container st-page (min-width: 868px) { .st-blocks.st-blocks.wn-blocks { gap: 0; } }

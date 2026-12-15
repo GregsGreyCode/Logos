@@ -6,7 +6,7 @@ calendar; the page opens on the newest day with changes, and two arrows step to 
 before and after. The calendar is never wider than the page and never scrolls sideways: it shows as many
 weeks as fit (about a year on a desktop, about three months on a phone), the newest first, with two arrows
 to turn to the weeks before. It comes first on the page, the "After updates" switch and the tips under
-it. A busy day opens on its first ten lines with **Show all**; on a wide page the lines are in two columns. The same lines
+it. A busy day opens on its first ten lines with **Show all**. The same lines
 appear in the morning pop-up after an update and on the page that opens after someone taps **Update**
 (below). How it is built and when the pop-up shows: [updates.md](updates.md#whats-new-for-everyone-1-dec-2026).
 
