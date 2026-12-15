@@ -366,8 +366,38 @@ async def _view(app: Any) -> Dict[str, Any]:
     waiting = imp.pop("proposed", None) or []
     for row in out["profiles"]:
         row["proposed"] = [p for p in waiting if p.get("profile") == row["id"]]
+    if imp.get("on"):                        # stage 2: how each fix in use does in real use, and its last proof
+        try:
+            judged = await asyncio.to_thread(_usage, app, profiles, switches, stats)
+        except (OSError, ValueError) as e:
+            logger.warning("model improvement: usage not read (%s)", e)
+            judged = {}
+        from gateway import model_improvement as mi
+        proofs = {}
+        for p in await asyncio.to_thread(mi.load_proposals, app.get("model_improvement_dir")):
+            if (p.get("proof") or {}).get("last"):
+                proofs[f"{p.get('profile')}/{p.get('fix')}"] = {"verdict": p["proof"]["last"].get("verdict"), "why": p["proof"]["last"].get("why"),
+                                                                "at": p["proof"].get("at") or (p["proof"]["pairs"][-1].get("night_at") if p["proof"].get("pairs") else None),
+                                                                "state": p.get("state"), "kind": p.get("kind")}
+            elif p.get("kind") == "reprove" and p.get("state") == "approved":
+                proofs[f"{p.get('profile')}/{p.get('fix')}"] = {"verdict": "due", "state": "approved", "kind": "reprove"}
+        for row in out["profiles"]:
+            for f in row["fixes"]:
+                if (judged.get(row["id"]) or {}).get(f["id"]):
+                    f["use"] = judged[row["id"]][f["id"]]
+                if proofs.get(f"{row['id']}/{f['id']}"):
+                    f["proof"] = proofs[f"{row['id']}/{f['id']}"]
     out["improvement"] = imp
     return out
+
+
+def _usage(app: Any, profiles: List[Mapping[str, Any]], switches: Mapping[str, Any], stats: Any) -> Dict[str, Any]:
+    from gateway import model_improvement as mi
+    if stats is None or not hasattr(stats, "fix_usage"):
+        return {}
+    in_force = apply_switches(profiles, switches)
+    return mi.usage_view(in_force, stats.fix_usage(COUNT_DAYS), stats.fix_usage(2 * mi.BEFORE_AFTER_DAYS, by_day=True),
+                         mi.switched_on(switches, mi.load_proposals(app.get("model_improvement_dir"))))
 
 
 @rbac.require_admin("models")
@@ -410,7 +440,31 @@ async def handle_switch(request: Any) -> Any:
     return web.json_response(await _view(app))
 
 
+@rbac.require_admin("models")
+async def handle_reprove(request: Any) -> Any:
+    """POST /api/v2/models/profiles/{profile}/fixes/{fix}/reprove — prove a fix in use again on the next test night,
+    with and without it (Model improvement; a doubtful one). Nothing changes until the owner decides."""
+    import asyncio
+    from aiohttp import web
+    from gateway import dashboard_api, model_improvement as mi
+    app = request.app
+    if mi.backend_of(await asyncio.to_thread(mi.load_settings, app.get("model_improvement_path"))) == "off":
+        return web.json_response({"error": "Model improvement is off."}, status=409)
+    user = dashboard_api._user(request) or {}
+    profiles = await asyncio.to_thread(load_in_force, app.get("model_profiles_dir"), app.get("model_improvement_dir"))
+    current, cands = await asyncio.to_thread(_current_and_candidates, app)
+    try:
+        await asyncio.to_thread(mi.reprove, request.match_info["profile"], request.match_info["fix"], str(user.get("username") or ""),
+                                profiles, current, cands, app.get("model_improvement_dir"))
+    except KeyError:
+        return web.json_response({"error": "There is no such fix."}, status=404)
+    except ValueError as e:
+        return web.json_response({"error": str(e)}, status=400)
+    return web.json_response(await _view(app))
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
+    app.router.add_post("/api/v2/models/profiles/{profile}/fixes/{fix}/reprove", require_csrf(handle_reprove))
     app.router.add_get("/api/v2/models/profiles", handle_get)
     app.router.add_put("/api/v2/models/profiles/{profile}/fixes/{fix}", require_csrf(handle_switch))

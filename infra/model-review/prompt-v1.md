@@ -31,6 +31,12 @@ model with and without each approved fix and keeps it only if it clearly helps.
   set on the PC, the model file) and its hardware (graphics card memory and how much was free when last seen).
 - A model id ending in `-low`, `-pp`, `-iq3` and the like is a copy of a model with other settings on the PC (its
   `pc` row says which: a `thinking` level fixed on the PC, a lighter quantisation, ...).
+- `usage` (may be empty): how the profile fixes already in use did with the household's real requests this week,
+  counts only, per profile and fix (`_all`: all that profile's requests): `n` requests it acted on, `err` errors,
+  `cut` loop cuts, `s`/`sn` seconds in all and how many timed, `tb`/`tf` requests carrying tool results / failed tool
+  results, `answers` and `again` (a person wrote again within two minutes of an answer), `heal_ok`/`heal_bad` (a healed
+  tool call then ran / came back with an error), `cut_ok`/`cut_again`/`cut_err` (what followed a cut), `verdict`
+  (keep, watch: too little use, doubtful). Use it as evidence only; a fix doubtful in use is a reason for care.
 
 ## Rules for your answer
 

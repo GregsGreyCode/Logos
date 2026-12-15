@@ -489,3 +489,5 @@ button.pc-chip { cursor: pointer; }
 .mf-acts .st-btn { min-height: 44px; min-width: 64px; }
 .mf-proposed .st-short { color: var(--accent); }
 .mf-review-panel .mf-list > .st-row { min-height: 44px; }
+.mf-doubt .st-short { color: var(--warn-ink); }
+.mf-acts .switch { align-self: center; }

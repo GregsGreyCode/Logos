@@ -86,7 +86,23 @@ def make_bundle(store, rec):
                          [rec.get("current"), *(rec.get("candidates") or [])])
     except Exception:
         pc = {}
-    return mi.bundle(rec, store.result, journal(rec), model_profiles.load_in_force(), pc)
+    b = mi.bundle(rec, store.result, journal(rec), model_profiles.load_in_force(), pc)
+    b["usage"] = usage()
+    return b
+
+
+def usage():
+    """How the fixes in use did in real use this week: counts and verdicts only (model_improvement.usage_bundle)."""
+    from gateway import model_improvement as mi, model_profiles, model_stats
+    try:
+        stats = model_stats.Stats(model_stats.path())
+        switches = model_profiles.load_switches()
+        profiles = model_profiles.apply_switches(model_profiles.load_in_force(), switches)
+        judged = mi.usage_view(profiles, stats.fix_usage(7), stats.fix_usage(28, by_day=True), mi.switched_on(switches, mi.load_proposals()))
+        return mi.usage_bundle(stats.fix_usage(7), profiles, judged)
+    except Exception as e:
+        say(f"real use not read ({type(e).__name__})")
+        return {}
 
 
 def backlog(item):

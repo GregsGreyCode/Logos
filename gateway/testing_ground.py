@@ -2386,6 +2386,9 @@ async def _loop(app: Any) -> None:
             if n % 5 == 0:                                 # Model improvement's api reviewer, after a finished night
                 from gateway import model_improvement
                 await asyncio.to_thread(model_improvement.api_tick, _store(app))
+            if n % 60 == 30:                               # ...and, hourly, its summary of how the fixes do in real use
+                from gateway import model_improvement
+                await asyncio.to_thread(model_improvement.usage_tick, app.get("model_stats"), app.get("model_improvement_dir"))
         except asyncio.CancelledError:
             raise
         except Exception as e:

@@ -25,6 +25,21 @@ function shortOf(f) {
   return n ? `${num(n)} request${n === 1 ? '' : 's'} this week` : 'Not used this week';
 }
 
+// How a fix in use does in real use (Model improvement on): its judgement in a word or two, the counts behind the ⓘ.
+const USE = { keep: 'fine in use', watch: 'too little use to judge', doubtful: 'doubtful in use' };
+const useShort = (f) => (f.on && f.use ? ` · ${USE[f.use.verdict] || ''}` : '');
+function useMore(f) {
+  const lines = [];
+  if (f.on && f.use) {
+    lines.push(`In real use: ${f.use.line}.`, ...(f.use.details || []));
+    if (f.use.suggest) lines.push(f.use.suggest);
+  }
+  const pr = f.proof;
+  if (pr && pr.verdict === 'due') lines.push('To be proven again, with and without it, on the next test night.');
+  else if (pr && pr.verdict) lines.push(`Last proof${pr.at ? ` (${day(pr.at)})` : ''}: ${pr.verdict === 'proven' ? 'it helps' : pr.verdict === 'dropped' ? 'no help' : 'not settled'}${pr.why ? `, ${pr.why}` : ''}.`);
+  return lines;
+}
+
 function moreOf(f, names) {
   const lines = [f.what];
   if (f.why) lines.push(`Why: ${f.why}.`);
@@ -32,7 +47,7 @@ function moreOf(f, names) {
   if (f.from) lines.push(`The same fix as ${names[f.from] || f.from}'s.`);
   if (f.models && f.models.length) lines.push(`Only for ${f.models.map(modelName).join(', ')}.`);
   if (f.on !== f.default_on) lines.push(`${f.default_on ? 'Switched off' : 'Switched on'}${f.changed ? ` by ${f.changed.by || 'an admin'} on ${day(f.changed.at)}` : ''}; the profile has it ${f.default_on ? 'on' : 'off'}.`);
-  return lines;
+  return [...lines, ...useMore(f)];
 }
 
 const PROPOSALS = '/api/v2/models/proposals';
@@ -95,12 +110,32 @@ function profilePanel(p, names) {
       const now = ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === f.id);
       if (now) Object.assign(f, now);
       row.classList.toggle('mf-off', !f.on);
+      row.classList.toggle('mf-doubt', !!(f.on && f.use && f.use.verdict === 'doubtful'));
       const short = row.querySelector('.st-short');
-      if (short) short.textContent = shortOf(f);
+      if (short) short.textContent = shortOf(f) + useShort(f);
       const more = row.querySelector(':scope > .st-more');
       if (more) more.replaceChildren(...moreOf(f, names).map((t) => h('p', {}, t)));
     } }) : null;
-    row = setRow({ title: f.name, short: shortOf(f), more: moreOf(f, names), control: sw, cls: `mf-fix${f.on ? '' : ' mf-off'}`, attrs: { 'data-fix': f.id } });
+    // A doubtful fix: proven again on the next test night, with and without it, if the owner asks. Never switched by itself.
+    const doubt = !!(f.on && f.use && f.use.verdict === 'doubtful');
+    let again = null;
+    if (doubt && !(f.proof && f.proof.verdict === 'due')) {
+      again = button('Prove again', async () => {
+        status.textContent = '';
+        const r = await api(`${PATH}/${encodeURIComponent(p.id)}/fixes/${encodeURIComponent(f.id)}/reprove`, { method: 'POST', body: {} }).catch(() => null);
+        const out = r ? await r.json().catch(() => ({})) : {};
+        if (!r || !r.ok) { status.classList.remove('mf-ok'); status.textContent = out.error || 'That did not save just now.'; return; }
+        status.classList.add('mf-ok');
+        f.proof = { verdict: 'due' };
+        again.remove();
+        const more = row.querySelector(':scope > .st-more');
+        if (more) more.replaceChildren(...moreOf(f, names).map((t) => h('p', {}, t)));
+        status.textContent = `${f.name}: proven again on the next test night.`;
+        if (sw) sw.input.focus({ preventScroll: true });
+      }, { cls: 'mf-reprove', attrs: { 'aria-label': `Prove ${f.name} again` } });
+    }
+    const control = again ? h('div', { class: 'mf-acts' }, again, sw) : sw;
+    row = setRow({ title: f.name, short: shortOf(f) + useShort(f), more: moreOf(f, names), control, cls: `mf-fix${f.on ? '' : ' mf-off'}${doubt ? ' mf-doubt' : ''}`, attrs: { 'data-fix': f.id } });
     return row;
   };
   const rows = p.fixes.map(fixRow);

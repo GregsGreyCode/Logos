@@ -761,7 +761,7 @@ def due(proposals: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
 def version(p: Mapping[str, Any], with_fix: bool) -> Dict[str, Any]:
     """The fix as the guard should give it to the test's requests: as approved (with) or as it was before (without)."""
     if with_fix:
-        if p.get("kind") == "settings":
+        if p.get("kind") in ("settings", "reprove"):
             was = p.get("was") or {}
             return {"id": p["fix"], "does": p["does"], "on": True, "settings": {**(was.get("settings") or {}), **(p.get("settings") or {})},
                     "models": list(p.get("models") or [])}
@@ -1118,3 +1118,203 @@ def api_tick(store: Any, runner: Optional[Callable[[List[str]], int]] = None,
         logger.warning("model improvement: the review did not start (%s)", type(e).__name__)
         return None
     return review_key(rec) if rc == 0 else None
+
+
+# ── stage 2: how the fixes in use do in real use (counts only) ──────────────────────────────
+# The model guard's log says, per household request, which fixes acted, how it ended and how long it took; the next
+# request of the same agent says whether a healed tool call then ran and whether a loop cut was followed by a good reply,
+# and a person writing again soon after an answer is counted (model_stats.Stats._use). Never content: no message, no
+# tool arguments, no reply, no name. From those, per fix, a judgement: keep (in use and nothing says it harms), watch
+# (too little use to say), doubtful (it acts a lot without better outcomes, or with worse ones). Never switched by
+# itself: the owner decides (switch it off, or prove it again on a test night).
+
+MIN_USES = 30                # requests a fix acted on before it is judged
+WORSE_BY = 0.05              # error rate (or asking again) this many points worse is doubtful
+BEFORE_AFTER_DAYS = 14
+VERDICT_WORDS = {"keep": "Fine in use", "watch": "Too little use to judge", "doubtful": "Doubtful in use"}
+USE_KEYS = ("n", "err", "cut", "s", "sn", "tf", "tb", "answers", "again", "heal_ok", "heal_bad", "cut_again", "cut_ok", "cut_err")
+
+
+def _rate(a: float, b: float) -> Optional[float]:
+    return round(a / b, 4) if b else None
+
+
+def _add(into: Dict[str, float], c: Mapping[str, Any]) -> None:
+    for k in USE_KEYS:
+        if isinstance(c.get(k), (int, float)):
+            into[k] = round(into.get(k, 0) + c[k], 1)
+
+
+def usage_of(usage: Mapping[str, Mapping[str, Any]], prof: Mapping[str, Any], profiles: List[Mapping[str, Any]]) -> Dict[str, Dict[str, float]]:
+    """{"_all" | fix id: counters} over the models of this profile (``usage``: model_stats fix_usage)."""
+    from gateway import model_profiles
+    out: Dict[str, Dict[str, float]] = {}
+    for model, fixes in (usage or {}).items():
+        got = model_profiles.profile_for(model, profiles) if model else None
+        if not got or got["id"] != prof["id"]:
+            continue
+        for fid, c in fixes.items():
+            _add(out.setdefault(fid, {}), c)
+    return out
+
+
+def judge_use(fix: Mapping[str, Any], mine: Mapping[str, float], everyone: Mapping[str, float],
+              before: Optional[Mapping[str, float]] = None, after: Optional[Mapping[str, float]] = None) -> Dict[str, Any]:
+    """One fix's judgement from its counts: ``mine`` (requests it acted on), ``everyone`` (all of its profile's
+    requests), and the profile's requests before and after it was switched on, when known. Fair comparisons only:
+    the requests it acted on against those it did not (when there are enough of both), before against after."""
+    n = int(mine.get("n") or 0)
+    details = [f"Acted on {n} of {int(everyone.get('n') or 0)} requests."]
+    if n < MIN_USES:
+        return {"verdict": "watch", "uses": n, "line": f"{VERDICT_WORDS['watch']} ({n} of {MIN_USES} uses)", "details": details}
+    why: List[str] = []
+    rest_n = (everyone.get("n") or 0) - n
+    e1 = _rate(mine.get("err") or 0, n)
+    if rest_n >= MIN_USES:
+        e0 = _rate((everyone.get("err") or 0) - (mine.get("err") or 0), rest_n)
+        details.append(f"Errors: {round(e1 * 100)}% when it acted, {round(e0 * 100)}% when it did not.")
+        if e1 - e0 >= WORSE_BY:
+            why.append(f"more errors when it acted ({round(e1 * 100)}% against {round(e0 * 100)}%)")
+        a1, a0 = mine.get("answers") or 0, (everyone.get("answers") or 0) - (mine.get("answers") or 0)
+        if a1 >= MIN_USES and a0 >= MIN_USES:
+            g1, g0 = _rate(mine.get("again") or 0, a1), _rate((everyone.get("again") or 0) - (mine.get("again") or 0), a0)
+            details.append(f"Asked again soon after an answer: {round(g1 * 100)}% when it acted, {round(g0 * 100)}% when it did not.")
+            if g1 - g0 >= 2 * WORSE_BY:
+                why.append(f"people asked again more often ({round(g1 * 100)}% against {round(g0 * 100)}%)")
+    if before and after and (before.get("n") or 0) >= MIN_USES and (after.get("n") or 0) >= MIN_USES:
+        b, a = _rate(before.get("err") or 0, before["n"]), _rate(after.get("err") or 0, after["n"])
+        details.append(f"Errors before it was switched on {round(b * 100)}%, after {round(a * 100)}%.")
+        if a - b >= WORSE_BY:
+            why.append(f"more errors since it was switched on ({round(a * 100)}% against {round(b * 100)}%)")
+    if fix.get("does") == "heal_tool_calls":
+        ok, bad = int(mine.get("heal_ok") or 0), int(mine.get("heal_bad") or 0)
+        if ok + bad:
+            details.append(f"Healed calls that then ran: {ok} of {ok + bad}.")
+        if ok + bad >= 10 and bad > ok:
+            why.append(f"most healed calls came back with an error ({bad} of {ok + bad})")
+    if fix.get("does") == "loop_watch":
+        again, good = int(mine.get("cut_again") or 0), int(mine.get("cut_ok") or 0)
+        if again + good:
+            details.append(f"After a cut: {good} good replies, {again} cut again.")
+        if again + good >= 5 and again > good:
+            why.append(f"a cut was mostly followed by another ({again} of {again + good})")
+    if why:
+        return {"verdict": "doubtful", "uses": n, "line": f"{VERDICT_WORDS['doubtful']}: {why[0]}", "why": why, "details": details,
+                "suggest": "Switch it off, or prove it again on a test night."}
+    return {"verdict": "keep", "uses": n, "line": VERDICT_WORDS["keep"], "details": details}
+
+
+def usage_view(profiles: List[Mapping[str, Any]], usage: Mapping[str, Any], by_day: Optional[Mapping[str, Any]] = None,
+               switched: Optional[Mapping[str, float]] = None) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """{profile: {fix id: judgement}} for every guard fix that is on. ``switched``: {"profile/fix": when it was switched
+    on}, for before and after (``by_day``: fix_usage by day, the last 28 days)."""
+    out: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    for prof in profiles:
+        mine = usage_of(usage, prof, profiles)
+        everyone = mine.get("_all") or {}
+        for f in prof["fixes"]:
+            if not f.get("does") or not f.get("on"):
+                continue
+            before = after = None
+            at = (switched or {}).get(f"{prof['id']}/{f['id']}")
+            if at and by_day:
+                cut = dt.datetime.fromtimestamp(at).strftime("%Y-%m-%d")
+                before, after = {}, {}
+                for day, models in by_day.items():
+                    side = before if day < cut else after if day > cut else None
+                    if side is not None:
+                        _add(side, usage_of(models, prof, profiles).get("_all") or {})
+            out.setdefault(prof["id"], {})[f["id"]] = judge_use(f, mine.get(f["id"]) or {}, everyone, before, after)
+    return out
+
+
+def switched_on(switches: Mapping[str, Any], proposals: Iterable[Mapping[str, Any]]) -> Dict[str, float]:
+    """When each fix was last switched on (the owner's switch, or an approved proposal): for before and after."""
+    out: Dict[str, float] = {}
+    for key, ch in ((switches or {}).get("changed") or {}).items():
+        if isinstance(ch, dict) and ch.get("on") and ch.get("at"):
+            out[key] = float(ch["at"])
+    for p in proposals or []:
+        if p.get("state") in IN_FORCE and p.get("kind") != "reprove" and (p.get("decided") or {}).get("at"):
+            key = f"{p.get('profile')}/{p.get('fix')}"
+            out[key] = max(out.get(key, 0.0), float(p["decided"]["at"]))
+    return out
+
+
+def usage_bundle(usage: Mapping[str, Any], profiles: List[Mapping[str, Any]], judged: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the reviewer may see of real use: per profile and fix, counts and the judgement's verdict, nothing else (no
+    words a person or an agent wrote, no names, no tool arguments)."""
+    out: Dict[str, Any] = {}
+    for prof in profiles:
+        mine = usage_of(usage, prof, profiles)
+        if not mine:
+            continue
+        rows = {}
+        for fid, c in mine.items():
+            row = {k: c[k] for k in USE_KEYS if k in c}
+            v = (judged.get(prof["id"]) or {}).get(fid)
+            if v:
+                row["verdict"] = v["verdict"]
+            rows[fid] = row
+        out[prof["id"]] = rows
+    return out
+
+
+REPROVE_SUITES = ("writes", "brain", "judgement", "about_me", "noticeboard")
+
+
+def reprove(profile: str, fix: str, by: str, profiles: List[Mapping[str, Any]], current: str, candidates: Iterable[str],
+            folder: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    """The owner asks for a fix in use to be proven again on the next test night (a doubtful one): a proposal of kind
+    ``reprove``, approved at once, that changes nothing in force; its proof runs the model with the fix and with it
+    off. A dropped verdict only suggests switching it off. KeyError: no such fix; ValueError: no model to prove it on,
+    or one waiting already."""
+    from gateway import model_profiles
+    prof = next((p for p in profiles if p["id"] == profile), None)
+    f = next((x for x in (prof or {}).get("fixes") or [] if x["id"] == fix and x.get("does")), None)
+    if f is None:
+        raise KeyError(f"{profile}/{fix}")
+    model = next((m for m in [current, *candidates] if m and (model_profiles.profile_for(m, profiles) or {}).get("id") == profile), "")
+    if not model:
+        raise ValueError("No model the test runs has this profile.")
+    rows = load_proposals(folder)
+    if any(p.get("state") == "approved" and p.get("profile") == profile and p.get("fix") == fix for p in rows):
+        raise ValueError("It is to be proven on the next test night already.")
+    now = now or time.time()
+    p = {"id": f"reprove-{profile}-{fix}-{secrets.token_hex(2)}"[:80], "state": "approved", "kind": "reprove", "profile": profile,
+         "fix": fix, "does": f["does"], "settings": {}, "models": [], "model": model, "suites": list(REPROVE_SUITES),
+         "name": f.get("name") or fix, "what": f.get("what") or "", "why": "doubtful in real use", "made_at": int(now),
+         "was": {"on": True, "settings": dict(f.get("settings") or {})}, "decided": {"by": by, "at": int(now)},
+         "pattern": {"title": "doubtful in real use", "checks": [], "verdict": "unclear", "confidence": 0.5, "evidence": []}}
+    rows.append(p)
+    save_proposals(rows, folder)
+    log_line(f"reprove {p['id']} on {model} asked by {by}", folder)
+    return p
+
+
+def usage_tick(stats: Any, folder: Optional[Path] = None, now: Optional[float] = None,
+               profiles: Optional[List[Mapping[str, Any]]] = None, switches: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The periodic summary: once a week, and when a fix has newly had enough uses to be judged, the judgements are
+    kept (``usage/<date>.json``) and logged. Nothing while the feature is off. The summary, or None."""
+    from gateway import model_profiles
+    if backend_of(load_settings()) == "off" or stats is None:
+        return None
+    now = now or time.time()
+    folder = Path(folder or state_dir())
+    state = _read(folder / "usage" / "state.json", {})
+    profiles = profiles if profiles is not None else model_profiles.apply_switches(model_profiles.load_in_force(), switches or model_profiles.load_switches())
+    proposals = load_proposals(folder)
+    judged = usage_view(profiles, stats.fix_usage(7, now), stats.fix_usage(2 * BEFORE_AFTER_DAYS, now, by_day=True),
+                        switched_on(switches or model_profiles.load_switches(), proposals))
+    ripe = sorted(f"{p}/{f}" for p, fixes in judged.items() for f, v in fixes.items() if v["verdict"] != "watch")
+    week_due = now - float(state.get("at") or 0) >= 7 * 86400
+    new = [k for k in ripe if k not in (state.get("judged") or [])]
+    if not week_due and not new:
+        return None
+    summary = {"at": int(now), "judged": judged}
+    _write(folder / "usage" / f"{time.strftime('%Y-%m-%d', time.localtime(now))}.json", summary)
+    _write(folder / "usage" / "state.json", {"at": int(now) if week_due else state.get("at") or int(now),
+                                              "judged": sorted(set(state.get("judged") or []) | set(ripe))})
+    doubtful = [f"{p}/{f}" for p, fixes in judged.items() for f, v in fixes.items() if v["verdict"] == "doubtful"]
+    log_line(f"usage summary: {sum(len(x) for x in judged.values())} fixes, doubtful: {', '.join(doubtful) or 'none'}", folder)
+    return summary

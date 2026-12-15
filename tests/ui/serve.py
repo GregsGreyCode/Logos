@@ -528,11 +528,29 @@ MF_PROPOSED = {
                  'reasoning': 'The same mistake Qwen4 makes, seen once.',
                  'pattern': {'title': 'Raw tool-call text', 'verdict': 'setup', 'setup_part': 'template', 'confidence': 0.8,
                              'checks': ['brain/x'], 'evidence': ['an answer started with <tool_call>']}}]}
+# Stage 2: how the fixes in use do in real use (counts only), and a proof's verdict; Qwen3.6's loop watch is doubtful.
+MF_USE = {
+    ('qwen3.6', 'guard-presence-penalty'): {'verdict': 'keep', 'uses': 412, 'line': 'Fine in use', 'details': ['Acted on 412 of 412 requests.']},
+    ('qwen3.6', 'guard-loop-watch'): {'verdict': 'doubtful', 'uses': 38, 'line': 'Doubtful in use: a cut was mostly followed by another (7 of 9)',
+                                      'why': ['a cut was mostly followed by another (7 of 9)'], 'details': ['Acted on 38 of 412 requests.', 'After a cut: 2 good replies, 7 cut again.'],
+                                      'suggest': 'Switch it off, or prove it again on a test night.'},
+    ('qwen3.6', 'image-tokens'): {'verdict': 'watch', 'uses': 4, 'line': 'Too little use to judge (4 of 30 uses)', 'details': ['Acted on 4 of 412 requests.']},
+    ('qwen4', 'guard-sampling-qwen4'): {'verdict': 'watch', 'uses': 0, 'line': 'Too little use to judge (0 of 30 uses)', 'details': []}}
+MF_PROOF = {('qwen4', 'guard-heal-tool-calls'): {'verdict': 'proven', 'why': '9 points better with it (the margin: 6)', 'at': 1797400800, 'state': 'proven'}}
 def model_fixes_improvement(on):
     v = MF['v']
     v['improvement'] = dict(MF_REVIEW) if on else {'on': False}
     for prof in v['profiles']:
         prof['proposed'] = [dict(x) for x in MF_PROPOSED.get(prof['id'], [])] if on else []
+        for f in prof['fixes']:
+            f.pop('use', None); f.pop('proof', None)
+            if on and (prof['id'], f['id']) in MF_USE: f['use'] = dict(MF_USE[(prof['id'], f['id'])])
+            if on and (prof['id'], f['id']) in MF_PROOF: f['proof'] = dict(MF_PROOF[(prof['id'], f['id'])])
+def reprove_api(p):
+    m = re.match(r'^/api/v2/models/profiles/([^/]+)/fixes/([^/]+)/reprove$', p)
+    MF['asked'].append({'reprove': f'{m.group(1)}/{m.group(2)}'})
+    if MF['fail']: return 500, {'error': 'That did not save just now.'}
+    return 200, MF['v']
 def proposals_api(p, body):
     if MF['v'] is None: MF['v'] = _model_fixes()
     pid = p.rsplit('/', 1)[-1]
@@ -2246,6 +2264,8 @@ class H(http.server.BaseHTTPRequestHandler):
             model_fixes_improvement(bool(body.get('improvement'))); return self.send(200, b'{}', 'application/json')
         if p.startswith('/api/v2/models/proposals/'):
             code, out = proposals_api(p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p.startswith('/api/v2/models/profiles/') and p.endswith('/reprove'):
+            code, out = reprove_api(p); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_improvement':
             MI.update(v=_mi(), asked=[]); MI['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
         if p == '/__testing_ground':

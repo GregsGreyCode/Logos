@@ -52,6 +52,7 @@ logger = logging.getLogger(__name__)
 FILE = "model-stats.json"
 KEEP_DAYS = 8                # a week shown, and the day it began (floors, tools, the prompt-size fields of a row)
 ROW_DAYS = 31                # request rows, loads, spans, hourly figures
+USE_AGAIN_S = 120.0          # a person writing again this soon after an answer counts as asking again (fix_use)
 ROWS_SHORT_DAYS = 15         # rows kept when the file is over MAX_BYTES
 MAX_BYTES = 4 * 1024 * 1024
 ROWS_MAX = 40000
@@ -212,6 +213,7 @@ class Stats:
             d[k] = {h: v for h, v in d[k].items() if h >= keep_long}
         keep_day = keep_long[:10]
         d["fixes"] = {day: v for day, v in (d.get("fixes") or {}).items() if day >= keep_day}
+        d["fix_use"] = {day: v for day, v in (d.get("fix_use") or {}).items() if day >= keep_day}
 
     def _fold_gpu(self, now: float) -> None:
         """Five-minute points older than :data:`GPU_HOURS` become part of an hourly one:
@@ -330,6 +332,8 @@ class Stats:
                         names = [str(x)[:80] for x in r.get(src) or [] if isinstance(x, str)][:12] if isinstance(r.get(src), list) else []
                         if names:
                             row[dst] = names
+                    if who != "test" and self._improving():   # how each fix does in real use: counts only (15 Dec)
+                        self._use(r, row, fixes, stamp[0])
                     shared = apportion(row["p"], r["shape"]) if "p" in row and isinstance(r.get("shape"), dict) \
                         and r.get("who") != "test" and row.get("a") else None
                     if shared:
@@ -341,6 +345,95 @@ class Stats:
                 self.data["rows"].append(row)
                 n += 1
         return n
+
+    # ── how each fix does in real use (Model improvement, stage 2, 15 Dec) ──
+    # Counts and times only, per day and model: every household request ("_all"), and those each fix acted on. Never a
+    # message, a tool's arguments, a reply or a name. What follows a request is read from the next request of the same
+    # agent: whether a tool call the guard healed then ran (its result came back without an error), whether a loop cut
+    # was followed by a good reply or another cut, and whether a person wrote again within USE_AGAIN_S of an answer.
+
+    def _improving(self) -> bool:
+        """Model improvement is on (read at most once a minute): only then is real use counted."""
+        now = time.monotonic()
+        seen = getattr(self, "_imp_seen", None)
+        if seen is None or now - seen[0] > 60:
+            try:
+                from gateway import model_improvement
+                on = model_improvement.backend_of(model_improvement.load_settings()) != "off"
+            except Exception:
+                on = False
+            seen = self._imp_seen = (now, on)
+        return seen[1]
+
+    def _use(self, r: Mapping[str, Any], row: Mapping[str, Any], fixes: List[str], at: float) -> None:
+        day = datetime.fromtimestamp(at).strftime("%Y-%m-%d")
+        per = self.data.setdefault("fix_use", {}).setdefault(day, {}).setdefault(str(r.get("m") or "")[:80], {})
+        st = row.get("st") or "ok"
+        bad = st not in ("ok", "stopped", "model_off", "model_busy")
+        secs = row.get("s")
+        for key in ("_all", *fixes):
+            c = per.setdefault(key, {})
+            c["n"] = c.get("n", 0) + 1
+            if bad:
+                c["err"] = c.get("err", 0) + 1
+            if st == "loop_cut":
+                c["cut"] = c.get("cut", 0) + 1
+            if isinstance(secs, (int, float)):
+                c["s"] = round(c.get("s", 0.0) + float(secs), 1)
+                c["sn"] = c.get("sn", 0) + 1
+            if row.get("tf"):
+                c["tf"] = c.get("tf", 0) + 1
+            if row.get("tb"):
+                c["tb"] = c.get("tb", 0) + 1
+        agent = row.get("a")
+        if not agent:
+            return
+        seq = self.data.setdefault("fix_seq", {})
+        before = seq.get(agent) or {}
+
+        def bump(fid: str, key: str) -> None:
+            c = per.setdefault(fid, {})
+            c[key] = c.get(key, 0) + 1
+        if before:
+            if before.get("healed") and row.get("tb"):          # the healed call's result came back
+                bump(before["healed"], "heal_bad" if row.get("tf") else "heal_ok")
+            if before.get("cut"):                               # asked again after a loop cut
+                bump(before["cut"], "cut_again" if st == "loop_cut" else "cut_ok" if not bad else "cut_err")
+            if before.get("answer") and not row.get("tb") and r.get("who") == "person" and at - float(before.get("t") or 0) <= USE_AGAIN_S:
+                for fid in before.get("fixes") or ["_all"]:     # a person wrote again soon after an answer
+                    bump(fid, "again")
+                if before.get("fixes"):
+                    bump("_all", "again")
+        nxt: Dict[str, Any] = {"t": round(at)}
+        if r.get("healed"):
+            healer = next((f for f in fixes if "heal" in f), "guard-heal-tool-calls")
+            nxt["healed"] = healer
+        if st == "loop_cut":
+            nxt["cut"] = next((f for f in fixes if "loop" in f), "guard-loop-watch")
+        if not r.get("calls") and not bad and r.get("who") == "person":
+            nxt["answer"], nxt["fixes"] = True, [f for f in fixes][:12]
+            for fid in ["_all", *fixes]:
+                c = per.setdefault(fid, {})
+                c["answers"] = c.get("answers", 0) + 1
+        seq[agent] = nxt
+
+    def fix_usage(self, days: int = 7, now: Optional[float] = None, by_day: bool = False) -> Dict[str, Any]:
+        """{model: {"_all" | fix id: counters}} over the last ``days`` days; ``by_day``: {day: that} instead."""
+        now = self.clock() if now is None else now
+        first = datetime.fromtimestamp(now - (days - 1) * 86400).strftime("%Y-%m-%d")
+        out: Dict[str, Any] = {}
+        with self.lock:
+            for day, models in (self.data.get("fix_use") or {}).items():
+                if day < first:
+                    continue
+                into = out.setdefault(day, {}) if by_day else out
+                for model, fixes in models.items():
+                    mine = into.setdefault(model, {})
+                    for fid, c in fixes.items():
+                        tot = mine.setdefault(fid, {})
+                        for k, v in c.items():
+                            tot[k] = round(tot.get(k, 0) + v, 1)
+        return out
 
     def fixes_acted(self, days: int = 7, now: Optional[float] = None) -> Dict[str, Dict[str, int]]:
         """{model: {fix id: requests it acted on}} over the last ``days`` days (today included)."""

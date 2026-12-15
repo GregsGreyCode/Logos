@@ -176,6 +176,41 @@ its last results); otherwise the night's notes say "no room tonight for the with
 no candidates still runs the proofs. The runs are kept with the night (`proofs`, `proofs_files`), not counted in any
 model's verdict.
 
+## How the fixes in use do in real use (stage 2)
+
+While the feature is on, the dashboard counts, from the model guard's log lines of the household's own requests (never
+the test's), how each fix in use does (`model_stats.Stats._use`, kept a month in `model-stats.json` as `fix_use`):
+per day, model and fix, and for all that model's requests (`_all`):
+
+- requests it acted on, errors, loop cuts, seconds;
+- a healed tool call: did its result come back without an error on the agent's next request (`heal_ok`/`heal_bad`);
+- a loop cut: was the next request a good reply, another cut, or an error;
+- a person writing again within two minutes of an answer (`again`).
+
+**Counts only**: no message, no tool's arguments or result, no reply, no name is kept or sent; the agent's name is
+used only to pair a request with its next one, in memory. A test checks that the bundle holds numbers and verdicts
+only.
+
+Each fix that is on gets a judgement (`model_improvement.judge_use`), only from fair comparisons: the requests it
+acted on against the profile's others, and the profile's errors before and after it was switched on (or approved):
+
+| Judgement | When |
+| --- | --- |
+| watch | it acted on fewer than 30 requests this week |
+| doubtful | more errors when it acted (5 points or more), people asking again more often (10 points), more errors since it was switched on, most healed calls failing anyway, or a cut mostly followed by another cut |
+| keep | otherwise |
+
+On Models › Manage › Model fixes each such fix's line says "fine in use", "too little use to judge" or "doubtful in
+use"; the counts are behind its ⓘ, and its last with-and-without proof. A doubtful fix is **never switched off by
+itself**: the ⓘ suggests switching it off or proving it again, and **Prove again** asks for it
+(`POST /api/v2/models/profiles/{profile}/fixes/{fix}/reprove`): on the next test night its model runs once with it
+and once with it off, for the test's requests only; the agents keep it as it is. Fixes are never switched off on the
+household to test them.
+
+A summary is kept once a week, and whenever a fix has had enough use to be judged for the first time
+(`model-improvement/usage/<date>.json`, a line in `review.log`). The next review's bundle carries this week's counts
+and verdicts as `usage` (nothing else of real use).
+
 ## Trying it by hand
 
 ```shell
