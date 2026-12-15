@@ -218,7 +218,7 @@ def test_previous_is_where_the_last_deploy_started(deploy, tmp_path, monkeypatch
 def test_each_step_is_reported_as_it_starts(deploy, tmp_path, monkeypatch):
     """The Updates screen ticks the steps off from deploy-status.json's ``step`` (30 Nov)."""
     class RT:
-        def up(self, n): return 0
+        def up(self, n, reason=""): return 0
     for name, fake in {"git": lambda *a, **k: "", "runtime": RT, "sh": lambda *a, **k: "",
                        "update_services": lambda rt: None, "refresh_models_catalogue": lambda: None,
                        "health": lambda *a: True, "dashboard_port": lambda: 1, "images_for": lambda *a: ["img"],
