@@ -26,8 +26,9 @@ const errs = [];
   await page.goto(`${BASE}/#/settings/appearance`); await page.waitForTimeout(2200);
   await page.locator('.look-option.look-glass').click(); await page.waitForTimeout(400);
   for (const [id, name, modes] of NEW) {
-    // A look keeps the mode the page was in when it allows it; otherwise it opens in its own.
-    const was = await page.evaluate(() => document.documentElement.dataset.theme), opens = modes.includes(was) ? was : modes[0];
+    // A look opens in the mode the person chose (dark here) when it allows it; otherwise in its own. A one-mode look
+    // before it (Broadsheet, light) does not change that choice (15 Dec; checks/looks_switch_clean.mjs).
+    const opens = modes.includes('dark') ? 'dark' : modes[0];
     await page.locator(`.look-option.look-${id}`).click(); await page.waitForTimeout(500);
     const s = await page.evaluate(() => ({ look: document.documentElement.dataset.look, theme: document.documentElement.dataset.theme,
       n: document.querySelectorAll('.look-option').length, modeShown: !!document.querySelector('.look-mode') && document.querySelector('.look-mode').offsetParent !== null,

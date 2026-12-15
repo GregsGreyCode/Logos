@@ -627,8 +627,8 @@ async def handle_set_look(request: web.Request) -> web.Response:
     look, mode = str((body or {}).get("look") or ""), str((body or {}).get("mode") or "dark")
     if look not in LOOKS or mode not in MODES:
         return web.json_response({"error": "bad_look", "looks": list(LOOKS), "modes": list(MODES)}, status=400)
-    if look in ONE_MODE:
-        mode = ONE_MODE[look]                           # one-mode looks keep their mode
+    # A one-mode look (ONE_MODE) is shown in its own mode by the page, but the mode kept is the person's choice, so
+    # the next look they pick opens in it again (15 Dec: Broadsheet's light used to stay on every look after it).
     await asyncio.to_thread(auth_db.update_user_settings, user["id"], ui_theme=f"{look}:{mode}")
     return web.json_response({"look": look, "mode": mode})
 

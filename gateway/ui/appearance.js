@@ -139,6 +139,13 @@ export function setHand(value) {
   try { localStorage.setItem('logos-hand', left ? 'left' : 'right'); } catch (e) { /* private window */ }
 }
 
+// The light-or-dark you chose (15 Dec): kept apart from the mode shown, since a look with one mode (Broadsheet is
+// light only) shows its own without changing your choice. Before, Broadsheet's "light" stayed and every look picked
+// after it opened light: Broadsheet, Sorbet pop, Warm & personal, Calm glass ended on a white Calm glass.
+const MODES = Object.keys(MODE_NAMES);
+let wanted = (() => { try { const m = localStorage.getItem('logos-mode'); return MODES.includes(m) ? m : 'dark'; } catch (e) { return 'dark'; } })();
+export const wantedMode = () => wanted;
+
 export function current() {
   return { look: root.dataset.look || 'glass', mode: root.dataset.mode || 'dark' };
 }
@@ -151,20 +158,22 @@ function paintBars() {
 
 export function apply({ look, mode }) {
   const def = LOOKS.find((l) => l.id === look) || LOOKS[0];
-  const m = def.modes.includes(mode) ? mode : def.modes[0];
+  if (MODES.includes(mode)) wanted = mode;
+  const m = def.modes.includes(wanted) ? wanted : def.modes[0];
   root.dataset.look = def.id;
   root.dataset.mode = m;
   root.dataset.theme = m === 'auto' ? (prefersLight.matches ? 'light' : 'dark') : m;
-  try { localStorage.setItem('logos-look', def.id); localStorage.setItem('logos-mode', m); } catch (e) { /* private window */ }
+  // The choice is remembered, not the mode shown; the page's first paint (app.html) gives a one-mode look its own.
+  try { localStorage.setItem('logos-look', def.id); localStorage.setItem('logos-mode', wanted); } catch (e) { /* private window */ }
   paintColours();
   paintBars();
   window.dispatchEvent(new Event('logos-look'));     // what names the look (the Settings list's Appearance row) follows
 }
-prefersLight.addEventListener('change', () => { if (root.dataset.mode === 'auto') apply(current()); });
+prefersLight.addEventListener('change', () => { if (root.dataset.mode === 'auto') apply({ look: current().look, mode: wanted }); });
 
 async function save(choice) {
   apply(choice);
-  const r = await api('/api/v2/me/look', { method: 'PUT', body: current() }).catch(() => null);
+  const r = await api('/api/v2/me/look', { method: 'PUT', body: { look: current().look, mode: wanted } }).catch(() => null);
   return !!(r && r.ok);
 }
 
@@ -193,7 +202,7 @@ export function lookControls() {
   const looksBox = h('div', { class: 'appearance-looks', role: 'radiogroup', 'aria-label': 'Look' },
     LOOKS.map((l) => h('label', { class: `look-option look-${l.id}` },
       h('input', { type: 'radio', name: 'look', value: l.id, checked: l.id === current().look,
-        onchange: () => pick({ look: l.id, mode: l.modes.includes(current().mode) ? current().mode : l.modes[0] }) }),
+        onchange: () => pick({ look: l.id, mode: wanted }) }),
       h('span', { class: 'look-swatch', 'aria-hidden': 'true' }, l.swatch.map((c) => h('span', { style: `background:${c}` }))),
       h('span', { class: 'look-text' }, h('strong', {}, l.name), h('span', { class: 'when' }, l.feel)))));
   paintModes();

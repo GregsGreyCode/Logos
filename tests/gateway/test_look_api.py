@@ -56,22 +56,24 @@ def test_no_look_until_chosen_then_it_is_yours_only(api):
     assert go("u-gary", "GET", "/api/v2/me")[1]["look"] is None          # Gary's is untouched
 
 
-def test_hud_is_dark_only_and_nonsense_is_refused(api):
+def test_nonsense_is_refused(api):
     go, db = api
-    assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "hud", "mode": "light"})[1] == {"look": "hud", "mode": "dark"}
+    assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "hud", "mode": "dark"})[1] == {"look": "hud", "mode": "dark"}
     assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "neon", "mode": "dark"})[0] == 400
     assert go("u-gary", "PUT", "/api/v2/me/look", {"look": "glass", "mode": "sepia"})[0] == 400
     assert db.settings["u-gary"]["ui_theme"] == "hud:dark"
 
 
-def test_one_mode_looks_keep_their_mode_and_the_others_take_any(api):
+def test_one_mode_looks_keep_the_persons_own_mode_for_the_next_look(api):
+    # The page shows Blueprint dark and Broadsheet light whatever is kept; what is kept is the person's choice, so a
+    # look picked after Broadsheet does not open light (15 Dec).
     go, db = api
     uid = "u-gary"
-    assert go(uid, "PUT", "/api/v2/me/look", {"look": "blueprint", "mode": "light"})[1] == {"look": "blueprint", "mode": "dark"}
-    assert go(uid, "PUT", "/api/v2/me/look", {"look": "amber", "mode": "auto"})[1] == {"look": "amber", "mode": "dark"}
-    assert go(uid, "PUT", "/api/v2/me/look", {"look": "broadsheet", "mode": "dark"})[1] == {"look": "broadsheet", "mode": "light"}
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "broadsheet", "mode": "dark"})[1] == {"look": "broadsheet", "mode": "dark"}
+    assert db.settings[uid]["ui_theme"] == "broadsheet:dark"
+    assert go(uid, "PUT", "/api/v2/me/look", {"look": "amber", "mode": "auto"})[1] == {"look": "amber", "mode": "auto"}
+    assert go(uid, "GET", "/api/v2/me")[1]["look"] == {"look": "amber", "mode": "auto"}
     assert go(uid, "PUT", "/api/v2/me/look", {"look": "clay", "mode": "auto"})[1] == {"look": "clay", "mode": "auto"}
-    assert go(uid, "PUT", "/api/v2/me/look", {"look": "contrast", "mode": "dark"})[1] == {"look": "contrast", "mode": "dark"}
 
 
 def test_chat_options_are_kept_with_the_login_and_only_known_ones(api):
