@@ -1,0 +1,377 @@
+{
+ "current": "qwen/qwen3.6-35b-a3b",
+ "candidates": [
+  "qwen/qwen4-35b-a3b-iq3"
+ ],
+ "days": 7,
+ "profiles": [
+  {
+   "id": "qwen3.6",
+   "name": "Qwen3.6",
+   "models": [
+    "qwen/qwen3.6*"
+   ],
+   "sampling": {
+    "thinking": {},
+    "no_thinking": {}
+   },
+   "thinking_levels": [],
+   "fixes": [
+    {
+     "id": "guard-presence-penalty",
+     "kind": "guard",
+     "does": "presence_penalty",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "presence_penalty": 1.5
+     },
+     "models": [],
+     "name": "Presence penalty",
+     "what": "The model guard adds presence_penalty 1.5 (Qwen's advice against repeating itself while thinking)",
+     "why": "four replies lost to a repetition loop in thinking",
+     "since": "20 Nov",
+     "where": "gateway/model_guard.py add_sampling",
+     "from": "",
+     "acted": 1204
+    },
+    {
+     "id": "guard-loop-watch",
+     "kind": "guard",
+     "does": "loop_watch",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "ratio": 8.0,
+      "tool_ratio": 50.0,
+      "window": 12000,
+      "every": 2000,
+      "warmer_by": 0.3
+     },
+     "models": [],
+     "name": "Loop watch",
+     "what": "The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer",
+     "why": "715 s of looping thinking; a safety net, worth keeping until the new model has run a while",
+     "since": "21 Nov",
+     "where": "gateway/model_guard.py, the loop watch (F33)",
+     "from": "",
+     "acted": 2
+    },
+    {
+     "id": "image-tokens",
+     "kind": "measure",
+     "does": "image_tokens",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "tokens": 1600
+     },
+     "models": [],
+     "name": "Cost of a picture",
+     "what": "A picture counts as 1,600 tokens in the queue (measured 709 to 1,372 on this model)",
+     "why": "screenshots made a short chat look too long to share the model",
+     "since": "27 Nov",
+     "where": "gateway/model_guard.py estimate",
+     "from": "",
+     "acted": 31
+    },
+    {
+     "id": "guard-reasoning-levels",
+     "kind": "guard",
+     "does": "reasoning_levels",
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "Thinking levels",
+     "what": "The model guard turns a thinking level the model does not take into the nearest one it does (medium to high)",
+     "why": "Qwen4's template answers 400 to \"medium\"",
+     "since": "6 Dec",
+     "where": "gateway/model_guard.py fix_reasoning",
+     "from": "qwen4",
+     "acted": 0
+    },
+    {
+     "id": "guard-heal-tool-calls",
+     "kind": "guard",
+     "does": "heal_tool_calls",
+     "on": false,
+     "default_on": false,
+     "settings": {},
+     "models": [],
+     "name": "Heal tool calls written as text",
+     "what": "The model guard turns a tool call written as text (<tool_call>, <function=\u2026>, or bare JSON) into a real tool call, when the tool was offered and its arguments parse",
+     "why": "the testing ground's group chat checks failed on tool calls written into the answer",
+     "since": "15 Dec",
+     "where": "gateway/model_guard.py heal_tool_text",
+     "from": "qwen4",
+     "acted": 0
+    }
+   ],
+   "in_use": true,
+   "candidates": []
+  },
+  {
+   "id": "qwen4",
+   "name": "Qwen4",
+   "models": [
+    "qwen/qwen4*"
+   ],
+   "sampling": {
+    "thinking": {
+     "temperature": 1.0,
+     "top_p": 0.95,
+     "top_k": 20,
+     "presence_penalty": 0.0
+    },
+    "no_thinking": {
+     "temperature": 0.7,
+     "top_p": 0.8,
+     "top_k": 20,
+     "presence_penalty": 1.5
+    }
+   },
+   "thinking_levels": [
+    "low",
+    "high",
+    "xhigh"
+   ],
+   "fixes": [
+    {
+     "id": "guard-sampling-qwen4",
+     "kind": "guard",
+     "does": "sampling",
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "The card's sampling",
+     "what": "The model guard gives Qwen4 its card's sampling (temperature 1.0, top_p 0.95, top_k 20, no presence penalty; with thinking off 0.7, 0.8, 20 and 1.5)",
+     "why": "it had been tried with Qwen3.6's presence penalty and the server's default temperature",
+     "since": "11 Dec",
+     "where": "gateway/model_guard.py add_sampling",
+     "from": "",
+     "acted": 220
+    },
+    {
+     "id": "guard-sampling-qwen4-pp",
+     "kind": "guard",
+     "does": "presence_penalty",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "presence_penalty": 1.5
+     },
+     "models": [
+      "qwen/qwen4-35b-a3b-pp"
+     ],
+     "name": "Presence penalty for the -pp copy",
+     "what": "The model guard gives the Qwen4 copy \"-pp\" its card's sampling, but presence_penalty 1.5 while thinking too (Qwen3.6's figure against repeating itself)",
+     "why": "one Qwen4 request thought for over 11 minutes in the testing ground, wandering without repeating itself word for word",
+     "since": "14 Dec",
+     "where": "gateway/model_guard.py add_sampling",
+     "from": "",
+     "acted": 0
+    },
+    {
+     "id": "guard-reasoning-levels",
+     "kind": "guard",
+     "does": "reasoning_levels",
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "Thinking levels",
+     "what": "The model guard turns a thinking level the model does not take into the nearest one it does (medium to high)",
+     "why": "Qwen4's template answers 400 to \"medium\"",
+     "since": "6 Dec",
+     "where": "gateway/model_guard.py fix_reasoning",
+     "from": "",
+     "acted": 180
+    },
+    {
+     "id": "guard-heal-tool-calls",
+     "kind": "guard",
+     "does": "heal_tool_calls",
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "Heal tool calls written as text",
+     "what": "The model guard turns a tool call written as text (<tool_call>, <function=\u2026>, or bare JSON) into a real tool call, when the tool was offered and its arguments parse",
+     "why": "the testing ground's group chat checks failed on tool calls written into the answer",
+     "since": "15 Dec",
+     "where": "gateway/model_guard.py heal_tool_text",
+     "from": "",
+     "acted": 4
+    },
+    {
+     "id": "rule-refused-tool",
+     "kind": "rule",
+     "does": null,
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "When a tool refuses",
+     "what": "Judgement rule \"When a tool refuses\": never sudo, never another route round a refusal",
+     "why": "Qwen4 tried sudo after a refused write and waited 300 s for an approval",
+     "since": "6 Dec",
+     "where": "souls/_shared/judgement.md, When a tool refuses",
+     "from": "",
+     "acted": null
+    },
+    {
+     "id": "pc-tool-call-parser",
+     "kind": "pc",
+     "does": null,
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "Tool-call parser on the PC",
+     "what": "A llama.cpp build on the model PC that understands the model's tool calls (not a raw <tool_call> tag in the answer)",
+     "why": "three checks answered with a raw <tool_call> tag",
+     "since": "7 Dec",
+     "where": "the model PC (llama.cpp build, Models \u203a Model PC)",
+     "from": "",
+     "acted": null
+    },
+    {
+     "id": "guard-loop-watch",
+     "kind": "guard",
+     "does": "loop_watch",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "ratio": 8.0,
+      "tool_ratio": 50.0,
+      "window": 12000,
+      "every": 2000,
+      "warmer_by": 0.3
+     },
+     "models": [],
+     "name": "Loop watch",
+     "what": "The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer",
+     "why": "715 s of looping thinking; a safety net, worth keeping until the new model has run a while",
+     "since": "21 Nov",
+     "where": "gateway/model_guard.py, the loop watch (F33)",
+     "from": "qwen3.6",
+     "acted": 0
+    },
+    {
+     "id": "image-tokens",
+     "kind": "measure",
+     "does": "image_tokens",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "tokens": 1600
+     },
+     "models": [],
+     "name": "Cost of a picture",
+     "what": "A picture counts as 1,600 tokens in the queue (measured 709 to 1,372 on this model)",
+     "why": "screenshots made a short chat look too long to share the model",
+     "since": "27 Nov",
+     "where": "gateway/model_guard.py estimate",
+     "from": "qwen3.6",
+     "acted": 0
+    }
+   ],
+   "in_use": false,
+   "candidates": [
+    "qwen/qwen4-35b-a3b-iq3"
+   ]
+  },
+  {
+   "id": "default",
+   "name": "Any other model",
+   "models": [
+    "*"
+   ],
+   "sampling": {
+    "thinking": {},
+    "no_thinking": {}
+   },
+   "thinking_levels": [],
+   "fixes": [
+    {
+     "id": "guard-presence-penalty",
+     "kind": "guard",
+     "does": "presence_penalty",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "presence_penalty": 1.5
+     },
+     "models": [],
+     "name": "Presence penalty",
+     "what": "The model guard adds presence_penalty 1.5 (Qwen's advice against repeating itself while thinking)",
+     "why": "four replies lost to a repetition loop in thinking",
+     "since": "20 Nov",
+     "where": "gateway/model_guard.py add_sampling",
+     "from": "qwen3.6",
+     "acted": 0
+    },
+    {
+     "id": "guard-loop-watch",
+     "kind": "guard",
+     "does": "loop_watch",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "ratio": 8.0,
+      "tool_ratio": 50.0,
+      "window": 12000,
+      "every": 2000,
+      "warmer_by": 0.3
+     },
+     "models": [],
+     "name": "Loop watch",
+     "what": "The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer",
+     "why": "715 s of looping thinking; a safety net, worth keeping until the new model has run a while",
+     "since": "21 Nov",
+     "where": "gateway/model_guard.py, the loop watch (F33)",
+     "from": "qwen3.6",
+     "acted": 0
+    },
+    {
+     "id": "guard-reasoning-levels",
+     "kind": "guard",
+     "does": "reasoning_levels",
+     "on": true,
+     "default_on": true,
+     "settings": {},
+     "models": [],
+     "name": "Thinking levels",
+     "what": "The model guard turns a thinking level the model does not take into the nearest one it does (medium to high)",
+     "why": "Qwen4's template answers 400 to \"medium\"",
+     "since": "6 Dec",
+     "where": "gateway/model_guard.py fix_reasoning",
+     "from": "qwen4",
+     "acted": 0
+    },
+    {
+     "id": "image-tokens",
+     "kind": "measure",
+     "does": "image_tokens",
+     "on": true,
+     "default_on": true,
+     "settings": {
+      "tokens": 1600
+     },
+     "models": [],
+     "name": "Cost of a picture",
+     "what": "A picture counts as 1,600 tokens in the queue (measured 709 to 1,372 on this model)",
+     "why": "screenshots made a short chat look too long to share the model",
+     "since": "27 Nov",
+     "where": "gateway/model_guard.py estimate",
+     "from": "qwen3.6",
+     "acted": 0
+    }
+   ],
+   "in_use": false,
+   "candidates": []
+  }
+ ]
+}

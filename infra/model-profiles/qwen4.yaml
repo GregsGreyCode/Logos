@@ -12,6 +12,7 @@ thinking_levels: [low, high, xhigh]
 
 fixes:
   - id: guard-sampling-qwen4
+    name: "The card's sampling"
     kind: guard
     does: sampling
     enabled: true
@@ -21,6 +22,7 @@ fixes:
     where: gateway/model_guard.py add_sampling
 
   - id: guard-sampling-qwen4-pp
+    name: "Presence penalty for the -pp copy"
     kind: guard
     does: presence_penalty
     enabled: true
@@ -32,6 +34,7 @@ fixes:
     where: gateway/model_guard.py add_sampling
 
   - id: guard-reasoning-levels
+    name: "Thinking levels"
     kind: guard
     does: reasoning_levels
     enabled: true
@@ -41,6 +44,7 @@ fixes:
     where: gateway/model_guard.py fix_reasoning
 
   - id: guard-heal-tool-calls
+    name: "Heal tool calls written as text"
     kind: guard
     does: heal_tool_calls
     enabled: true
@@ -50,6 +54,7 @@ fixes:
     where: gateway/model_guard.py heal_tool_text
 
   - id: rule-refused-tool
+    name: "When a tool refuses"
     kind: rule
     what: "Judgement rule \"When a tool refuses\": never sudo, never another route round a refusal"
     why: Qwen4 tried sudo after a refused write and waited 300 s for an approval
@@ -57,6 +62,7 @@ fixes:
     where: souls/_shared/judgement.md, When a tool refuses
 
   - id: pc-tool-call-parser
+    name: "Tool-call parser on the PC"
     kind: pc
     what: A llama.cpp build on the model PC that understands the model's tool calls (not a raw <tool_call> tag in the answer)
     why: three checks answered with a raw <tool_call> tag

@@ -1,0 +1,96 @@
+// Models › Manage › Model fixes (15 Dec, gateway/ui/model-fixes.js): each model profile is a panel, the agents' model first
+// (In use), then the candidates' (Candidate), then any other model; each fix a row with how often it acted this week, a switch
+// for what the guard does, and what/why/since behind its ⓘ. A switch saves in place: the page keeps its place and the focus;
+// a failed save puts the switch back and says why. 44 px to tap on a phone; no sideways scroll on a phone or a wide desktop.
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const reset = (fail = false) => fetch(`${BASE}/__model_fixes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fail }) });
+const asked = async () => (await fetch(`${BASE}/__model_fixes`)).json();
+const SEC = 'section[aria-label="Model fixes"]';
+const PANEL = (name) => `${SEC} section[aria-label="${name} fixes"]`;
+const ROW = (name, fix) => `${PANEL(name)} .st-row[data-fix="${fix}"]`;
+
+for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, 'wide']]) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob, locale: 'en-US' });
+  const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await reset();
+  await page.goto(`${BASE}/#/models/manage`);
+  await page.waitForSelector(SEC);
+  await page.waitForTimeout(300);
+
+  const heads = await page.locator(`${SEC} .md-panel h3`).allInnerTexts();
+  ok(heads.join('|') === 'Qwen3.6|Qwen4|Any other model', `${n}: the agents' model first, then the candidate's, then any other (${heads.join('|')})`);
+  ok((await page.locator(`${PANEL('Qwen3.6')} .mf-tag`).innerText()) === 'In use' && (await page.locator(`${PANEL('Qwen4')} .mf-tag`).innerText()) === 'Candidate'
+    && await page.locator(`${PANEL('Any other model')} .mf-tag`).count() === 0, `${n}: In use and Candidate are marked, nothing else`);
+  // a row's words, its ⓘ's letter left out
+  const text = async (sel) => (await page.locator(sel).evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.st-info').forEach((b) => b.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t; })).replace(/\s+/g, ' ').trim();
+  ok(/Presence penalty 1,204 requests this week/.test(await text(ROW('Qwen3.6', 'guard-presence-penalty'))), `${n}: how often a fix acted this week`);
+  ok(/Loop watch 2 cut this week/.test(await text(ROW('Qwen3.6', 'guard-loop-watch'))), `${n}: loop cuts counted`);
+  ok(/Heal tool calls written as text 4 healed this week/.test(await text(ROW('Qwen4', 'guard-heal-tool-calls'))), `${n}: healed tool calls counted`);
+  ok(/Heal tool calls written as text Off/.test(await text(ROW('Qwen3.6', 'guard-heal-tool-calls')))
+    && !(await page.locator(`${ROW('Qwen3.6', 'guard-heal-tool-calls')} [role="switch"]`).isChecked()), `${n}: a fix the profile has off shows off`);
+  ok(/When a tool refuses In the agents' instructions/.test(await text(ROW('Qwen4', 'rule-refused-tool')))
+    && await page.locator(`${ROW('Qwen4', 'rule-refused-tool')} [role="switch"]`).count() === 0, `${n}: a rule is named, with no switch (it is not the guard's)`);
+  // no explanatory paragraphs in view: what/why/since are behind the ⓘ; no "you"
+  const all = await page.locator(SEC).innerText();
+  ok(!/The model guard adds presence_penalty/.test(all) && !/Why:/.test(all), `${n}: what and why are not in view`);
+  ok(!/\byou\b|\byour\b/i.test(all), `${n}: no "you" on the page`);
+  await page.locator(`${ROW('Qwen3.6', 'guard-presence-penalty')} .st-info`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.locator(`${ROW('Qwen3.6', 'guard-presence-penalty')} .st-info`).click();
+  const more = await text(`${ROW('Qwen3.6', 'guard-presence-penalty')} .st-more`);
+  ok(/The model guard adds presence_penalty 1\.5/.test(more) && /Why: four replies lost/.test(more) && /Since 20 Nov\./.test(more), `${n}: the ⓘ holds what, why and since`);
+  await page.locator(`${ROW('Qwen3.6', 'guard-presence-penalty')} .st-info`).click();
+  await page.locator(`${PANEL('Qwen4')} .md-hh .st-info`).click();
+  ok(/For qwen\/qwen4\*\./.test(await text(PANEL('Qwen4'))) && /temperature 1, top p 0\.95/.test(await text(PANEL('Qwen4'))), `${n}: the profile's ⓘ says its models and sampling`);
+  await page.locator(`${PANEL('Qwen4')} .md-hh .st-info`).click();
+
+  // 44 px to tap: the switches and the ⓘ
+  const sizes = await page.locator(`${SEC} .mf-list .switch`).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  ok(sizes.length >= 10 && sizes.every((x) => x >= 44), `${n}: every switch is at least 44 px tall (${Math.min(...sizes)})`);
+  if (mob) {
+    // the ⓘ is drawn 22 px; the place to tap is its ::before, around it
+    const infos = await page.locator(`${SEC} .mf-list .st-info`).evaluateAll((els) => els.map((e) => {
+      const r = e.getBoundingClientRect(), b = getComputedStyle(e, '::before');
+      return Math.min(r.width - parseFloat(b.left) - parseFloat(b.right), r.height - parseFloat(b.top) - parseFloat(b.bottom)); }));
+    ok(infos.every((x) => x >= 44), `${n}: every ⓘ has 44 px to tap (${Math.min(...infos)})`);
+  }
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
+  if (!mob) {
+    const tops = await page.locator(`${SEC} .md-panel`).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    ok(new Set(tops).size === 1, `${n}: the three profiles side by side on a wide screen`);
+  }
+
+  // a switch: saved in place, the page keeps its place and the focus
+  const sw = page.locator(`${ROW('Qwen3.6', 'guard-loop-watch')} [role="switch"]`);
+  const swl = page.locator(`${ROW('Qwen3.6', 'guard-loop-watch')} label.switch`);
+  await sw.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const y0 = await sw.evaluate((e) => e.getBoundingClientRect().top);
+  await swl.click();
+  const got = await until(async () => (await asked()).at(-1));
+  ok(got && got.profile === 'qwen3.6' && got.fix === 'guard-loop-watch' && got.on === false, `${n}: the switch is saved (${JSON.stringify(got)})`);
+  ok(await until(async () => /Loop watch Off/.test(await text(ROW('Qwen3.6', 'guard-loop-watch')))), `${n}: the row says Off`);
+  ok(Math.abs((await sw.evaluate((e) => e.getBoundingClientRect().top)) - y0) < 1, `${n}: the page did not move`);
+  ok(await sw.evaluate((e) => document.activeElement === e), `${n}: the focus stays on the switch`);
+  await page.locator(`${ROW('Qwen3.6', 'guard-loop-watch')} .st-info`).click();
+  ok(/Switched off by gary on/.test(await text(`${ROW('Qwen3.6', 'guard-loop-watch')} .st-more`)), `${n}: the ⓘ says who switched it off`);
+  await page.screenshot({ path: `${OUT}/model-fixes-${n}-page.png`, fullPage: false });
+  await page.locator(SEC).screenshot({ path: `${OUT}/model-fixes-${n}.png` });
+
+  // a save that fails: the switch goes back, and the panel says why
+  await reset(true);
+  const heal = page.locator(`${ROW('Qwen4', 'guard-heal-tool-calls')} [role="switch"]`);
+  await heal.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.locator(`${ROW('Qwen4', 'guard-heal-tool-calls')} label.switch`).click();
+  ok(await until(async () => /did not get it/.test(await text(`${PANEL('Qwen4')} .mf-status`))), `${n}: a failed save says why`);
+  ok(await heal.isChecked(), `${n}: and the switch is back on`);
+  ok(errs.length === 0, `${n}: no page errors ${errs.join('; ')}`);
+  await ctx.close();
+}
+await browser.close();

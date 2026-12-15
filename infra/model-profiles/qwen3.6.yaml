@@ -8,7 +8,7 @@
 #   sampling         added to a chat request that does not set the field itself, with thinking and without
 #                    (reasoning_effort "none"); only while the profile's `does: sampling` fix is on
 #   thinking_levels  the thinking levels the model takes, when the model server publishes none
-#   fixes            each: id, kind (guard | rule | pc | measure), does (what the guard does; guard and measure
+#   fixes            each: id, name (short, for the page), kind (guard | rule | pc | measure), does (what the guard does; guard and measure
 #                    kinds), enabled (on or off), settings, models (narrower than the profile's, optional), what, why, since, where.
 #                    `use: <profile>/<id>` takes a fix defined in another profile; `enabled` and `settings` may differ.
 name: Qwen3.6
@@ -16,6 +16,7 @@ models: ["qwen/qwen3.6*"]
 
 fixes:
   - id: guard-presence-penalty
+    name: "Presence penalty"
     kind: guard
     does: presence_penalty
     enabled: true
@@ -26,6 +27,7 @@ fixes:
     where: gateway/model_guard.py add_sampling
 
   - id: guard-loop-watch
+    name: "Loop watch"
     kind: guard
     does: loop_watch
     enabled: true
@@ -36,6 +38,7 @@ fixes:
     where: gateway/model_guard.py, the loop watch (F33)
 
   - id: image-tokens
+    name: "Cost of a picture"
     kind: measure
     does: image_tokens
     enabled: true

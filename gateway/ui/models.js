@@ -4,6 +4,7 @@
 import { h, getJSON, loading, modelName } from './util.js';
 import { modelPc, pcLinked } from './model-pc.js';
 import { testingGround } from './testing-ground.js';
+import { modelFixes } from './model-fixes.js';
 import { speakerTestsCard } from './speaker-tests.js';
 import { weekBlocks } from './models-week.js';
 import { costPanels, usd } from './models-cost.js';
@@ -133,6 +134,7 @@ export async function modelsView(root, rest = []) {
     if (!alive) return null;
     const ground = await testingGround(() => paint());     // weekly model tests at night (7 Dec)
     const speaker = await speakerTestsCard();              // 13 Dec: the way into Speaker › Tests, for who may open it
+    const fixes = await modelFixes();                      // 15 Dec: the model profiles' fixes and their switches
     if (!alive) return null;
     let week = null;                                   // the fixed prompt sizes (models-week.js; the rest of the week is on Overview now)
     try { week = await getJSON('/api/v2/models/stats'); } catch (e) { week = null; }
@@ -147,6 +149,7 @@ export async function modelsView(root, rest = []) {
       group('manage-pc', 'Model PC', pc.panels, { label: 'Model PC' }),
       group('manage-pause', 'Pausing and testing', [pc.pause, ground,
         speaker && panel({ id: 'speaker', title: 'Speaker', cols: 12, cls: 'm-speaker', body: [speaker.querySelector('.st-list')] })]),
+      fixes.length ? group('manage-fixes', 'Model fixes', fixes, { label: 'Model fixes' }) : null,
       group('manage-agents', 'Agents and their windows', [who, ...weekBlocks(week, names)]),
       group('manage-cost', 'Cost', costPanels({ c, d, state: costState }))));
   }

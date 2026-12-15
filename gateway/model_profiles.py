@@ -41,7 +41,7 @@ GUARD_DIR = "guard-profiles"             # in ~/.logos: mounted into the guard a
 GUARD_FILE = "profiles.json"
 KINDS = ("guard", "rule", "pc", "measure")
 DOES = ("sampling", "presence_penalty", "reasoning_levels", "loop_watch", "image_tokens", "heal_tool_calls")
-TEXT = ("what", "why", "since", "where")
+TEXT = ("name", "what", "why", "since", "where")
 COUNT_DAYS = 7                           # "how often it acted": the last week
 
 
@@ -92,6 +92,7 @@ def _clean_fix(raw: Mapping[str, Any], profile: str) -> Dict[str, Any]:
            "settings": dict(raw.get("settings") or {}), "models": [str(m) for m in raw.get("models") or []],
            "defined_in": profile}
     out.update({k: str(raw.get(k) or "") for k in TEXT})
+    out["name"] = out["name"] or fid
     return out
 
 

@@ -493,6 +493,24 @@ TG_PROPOSAL = {'id': 'p1', 'state': 'open', 'night': '2026-12-06', 'made_at': 17
                            'no_longer_needed': [{'id': 'guard-presence-penalty', 'what': 'Presence penalty 1.5 against repeating itself', 'where': 'gateway/model_guard.py'}],
                            'measure_again': [{'id': 'image-tokens', 'what': 'A picture counts as 1,600 tokens', 'where': 'gateway/model_guard.py'}]}}
 TG = {'v': None, 'asked': []}
+# Models › Manage › Model fixes (15 Dec, gateway/model_profiles.py view): the repo's profiles, Qwen3.6 in use, a Qwen4 copy a
+# candidate. checks/model_fixes.mjs: /__model_fixes {fail} puts it back (and makes the next switch fail); GET lists the switches.
+MF = {'v': None, 'asked': [], 'fail': False}
+def _model_fixes(): return json.load(open(os.path.join(HERE, 'model-fixes.json')))
+def model_fixes_api(method, p, body):
+    if MF['v'] is None: MF['v'] = _model_fixes()
+    if method == 'GET': return 200, MF['v']
+    m = re.match(r'^/api/v2/models/profiles/([^/]+)/fixes/([^/]+)$', p)
+    if not m: return 404, {'error': 'no such route'}
+    MF['asked'].append({'profile': m.group(1), 'fix': m.group(2), 'on': body.get('on')})
+    if MF['fail']: return 500, {'error': 'Saved, but the guard did not get it: it takes it at the next deploy.'}
+    prof = next((x for x in MF['v']['profiles'] if x['id'] == m.group(1)), None)
+    fix = next((f for f in (prof or {}).get('fixes', []) if f['id'] == m.group(2)), None)
+    if fix is None: return 404, {'error': 'There is no such fix.'}
+    fix['on'] = bool(body.get('on'))
+    if fix['on'] != fix['default_on']: fix['changed'] = {'at': 1797336000, 'by': 'gary'}
+    else: fix.pop('changed', None)
+    return 200, MF['v']
 def testing_ground_api(method, p, body):
     if TG['v'] is None: TG['v'] = _testing_ground()
     v = TG['v']
@@ -1846,6 +1864,10 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = testing_ground_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__testing_ground':
             return self.send(200, json.dumps(TG['asked']).encode(), 'application/json')
+        if p == '/api/v2/models/profiles':
+            code, out = model_fixes_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__model_fixes':
+            return self.send(200, json.dumps(MF['asked']).encode(), 'application/json')
         if p.startswith('/api/v2/models/testing-ground/results/'):
             return self.send(200, json.dumps({'model': 'example/model-a', 'runs': 1}).encode(), 'application/json')
         if p in ('/', '/calendar'):
@@ -2167,6 +2189,8 @@ class H(http.server.BaseHTTPRequestHandler):
             MODEL_PC.update(v=_model_pc(), asked=[]); MODEL_PC['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
         if p.startswith('/api/v2/models/pc/'):
             code, out = model_pc_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__model_fixes':
+            MF.update(v=_model_fixes(), asked=[], fail=bool(body.get('fail'))); return self.send(200, b'{}', 'application/json')
         if p == '/__testing_ground':
             TG.update(v=_testing_ground(), asked=[])
             st = body.get('set') or {}
@@ -2296,6 +2320,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.split('?')[0] in ('/api/v2/spotify/app', '/api/v2/spotify/player'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = spotify_api('PUT', self.path.split('?')[0], body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.path.split('?')[0].startswith('/api/v2/models/profiles/'):
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = model_fixes_api('PUT', self.path.split('?')[0], body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.split('?')[0] == '/api/v2/models/testing-ground':
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = testing_ground_api('PUT', self.path, body); return self.send(code, json.dumps(out).encode(), 'application/json')
