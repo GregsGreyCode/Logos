@@ -87,4 +87,30 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   ok(errs.length === 0, `${n}: no page errors (${errs.join('; ')})`);
   await page.close();
 }
+// 16 Dec: the song changes by itself at Spotify. The widget asks again as often as its kind says (here 2 s, 15 s for
+// real), without Home being opened again: it named a song that had ended for up to a minute.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
+    me.prefs.widgets = ['music']; me.prefs.widgets_v2 = true; await r.fulfill({ json: me }); });
+  await page.route('**/api/v2/widgets', (r) => r.fulfill({ json: { widgets: [{ ...KINDS.widgets[0], refresh: 2 }] } }));
+  let asked = 0;
+  page.on('request', (q) => { if (q.url().endsWith('/api/v2/widgets/music')) asked++; });
+  const put = (music) => page.evaluate((m) => fetch('/__spotify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set: { music: m, control_error: false } }) }), music);
+  await page.goto(`${base}/#/settings`); await page.waitForTimeout(500);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/api/v2/widgets/music')) localStorage.removeItem(k); });
+  await put(PLAYS);
+  await page.goto('about:blank'); await page.goto(`${base}/#/home`);
+  const wdg = page.locator('.w-music-in');
+  ok(await until(async () => /So What/.test(await wdg.textContent().catch(() => ''))), 'the song playing');
+  await put({ ...PLAYS, now: { ...PLAYS.now, title: 'Freddie Freeloader' } });
+  const t0 = Date.now();
+  ok(await until(async () => /Freddie Freeloader/.test(await wdg.textContent()), 7000), `the next song shows by itself, Home not opened again (${Date.now() - t0} ms)`);
+  const before = asked;
+  await page.evaluate(() => { location.hash = '#/settings'; }); await page.waitForTimeout(5000);
+  ok(asked - before <= 1, `and it stops asking once Home is left (${asked - before})`);
+  ok(errs.length === 0, `no page errors (${errs.join('; ')})`);
+  await page.close();
+}
 await browser.close();

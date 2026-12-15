@@ -415,6 +415,7 @@ const DRAW = { timers, music, queue, marquee, agents: agentsToday, services, ser
 
 // ── one widget on Home ───────────────────────────────────────────────────────────────────────
 
+const SELF_TIMED = new Set(['timers', 'queue']);
 // kind: from GET /api/v2/widgets. setUp: opens the setup sheet (null when this person cannot).
 export function widget(kind, { onChange, compact = () => false } = {}) {
   const summary = h('span', { class: 'when w-summary' });
@@ -456,6 +457,20 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
   // The last copy at once, then fresh numbers (kept as long as the kind refreshes).
   const show = () => swr(url, (kind.refresh || 60) * SECOND, draw, { state: 'unreachable' });
   if (!kind.set_up) setupCard();
+  // A widget that changes faster than Home's own minute (the song playing, a film's place) asks again by itself, as
+  // often as its kind says, while it is on the screen (16 Dec: Music still named a song that had ended; Home asked
+  // once a minute whatever the kind's own time). Timers and the model queue keep time themselves. Not while one of
+  // its buttons is being answered (a tap is never lost to a redraw); gone with the page it was on.
+  const quick = (kind.refresh || 60) < 60 && !SELF_TIMED.has(kind.id);
+  if (quick) {
+    let seen = false;
+    const again = setInterval(() => {
+      if (!el.isConnected) { if (seen) clearInterval(again); return; }
+      seen = true;
+      if (document.visibilityState !== 'visible' || el.offsetParent === null || body.querySelector('button:disabled')) return;
+      show();
+    }, kind.refresh * SECOND);
+  }
   const redraw = () => { if (last) draw(last); };       // its size changed: drawn again from what is here
   return { el, show, redraw };
 }
