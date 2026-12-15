@@ -1,21 +1,14 @@
-# llama-swap: the local model without LM Studio
+# llama-swap: the local model server
 
-The agents' model can run on llama.cpp's `llama-server` behind
-[llama-swap](https://github.com/mostlygeek/llama-swap) instead of LM Studio (since 28 Nov).
+The agents' model runs on llama.cpp's `llama-server` behind
+[llama-swap](https://github.com/mostlygeek/llama-swap).
 Every setting (window, slots, GPU layers, experts on the CPU, KV-cache type) is in one
 `config.yaml` on the model PC, so a model is only ever loaded with those settings: there is
-no "just in time" load at someone else's defaults, which the model guard had to undo for
-LM Studio.
+no "just in time" load at someone else's defaults.
 
-Measured on the same PC (RTX 4080 Super 16 GB, qwen3.6-35b-a3b Q4_K_M), 28 Nov:
-
-| | LM Studio | llama-swap |
-| --- | --- | --- |
-| Reading a 6,830-token prompt | ~735 tokens/s | ~2,450 tokens/s |
-| Writing | ~40 tokens/s | ~64 tokens/s |
-
-Most of the gain is `--n-cpu-moe`: some layers' experts on the GPU instead of all on the CPU,
-which LM Studio's API cannot set.
+Measured on the model PC (RTX 4080 Super 16 GB, qwen3.6-35b-a3b Q4_K_M), 28 Nov: reading a 6,830-token
+prompt at about 2,450 tokens/s, writing at about 64 tokens/s. Much of that is `--n-cpu-moe`: some
+layers' experts on the GPU instead of all on the CPU.
 
 ## On the model PC (Windows)
 
@@ -81,7 +74,7 @@ model:
   # context_length: 65536               # plain llama.cpp only (below)
 ```
 
-- `provider` stays `lmstudio` whatever the server is: LM Studio, llama-swap or plain llama.cpp. It
+- `provider` stays `lmstudio` whatever the server is (llama-swap or plain llama.cpp): the name is kept from before. It
   means "the local model server" (the brain stays local); there is no other value for it.
 - `default` must be exactly the id the server lists at `http://<server>/v1/models`. On llama-swap
   that is the key under `models:` in its `config.yaml`. If they differ, `up` warns "llama-swap
@@ -105,8 +98,8 @@ model:
 
 - Each agent's `model.base_url` (in `agents/<name>.local.yaml`) is `http://<model PC>:8080/v1`.
 - `gateway/local_models.py` tells the two servers apart (llama-swap answers `/running`) and
-  gives llama-swap's list in LM Studio's shapes, so the Models page, the model picker and the
-  chat's "Loading the model" work as before. Waking the model asks `/upstream/<model>/health`.
+  gives llama-swap's list in one shape, so the Models page, the model picker and the
+  chat's "Loading the model" work from it. Waking the model asks `/upstream/<model>/health`.
 - The model guard (`gateway/model_guard.py`) loads nothing on llama-swap, and reads the
   window from its list and the slots from llama-server itself (`/upstream/<model>/props`,
   `total_slots`; the `--parallel` in `/running`'s command line only when that does not answer, as it
@@ -114,7 +107,7 @@ model:
   use the same number.
 - The Models page shows what is running (window, slots, KV cache, experts on the CPU), the context
   each agent gets, the guard's queue (who is in line, and for how long), and "Restart the model"
-  (with the config's settings) instead of LM Studio's app-only advice. While the PC still runs more
+  (with the config's settings). While the PC still runs more
   than one slot it warns: "The model PC still runs 3 slots: set --parallel 1 in config.yaml and
   Restart the model".
 - Each agent's context length (what hermes compresses against) follows the window and slots the server
@@ -133,7 +126,6 @@ model:
   agent again so it takes the new context: `scripts/logos-agent up <name>` for each agent
   (or the next deploy that recreates them). The Models page shows each agent's context, and "runs
   with … until restarted" while one still has the old number.
-- Back to LM Studio: put port 1234 back in the agents' `base_url` and run `scripts/logos-deploy`.
 
 ## Numbers for Prometheus and Grafana (28 Nov)
 

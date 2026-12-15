@@ -1,7 +1,7 @@
 # When the model server is offline, held or busy
 
 Stories D1 and D2 (the **Model downtime** tab of the spec doc). All agents think with the local
-model server (llama-swap; LM Studio before 28 Nov) on the model PC. The PC is usually on, but the model server is
+model server (llama-swap) on the model PC. The PC is usually on, but the model server is
 sometimes off while the PC is in other use, and two large
 requests at once can fill its shared context. The brain stays local, so there is no cloud
 fallback: agents wait, and nothing is lost. People see this as "the AI computer is off"
@@ -127,7 +127,7 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
 - **Model guard** (`gateway/model_guard.py`, container `logos-model-guard`, port 8094): sits in
   front of the model server.
   - It waits up to a minute for a model request (`GUARD_WAIT`), and resends on the server's
-    "Context size has been exceeded" (LM Studio's wording).
+    "Context size has been exceeded".
   - After one full minute in vain, it answers "off" at once for the next 2 minutes, so hermes'
     own retries do not each wait another minute.
   - It watches each reply's thinking as it streams (F33). Thinking that goes round in circles

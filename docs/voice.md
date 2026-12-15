@@ -279,7 +279,7 @@ agent, a small Home Assistant integration kept in its own repo, [`logos-voice-pe
 ### Why the first question was slow, and what keeps it fast
 
 Every speaker request starts with the same thing: Home's tools and instructions, about 24,000
-tokens. Reading those afresh took LM Studio about 35 seconds on the current GPU (27 Nov: the first
+tokens. Reading those afresh took the model server about 35 seconds on the current GPU (27 Nov: the first
 question took 40.3 s, 39.8 s of it in one model call for 23,982 tokens and a 42-token answer). Once
 it has read them, it holds them, and a later request that starts the same way skips straight to the
 new part: 0.1 s if nothing changed, about 1 s when only the end of the instructions did (a new
@@ -300,7 +300,7 @@ agent turn, nothing in any conversation, and never a model load. A speaker reque
 during a warm-up of its own prompt waits for it rather than read the same prompt a second time
 alongside.
 
-Measured 27 Nov against the real model server (LM Studio then), with a 21,800-token speaker prompt: the warm-up 33.3 s
+Measured 27 Nov against the real model server with a 21,800-token speaker prompt: the warm-up 33.3 s
 (cold), then the first question of a new conversation started answering in 1.3 s, against 34.1 s
 without it.
 

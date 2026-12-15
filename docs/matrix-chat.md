@@ -24,7 +24,7 @@ The loaded messages still count too, and a server without the list leaves it as 
 purpose. But every decrypted message carries the sending device's trust from the Matrix library
 (`event["mautrix"]["trust_state"]`: unverified 0, cross-signed by its owner 100 (TOFU), 200, verified
 300). Logos's own agent plugin will wrap the adapter's `_on_room_message` and drop messages below
-"cross-signed by its owner" (what verifying a device in Element gives), once everyone's
+"cross-signed by its owner" (what verifying a device gives), once everyone's
 browsers are verified.
 
 **The Matrix files are served by Logos, not a CDN.** `scripts/logos-vendor-matrix` builds them into
@@ -42,8 +42,8 @@ in a headless browser in about 0.3 s with no request leaving Logos.
 
 ## M5: the switch-over (21 Nov 2026)
 
-Everyone's browsers are connected and verified (checked from the server: their Element X,
-Element and Logos devices all carry their own cross-signing signature). Since then:
+Everyone's browsers are connected and verified (checked from the server: their devices all carry
+their own cross-signing signature). Since then:
 
 - **Chat is only in the Matrix room.** A browser that is not connected sees "Connect this browser to chat
   here", with a button to Settings › Chats & devices, and the old web chats of the last 30 days, read only. Agents without
@@ -68,7 +68,7 @@ Element and Logos devices all carry their own cross-signing signature). Since th
   someone else kept of the old key stops working. Lost key and no device holding your keys: not fixable here (a reset
   of your cross-signing identity would leave the agents ignoring every device of yours until each is verified again).
 - **First-time set-up** (12 Dec): a brand-new chat account has no cross-signing identity and no recovery key (the
-  accounts before got theirs from Element). Settings › Chats & devices sees that after Connect (`mx.js` `hasIdentity`:
+  accounts before had theirs already). Settings › Chats & devices sees that after Connect (`mx.js` `hasIdentity`:
   the server is asked) and sets it up in the browser (`setUpIdentity`: `bootstrapCrossSigning`, with the chat password
   only if the server asks for it, then `bootstrapSecretStorage` with a new recovery key and a new message backup). The
   key is shown once (Copy, Download, "I have saved it", Done); Logos does not keep it. An account that already has an
@@ -197,7 +197,7 @@ Logos plays, shows and sends them itself (`gateway/ui/media.js`).
   - a file shows its name and size, and a tap opens or downloads it;
   - a video plays in the bubble.
 - **What the agents do with a photo:** the agents' model is a vision model (on llama-swap that
-  needs its `--mmproj` file; LM Studio lists a vision model as one). `model.vision: true` in an agent's definition becomes `model.supports_vision` in hermes's
+  needs its `--mmproj` file). `model.vision: true` in an agent's definition becomes `model.supports_vision` in hermes's
   config, so a photo reaches the model as an image rather than a description.
 
 Checked:

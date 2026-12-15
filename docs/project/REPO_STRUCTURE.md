@@ -28,7 +28,7 @@ logos/
 ├── scripts/                  commands a person (or the dashboard's Update button) runs
 │   ├── logos-agent           create, inspect and remove agents
 │   ├── logos-deploy          bring a machine up to date with v2 (plan, rollback, history)
-│   ├── logos-models          the model gateway and LM Studio
+│   ├── logos-models          the model gateway and the model server
 │   ├── logos-calendar        the calendar server and people
 │   ├── logos-eval            agent evals against the bench agent
 │   └── logos-backup-export   the nightly export for the offsite backup
@@ -61,7 +61,6 @@ logos/
 │   ├── *.md                  one page per service (calendar, matrix, web-reader, house, messages, backups, …)
 │   ├── adr/, architecture/   decisions and architecture notes
 │   ├── project/              this file
-│   └── archive/v1/           v1 planning, design and migration documents, history only
 │
 └── .github/workflows/
     └── tests.yml             pytest on pushes and pull requests
@@ -76,10 +75,10 @@ logos/
   (`LOGOS_HOME`); an agent keeps its state on its two Docker volumes.
 - Gateway settings are `LOGOS_*` environment variables. `HERMES_*` names belong to upstream
   hermes.
-- New documents go in `docs/`. Documents about removed v1 features go in `docs/archive/v1/`.
+- New documents go in `docs/`.
 
-## Still from v1
+## Unused tables
 
-The auth database (`~/.logos/auth.db`) still has v1 tables that nothing reads (channel
+The auth database (`~/.logos/auth.db`) still has old tables that nothing reads (channel
 credentials, MCP servers, approvals, evolution, dispatches). They are left in place: dropping
 them is a migration on live data, worth doing only alongside some other schema change.

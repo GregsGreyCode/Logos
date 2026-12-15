@@ -8,7 +8,7 @@ Routines · Settings) or the **Settings** button on its Routines page. The addre
 | Section | What can be changed | Checked on the server |
 | --- | --- | --- |
 | Personality | The agent's own soul text (who it is, how it talks), with a preview of what changes, earlier versions to compare and restore, and Reset to default | At most 8,000 characters; with the shared rules no more than hermes takes whole (`SOUL_MAX_CHARS`); no control characters; refused if it looks like it holds a password or key |
-| Model | The model on the local model server (llama-swap, or LM Studio) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory). On LM Studio a window larger than the loaded one means a reload, which pauses the agents that share it; on llama-swap the window is fixed by llama-swap's own config and Logos sends none. Notes a small window and a model that cannot see photos (`model.vision` is kept with the choice); the brain-stays-local rule still applies |
+| Model | The model on the local model server (llama-swap) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory). The window is fixed by llama-swap's own config and Logos sends none. Notes a small window and a model that cannot see photos (`model.vision` is kept with the choice); the brain-stays-local rule still applies |
 | Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>"); "Think before answering at the speaker" (`speaker_think`, used at once, no restart) | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › Speaker (linked). A new name is used at once (see "Agents renaming themselves") |
 
 Under Model, whoever manages Logos (and no one else) also has **Sub-agents** (`subagents`, off by default; see
@@ -104,7 +104,7 @@ the reason and **Try again**.
   Settings › Permissions" with **Cancel** (`POST /api/v2/permissions/restart/cancel`, for whoever may change the
   household's permissions; anyone else is told so), and the settings can still be changed.
 - **The model server is left alone** (`--no-model-load`): the model guard loads the model when the
-  agent next asks for it (on LM Studio at its window; llama-swap loads it by itself). A restart takes about a minute, with no replies meanwhile; the
+  agent next asks for it (llama-swap loads it by itself). A restart takes about a minute, with no replies meanwhile; the
   agent's memory, brain and chats are kept.
 - A restart started by hand (`scripts/logos-agent up`) or by a deploy picks up the same settings.
   Two `up`s of one agent at the same moment (say a person on the page and someone at the command

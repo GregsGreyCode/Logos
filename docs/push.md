@@ -87,7 +87,7 @@ the phone's own Matrix keys. Not built, because:
 
 - **Two writers on one key store.** The keys live in the app's IndexedDB. The service worker and an
   open tab would both use them, and two writers can corrupt the store. The result is "Unable to
-  decrypt" messages, which are hard to recover from. Element X has had this class of bug in its
+  decrypt" messages, which are hard to recover from. Other Matrix apps have had this class of bug in their
   own notification code.
 - **A few seconds of budget.** Android gives the worker a few seconds per push, and it would need to
   load the crypto code (several MB of WASM), open the store, fetch and decrypt. When it is too slow,

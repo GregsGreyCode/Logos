@@ -4,7 +4,7 @@ Every agent with `model.gateway: true` sends its model calls through one gateway
 instead of talking to a model provider itself (story S2.9).
 
 ```
-agent sandbox --(its own capped key)--> model gateway --+--> local model server (llama-swap or LM Studio; free)
+agent sandbox --(its own capped key)--> model gateway --+--> local model server (llama-swap; free)
                                                         +--> paid providers (real keys live here only)
 ```
 
@@ -36,8 +36,8 @@ model:
   default: qwen/qwen3.6-35b-a3b
   context_length: 65536        # fallback only: set from the server's window when the agent starts
                                # (one slot: the window less 16,384 for the reply; several: 3/4 of it)
-  load_context_length: 96512   # LM Studio only: the window Logos loads it with, if larger (one window
-                               # shared by its parallel slots). On llama-swap the window is llama-swap's
+  load_context_length: 96512   # only for a server that loads a model on request: the window Logos
+                               # loads it with, if larger. On llama-swap the window is llama-swap's
                                # own config (config.yaml on the model PC) and Logos sends none.
   gateway: true
   allow: []            # paid providers this agent may use, e.g. [anthropic]
@@ -80,11 +80,11 @@ Not yet tested: a real paid provider (no key has been attached).
 
 ## The local model server
 
-Local model calls end at the local model server. The reference server is now llama-swap
+Local model calls end at the local model server. The reference server is llama-swap
 (docs/llama-swap.md): it loads the model with the settings in its own config.yaml, and Logos only lists,
-wakes and unloads models there. The rest of this section is about LM Studio, which also works: it loads
-a model by itself when a request names one, but with its own default context size, and it treats a second download of the same model (for
-example `qwen3.6-35b-a3b` next to `qwen/qwen3.6-35b-a3b`) as a different model and loads both.
+wakes and unloads models there. The rest of this section is about a server that loads a model by itself when a request names one
+(not llama-swap): it does so with its own default context size, and may treat a second download of the same model (for
+example `qwen3.6-35b-a3b` next to `qwen/qwen3.6-35b-a3b`) as a different model and load both.
 `gateway/local_models.py` is the one place that decides what should be loaded:
 
 ```shell
@@ -101,7 +101,7 @@ untracked `agents/all.local.yaml` (which applies to every agent), unloads the mo
 were using, loads the new one and restarts the agents, about two minutes in all. If the model
 server is switched off it still switches the agents; the model loads when the server is back.
 
-- On LM Studio, `logos-agent up` loads the agent's model if it is missing, and replaces it if it is
+- On such a server, `logos-agent up` loads the agent's model if it is missing, and replaces it if it is
   loaded with too small a window. It never loads a second copy. On llama-swap it only checks that the
   model answers (`/upstream/<model>/health`).
 - Web chat checks before each message. If the model was unloaded, it loads it with the agent's
@@ -120,7 +120,7 @@ queues chat requests (`Gate` in `gateway/model_guard.py`):
 
 - **One at a time** (`SLOTS` = 1; `GUARD_SLOTS` overrides; never more than the server's own
   `parallel`, read every ten minutes: on llama-swap from llama-server's own `/props` `total_slots`, else
-  `/running`'s command line; on LM Studio from its list).
+  `/running`'s command line).
   If the server still runs several slots the guard keeps to one, and the Models page warns: "The
   model PC still runs 3 slots: set --parallel 1 in config.yaml and Restart the model".
 - **The speaker first, then people, then scheduled work.** A question from the house speaker goes

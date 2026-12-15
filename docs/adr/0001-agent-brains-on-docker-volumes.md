@@ -7,7 +7,7 @@
 ## Context
 
 Each Logos v2 agent (each person's own agent and the Household agent) keeps a markdown "brain" vault that must outlive its
-sandbox, survive host reboots, and be reachable from the host for git backups and Obsidian sync.
+sandbox, survive host reboots, and be reachable from the host for git backups.
 Agents run in OpenShell 0.1.8 sandboxes on the Docker compute driver.
 
 OpenShell 0.1.8 offers two ways to give a sandbox persistent storage beyond its workspace:
@@ -48,5 +48,4 @@ needs systemd lingering for the user (`loginctl enable-linger`, now enabled on t
   sandbox image's uid.
 - Sandboxes are created with `--restart-policy always`.
 - Git commits of the vault (S4.3) and backups (S7.1) run through a helper container, not host paths.
-- Obsidian sync (S4.6) needs a sync tool that can run in a container against the volume.
 - If Podman replaces Docker later, the same labels apply; Podman volume mounts don't support `subpath`.

@@ -24,7 +24,7 @@ answers with (see the next section):
 | 6 | `<optional>` | a sixth only if one is worth it; five are enough for a first review |
 
 Qwen only (30 Nov: Qwen models have been the most reliable at tool calling). These four have been
-on the model PC before; check their GGUFs are still in the LM Studio models folder.
+on the model PC before; check their GGUFs are still in the models folder there.
 
 A candidate worth its place is one that could plausibly be faster: a smaller model, a mixture of
 experts with fewer active parameters, or a lighter quantisation of the baseline. Each has to call
@@ -70,7 +70,7 @@ llama-swap only serves the models in its `C:\llama\config.yaml` on the model PC
    ```
 
 5. Check that `agents/bench.local.yaml` (untracked) points at llama-swap:
-   `model: {base_url: http://<model PC>:8080/v1}`. Port 1234 was LM Studio's and no longer answers.
+   `model: {base_url: http://<model PC>:8080/v1}`.
 6. One short try per candidate, to catch a typo before the long run (two minutes each):
 
    ```shell

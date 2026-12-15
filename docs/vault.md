@@ -185,6 +185,6 @@ legible), and only the allowed Python talks to the model.
 ## Voice messages are now told to the agent (`logos-voice-tag`)
 
 A message recorded in the Logos app is sent as a voice message (docs/voice.md). Agents now receive it as a
-plain quoted line, exactly as hermes presents a transcribed voice note from Element X (`"Is the dentist on
+plain quoted line, exactly as hermes presents a transcribed voice note from any Matrix app (`"Is the dentist on
 Thursday?"`), so their rules for voice notes apply: speech to text mistakes names and unusual words; carry on
 when the meaning is clear, ask when it is not. In a group, only the words after "Agent name: " are quoted.

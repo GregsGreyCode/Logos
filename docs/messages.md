@@ -6,10 +6,10 @@ these rules (decided 19 Nov 2026). Check a new message, prompt or fallback again
 ## Rules
 
 - **Plain words, as a person would say it.** No job names or ids, request numbers, tool or
-  service names, repository names, PR numbers, "cron", "noticeboard", "Renovate", "LM Studio".
+  service names, repository names, PR numbers, "cron", "noticeboard", "Renovate", the model server's name.
 - **Name things the way people know them.**
   - The model being unavailable is always **"the AI computer is off"** / **"back on"**. Never
-    "the model", "LM Studio", "the model server" or "I'm offline" (the agent is running; the
+    "the model", "the model server" or "I'm offline" (the agent is running; the
     computer it thinks with is not).
   - Since 11 Dec two things are not the AI computer being off and are said as what they are: **"the model is
     being tested until 14:00"** (a model test has it for a while) and **"the model is busy"** (too much is waiting
