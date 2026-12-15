@@ -13,6 +13,8 @@ it sends it (``POST /api/v2/alert-text``), and the alert shows them.
 - The sandbox may reach only this one path on the dashboard (its network policy, ``alerts``).
 - People's own messages stay "New message": only their phones can read them (option 2, docs/push.md).
 - Whoever chose private alerts in Settings never gets the words.
+- An answer still being written (docs/streaming.md) says so (``state``); its alert waits until it is done
+  (``Writing``), two minutes at most, and then shows the opening words written by then.
 """
 from __future__ import annotations
 
@@ -165,6 +167,56 @@ async def wait_words(kept: "Kept", event_id: str, sender: str, timeout: Optional
     return got[1] if got and sender_is(got[0], sender) else None
 
 
+# ── an answer written into the chat as it comes (15 Dec) ───────────────────────────────────
+# Its first message is a word or two, and edits alert no one, so the alert said "Sure". The agent's note says the
+# message is being written; push.py holds the alert until the agent says it is done, or HOLD_S has gone by (an
+# agent stopped dead, a very long answer), and then shows its opening words as they are by then.
+
+HOLD_S = 120.0
+STATES = ("writing", "done", "drop")
+
+
+class Writing:
+    """event_id -> how far an answer being written is. In memory only, forgotten as the words are."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.items: Dict[str, Dict[str, Any]] = {}
+
+    def put(self, event_id: str, agent: str, state: str, words: str) -> None:
+        now = self.clock()
+        for k in [k for k, v in self.items.items() if now - v["at"] > HOLD_S + KEEP_S]:
+            del self.items[k]
+        it = self.items.get(event_id)
+        if it is None:
+            while len(self.items) >= MAX_KEPT:
+                self.items.pop(next(iter(self.items)))["over"].set()
+            it = self.items[event_id] = {"agent": agent, "state": "", "words": "", "at": now, "over": asyncio.Event()}
+        if it["agent"] != agent or it["state"] in ("done", "drop"):
+            return                                        # another agent's message, or already over
+        it["state"], it["words"] = state, words or it["words"]
+        if state != "writing":
+            it["over"].set()
+
+    def get(self, event_id: str, sender: str) -> Optional[Dict[str, Any]]:
+        it = self.items.get(event_id)
+        return it if it and sender_is(it["agent"], sender) else None
+
+    async def wait(self, it: Mapping[str, Any]) -> None:
+        """Until the answer is over, or HOLD_S after it began."""
+        left = HOLD_S - (self.clock() - it["at"])
+        if left > 0:
+            try:
+                await asyncio.wait_for(it["over"].wait(), left)
+            except asyncio.TimeoutError:
+                pass
+
+    def release(self) -> None:
+        """Logos is stopping: what is held goes out now, with the words so far."""
+        for it in self.items.values():
+            it["over"].set()
+
+
 # ── an exchange at the house speaker (2 Dec) ───────────────────────────────────────────
 # logos-speaker-chat posts each exchange at the house speaker in the agent's chat, with ``org.logos.speaker``
 # {heard, late, who} in the (encrypted) message. The agent's logos-alert-text note for that message carries
@@ -277,18 +329,20 @@ async def count_for_people(app: "web.Application", activity: Any, agent: str, ro
 
 
 async def handle_put(request: "web.Request") -> "web.Response":
-    """POST /api/v2/alert-text {agent, token, event_id, text, room?, speaker?: {who, late}} — from an agent's plugin."""
+    """POST /api/v2/alert-text {agent, token, event_id, text, room?, speaker?: {who, late}, state?: writing | done |
+    drop} — from an agent's plugin."""
     from aiohttp import web
     try:
         body = await request.json()
         agent, token = str(body["agent"]), request_token(request, body)
         event_id, text = str(body["event_id"]), str(body.get("text") or "")
         speaker = speaker_of(body)
+        state = str(body.get("state") or "")
     except (ValueError, KeyError, TypeError, AttributeError):
         return web.json_response({"error": "bad_request"}, status=400)
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", agent) or not valid(agent, token):
         return web.json_response({"error": "forbidden"}, status=403)
-    if not event_id.startswith("$") or len(event_id) > 255:
+    if not event_id.startswith("$") or len(event_id) > 255 or (state and state not in STATES):
         return web.json_response({"error": "bad_request"}, status=400)
     activity = request.app.get("activity")
     counted = activity.record(agent, event_id) if activity is not None else False   # counted, never its text
@@ -305,14 +359,18 @@ async def handle_put(request: "web.Request") -> "web.Response":
         tasks.add(task)
         task.add_done_callback(tasks.discard)
     words = shorten(text[:4000])
+    if state:
+        request.app["alert_writing"].put(event_id, agent, state, words)      # before the words: push.py waits for those
     if words:
         request.app["alert_text"].put(event_id, agent, words)
+    if words and state in ("", "done"):
         logger.info("alert text: %s's reply noted for its alert", agent)          # that it came; never what
     return web.json_response({"kept": bool(words)})
 
 
 def register(app: "web.Application") -> None:
     app["alert_text"] = Kept()
+    app["alert_writing"] = Writing()
     app["alert_speaker"] = Kept()                         # event id -> (agent, "<late 0|1>:<login or empty>")
     app["alert_room_people"] = RoomPeople(_matrix_for(app))
     app["alert_count_tasks"] = set()

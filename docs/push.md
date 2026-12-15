@@ -79,6 +79,22 @@ agent sends a reply ──► Matrix server ──push──► dashboard waits 
   this adds no new place the text lives. On its way to the phone, the alert is encrypted to that
   phone (RFC 8291), so Google's push service cannot read it.
 
+### An answer still being written (15 Dec 2026)
+
+An agent that writes its answer into the chat as it comes (docs/streaming.md) first sends a word or two, then edits
+that message; edits alert no one, so the alert said "Sure". Now the alert waits for the answer:
+
+- The plugin's note carries `state`: `writing` (with the words so far, until 400 characters have gone), then `done`
+  with the opening words, or `drop` for a message that gets no alert of its own. It knows from hermes's stream
+  consumer, whose `run` ends in every case: finished, stopped, cancelled or failed.
+- `push.py` answers the Matrix server at once and holds the alert (`alert_text.Writing`) until `done`, **two minutes
+  at most** (`HOLD_S`), then sends the opening words as they are by then. Mutes, quiet and private alerts are read when
+  it is sent. Logos stopping sends what it holds.
+- **One alert per answer.** Words before a tool ("Let me check the calendar.") are dropped when the answer follows
+  within the two minutes; if nothing follows, they are the alert. The second message of a very long answer is dropped.
+- A chat muted but for mentions looks for your name in the opening words, not only in the first one.
+- A message sent whole has no `state` and alerts at once, as before.
+
 ### Later: option 2, the phone reads the message itself
 
 Option 2 would also show what **people** write (one person writing to another, a group), which option 1

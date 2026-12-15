@@ -20,6 +20,7 @@ says is gone (404/410) is forgotten and its pushkey returned to Matrix as reject
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import ipaddress
 import json
@@ -450,25 +451,14 @@ async def handle_notify(request: web.Request) -> web.Response:
         return web.json_response({"errcode": "M_BAD_JSON"}, status=400)
     if is_edit(notification):
         return web.json_response({"rejected": []})
-    store, rejected = _store(request), []
-    message = message_for(notification)
-    if "clear" in message:
+    store = _store(request)
+    if "clear" in message_for(notification):
         # Only an unread count (the room was read). Android shows a generic notice for a push that shows
         # nothing, so none is sent: the page takes the room's notification away when it is opened.
         return web.json_response({"rejected": []})
-    key = store.vapid_key()
-    hidden: Dict[str, bool] = {}
-    # Muting by kind (30 Nov): an agent's message, or a person's; each person's own choice.
-    from gateway import notify_prefs
-    group = "agent_messages" if from_agent(notification) else "people_messages"
-    wanted: Dict[str, bool] = {}
     said: Optional[str] = None
     ours = [d for d in devices if d.get("app_id") == APP_ID and store.get(str(d.get("pushkey") or ""))]
-    # A chat muted on its own (notify_prefs chat_mutes, 1 Dec): all of it, or all but what names or answers you.
-    room = str(notification.get("room_id") or "")
     people = {store.get(str(d["pushkey"]))["username"] for d in ours}
-    muted = {who: notify_prefs.chat_mute(notify_prefs.prefs_of_username(who), room) for who in people}
-    mentions_only = any(m == "mentions" for m in muted.values())
     from gateway import alert_text
     event_id, sender = str(notification.get("event_id") or ""), str(notification.get("sender") or "")
     kept = request.app.get("alert_text")
@@ -476,17 +466,54 @@ async def handle_notify(request: web.Request) -> web.Response:
         # An agent's reply: its first words, if its plugin handed them over (alert_text.py). Waited for even when
         # every phone here has private alerts: the same note says whether it is an exchange at the house speaker.
         said = await alert_text.wait_words(kept, event_id, sender)
+    writing = request.app.get("alert_writing")
+    answer = writing.get(event_id, sender) if writing is not None and people else None
+    if answer is not None:
+        # Still being written into the chat (docs/streaming.md): the alert waits for the answer, the Matrix server
+        # does not (it would hold back this person's other alerts, then send this one again).
+        async def held() -> None:
+            try:
+                await writing.wait(answer)
+                if answer["state"] != "drop":
+                    await _alert(request.app, notification, ours, answer["words"] or said)
+            except Exception:
+                logger.warning("push: an alert held for its answer failed", exc_info=True)
+        task = asyncio.ensure_future(held())
+        request.app["push_held"].add(task)
+        task.add_done_callback(request.app["push_held"].discard)
+        rejected = [str(d.get("pushkey") or "") for d in devices
+                    if d.get("app_id") == APP_ID and not store.get(str(d.get("pushkey") or ""))]
+        return web.json_response({"rejected": rejected})
+    return web.json_response({"rejected": await _alert(request.app, notification, devices, said)})
+
+
+async def _alert(app: Any, notification: Dict[str, Any], devices: list, said: Optional[str]) -> list:
+    """Send a chat message's alert to each device whose person wants it; returns the pushkeys that are gone.
+    The choices are read here, so an alert held while its answer was written follows them as they are now."""
+    from gateway import alert_text, notify_prefs
+    store, rejected, key = app["push_store"], [], app["push_store"].vapid_key()
+    event_id, sender = str(notification.get("event_id") or ""), str(notification.get("sender") or "")
+    room = str(notification.get("room_id") or "")
+    # Muting by kind (30 Nov): an agent's message, or a person's; each person's own choice.
+    group = "agent_messages" if from_agent(notification) else "people_messages"
+    hidden: Dict[str, bool] = {}
+    wanted: Dict[str, bool] = {}
+    # A chat muted on its own (notify_prefs chat_mutes, 1 Dec): all of it, or all but what names or answers you.
+    subs = [store.get(str(d.get("pushkey") or "")) for d in devices if d.get("app_id") == APP_ID]
+    people = {sub["username"] for sub in subs if sub}
+    muted = {who: notify_prefs.chat_mute(notify_prefs.prefs_of_username(who), room) for who in people}
+    mentions_only = any(m == "mentions" for m in muted.values())
     # An exchange at the house speaker posted in the chat (logos-speaker-chat, 2 Dec): its own line in
     # Settings › Notifications, and whose it was decides (notify_prefs.speaker_chat_alerts). Without the agent's
     # note it is an agent's message like any other. Matrix's .m.rule.suppress_notices never sees that the
     # answered-aloud ones are notices (m.notice): the content is encrypted, so they reach here too.
-    speaker = alert_text.speaker_for(request.app.get("alert_speaker"), event_id, sender) if from_agent(notification) else None
+    speaker = alert_text.speaker_for(app.get("alert_speaker"), event_id, sender) if from_agent(notification) else None
     if speaker is not None:
         group = "speaker_chat"
         logger.info("push: an exchange at the house speaker%s", " (late answer)" if speaker["late"] else "")
     hinted: set = set()
     if mentions_only and not from_agent(notification):
-        hinted = await mentioned_by_sender(request.app, notification)
+        hinted = await mentioned_by_sender(app, notification)
     message = message_for(notification, said=said)
     if from_agent(notification):
         logger.info("push: an agent's reply, alert %s", "with its first words" if said else "says New message")
@@ -508,17 +535,20 @@ async def handle_notify(request: web.Request) -> web.Response:
             continue                                     # this chat is muted (the chat's menu)
         if who not in hidden:
             hidden[who] = alerts_private(who)
-        status = await send(request.app["push_session"], sub, message_for(notification, True) if hidden[who] else message, key)
+        status = await send(app["push_session"], sub, message_for(notification, True) if hidden[who] else message, key)
         if status in (404, 410):
             store.remove(pushkey)
             rejected.append(pushkey)
             logger.info("push: a device of %s is gone; forgotten", sub["username"])
-    return web.json_response({"rejected": rejected})
+    return rejected
 
 
 async def _session(app: web.Application):
     app["push_session"] = aiohttp.ClientSession()
     yield
+    if app["push_held"]:                            # alerts waiting for an answer to be written: out now, as it is
+        app["alert_writing"].release()
+        await asyncio.wait(set(app["push_held"]), timeout=5)
     await app["push_session"].close()
 
 
@@ -527,6 +557,7 @@ def register(app: web.Application, folder: Path) -> None:
     from gateway.auth.middleware import require_csrf
     app["push_store"] = Store(folder)
     from gateway.alert_text import Kept
+    app["push_held"] = set()                        # alerts held while an agent writes its answer
     app["push_mentions"] = Kept()                   # event id -> (sender's login, who it mentions), two minutes
     app.cleanup_ctx.append(_session)
     app.router.add_post(NOTIFY_PATH, handle_notify)

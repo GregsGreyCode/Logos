@@ -315,3 +315,196 @@ def test_the_speaker_is_found_by_the_name_it_gave(monkeypatch):
     assert at.user_by_name("Sam") == "sam"                                  # voice_id.display_name: login capitalised
     assert at.user_by_name("Jo") is None                                    # two people: not sure, so not anyone's
     assert at.user_by_name("") is None and at.user_by_name("Nobody") is None
+
+
+# ── an answer written into the chat as it comes (15 Dec, docs/streaming.md) ──────────────────
+
+def hold(app, steps, hold_s=None, monkeypatch=None):
+    """Steps in one running app: ("note", event, state, text), ("push", event, key) or ("wait", s). Returns how many
+    alerts had gone out after each step, and what the last push was answered."""
+    if hold_s is not None:
+        monkeypatch.setattr(at, "HOLD_S", hold_s)
+
+    async def run():
+        counts, answers = [], []
+        async with TestClient(TestServer(app)) as client:
+            for step in steps:
+                if step[0] == "note":
+                    app["alert_writing"].put(step[1], "gary", step[2], step[3])
+                    if step[3]:
+                        app["alert_text"].put(step[1], "gary", step[3])
+                elif step[0] == "push":
+                    r = await client.post(push.NOTIFY_PATH, json={"notification": {
+                        "event_id": step[1], "room_id": "!r", "sender": "@gary-agent:x", "sender_display_name": "Gary's agent",
+                        "counts": {"unread": 1}, "devices": [{"app_id": "logos.web", "pushkey": k} for k in step[2:]]}})
+                    answers.append(await r.json())
+                else:
+                    await asyncio.sleep(step[1])
+                await asyncio.sleep(0.03)
+                counts.append(len(app["sent"]))
+        return counts, answers
+    return asyncio.run(run())
+
+
+def test_the_alert_waits_until_the_answer_is_written(app):
+    g = app["push_store"].add("gary", "https://push.example/1", "p", "a", "Pixel")
+    counts, answers = hold(app, [("note", "$e", "writing", "The"), ("push", "$e", g, "unknown"),
+                                 ("note", "$e", "writing", "The dentist is"),
+                                 ("note", "$e", "done", "The dentist is at 10:30 on Friday"),
+                                 ("note", "$e", "writing", "late and ignored")])
+    assert counts == [0, 0, 0, 1, 1]                                     # one alert, at the end
+    assert answers == [{"rejected": ["unknown"]}]                        # the Matrix server was answered at once
+    assert app["sent"][0][1]["body"] == "The dentist is at 10:30 on Friday"
+
+
+def test_an_answer_already_done_alerts_at_once_and_a_private_phone_says_nothing(app):
+    g = app["push_store"].add("gary", "https://push.example/1", "p", "a", "Pixel")
+    b = app["push_store"].add("bela", "https://push.example/2", "p", "a", "Pixel")
+    counts, _ = hold(app, [("note", "$e", "done", "Yes, booked"), ("push", "$e", g, b)])
+    assert counts == [0, 2]
+    by = dict(app["sent"])
+    assert by["gary"]["body"] == "Yes, booked" and by["bela"]["title"] == "Logos" and "booked" not in json.dumps(by["bela"])
+
+
+def test_words_before_a_tool_get_no_alert_once_the_answer_followed(app):
+    g = app["push_store"].add("gary", "https://push.example/1", "p", "a", "Pixel")
+    counts, _ = hold(app, [("note", "$a", "writing", "Let me check"), ("push", "$a", g), ("note", "$a", "drop", ""),
+                           ("note", "$b", "writing", "You"), ("push", "$b", g), ("note", "$b", "done", "You are free")])
+    assert counts == [0, 0, 0, 0, 0, 1] and app["sent"][0][1]["body"] == "You are free"
+
+
+def test_an_agent_that_never_says_done_still_alerts_with_what_it_wrote(app, monkeypatch):
+    g = app["push_store"].add("gary", "https://push.example/1", "p", "a", "Pixel")
+    counts, _ = hold(app, [("note", "$e", "writing", "The"), ("push", "$e", g), ("note", "$e", "writing", "The plan is"),
+                           ("wait", 0.5)], 0.3, monkeypatch)
+    assert counts == [0, 0, 0, 1] and app["sent"][0][1]["body"] == "The plan is"
+
+
+def test_what_is_held_goes_out_when_logos_stops(app):
+    g = app["push_store"].add("gary", "https://push.example/1", "p", "a", "Pixel")
+    counts, _ = hold(app, [("note", "$e", "writing", "The plan"), ("push", "$e", g)])
+    assert counts == [0, 0] and [m["body"] for _, m in app["sent"]] == ["The plan"]
+
+
+def test_only_the_agent_itself_can_hold_its_alert():
+    async def run():
+        w = at.Writing()
+        w.put("$e", "gary", "writing", "Hi")
+        w.put("$e", "other", "drop", "")
+        return w.get("$e", "@gary-agent:x")["state"], w.get("$e", "@other-agent:x")
+    assert asyncio.run(run()) == ("writing", None)
+
+
+def test_the_endpoint_takes_the_state(home):
+    app = web.Application()
+    at.register(app)
+    base = {"agent": "gary", "token": at.token_for("gary"), "event_id": "$e", "text": "The"}
+
+    async def run():
+        async with TestClient(TestServer(app)) as client:
+            return [(await client.post(at.PATH, json={**base, **more})).status for more in (
+                {"state": "nonsense"}, {"state": "writing"}, {"state": "done", "text": "The whole"}, {"event_id": "$w"})]
+    assert asyncio.run(run()) == [400, 200, 200, 200]
+    it = app["alert_writing"].get("$e", "@gary-agent:x")
+    assert (it["state"], it["words"]) == ("done", "The whole")
+    assert app["alert_writing"].get("$w", "@gary-agent:x") is None       # a message sent whole: never held
+
+
+def streamed(monkeypatch, script):
+    """``script(consumer, adapter)`` as hermes's stream consumer would run it, with the plugin on; the notes, in order."""
+    import inspect
+    p = load_plugin()
+    notes = []
+
+    def note(event_id, text, conf, **kw):
+        notes.append((event_id, text, kw.get("state", "")))
+    monkeypatch.setattr(p, "note", note)
+
+    class Result:
+        success = True
+
+    class Adapter:
+        n = 0
+
+        async def _send_room_message(self, chat_id, content):
+            Adapter.n += 1
+            return f"${Adapter.n}"
+
+        async def edit_message(self, chat_id, message_id, content, *, finalize=False):
+            return Result()
+
+    class Consumer:
+        async def run(self, a):
+            await script(self, a)
+
+        def _reset_segment_state(self, *, preserve_no_edit=False):
+            pass
+
+        async def _suppress_silence_marker(self):
+            pass
+    p.patch(Adapter, {p.TOKEN_ENV: "t", p.URL_ENV: "http://x", p.AGENT_ENV: "gary"}, Consumer)
+    assert "metadata" not in inspect.signature(Adapter.edit_message).parameters      # hermes looks (logos-reactions)
+
+    async def run():
+        a = Adapter()
+        try:
+            await asyncio.create_task(Consumer().run(a))
+        except (RuntimeError, asyncio.CancelledError):
+            pass
+        await a._send_room_message("!r", {"msgtype": "m.text", "body": "whole"})     # outside an answer: as before
+        while p._TASKS:
+            await asyncio.sleep(0.01)
+    asyncio.run(run())
+    return [n for n in notes if n[1] != "whole"], [n for n in notes if n[1] == "whole"]
+
+
+def say(text):
+    return "!r", {"msgtype": "m.text", "body": text}
+
+
+def test_the_plugin_says_writing_then_done(monkeypatch):
+    async def script(c, a):
+        await a._send_room_message(*say("The"))
+        await a.edit_message("!r", "$1", "The bins")
+        await a.edit_message("!r", "$1", "The bins " + "x" * 500)
+        await a.edit_message("!r", "$1", "The bins " + "x" * 900)        # the opening is known: no more until the end
+    notes, whole = streamed(monkeypatch, script)
+    assert [(e, len(t), s) for e, t, s in notes] == [("$1", 3, "writing"), ("$1", 8, "writing"), ("$1", 509, "writing"),
+                                                     ("$1", 909, "done")]
+    assert whole == [("$2", "whole", "")]
+
+
+def test_the_plugin_alerts_for_the_answer_not_the_words_before_a_tool(monkeypatch):
+    async def script(c, a):
+        await a._send_room_message(*say("Let me check"))
+        c._reset_segment_state()
+        await a._send_room_message(*say("You are free"))
+        await a._send_room_message(*say("and the rest of a very long answer"))
+    notes, _ = streamed(monkeypatch, script)
+    assert [(e, s) for e, _, s in notes] == [("$1", "writing"), ("$1", "drop"), ("$2", "writing"), ("$3", "drop"), ("$2", "done")]
+    assert notes[-1][1] == "You are free"
+
+
+def test_the_plugin_ends_an_answer_that_was_stopped_failed_or_taken_back(monkeypatch):
+    async def fails(c, a):
+        await a._send_room_message(*say("Half an"))
+        raise RuntimeError("stopped")
+
+    async def cancelled(c, a):
+        await a._send_room_message(*say("Half an"))
+        raise asyncio.CancelledError
+
+    async def silent(c, a):
+        await a._send_room_message(*say("NO"))
+        await c._suppress_silence_marker()
+
+    async def only_a_tool(c, a):                                         # the words before a tool, then nothing more
+        await a._send_room_message(*say("Let me check"))
+        c._reset_segment_state()
+    ends = [streamed(monkeypatch, s)[0][-1][2] for s in (fails, cancelled, silent, only_a_tool)]
+    assert ends == ["done", "done", "drop", "done"]
+
+
+def test_a_hermes_without_its_stream_consumer_is_as_before(monkeypatch):
+    p = load_plugin()
+    assert p.patch_consumer(None, {}) is False and p.patch_consumer(object, {}) is False

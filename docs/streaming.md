@@ -140,11 +140,10 @@ is `tests/ui/checks/stream_smooth.mjs`.
   replaced after 100 messages, and each replacement is sent to every device of everyone in the room. A streamed
   answer uses 20 to 80 of those, so keys change every answer or two instead of every 100 messages.
 - **Each browser and phone decrypts every edit**, also the ones it missed when it next opens the chat.
-- **The phone alert says only the first word or two.** The alert is made when the first message arrives, and that
-  message is the first one or two tokens ("Sure", "The"). Without streaming it says the first line of the answer.
-  Not fixed here.
-- **More messages, and more alerts, per answer** when the agent writes something before using a tool: that text is
-  now a message of its own (see above), and each new message can alert.
+- **The phone alert comes when the answer is written**, not at its first word (15 Dec; docs/push.md, "An answer still
+  being written"): up to a minute or so later for a long answer.
+- **More messages per answer** when the agent writes something before using a tool: that text is now a message of its
+  own (see above). It gets no alert once the answer has followed it.
 - **The speaker is not affected**: requests from the house speaker go through hermes's HTTP API, which is told not
   to stream, and what was said there is posted in the chat as one message as before.
 - **Stopped part way** (Stop, or the agent restarted), the part already written stays in the chat.
@@ -190,7 +189,7 @@ On the development machine, where the dev agent runs:
    - the words come steadily, a few at a time, in one message, with no flicker elsewhere on the page;
    - "is thinking" shows while the model thinks and goes with the first words;
    - no "edited" under the answer; the table and the code block read well while they are written;
-   - the phone: **one** alert per answer, not one per edit, and what it says (expected: the first word only);
+   - the phone: **one** alert per answer, when it is finished, with its opening words;
    - with a tool: how many messages the answer became, and whether the words before the tool are wanted;
    - the chats list and Notifications: one unread, saying the answer as it ended;
    - the agent's log for edits refused or slowed by the chat server

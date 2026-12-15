@@ -1,7 +1,7 @@
 name: logos-alert-text
 label: Logos phone alerts say what the agent wrote
 kind: standalone
-version: 1.0.0
+version: 1.1.0
 description: >
   As the agent sends a reply in Matrix, it hands Logos the reply's text (Logos shows the first words),
   so the person's phone alert can say what it is about instead of "New message". The messages are
