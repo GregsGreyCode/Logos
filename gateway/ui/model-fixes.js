@@ -116,26 +116,38 @@ function profilePanel(p, names) {
       if (short) { short.textContent = shortOf(f) + useShort(f); short.title = weekOf(f); }
       const more = row.querySelector(':scope > .st-more');
       if (more) more.replaceChildren(...moreOf(f, names).map((t) => h('p', {}, t)));
+      syncAgain();
     } }) : null;
-    // A doubtful fix: proven again on the next test night, with and without it, if the owner asks. Never switched by itself.
+    // A doubtful fix: proven again on the next test night, with and without it, if the owner asks. Never switched by
+    // itself. The button is there exactly when the server would take it (can_reprove: on, doubtful, not waiting).
     const doubt = !!(f.on && f.use && f.use.verdict === 'doubtful');
     let again = null;
-    if (doubt && !(f.proof && f.proof.verdict === 'due')) {
-      again = button('Prove again', async () => {
+    const acts = h('div', { class: 'mf-acts' });
+    const syncAgain = () => {
+      if (f.can_reprove && !again) { again = makeAgain(); acts.prepend(again); }
+      else if (!f.can_reprove && again) { again.remove(); again = null; }
+    };
+    const makeAgain = () => {
+      const b = button('Prove again', async () => {
         status.textContent = '';
         const r = await api(`${PATH}/${encodeURIComponent(p.id)}/fixes/${encodeURIComponent(f.id)}/reprove`, { method: 'POST', body: {} }).catch(() => null);
         const out = r ? await r.json().catch(() => ({})) : {};
         if (!r || !r.ok) { status.classList.remove('mf-ok'); status.textContent = out.error || 'That did not save just now.'; return; }
         status.classList.add('mf-ok');
-        f.proof = { verdict: 'due' };
-        again.remove();
+        const now = ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === f.id);
+        if (now) Object.assign(f, now); else { f.proof = { verdict: 'due' }; f.can_reprove = false; }
+        syncAgain();
         const more = row.querySelector(':scope > .st-more');
         if (more) more.replaceChildren(...moreOf(f, names).map((t) => h('p', {}, t)));
         status.textContent = `${f.name}: proven again on the next test night.`;
         if (sw) sw.input.focus({ preventScroll: true });
       }, { cls: 'mf-reprove', attrs: { 'aria-label': `Prove ${f.name} again` } });
-    }
-    const control = again ? h('div', { class: 'mf-acts' }, again, sw) : sw;
+      return b;
+    };
+    if (sw) acts.append(sw);
+    syncAgain();
+    // A fix judged in use may come to need the button (switched on again): its switch sits with room for it.
+    const control = f.use || again ? acts : sw;
     row = setRow({ title: f.name, short: shortOf(f) + useShort(f), more: moreOf(f, names), control, cls: `mf-fix${f.on ? '' : ' mf-off'}${doubt ? ' mf-doubt' : ''}`, attrs: { 'data-fix': f.id } });
     const sh = row.querySelector('.st-short'); if (sh) sh.title = weekOf(f);
     return row;
@@ -152,7 +164,7 @@ function profilePanel(p, names) {
       const out = r ? await r.json().catch(() => ({})) : {};
       busy = false;
       if (!r || !r.ok) { status.classList.remove('mf-ok'); status.textContent = out.error || 'That did not save just now.'; return; }
-      status.classList.add('mf-ok');
+      status.classList.toggle('mf-ok', !out.warning);
       const now = ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === q.fix);
       // New settings for a fix it has: that fix's row is drawn again, and this one says Approved. A new fix: this row is it.
       const had = now && list.querySelector(`.st-row[data-fix="${CSS.escape(q.fix)}"]`);
@@ -162,7 +174,8 @@ function profilePanel(p, names) {
       row.replaceWith(next);
       const focus = next.querySelector('[role="switch"], .st-info');
       if (focus) focus.focus({ preventScroll: true });
-      status.textContent = decide === 'approve' ? `${q.name}: on now; proven on the next test night.` : `${q.name}: rejected.`;
+      status.textContent = out.warning ? `${q.name}: ${out.warning}`
+        : decide === 'approve' ? `${q.name}: on now; proven on the next test night.` : `${q.name}: rejected.`;
     };
     const acts = h('div', { class: 'mf-acts' },
       button('Approve', () => answer('approve'), { cls: 'mf-approve', attrs: { 'aria-label': `Approve ${q.name}` } }),

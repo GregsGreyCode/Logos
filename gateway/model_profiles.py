@@ -374,7 +374,8 @@ async def _view(app: Any) -> Dict[str, Any]:
             judged = {}
         from gateway import model_improvement as mi
         proofs = {}
-        for p in await asyncio.to_thread(mi.load_proposals, app.get("model_improvement_dir")):
+        rows = await asyncio.to_thread(mi.load_proposals, app.get("model_improvement_dir"))
+        for p in rows:
             if (p.get("proof") or {}).get("last"):
                 proofs[f"{p.get('profile')}/{p.get('fix')}"] = {"verdict": p["proof"]["last"].get("verdict"), "why": p["proof"]["last"].get("why"),
                                                                 "at": p["proof"].get("at") or (p["proof"]["pairs"][-1].get("night_at") if p["proof"].get("pairs") else None),
@@ -387,6 +388,8 @@ async def _view(app: Any) -> Dict[str, Any]:
                     f["use"] = judged[row["id"]][f["id"]]
                 if proofs.get(f"{row['id']}/{f['id']}"):
                     f["proof"] = proofs[f"{row['id']}/{f['id']}"]
+                # Prove again: offered exactly when the server would take it (on, doubtful, not waiting already)
+                f["can_reprove"] = mi.can_reprove(f, f.get("use"), mi.proving_again(rows, row["id"], f["id"]))
     out["improvement"] = imp
     return out
 
@@ -451,11 +454,17 @@ async def handle_reprove(request: Any) -> Any:
     if mi.backend_of(await asyncio.to_thread(mi.load_settings, app.get("model_improvement_path"))) == "off":
         return web.json_response({"error": "Model improvement is off."}, status=409)
     user = dashboard_api._user(request) or {}
-    profiles = await asyncio.to_thread(load_in_force, app.get("model_profiles_dir"), app.get("model_improvement_dir"))
+    pid, fid = request.match_info["profile"], request.match_info["fix"]
+    try:
+        profiles = await asyncio.to_thread(load_in_force, app.get("model_profiles_dir"), app.get("model_improvement_dir"))
+        switches = await asyncio.to_thread(load_switches, app.get("model_fixes_path"))
+        judged = await asyncio.to_thread(_usage, app, profiles, switches, app.get("model_stats"))
+    except (OSError, ValueError) as e:
+        return web.json_response({"error": f"The model profiles could not be read: {e}"}, status=500)
     current, cands = await asyncio.to_thread(_current_and_candidates, app)
     try:
-        await asyncio.to_thread(mi.reprove, request.match_info["profile"], request.match_info["fix"], str(user.get("username") or ""),
-                                profiles, current, cands, app.get("model_improvement_dir"))
+        await asyncio.to_thread(mi.reprove, pid, fid, str(user.get("username") or ""), apply_switches(profiles, switches),
+                                current, cands, app.get("model_improvement_dir"), None, (judged.get(pid) or {}).get(fid))
     except KeyError:
         return web.json_response({"error": "There is no such fix."}, status=404)
     except ValueError as e:

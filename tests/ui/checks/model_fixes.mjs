@@ -135,6 +135,14 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.locator(`${hq} .st-info`).click();
   ok(/Last proof \(1[56] Dec\): it helps, 9 points better with it/.test(await text(`${hq} .st-more`)), `${n}: a proof's verdict behind the ⓘ`);
   await page.locator(`${hq} .st-info`).click();
+  // Prove again is there exactly when the server would take it: switched off, it goes; on again, it is back
+  const lsw = page.locator(`${lw} label.switch`);
+  await lsw.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  ok(await page.locator(`${lw} .mf-reprove`).count() === 1, `${n}: a doubtful fix that is on can be proven again`);
+  await lsw.click();
+  ok(await until(async () => await page.locator(`${lw} .mf-reprove`).count() === 0 && /Off/.test(await text(lw))), `${n}: switched off, no Prove again`);
+  await lsw.click();
+  ok(await until(async () => await page.locator(`${lw} .mf-reprove`).count() === 1), `${n}: switched on again, Prove again is back`);
   const again = page.locator(`${lw} .mf-reprove`);
   const ab = await again.evaluate((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); });
   ok(ab >= 44, `${n}: Prove again is 44 px to tap (${ab})`);

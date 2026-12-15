@@ -378,6 +378,8 @@ class Stats:
                 c["err"] = c.get("err", 0) + 1
             if st == "loop_cut":
                 c["cut"] = c.get("cut", 0) + 1
+            elif st == "dropped":                           # the caller went away: not the model's or a fix's doing
+                c["drop"] = c.get("drop", 0) + 1
             if isinstance(secs, (int, float)):
                 c["s"] = round(c.get("s", 0.0) + float(secs), 1)
                 c["sn"] = c.get("sn", 0) + 1

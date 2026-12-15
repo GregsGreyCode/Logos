@@ -101,6 +101,42 @@ def test_judgements():
     assert since["verdict"] == "doubtful" and "since it was switched on" in since["line"]
 
 
+def test_with_nothing_to_compare_a_fix_is_not_called_fine():
+    """A fix that acts on every request, with no before and after, has nothing to be set against: not "fine"."""
+    alone = mi.judge_use({"id": "s", "does": "sampling", "on": True}, counts(200, err=1), counts(200, err=1))
+    assert alone["verdict"] == "watch" and "nothing to compare" in alone["line"]
+    assert mi.VERDICT_WORDS["keep"] not in alone["line"]
+
+
+def test_the_loop_watch_is_judged_by_what_follows_a_cut_not_by_its_cuts():
+    """The guard records the loop watch as acting only when it cuts, and a cut is logged as an error: compared with
+    the other requests it would always look worse. It is judged by what follows its cuts instead."""
+    loop = {"id": "guard-loop-watch", "does": "loop_watch", "on": True}
+    good = mi.judge_use(loop, counts(40, err=40, cut=40, cut_ok=30, cut_again=4), counts(1000, err=50, cut=40))
+    assert good["verdict"] == "keep", good
+    bad = mi.judge_use(loop, counts(40, err=40, cut=40, cut_ok=5, cut_again=20), counts(1000, err=50, cut=40))
+    assert bad["verdict"] == "doubtful" and "another" in bad["line"]
+    # before and after: its own cuts, and requests whose caller went away, are not errors it caused
+    since = mi.judge_use(loop, counts(40, err=40, cut=40, cut_ok=30, cut_again=4), counts(1000, err=50, cut=40),
+                         counts(500, err=5), counts(500, err=45, cut=30, drop=10))
+    assert since["verdict"] == "keep", since
+
+
+def test_a_loop_watch_counted_from_the_guards_log_is_not_doubtful_in_use(on, tmp_path):
+    """From the guard's own lines: 40 loop cuts, each followed by a good reply, among many good requests."""
+    stats = ms.Stats(tmp_path / "stats.json")
+    t0 = time.time() - 6 * 3600
+    lines = []
+    for i in range(40):
+        lines.append(line(t0 + i * 300, fixes=["guard-loop-watch"], status="loop_cut", cut=True, agent=f"a{i}"))
+        lines.append(line(t0 + i * 300 + 20, agent=f"a{i}"))
+        lines.append(line(t0 + i * 300 + 60, agent=f"b{i}", status="dropped"))
+    stats.feed(lines)
+    judged = mi.usage_view(mp.load(), stats.fix_usage(7))
+    lw = judged["qwen3.6"]["guard-loop-watch"]
+    assert lw["uses"] == 40 and lw["verdict"] == "keep", lw
+
+
 def test_the_periodic_summary_is_weekly_or_when_a_fix_is_newly_judged(on, tmp_path):
     stats = ms.Stats(tmp_path / "stats.json")
     t0 = time.time() - 3600
@@ -115,15 +151,35 @@ def test_the_periodic_summary_is_weekly_or_when_a_fix_is_newly_judged(on, tmp_pa
 def test_proving_again_changes_nothing_in_force(on, tmp_path):
     profiles = mp.load()
     before = json.dumps(mi.in_force(profiles, []))
-    p = mi.reprove("qwen3.6", "guard-presence-penalty", "gary", profiles, CUR, [], tmp_path / "mi")
+    doubt = {"verdict": "doubtful"}
+    with pytest.raises(ValueError, match="doubtful"):
+        mi.reprove("qwen3.6", "guard-presence-penalty", "gary", profiles, CUR, [], tmp_path / "mi", use={"verdict": "keep"})
+    off = [{**pr, "fixes": [{**f, "on": False} for f in pr["fixes"]]} for pr in profiles]
+    with pytest.raises(ValueError, match="off"):
+        mi.reprove("qwen3.6", "guard-presence-penalty", "gary", off, CUR, [], tmp_path / "mi", use=doubt)
+    p = mi.reprove("qwen3.6", "guard-presence-penalty", "gary", profiles, CUR, [], tmp_path / "mi", use=doubt)
     rows = mi.load_proposals(tmp_path / "mi")
     assert p["state"] == "approved" and mi.due(rows)[0]["id"] == p["id"]
     assert json.dumps(mi.in_force(profiles, rows)) == before
     assert mi.version(p, True)["on"] is True and mi.version(p, False)["on"] is False
     with pytest.raises(ValueError):
-        mi.reprove("qwen3.6", "guard-presence-penalty", "gary", profiles, CUR, [], tmp_path / "mi")
+        mi.reprove("qwen3.6", "guard-presence-penalty", "gary", profiles, CUR, [], tmp_path / "mi", use=doubt)
     with pytest.raises(KeyError):
-        mi.reprove("qwen3.6", "nope", "gary", profiles, CUR, [], tmp_path / "mi")
+        mi.reprove("qwen3.6", "nope", "gary", profiles, CUR, [], tmp_path / "mi", use=doubt)
+
+
+def test_proving_again_runs_on_a_model_the_fix_is_for():
+    """A fix scoped to some models is proven again on one of those, and its version for the test keeps that scope."""
+    other = "qwen/qwen3.6-27b-dense"
+    profiles = mp.load()
+    q = next(p for p in profiles if p["id"] == "qwen3.6")
+    f = next(x for x in q["fixes"] if x.get("does"))
+    scoped = [{**pr, "fixes": [{**x, "models": [other]} if x is f else x for x in pr["fixes"]]} if pr is q else pr for pr in profiles]
+    from gateway import model_profiles
+    if (model_profiles.profile_for(other, profiles) or {}).get("id") != "qwen3.6":
+        pytest.skip("the made-up second model is not of the qwen3.6 profile")
+    assert mi.reprove_model(f | {"models": [other]}, "qwen3.6", scoped, CUR, [other]) == other
+    assert mi.reprove_model(f | {"models": [other]}, "qwen3.6", scoped, CUR, []) == ""
 
 
 def test_prove_again_is_for_whoever_manages_the_models_and_only_while_on(tmp_path, monkeypatch):
@@ -142,15 +198,28 @@ def test_prove_again_is_for_whoever_manages_the_models_and_only_while_on(tmp_pat
     async def as_user(request, handler):
         request["current_user"] = {"sub": "gary", "role": "admin"}
         return await handler(request)
+    use = {"v": {}}
+
+    class Stats:                                      # real use as the dashboard counts it (made-up figures)
+        def fix_usage(self, days=7, now=None, by_day=False):
+            return {} if by_day else use["v"]
+
+        def fixes_acted(self, days=7, now=None):
+            return {}
     app = web.Application(middlewares=[as_user])
     app["model_fixes_path"] = tmp_path / "model-fixes.json"
     app["model_guard_profiles_dir"] = tmp_path / "guard"
     app["testing_ground_store"] = tg.Store(tmp_path / "logos")
     app["model_improvement_path"] = tmp_path / "mi.json"
     app["model_improvement_dir"] = tmp_path / "mi"
+    app["model_stats"] = Stats()
     mp.register(app)
     mi.register(app)
     url = "/api/v2/models/profiles/qwen3.6/fixes/guard-loop-watch/reprove"
+
+    def lw_of(v):
+        q = next(p for p in v["profiles"] if p["id"] == "qwen3.6")
+        return next(f for f in q["fixes"] if f["id"] == "guard-loop-watch")
 
     async def flow():
         async with TestClient(TestServer(app)) as c:
@@ -160,11 +229,27 @@ def test_prove_again_is_for_whoever_manages_the_models_and_only_while_on(tmp_pat
             v = await (await c.get("/api/v2/models/profiles")).json()
             assert not any("use" in f or "proof" in f for p in v["profiles"] for f in p["fixes"])          # off: nothing shows
             await c.put("/api/v2/models/improvement", json={"on": True}, headers=h)
+            assert lw_of(await (await c.get("/api/v2/models/profiles")).json())["can_reprove"] is False      # not doubtful
+            assert (await c.post(url, json={}, headers=h)).status == 400
+            use["v"] = {CUR: {"_all": counts(400, err=40, cut=40), "guard-loop-watch": counts(40, err=40, cut=40, cut_again=20, cut_ok=4)}}
+            lw = lw_of(await (await c.get("/api/v2/models/profiles")).json())
+            assert lw["use"]["verdict"] == "doubtful" and lw["can_reprove"] is True
             r = await c.post(url, json={}, headers=h)
             assert r.status == 200
-            q = next(p for p in (await r.json())["profiles"] if p["id"] == "qwen3.6")
-            lw = next(f for f in q["fixes"] if f["id"] == "guard-loop-watch")
-            assert lw["proof"]["verdict"] == "due" and lw["on"] is True
+            lw = lw_of(await r.json())
+            assert lw["proof"]["verdict"] == "due" and lw["on"] is True and lw["can_reprove"] is False
             assert (await c.post(url, json={}, headers=h)).status == 400                                     # once
+            # after a first pair (not settled yet) the button stays away, as the server would refuse it
+            mi.update_proposals(lambda rows: rows[0].setdefault("proof", {}).update(
+                pairs=[{"with": {"rate": 0.9}, "without": {"rate": 0.8}}], last={"verdict": "more", "why": "not enough yet"}), tmp_path / "mi")
+            lw = lw_of(await (await c.get("/api/v2/models/profiles")).json())
+            assert lw["proof"]["verdict"] == "more" and lw["can_reprove"] is False
+            assert (await c.post(url, json={}, headers=h)).status == 400
+            # switched off: no Prove again, and the server says why
+            mi.update_proposals(lambda rows: rows.clear(), tmp_path / "mi")
+            r = await c.put("/api/v2/models/profiles/qwen3.6/fixes/guard-loop-watch", json={"on": False}, headers=h)
+            assert r.status == 200 and lw_of(await r.json())["can_reprove"] is False
+            r = await c.post(url, json={}, headers=h)
+            assert r.status == 400 and "off" in (await r.json())["error"]
             assert (await c.post("/api/v2/models/profiles/qwen3.6/fixes/nope/reprove", json={}, headers=h)).status == 404
     asyncio.run(flow())

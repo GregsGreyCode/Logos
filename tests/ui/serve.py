@@ -516,7 +516,12 @@ def model_fixes_api(method, p, body):
     fix['on'] = bool(body.get('on'))
     if fix['on'] != fix['default_on']: fix['changed'] = {'at': 1797336000, 'by': 'gary'}
     else: fix.pop('changed', None)
+    _can_reprove(fix)
     return 200, MF['v']
+def _can_reprove(f):
+    """As model_improvement.can_reprove: on, doubtful in use, not waiting for a proof already."""
+    if 'use' in f or 'can_reprove' in f:
+        f['can_reprove'] = bool(f.get('on') and (f.get('use') or {}).get('verdict') == 'doubtful' and not (f.get('proof') or {}).get('state') == 'approved')
 # Model improvement (15 Dec, gateway/model_improvement.py): /__model_fixes {improvement: true} turns it on in the page's data,
 # with two proposed fixes and a last review; POST /api/v2/models/proposals/<id> {decide} answers one (fail: 500).
 MF_REVIEW = {'on': True, 'backend': 'claude-code', 'last_review': {'at': 1797400800, 'backend': 'claude-code', 'patterns': 4,
@@ -552,10 +557,18 @@ def model_fixes_improvement(on):
             f.pop('use', None); f.pop('proof', None)
             if on and (prof['id'], f['id']) in MF_USE: f['use'] = dict(MF_USE[(prof['id'], f['id'])])
             if on and (prof['id'], f['id']) in MF_PROOF: f['proof'] = dict(MF_PROOF[(prof['id'], f['id'])])
+            f.pop('can_reprove', None)
+            if on: f['can_reprove'] = False; _can_reprove(f)
 def reprove_api(p):
     m = re.match(r'^/api/v2/models/profiles/([^/]+)/fixes/([^/]+)/reprove$', p)
     MF['asked'].append({'reprove': f'{m.group(1)}/{m.group(2)}'})
     if MF['fail']: return 500, {'error': 'That did not save just now.'}
+    prof = next((x for x in MF['v']['profiles'] if x['id'] == m.group(1)), None)
+    fix = next((f for f in (prof or {}).get('fixes', []) if f['id'] == m.group(2)), None)
+    if fix is None: return 404, {'error': 'There is no such fix.'}
+    if not fix.get('can_reprove'): return 400, {'error': 'It is to be proven on the next test night already.'}
+    fix['proof'] = {'verdict': 'due', 'state': 'approved', 'kind': 'reprove'}
+    _can_reprove(fix)
     return 200, MF['v']
 def proposals_api(p, body):
     if MF['v'] is None: MF['v'] = _model_fixes()

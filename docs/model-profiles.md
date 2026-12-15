@@ -115,5 +115,5 @@ approved or proven one is added to its profile (`model_profiles.load_in_force`, 
 row saying which proposal made it. A `sampling` fix may carry its own figures (`settings: {"thinking": {...},
 "no_thinking": {...}}`), used over the profile's.
 
-For the with-and-without proof the guard takes a version of one fix for the test's own requests only
-(`/guard/test-fixes`, `Profiles.over`): never the agents'.
+For the with-and-without proof the guard takes a version of one fix for the bench agent's own named requests only
+(`/guard/test-fixes`, `Profiles.over`): never the agents', and never a request that names no agent.

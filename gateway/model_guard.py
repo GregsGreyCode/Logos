@@ -337,9 +337,11 @@ class TestModel:
 
 
 # The model test's with-and-without proof of one fix (15 Dec, docs/model-improvement.md): the test runs a model twice,
-# once with a fix and once without, and tells the guard which version of that fix its own requests get. Only requests
-# the guard takes for the test's (the bench agent's by name, or unnamed ones for the model the test says it runs) see
-# it; the household's never do, even for the same model. Forgotten TEST_MODEL_KEEP seconds after it was last said.
+# once with a fix and once without, and tells the guard which version of that fix its own requests get. Only the
+# bench agent's own requests, named (a test agent's name), see it: never one that names no agent, which during a hold
+# may be the household's own small calls for the same model, and never the household's. ``applied``: how many requests
+# got this version since it was set, so the test can tell a run had it. Forgotten TEST_MODEL_KEEP seconds after it was
+# last said.
 TEST_FIXES_PATH = "/guard/test-fixes"   # POST {"model": id, "fixes": [{"id", "does", "on", "settings", "models"}]}; no fixes: none
 FIX_DOES = ("sampling", "presence_penalty", "reasoning_levels", "loop_watch", "image_tokens", "heal_tool_calls")
 
@@ -367,16 +369,26 @@ class TestFixes:
 
     def __init__(self, clock=time.monotonic, keep: float = TEST_MODEL_KEEP):
         self.clock, self.keep, self.lock = clock, keep, threading.Lock()
-        self.model, self.fixes, self.at = "", [], 0.0
+        self.model, self.fixes, self.at, self.applied = "", [], 0.0, 0
 
     def set(self, model, fixes) -> dict:
         fixes = clean_test_fixes(fixes)
         with self.lock:
-            self.model, self.fixes, self.at = (plain_model(model) if fixes else ""), fixes, self.clock()
+            model = plain_model(model) if fixes else ""
+            if (model, fixes) != (self.model, self.fixes):    # said again as it was: the count goes on
+                self.applied = 0
+            self.model, self.fixes, self.at = model, fixes, self.clock()
             return self.view_locked()
 
+    def hit(self, model) -> None:
+        """One more request got this version (see applied)."""
+        with self.lock:
+            if self.model and plain_model(model) == self.model:
+                self.applied += 1
+
     def view_locked(self) -> dict:
-        return {"model": self.model, "fixes": [f["id"] + (":on" if f["on"] else ":off") for f in self.fixes]} if self.model else {}
+        return {"model": self.model, "fixes": [f["id"] + (":on" if f["on"] else ":off") for f in self.fixes],
+                "applied": self.applied} if self.model else {}
 
     def view(self) -> dict:
         self.get(self.model)
@@ -387,7 +399,7 @@ class TestFixes:
         """The test's fixes for a request asking for ``model``, or None."""
         with self.lock:
             if self.model and self.clock() - self.at > self.keep:
-                self.model, self.fixes = "", []
+                self.model, self.fixes, self.applied = "", [], 0
             return list(self.fixes) if self.model and plain_model(model) == self.model else None
 
 
@@ -2581,14 +2593,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 PROFILES.over(None)                 # the test's own fixes were for that request only
 
         def _for_test(self, body: bytes) -> bool:
-            """Whether a request will be the model test's (as :meth:`_pass_one` decides below), before the fixes act."""
+            """Whether a request may get the test's own version of a fix (TEST_FIXES_PATH): the bench agent's own,
+            by its name, only. Not one that names no agent: during a hold those for the household's model may be the
+            household's own small calls, and a with-and-without proof must never reach them."""
             whose = agent_of(body)
-            if whose:
-                return whose.lower() in test_names
-            if sub_of(body) is not None or priority(body) == SPEAKER:
-                return False
-            asked = plain_model(model_of(body))
-            return bool(asked) and asked == tests_model()
+            return bool(whose) and whose.lower() in test_names
 
         def _pass_one(self) -> None:
             self.close_connection = True
@@ -2622,6 +2631,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 if mine is not None and self._for_test(body):
                     PROFILES.over(mine)              # the test's with-or-without version of a fix, this request only
                     self._test_fix = [f["id"] + (":on" if f["on"] else ":off") for f in mine]
+                    test_fixes.hit(model_of(body))
                 full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for, pc_level,
                                                                      self._acted), self._acted)
                 body = short_for_speaker(self.path, full)   # a short speaker turn: its own prompt, its tools

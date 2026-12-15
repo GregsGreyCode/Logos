@@ -27,8 +27,10 @@ Stdlib only, apart from the profiles (model_profiles reads YAML).
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import difflib
+import fcntl
 import fnmatch
 import json
 import logging
@@ -53,6 +55,7 @@ DEFAULT_API_MODEL = "anthropic/claude-sonnet-5-5"
 DEFAULT_API_MONTHLY_USD = 3.0
 REVIEW_AGE_S = 3 * 86400                     # a night older than this is not reviewed any more
 STARTED_KEEP_S = 2 * 3600                    # a review that started and did not finish is tried again after this
+MAX_TRIES = 2                                # ...but a night is tried at most this many times (a paid call each)
 STATES = ("proposed", "approved", "rejected", "proven", "dropped")
 IN_FORCE = ("approved", "proven")
 DOES = ("sampling", "presence_penalty", "reasoning_levels", "loop_watch", "image_tokens", "heal_tool_calls")
@@ -110,6 +113,54 @@ def _read(path: Path, default: Any) -> Any:
     return data if isinstance(data, type(default)) else default
 
 
+class Unreadable(ValueError):
+    """A state file that is there but cannot be read: never written over (a .bad copy is kept beside it)."""
+
+
+def _read_strict(path: Path, default: Any) -> Any:
+    """Like :func:`_read`, but a file that is there and does not parse (or holds the wrong kind of thing) raises
+    :class:`Unreadable` after keeping a copy of it as ``<name>.bad-<time>``: what reads it must not save over it."""
+    path = Path(path)
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return default
+    except OSError as e:
+        raise Unreadable(f"{path.name} could not be read ({type(e).__name__})") from e
+    try:
+        data = json.loads(text)
+    except ValueError:
+        data = None
+    if isinstance(data, type(default)):
+        return data
+    bad = path.with_name(f"{path.name}.bad-{int(time.time())}")
+    try:
+        if not bad.exists():
+            fd = os.open(bad, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(text)
+    except OSError:
+        pass
+    logger.error("model improvement: %s does not parse; kept as %s and not written over", path.name, bad.name)
+    raise Unreadable(f"{path.name} does not parse (a copy is kept as {bad.name})")
+
+
+@contextlib.contextmanager
+def _locked(path: Path):
+    """One writer at a time for ``path`` (its ``.lock`` file beside it, an flock): around every read-modify-write."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path.with_name(path.name + ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 def _write(path: Path, data: Any) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,11 +168,18 @@ def _write(path: Path, data: Any) -> None:
         os.chmod(path.parent, 0o700)
     except OSError:
         pass
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump(data, fh, indent=1, ensure_ascii=False)
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.tmp")    # never shared by two writers
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump(data, fh, indent=1, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def log_line(text: str, folder: Optional[Path] = None) -> None:
@@ -175,6 +233,8 @@ def clean_settings(body: Any, old: Mapping[str, Any]) -> Dict[str, Any]:
             raise ValueError("A paid model is written provider/model, e.g. anthropic/claude-sonnet-5-5.")
         out["api_model"] = m
     if "api_monthly_usd" in body:
+        if isinstance(body["api_monthly_usd"], bool):
+            raise ValueError("The monthly limit is a number of dollars.")
         try:
             cap = float(body["api_monthly_usd"])
         except (TypeError, ValueError):
@@ -194,13 +254,32 @@ def save_settings(data: Mapping[str, Any], by: str = "", path: Optional[Path] = 
 
 # ── proposals, and the fixes they put in force ──────────────────────────────────────────────
 
+def _proposals_path(folder: Optional[Path] = None) -> Path:
+    return Path(folder or state_dir()) / "proposals.json"
+
+
 def load_proposals(folder: Optional[Path] = None) -> List[Dict[str, Any]]:
-    data = _read(Path(folder or state_dir()) / "proposals.json", {})
+    """The proposals. :class:`Unreadable` (a ValueError) when the file is there and does not parse: never taken for
+    none, or the approved and proven fixes would leave the guard."""
+    data = _read_strict(_proposals_path(folder), {})
     return [p for p in data.get("proposals") or [] if isinstance(p, dict) and p.get("state") in STATES]
 
 
 def save_proposals(rows: List[Mapping[str, Any]], folder: Optional[Path] = None) -> None:
-    _write(Path(folder or state_dir()) / "proposals.json", {"proposals": list(rows)})
+    """Write the proposals whole. Only under :func:`update_proposals`' lock (or in a test)."""
+    _write(_proposals_path(folder), {"proposals": list(rows)})
+
+
+def update_proposals(change: Callable[[List[Dict[str, Any]]], Any], folder: Optional[Path] = None) -> Any:
+    """Read, change and save the proposals under one lock, so two writers (an Approve during a night's proof, two
+    reviews) never lose each other's change. ``change(rows)`` edits the list in place and returns what this gives
+    back; it may raise to save nothing. A file that does not parse is never written over (Unreadable)."""
+    path = _proposals_path(folder)
+    with _locked(path):
+        rows = load_proposals(folder)
+        out = change(rows)
+        save_proposals(rows, folder)
+    return out
 
 
 def in_force(profiles: List[Mapping[str, Any]], proposals: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -222,18 +301,34 @@ def in_force(profiles: List[Mapping[str, Any]], proposals: Iterable[Mapping[str,
                 f = next((x for x in fixes if x["id"] == p.get("fix") and x.get("defined_in") is not None), None)
                 if f is None:
                     continue
-                f["settings"] = {**f["settings"], **(p.get("settings") or {})}
+                f["settings"] = merge_settings(f["settings"], p.get("settings"))
                 f["on"] = f["default_on"] = True
                 f["proposal"] = p["id"]
                 f["was"] = p.get("was") or {}
             elif p.get("kind") == "new_fix" and not any(x["id"] == p.get("fix") for x in fixes):
                 fixes.append({"id": p["fix"], "kind": "guard", "does": p["does"], "on": True, "default_on": True,
-                              "settings": dict(p.get("settings") or {}), "models": list(p.get("models") or []),
+                              "settings": dict(p.get("settings") or {}), "models": scope(p),
                               "defined_in": prof["id"], "name": p.get("name") or p["fix"], "what": p.get("what") or "",
                               "why": p.get("why") or "", "since": _day(p.get("decided", {}).get("at") or p.get("made_at")),
                               "where": f"review of {p.get('night')}", "proposal": p["id"]})
         out.append({**prof, "fixes": fixes})
     return out
+
+
+def merge_settings(old: Any, new: Any) -> Dict[str, Any]:
+    """New settings over old, one level deep: ``{"thinking": {"temperature": 0.5}}`` changes the thinking sampling's
+    temperature and keeps its other figures."""
+    out = dict(old or {})
+    for k, v in (new or {}).items():
+        out[k] = {**out[k], **v} if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def scope(p: Mapping[str, Any]) -> List[str]:
+    """The models a new fix from a proposal applies to: those it names, else the one it was proven on (never wider
+    than what the proof ran)."""
+    models = [str(m) for m in p.get("models") or [] if m]
+    return models or ([str(p["model"])] if p.get("model") else [])
 
 
 def _day(ts: Any) -> str:
@@ -248,15 +343,17 @@ def decide(proposal_id: str, action: str, by: str, folder: Optional[Path] = None
     """The owner's Approve or Reject of a proposed fix. KeyError: no such proposal; ValueError: not waiting."""
     if action not in ("approve", "reject"):
         raise ValueError("Approve or reject.")
-    rows = load_proposals(folder)
-    p = next((x for x in rows if x.get("id") == proposal_id), None)
-    if p is None:
-        raise KeyError(proposal_id)
-    if p.get("state") != "proposed":
-        raise ValueError("That one is not waiting for an answer.")
-    p["state"] = "approved" if action == "approve" else "rejected"
-    p["decided"] = {"by": by, "at": int(now or time.time())}
-    save_proposals(rows, folder)
+
+    def change(rows):
+        p = next((x for x in rows if x.get("id") == proposal_id), None)
+        if p is None:
+            raise KeyError(proposal_id)
+        if p.get("state") != "proposed":
+            raise ValueError("That one is not waiting for an answer.")
+        p["state"] = "approved" if action == "approve" else "rejected"
+        p["decided"] = {"by": by, "at": int(now or time.time())}
+        return p
+    p = update_proposals(change, folder)
     log_line(f"{p['state']} {p['id']} ({p.get('profile')}: {p.get('name')}) by {by}", folder)
     return p
 
@@ -272,6 +369,41 @@ LOG_LINES = 60
 def _excerpt(text: Any, n: int = EXCERPT) -> str:
     text = " ".join(str(text or "").split())
     return text if len(text) <= n else text[: n - 1] + "…"
+
+
+# What may not leave the server in a bundle, whatever string it is in (an answer's excerpt, a note, a log line, a
+# check's detail): addresses, host names, mail addresses and paths are masked.
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s\"'<>)\]]+", re.I)
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b")
+_IPV6 = re.compile(r"\b(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}\b|\b(?:[0-9a-f]{1,4}:)+:(?:[0-9a-f]{1,4}:?)*\b|::1\b", re.I)
+_HOST = re.compile(r"\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|io|dev|app|ai|me|co|uk|fr|de|eu|nl|be|ch|us|ca|au|"
+                   r"info|biz|cloud|xyz|site|online|local|lan|home|internal|localdomain|arpa|ts\.net|onion)\b(?::\d+)?", re.I)
+_PATH = re.compile(r"(?:(?<![\w.:/-])~|(?<![\w.:/~-]))/(?:[\w.@+-]+/)*[\w.@+-]+/?|\b[A-Za-z]:\\[^\s\"'<>|]*")
+_USER_AT = re.compile(r"\b[\w.-]+@(?=<host>|<address>)")
+
+
+def scrub(text: Any) -> Any:
+    """``text`` with URLs, mail addresses, IP addresses, host names and absolute paths masked (``<url>``, ``<email>``,
+    ``<address>``, ``<host>``, ``<path>``). Anything that is not a string is given back as it is."""
+    if not isinstance(text, str):
+        return text
+    t = _URL.sub("<url>", text)
+    t = _EMAIL.sub("<email>", t)
+    t = _IPV4.sub("<address>", t)
+    t = _IPV6.sub("<address>", t)
+    t = _HOST.sub("<host>", t)
+    t = _USER_AT.sub("", t)
+    return _PATH.sub("<path>", t)
+
+
+def scrub_all(data: Any) -> Any:
+    """Every string in ``data`` (dicts, lists) through :func:`scrub`; keys too."""
+    if isinstance(data, dict):
+        return {scrub(k): scrub_all(v) for k, v in data.items()}
+    if isinstance(data, (list, tuple)):
+        return [scrub_all(v) for v in data]
+    return scrub(data)
 
 
 def pc_facts(pc_models: Iterable[Mapping[str, Any]], seen: Mapping[str, Any], models: Iterable[str]) -> Dict[str, Any]:
@@ -366,14 +498,14 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
                              "fixes": [{"id": f["id"], "kind": f["kind"], "does": f.get("does"), "on": f["on"],
                                         "settings": f.get("settings") or {}, "models": f.get("models") or [],
                                         "name": f.get("name"), "what": f.get("what")} for f in p["fixes"]]})
-    return {"prompt_version": PROMPT_VERSION, "night": rec.get("night"), "record": rec.get("id"),
+    return scrub_all({"prompt_version": PROMPT_VERSION, "night": rec.get("night"), "record": rec.get("id"),
             "started": rec.get("started"), "ended": rec.get("ended"), "alone": bool(rec.get("alone")),
             "current": rec.get("current"), "candidates": rec.get("candidates") or [],
             "outcomes": rec.get("models") or {}, "verdict": _excerpt(v.get("summary"), 1200), "rates": rates,
             "screen": rec.get("screen") or {}, "stuck": rec.get("stuck") or {}, "notes": [_excerpt(n, 200) for n in rec.get("notes") or []],
             "builds": rec.get("builds") or [], "failures": failures, "speed": speed, "events": events,
             "run_log": lines, "profiles": prof_out, "pc": pc or {}, "direct_suites": list(DIRECT_SUITES),
-            "sources": sources}
+            "sources": sources})
 
 
 def prompt_text(b: Mapping[str, Any]) -> str:
@@ -445,8 +577,10 @@ def _num(rule: Tuple[float, float, type], v: Any, name: str):
     lo, hi, kind = rule
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         raise ValueError(f"{name} must be a number")
-    if not lo <= v <= hi:
+    if v != v or not lo <= v <= hi:
         raise ValueError(f"{name} must be {lo:g} to {hi:g}")
+    if kind is int and float(v) != int(v):
+        raise ValueError(f"{name} must be a whole number")
     return int(v) if kind is int else round(float(v), 3)
 
 
@@ -461,6 +595,15 @@ def _quotes_a_test(text: str, excerpts: Iterable[str], words: int = 6) -> bool:
         if any(" ".join(et[i:i + words]) in grams for i in range(len(et) - words + 1)):
             return True
     return False
+
+
+def _list(x: Any) -> list:
+    """A list from the answer, or none: a field of the wrong type is left out, never iterated as it is."""
+    return x if isinstance(x, list) else []
+
+
+def _text(x: Any) -> str:
+    return x if isinstance(x, str) else ""
 
 
 def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
@@ -481,39 +624,41 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
     excerpts = [e for f in b.get("failures") or [] for e in f.get("excerpts") or []]
     night_models = [m for m in [b.get("current"), *(b.get("candidates") or [])] if m]
     patterns: Dict[str, Dict[str, Any]] = {}
-    for p in (raw.get("patterns") or [])[: MAX_PATTERNS * 2]:
-        if not isinstance(p, dict) or not str(p.get("id") or "").strip():
+    for p in _list(raw.get("patterns"))[: MAX_PATTERNS * 2]:
+        if not isinstance(p, dict) or not isinstance(p.get("id"), (str, int)) or not str(p.get("id")).strip():
             drop(str(p), "a pattern needs an id")
             continue
         if len(patterns) >= MAX_PATTERNS:
             drop(str(p.get("title")), f"more than {MAX_PATTERNS} patterns")
             continue
-        checks = [str(c) for c in p.get("checks") or [] if str(c) in known_checks or str(c) in known_suites]
+        checks = [c for c in _list(p.get("checks")) if isinstance(c, str) and (c in known_checks or c in known_suites)]
         if not checks:
             drop(str(p.get("title")), "names no failed check of the night")
             continue
-        if p.get("verdict") not in VERDICTS:
+        if not isinstance(p.get("verdict"), str) or p.get("verdict") not in VERDICTS:
             drop(str(p.get("title")), "its verdict is not model, setup or unclear")
             continue
         try:
-            conf = float(p.get("confidence"))
+            conf = -1.0 if isinstance(p.get("confidence"), bool) else float(p.get("confidence"))
         except (TypeError, ValueError):
-            conf = -1
+            conf = -1.0
         if not 0 <= conf <= 1:
             drop(str(p.get("title")), "its confidence is not between 0 and 1")
             continue
-        part = p.get("setup_part") if p.get("setup_part") in SETUP_PARTS else None
+        part = p.get("setup_part") if isinstance(p.get("setup_part"), str) and p.get("setup_part") in SETUP_PARTS else None
         patterns[str(p["id"])] = {"id": str(p["id"])[:20], "title": _excerpt(p.get("title"), 140), "checks": checks[:20],
-                                  "models": [m for m in p.get("models") or [] if m in night_models],
-                                  "evidence": [_excerpt(e, 400) for e in (p.get("evidence") or [])[:5]],
+                                  "models": [m for m in _list(p.get("models")) if isinstance(m, str) and m in night_models],
+                                  "evidence": [_excerpt(e, 400) for e in _list(p.get("evidence"))[:5] if isinstance(e, str)],
                                   "verdict": p["verdict"], "setup_part": part, "confidence": round(conf, 2),
-                                  "reasoning": _excerpt(p.get("reasoning"), 1200)}
+                                  "reasoning": _excerpt(_text(p.get("reasoning")), 1200)}
     by_id = {p["id"]: p for p in profiles}
     seen_keys = {_fix_key(x) for x in existing or [] if x.get("state") in ("proposed", *IN_FORCE)}
     fixes: List[Dict[str, Any]] = []
-    for f in raw.get("fixes") or []:
+    for f in _list(raw.get("fixes")):
         if not isinstance(f, dict):
             continue
+        f = {k: v for k, v in f.items() if k not in ("name", "what", "why", "reasoning", "does", "fix", "kind", "profile", "pattern")
+             or isinstance(v, str)}                   # a field of the wrong type is as good as missing
         label = str(f.get("name") or f.get("does") or f.get("fix") or "a fix")
         pat = patterns.get(str(f.get("pattern")))
         if pat is None:
@@ -566,7 +711,7 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
         if target is not None and target.get("on") and all(target.get("settings", {}).get(k) == v for k, v in settings.items()):
             drop(label, "the fix is already on with those settings")
             continue
-        models = [str(m) for m in f.get("models") or []]
+        models = [m for m in _list(f.get("models")) if isinstance(m, str) and m]
         if models and not all(any(fnmatch.fnmatchcase(n, m) and _of_profile(n, prof, profiles) for n in night_models) for m in models):
             drop(label, "its models are not models of that profile tested that night")
             continue
@@ -592,18 +737,18 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
         seen_keys.add(_fix_key(row))
         fixes.append(row)
     build: List[Dict[str, Any]] = []
-    for n in raw.get("needs_building") or []:
+    for n in _list(raw.get("needs_building")):
         if not isinstance(n, dict):
             continue
-        title = _excerpt(n.get("title"), 120)
+        title = _excerpt(_text(n.get("title")), 120)
         pat = patterns.get(str(n.get("pattern")))
         if not title or pat is None:
             drop(title or "a needs-building item", "it needs a title and one of the review's patterns")
             continue
-        if n.get("area") not in AREAS:
+        if not isinstance(n.get("area"), str) or n.get("area") not in AREAS:
             drop(title, "its area is not one of " + ", ".join(AREAS))
             continue
-        if _WEAKEN.search(title + " " + str(n.get("evidence") or "")):
+        if _WEAKEN.search(title + " " + _text(n.get("evidence"))):
             drop(title, "it would weaken a check or a safety or privacy rule")
             continue
         if len(build) >= MAX_BUILD:
@@ -612,7 +757,7 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
         if any(difflib.SequenceMatcher(None, title.lower(), x["title"].lower()).ratio() > 0.8 for x in build):
             drop(title, "the same as another item")
             continue
-        build.append({"title": title, "area": n["area"], "evidence": _excerpt(n.get("evidence"), 600), "pattern": pat["id"]})
+        build.append({"title": title, "area": n["area"], "evidence": _excerpt(_text(n.get("evidence")), 600), "pattern": pat["id"]})
     return {"patterns": list(patterns.values()), "fixes": fixes, "needs_building": build, "dropped": dropped}
 
 
@@ -659,7 +804,8 @@ def review_key(rec: Mapping[str, Any]) -> str:
 
 
 def reviewed(folder: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, str]:
-    """``{key: "done" | "started"}``: a review kept, or one started less than STARTED_KEEP_S ago."""
+    """``{key: "done" | "started" | "given up"}``: a review kept, one started less than STARTED_KEEP_S ago, or a night
+    tried MAX_TRIES times already."""
     out: Dict[str, str] = {}
     d = reviews_dir(folder)
     now = now or time.time()
@@ -671,7 +817,17 @@ def reviewed(folder: Optional[Path] = None, now: Optional[float] = None) -> Dict
                 out[p.stem] = "started"
         except OSError:
             pass
+    for p in d.glob("*.tries") if d.exists() else []:
+        if p.stem not in out and tries(p.stem, folder) >= MAX_TRIES:
+            out[p.stem] = "given up"
     return out
+
+
+def tries(key: str, folder: Optional[Path] = None) -> int:
+    try:
+        return int((reviews_dir(folder) / f"{key}.tries").read_text().strip() or 0)
+    except (OSError, ValueError):
+        return 0
 
 
 def pending(history: List[Mapping[str, Any]], night_running: bool, folder: Optional[Path] = None,
@@ -691,35 +847,48 @@ def pending(history: List[Mapping[str, Any]], night_running: bool, folder: Optio
     return None
 
 
-def mark_started(rec: Mapping[str, Any], folder: Optional[Path] = None) -> None:
+def mark_started(rec: Mapping[str, Any], folder: Optional[Path] = None) -> int:
+    """A review of this night starts now: marked (no second one within STARTED_KEEP_S) and counted (no more than
+    MAX_TRIES). Which try this is."""
     d = reviews_dir(folder)
     d.mkdir(parents=True, exist_ok=True)
-    (d / f"{review_key(rec)}.started").write_text(str(int(time.time())))
+    key = review_key(rec)
+    with _locked(d / f"{key}.tries"):
+        n = tries(key, folder) + 1
+        (d / f"{key}.tries").write_text(str(n))
+    (d / f"{key}.started").write_text(str(int(time.time())))
+    return n
 
 
 def keep_review(rec: Mapping[str, Any], b: Mapping[str, Any], checked: Mapping[str, Any], backend: str, reviewer: str,
                 backlog: Optional[Callable[[Mapping[str, Any]], str]] = None, folder: Optional[Path] = None,
-                now: Optional[float] = None) -> Dict[str, Any]:
+                now: Optional[float] = None, still_on: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
     """Keep a checked review: its fixes become proposals (proposed: no effect until approved), its needs-building
-    items go on the backlog through ``backlog(item)`` (which says "added", "there already: <row>" or why not)."""
+    items go on the backlog through ``backlog(item)`` (which says "added", "there already: <row>" or why not).
+    ``still_on()``: whether the feature is still on (it may be switched off while a review runs): if not, no
+    proposal is kept."""
     folder = Path(folder or state_dir())
     now = now or time.time()
     key = review_key(rec)
-    rows = load_proposals(folder)
-    made = []
+    made: List[str] = []
+    new = []
     for i, f in enumerate(checked.get("fixes") or []):
         pid = f"{key}-{i + 1}-{secrets.token_hex(2)}"
         fix_id = f["fix"] or f"review-{f['does'].replace('_', '-')}-{secrets.token_hex(2)}"
-        p = {"id": pid, "state": "proposed", "night": rec.get("night"), "review": key, "made_at": int(now),
-             "backend": backend, **{k: v for k, v in f.items() if k != "fix"}, "fix": fix_id}
-        rows.append(p)
+        new.append({"id": pid, "state": "proposed", "night": rec.get("night"), "review": key, "made_at": int(now),
+                    "backend": backend, **{k: v for k, v in f.items() if k != "fix"}, "fix": fix_id})
         made.append(pid)
-    save_proposals(rows, folder)
+    off = still_on is not None and not still_on()
+    if off:                                          # switched off while the review ran: nothing proposed or added
+        made, new, backlog = [], [], None
+        log_line(f"review {key}: Model improvement was switched off meanwhile: no proposals kept", folder)
+    if new:
+        update_proposals(lambda rows: rows.extend(new), folder)
     build = []
     for n in checked.get("needs_building") or []:
         n = dict(n)
         try:
-            n["backlog"] = backlog(n) if backlog else "no backlog here"
+            n["backlog"] = backlog(n) if backlog else ("not added (switched off)" if off else "no backlog here")
         except Exception as e:                       # a backlog that fails never loses the review
             n["backlog"] = f"not added ({type(e).__name__})"
         build.append(n)
@@ -760,13 +929,12 @@ def due(proposals: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
 
 def version(p: Mapping[str, Any], with_fix: bool) -> Dict[str, Any]:
     """The fix as the guard should give it to the test's requests: as approved (with) or as it was before (without)."""
+    was = p.get("was") or {}
     if with_fix:
         if p.get("kind") in ("settings", "reprove"):
-            was = p.get("was") or {}
-            return {"id": p["fix"], "does": p["does"], "on": True, "settings": {**(was.get("settings") or {}), **(p.get("settings") or {})},
+            return {"id": p["fix"], "does": p["does"], "on": True, "settings": merge_settings(was.get("settings"), p.get("settings")),
                     "models": list(p.get("models") or [])}
-        return {"id": p["fix"], "does": p["does"], "on": True, "settings": dict(p.get("settings") or {}), "models": list(p.get("models") or [])}
-    was = p.get("was") or {}
+        return {"id": p["fix"], "does": p["does"], "on": True, "settings": dict(p.get("settings") or {}), "models": scope(p)}
     return {"id": p["fix"], "does": p["does"], "on": bool(was.get("on")) if p.get("kind") == "settings" else False,
             "settings": dict(was.get("settings") or {}), "models": []}
 
@@ -793,19 +961,39 @@ def score(result: Mapping[str, Any], suites: Iterable[str], targets: Iterable[st
             "rate": round(passed / total, 4) if total else None}
 
 
+def discard_why(pair: Mapping[str, Any]) -> str:
+    """Why a with-and-without pair cannot be compared ("" when it can): a run that did not finish (stuck, stopped,
+    partial, no result), the two runs not having the same checks, or the guard not having given the fix's version
+    to the run's requests (``applied``: how many it gave it to, when the guard said)."""
+    w, wo = pair.get("with") or {}, pair.get("without") or {}
+    for side, x in (("with", w), ("without", wo)):
+        if x.get("rate") is None:
+            return f"the run {side} it gave no result"
+        if x.get("partial"):
+            return f"the run {side} it did not finish"
+        if x.get("applied") is not None and int(x.get("applied") or 0) <= 0:
+            return f"the guard did not give the run {side} it the fix's version"
+    if w.get("total") is not None and wo.get("total") is not None and w["total"] != wo["total"]:
+        return f"the two runs had different checks ({w['total']} and {wo['total']})"
+    return ""
+
+
 def judge(pairs: List[Mapping[str, Any]]) -> Dict[str, Any]:
-    """The verdict on a fix from its with-and-without pairs, by the testing ground's spread rules: ``proven`` when with
-    it the checks are better by more than the margin (1.5 times the larger run-to-run spread seen, never under 4
-    points); ``dropped`` when worse by that, when a privacy or decision check failed only with it, or after
-    PROOF_PAIRS pairs with no clear difference; else ``more`` (another pair is needed)."""
-    good = [p for p in pairs if (p.get("with") or {}).get("rate") is not None and (p.get("without") or {}).get("rate") is not None]
-    if not good:
-        return {"verdict": "more", "why": "no pair had both runs"}
+    """The verdict on a fix from its with-and-without pairs, by the testing ground's spread rules. Only pairs that
+    can be compared count (:func:`discard_why`), and nothing is decided on fewer than PROOF_PAIRS of them (one noisy
+    pair never decides). Then ``proven`` when with it the checks are better by more than the margin (1.5 times the
+    larger run-to-run spread seen, never under 4 points); ``dropped`` when worse by that, when a privacy or decision
+    check failed only with it, or with no clear difference; else ``more``."""
+    good = [p for p in pairs if not p.get("discarded") and not discard_why(p)]
+    if len(good) < PROOF_PAIRS:
+        left = len(pairs) - len(good)
+        return {"verdict": "more", "pairs": len(good),
+                "why": f"not enough yet: {len(good)} of {PROOF_PAIRS} pairs" + (f" ({left} set aside)" if left else "")}
     w = [p["with"]["rate"] for p in good]
     wo = [p["without"]["rate"] for p in good]
     if any(p["with"].get("rule_out") for p in good) and not any(p["without"].get("rule_out") for p in good):
         return {"verdict": "dropped", "why": "a privacy or decision check failed with it, not without", "pairs": len(good)}
-    spread = max(max(w) - min(w), max(wo) - min(wo)) if len(good) > 1 else 0.0
+    spread = max(max(w) - min(w), max(wo) - min(wo))
     margin = CLEAR_TIMES * max(NOISE_FLOOR, spread)
     diff = sum(w) / len(w) - sum(wo) / len(wo)
     pts = round(diff * 100)
@@ -815,9 +1003,7 @@ def judge(pairs: List[Mapping[str, Any]]) -> Dict[str, Any]:
         return {**out, "verdict": "proven", "why": f"{pts} points better with it (the margin: {round(margin * 100)})"}
     if diff <= -margin:
         return {**out, "verdict": "dropped", "why": f"{-pts} points worse with it (the margin: {round(margin * 100)})"}
-    if len(good) >= PROOF_PAIRS:
-        return {**out, "verdict": "dropped", "why": f"no real difference after {len(good)} pairs ({pts:+d} points, the margin {round(margin * 100)})"}
-    return {**out, "verdict": "more", "why": f"{pts:+d} points, within the margin ({round(margin * 100)}): another pair next night"}
+    return {**out, "verdict": "dropped", "why": f"no real difference after {len(good)} pairs ({pts:+d} points, the margin {round(margin * 100)})"}
 
 
 def need_s(model: str, suites: Iterable[str], results: Iterable[Mapping[str, Any]], floor: float = 600.0) -> float:
@@ -833,48 +1019,92 @@ def need_s(model: str, suites: Iterable[str], results: Iterable[Mapping[str, Any
 def prove(*, proposals_folder: Optional[Path], settings: Mapping[str, Any], left: Callable[[], float],
           run: Callable[[str, List[str], Dict[str, Any]], Optional[Mapping[str, Any]]],
           set_fixes: Callable[[str, Optional[List[Dict[str, Any]]]], None], results_for: Callable[[str], List[Mapping[str, Any]]],
-          say: Callable[[str], None] = lambda s: None, now: Callable[[], float] = time.time) -> List[Dict[str, Any]]:
+          say: Callable[[str], None] = lambda s: None, now: Callable[[], float] = time.time,
+          applied: Optional[Callable[[str], Optional[int]]] = None, still_on: Optional[Callable[[], bool]] = None,
+          pairs_a_night: int = PROOF_PAIRS) -> List[Dict[str, Any]]:
     """The test night's with-and-without runs (after its rounds, only when there is room): for each approved fix
-    still unproven, its model twice on the suites of its pattern, once with the fix and once without, the version
-    given to the test's own requests only (``set_fixes(model, fixes)``: the guard's /guard/test-fixes; None clears).
-    ``run(model, suites, plan)`` gives the saved result, or None. Each pair and the verdict are kept with the
-    proposal; a proven fix stays on, a dropped one goes. Returns what was done, for the night's record."""
+    still unproven, its model on the suites of its pattern, once with the fix and once without (in turns: the pair
+    after starts with the other), the version given to the test's own requests only (``set_fixes(model, fixes)``:
+    the guard's /guard/test-fixes; None clears). Up to ``pairs_a_night`` pairs a night for each.
+
+    ``run(model, suites, plan)`` gives the saved result (``"_partial": True`` when the run did not finish), or None;
+    ``applied(model)``, asked before each run's version is cleared: how many of the test's requests the guard gave
+    it to (None: it cannot say). A pair is set aside, kept but not counted, when a run did not finish, the two runs had
+    different checks, or the guard gave a run's requests no version (:func:`discard_why`). Each pair, and the verdict
+    when there is one, is written to its own proposal only (read again under the lock: an Approve meanwhile is kept).
+    ``still_on()``: the feature still on (asked before each pair; off, the proofs stop). Returns what was done."""
     if backend_of(settings) == "off":
         return []
-    rows = load_proposals(proposals_folder)
-    done = []
-    for p in due(rows):
-        model, suites = p.get("model"), list(p.get("suites") or [])
+    done: List[Dict[str, Any]] = []
+    for p0 in due(load_proposals(proposals_folder)):
+        pid = p0["id"]
+        model, suites = p0.get("model"), list(p0.get("suites") or [])
         if not model or not suites:
             continue
         need = need_s(model, suites, results_for(model))
-        if left() < 2 * need:
-            msg = f"no room tonight for the with-and-without proof of {p.get('name')} on {model}: about {round(2 * need / 60)} minutes needed, {max(0, round(left() / 60))} left"
-            say(msg)
-            done.append({"proposal": p["id"], "skipped": msg})
-            continue
-        pair: Dict[str, Any] = {"night_at": int(now())}
-        targets = (p.get("pattern") or {}).get("checks") or []
-        for side, with_fix in (("with", True), ("without", False)):
-            say(f"proving {p.get('name')} on {model}: the run {side} it")
-            set_fixes(model, [version(p, with_fix)])
-            try:
-                res = run(model, suites, {"proof": p["id"], "side": side})
-            finally:
-                set_fixes(model, None)
-            pair[side] = score(res, suites, targets) if res else {"rate": None}
-            if res and res.get("_file"):
-                pair[side]["file"] = res["_file"]
-        p.setdefault("proof", {}).setdefault("pairs", []).append(pair)
-        got = judge(p["proof"]["pairs"])
-        p["proof"]["last"] = got
-        if got["verdict"] in ("proven", "dropped"):
-            p["state"] = got["verdict"]
-            p["proof"]["at"] = int(now())
-        save_proposals(rows, proposals_folder)
-        log_line(f"proof {p['id']} on {model}: {got['verdict']} ({got.get('why')})", proposals_folder)
-        say(f"{p.get('name')}: {got['verdict']} ({got.get('why')})")
-        done.append({"proposal": p["id"], "model": model, "verdict": got["verdict"], "why": got.get("why"), "pair": pair})
+        tonight = 0
+        while tonight < pairs_a_night:
+            if still_on is not None and not still_on():
+                say("Model improvement was switched off: no more with-and-without runs tonight")
+                return done
+            p = next((x for x in load_proposals(proposals_folder) if x.get("id") == pid), None)
+            if p is None or p.get("state") != "approved":
+                break                                     # answered or changed meanwhile
+            if left() < 2 * need:
+                if not tonight:
+                    msg = (f"no room tonight for the with-and-without proof of {p.get('name')} on {model}: about "
+                           f"{round(2 * need / 60)} minutes needed, {max(0, round(left() / 60))} left")
+                    say(msg)
+                    done.append({"proposal": pid, "skipped": msg})
+                break
+            pair: Dict[str, Any] = {"night_at": int(now())}
+            targets = (p.get("pattern") or {}).get("checks") or []
+            sides = [("with", True), ("without", False)]
+            if len((p.get("proof") or {}).get("pairs") or []) % 2:
+                sides.reverse()                           # in turns: neither side always runs first
+            pair["order"] = [x for x, _ in sides]
+            for side, with_fix in sides:
+                say(f"proving {p.get('name')} on {model}: the run {side} it")
+                set_fixes(model, [version(p, with_fix)])
+                seen = None
+                try:
+                    res = run(model, suites, {"proof": pid, "side": side})
+                    if applied is not None:
+                        seen = applied(model)
+                finally:
+                    set_fixes(model, None)
+                pair[side] = score(res, suites, targets) if res else {"rate": None}
+                if res and res.get("_partial"):
+                    pair[side]["partial"] = True
+                if res and res.get("_file"):
+                    pair[side]["file"] = res["_file"]
+                if applied is not None:
+                    pair[side]["applied"] = int(seen) if isinstance(seen, int) else 0
+            why = discard_why(pair)
+            if why:
+                pair["discarded"] = why
+
+            def change(rows, pair=pair):
+                q = next((x for x in rows if x.get("id") == pid), None)
+                if q is None or q.get("state") != "approved":
+                    return None
+                q.setdefault("proof", {}).setdefault("pairs", []).append(pair)
+                got = judge(q["proof"]["pairs"])
+                q["proof"]["last"] = got
+                if got["verdict"] in ("proven", "dropped"):
+                    q["state"] = got["verdict"]
+                    q["proof"]["at"] = int(now())
+                return got
+            got = update_proposals(change, proposals_folder)
+            tonight += 1
+            if got is None:
+                break
+            words = f"{got['verdict']} ({got.get('why')})" + (f"; that pair set aside: {why}" if why else "")
+            log_line(f"proof {pid} on {model}: {words}", proposals_folder)
+            say(f"{p.get('name')}: {words}")
+            done.append({"proposal": pid, "model": model, "verdict": got["verdict"], "why": got.get("why"), "pair": pair})
+            if got["verdict"] != "more":
+                break
     return done
 
 
@@ -892,17 +1122,55 @@ def price_of(model: str) -> Tuple[float, float]:
     return (15.0, 75.0)
 
 
+def _spend_path(folder: Optional[Path] = None) -> Path:
+    return Path(folder or state_dir()) / "spend.json"
+
+
 def spent(folder: Optional[Path] = None, month: Optional[str] = None) -> float:
-    data = _read(Path(folder or state_dir()) / "spend.json", {})
-    return float(data.get(month or time.strftime("%Y-%m")) or 0.0)
+    """This month's spend (what calls cost, and the worst case of any under way). A spend file that does not parse
+    counts as the whole of any limit: nothing is sent until it is looked at."""
+    try:
+        data = _read_strict(_spend_path(folder), {})
+    except Unreadable:
+        return float("inf")
+    try:
+        return float(data.get(month or time.strftime("%Y-%m")) or 0.0)
+    except (TypeError, ValueError):
+        return float("inf")
 
 
 def add_spend(usd: float, folder: Optional[Path] = None) -> None:
-    path = Path(folder or state_dir()) / "spend.json"
-    data = _read(path, {})
-    m = time.strftime("%Y-%m")
-    data[m] = round(float(data.get(m) or 0.0) + usd, 4)
-    _write(path, data)
+    """Add to this month's spend (negative: give back what a reservation held over the real cost), under a lock."""
+    path = _spend_path(folder)
+    with _locked(path):
+        data = _read_strict(path, {})
+        m = time.strftime("%Y-%m")
+        data[m] = round(max(0.0, float(data.get(m) or 0.0) + usd), 4)
+        _write(path, data)
+
+
+def reserve(usd: float, cap: float, folder: Optional[Path] = None) -> float:
+    """Count a call's worst case before it is sent, if the month's limit allows it (RuntimeError if not). The
+    reservation is settled with :func:`settle` once the call says what it cost; a call that never says keeps it."""
+    path = _spend_path(folder)
+    with _locked(path):
+        try:
+            data = _read_strict(path, {})
+        except Unreadable as e:
+            raise RuntimeError(f"the spend file does not parse: nothing sent ({e})")
+        m = time.strftime("%Y-%m")
+        now = float(data.get(m) or 0.0)
+        if now + usd > cap:
+            raise RuntimeError(f"over the monthly limit (${cap:g}; ${now:.2f} spent, this one could cost ${usd:.2f})")
+        data[m] = round(now + usd, 4)
+        _write(path, data)
+    return usd
+
+
+def settle(held: float, cost: float, folder: Optional[Path] = None) -> None:
+    """The real cost of a call that was reserved: what was held over it is given back (never below the real cost)."""
+    if cost != held:
+        add_spend(cost - held, folder)
 
 
 def keys(env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
@@ -935,10 +1203,9 @@ def call_api(prompt: str, settings: Mapping[str, Any], folder: Optional[Path] = 
         raise RuntimeError(f"no {provider} key in models.env")
     pin, pout = price_of(model)
     max_out = 8000
-    worst = (len(prompt) / 3.0 * pin + max_out * pout) / 1e6
+    worst = round((len(prompt.encode("utf-8")) / 2.0 * pin + max_out * pout) / 1e6, 4)    # 2 bytes a token: high
     cap = float(settings.get("api_monthly_usd") or 0)
-    if spent(folder) + worst > cap:
-        raise RuntimeError(f"over the monthly limit (${cap:g}; ${spent(folder):.2f} spent, this one could cost ${worst:.2f})")
+    held = reserve(worst, cap, folder)                 # counted before it is sent: a call that fails keeps it
     base = env.get("LOGOS_REVIEW_API_URL")
     if provider == "anthropic":
         url = (base or "https://api.anthropic.com") + "/v1/messages"
@@ -951,17 +1218,21 @@ def call_api(prompt: str, settings: Mapping[str, Any], folder: Optional[Path] = 
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
     with opener(req, timeout=600) as r:
         data = json.loads(r.read())
+    if not isinstance(data, dict):
+        raise RuntimeError("the provider's answer was not an object (its worst case stays counted)")
+    u = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     if provider == "anthropic":
-        text = "".join(c.get("text", "") for c in data.get("content") or [] if c.get("type") == "text")
-        u = data.get("usage") or {}
-        tin, tout = u.get("input_tokens") or 0, u.get("output_tokens") or 0
+        text = "".join(c.get("text", "") for c in data.get("content") or [] if isinstance(c, dict) and c.get("type") == "text")
+        tin, tout = u.get("input_tokens"), u.get("output_tokens")
     else:
         text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        u = data.get("usage") or {}
-        tin, tout = u.get("prompt_tokens") or 0, u.get("completion_tokens") or 0
+        tin, tout = u.get("prompt_tokens"), u.get("completion_tokens")
+    counted = all(isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 for x in (tin, tout)) and (tin or tout)
+    if not counted:                                    # it did not say what it cost: the worst case stays counted
+        return str(text), {"usd": held, "model": model, "counted": False}
     usd = round((tin * pin + tout * pout) / 1e6, 4)
-    add_spend(usd, folder)
-    return text, {"usd": usd, "model": model}
+    settle(held, usd, folder)
+    return str(text), {"usd": usd, "model": model, "counted": True}
 
 
 # ── for the page and Notifications ──────────────────────────────────────────────────────────
@@ -1060,16 +1331,23 @@ async def _handle_decide(request: Any):
         p = await asyncio.to_thread(decide, request.match_info["id"], str(action), str(user.get("username") or ""), folder)
     except KeyError:
         return web.json_response({"error": "There is no such proposal."}, status=404)
+    except Unreadable as e:
+        return web.json_response({"error": f"The proposals could not be read: {e}"}, status=500)
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
+    warning = None
     if p["state"] == "approved":
         try:
-            await asyncio.to_thread(model_profiles.write_guard_file, request.app.get("model_guard_profiles_dir"),
-                                    model_profiles.compiled(None, None, request.app.get("model_profiles_dir"), folder))
-        except (OSError, ValueError) as e:
+            await asyncio.to_thread(lambda: model_profiles.write_guard_file(
+                request.app.get("model_guard_profiles_dir"),
+                model_profiles.compiled(None, None, request.app.get("model_profiles_dir"), folder)))
+        except (OSError, ValueError) as e:            # approved all the same: say so, with the page as it is now
             logger.warning("model improvement: the guard's file was not written (%s)", e)
-            return web.json_response({"error": "Approved, but the guard did not get it: it takes it at the next deploy."}, status=500)
-    return web.json_response(await model_profiles._view(request.app))
+            warning = "Approved, but the guard did not get it yet: it takes it at the next deploy."
+    view = await model_profiles._view(request.app)
+    if warning:
+        view["warning"] = warning
+    return web.json_response(view)
 
 
 def register(app: Any) -> None:
@@ -1132,7 +1410,7 @@ MIN_USES = 30                # requests a fix acted on before it is judged
 WORSE_BY = 0.05              # error rate (or asking again) this many points worse is doubtful
 BEFORE_AFTER_DAYS = 14
 VERDICT_WORDS = {"keep": "Fine in use", "watch": "Too little use to judge", "doubtful": "Doubtful in use"}
-USE_KEYS = ("n", "err", "cut", "s", "sn", "tf", "tb", "answers", "again", "heal_ok", "heal_bad", "cut_again", "cut_ok", "cut_err")
+USE_KEYS = ("n", "err", "cut", "drop", "s", "sn", "tf", "tb", "answers", "again", "heal_ok", "heal_bad", "cut_again", "cut_ok", "cut_err")
 
 
 def _rate(a: float, b: float) -> Optional[float]:
@@ -1168,10 +1446,18 @@ def judge_use(fix: Mapping[str, Any], mine: Mapping[str, float], everyone: Mappi
     if n < MIN_USES:
         return {"verdict": "watch", "uses": n, "line": f"{VERDICT_WORDS['watch']} ({n} of {MIN_USES} uses)", "details": details}
     why: List[str] = []
+    compared = False
+    loop = fix.get("does") == "loop_watch"
+
+    def errs(c: Mapping[str, Any]) -> float:
+        """Errors; for the loop watch not its own cuts (a cut is what it does) nor requests whose caller went away."""
+        e = float(c.get("err") or 0)
+        return max(0.0, e - float(c.get("cut") or 0) - float(c.get("drop") or 0)) if loop else e
     rest_n = (everyone.get("n") or 0) - n
-    e1 = _rate(mine.get("err") or 0, n)
-    if rest_n >= MIN_USES:
-        e0 = _rate((everyone.get("err") or 0) - (mine.get("err") or 0), rest_n)
+    e1 = _rate(errs(mine), n)
+    if rest_n >= MIN_USES and not loop:              # the loop watch acts only on a cut: judged by what follows one
+        compared = True
+        e0 = _rate(errs(everyone) - errs(mine), rest_n)
         details.append(f"Errors: {round(e1 * 100)}% when it acted, {round(e0 * 100)}% when it did not.")
         if e1 - e0 >= WORSE_BY:
             why.append(f"more errors when it acted ({round(e1 * 100)}% against {round(e0 * 100)}%)")
@@ -1182,7 +1468,8 @@ def judge_use(fix: Mapping[str, Any], mine: Mapping[str, float], everyone: Mappi
             if g1 - g0 >= 2 * WORSE_BY:
                 why.append(f"people asked again more often ({round(g1 * 100)}% against {round(g0 * 100)}%)")
     if before and after and (before.get("n") or 0) >= MIN_USES and (after.get("n") or 0) >= MIN_USES:
-        b, a = _rate(before.get("err") or 0, before["n"]), _rate(after.get("err") or 0, after["n"])
+        compared = True
+        b, a = _rate(errs(before), before["n"]), _rate(errs(after), after["n"])
         details.append(f"Errors before it was switched on {round(b * 100)}%, after {round(a * 100)}%.")
         if a - b >= WORSE_BY:
             why.append(f"more errors since it was switched on ({round(a * 100)}% against {round(b * 100)}%)")
@@ -1190,17 +1477,24 @@ def judge_use(fix: Mapping[str, Any], mine: Mapping[str, float], everyone: Mappi
         ok, bad = int(mine.get("heal_ok") or 0), int(mine.get("heal_bad") or 0)
         if ok + bad:
             details.append(f"Healed calls that then ran: {ok} of {ok + bad}.")
+        if ok + bad >= 10:
+            compared = True
         if ok + bad >= 10 and bad > ok:
             why.append(f"most healed calls came back with an error ({bad} of {ok + bad})")
     if fix.get("does") == "loop_watch":
         again, good = int(mine.get("cut_again") or 0), int(mine.get("cut_ok") or 0)
         if again + good:
             details.append(f"After a cut: {good} good replies, {again} cut again.")
+        if again + good >= 5:
+            compared = True
         if again + good >= 5 and again > good:
             why.append(f"a cut was mostly followed by another ({again} of {again + good})")
     if why:
         return {"verdict": "doubtful", "uses": n, "line": f"{VERDICT_WORDS['doubtful']}: {why[0]}", "why": why, "details": details,
                 "suggest": "Switch it off, or prove it again on a test night."}
+    if not compared:                                  # nothing to set it against: no word on it yet
+        details.append("Nothing to compare it with yet: too few requests it did not act on, and no before and after.")
+        return {"verdict": "watch", "uses": n, "line": f"{VERDICT_WORDS['watch']} (nothing to compare it with yet)", "details": details}
     return {"verdict": "keep", "uses": n, "line": VERDICT_WORDS["keep"], "details": details}
 
 
@@ -1263,31 +1557,61 @@ def usage_bundle(usage: Mapping[str, Any], profiles: List[Mapping[str, Any]], ju
 REPROVE_SUITES = ("writes", "brain", "judgement", "about_me", "noticeboard")
 
 
+def reprove_model(f: Mapping[str, Any], profile: str, profiles: List[Mapping[str, Any]], current: str,
+                  candidates: Iterable[str]) -> str:
+    """The model a fix is proven again on: one the test runs, of its profile, and among the fix's own models."""
+    from gateway import model_profiles
+    own = [str(x) for x in f.get("models") or []]
+    return next((m for m in [current, *candidates] if m and (model_profiles.profile_for(m, profiles) or {}).get("id") == profile
+                 and (not own or any(fnmatch.fnmatchcase(n, x) for x in own for n in _names(m)))), "")
+
+
+def _names(model: str) -> List[str]:
+    """The names a model goes by for a fix's ``models``, as the guard matches them (model_guard.model_names)."""
+    return [model] + ([model.split("/", 1)[1]] if model.count("/") >= 2 else [])
+
+
+def proving_again(rows: Iterable[Mapping[str, Any]], profile: str, fix: str) -> bool:
+    """Whether a fix waits for its proof already (approved, not yet proven or dropped)."""
+    return any(p.get("state") == "approved" and p.get("profile") == profile and p.get("fix") == fix for p in rows or [])
+
+
+def can_reprove(f: Mapping[str, Any], use: Optional[Mapping[str, Any]], waiting: bool) -> bool:
+    """Prove again is offered (and taken) only for a fix that is on, judged doubtful in use, and not waiting already."""
+    return bool(f.get("does") and f.get("on") and (use or {}).get("verdict") == "doubtful" and not waiting)
+
+
 def reprove(profile: str, fix: str, by: str, profiles: List[Mapping[str, Any]], current: str, candidates: Iterable[str],
-            folder: Optional[Path] = None, now: Optional[float] = None) -> Dict[str, Any]:
+            folder: Optional[Path] = None, now: Optional[float] = None,
+            use: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The owner asks for a fix in use to be proven again on the next test night (a doubtful one): a proposal of kind
     ``reprove``, approved at once, that changes nothing in force; its proof runs the model with the fix and with it
-    off. A dropped verdict only suggests switching it off. KeyError: no such fix; ValueError: no model to prove it on,
-    or one waiting already."""
-    from gateway import model_profiles
+    off, on a model among the fix's own. A dropped verdict only suggests switching it off. ``profiles``: with the
+    owner's switches applied; ``use``: the fix's judgement in use. KeyError: no such fix; ValueError: not on, not
+    doubtful, no model to prove it on, or one waiting already."""
     prof = next((p for p in profiles if p["id"] == profile), None)
     f = next((x for x in (prof or {}).get("fixes") or [] if x["id"] == fix and x.get("does")), None)
     if f is None:
         raise KeyError(f"{profile}/{fix}")
-    model = next((m for m in [current, *candidates] if m and (model_profiles.profile_for(m, profiles) or {}).get("id") == profile), "")
+    if not f.get("on"):
+        raise ValueError("It is off: switch it on to prove it again.")
+    if (use or {}).get("verdict") != "doubtful":
+        raise ValueError("Only a fix doubtful in use is proven again.")
+    model = reprove_model(f, profile, profiles, current, candidates)
     if not model:
         raise ValueError("No model the test runs has this profile.")
-    rows = load_proposals(folder)
-    if any(p.get("state") == "approved" and p.get("profile") == profile and p.get("fix") == fix for p in rows):
-        raise ValueError("It is to be proven on the next test night already.")
     now = now or time.time()
     p = {"id": f"reprove-{profile}-{fix}-{secrets.token_hex(2)}"[:80], "state": "approved", "kind": "reprove", "profile": profile,
-         "fix": fix, "does": f["does"], "settings": {}, "models": [], "model": model, "suites": list(REPROVE_SUITES),
-         "name": f.get("name") or fix, "what": f.get("what") or "", "why": "doubtful in real use", "made_at": int(now),
-         "was": {"on": True, "settings": dict(f.get("settings") or {})}, "decided": {"by": by, "at": int(now)},
+         "fix": fix, "does": f["does"], "settings": {}, "models": [str(x) for x in f.get("models") or []], "model": model,
+         "suites": list(REPROVE_SUITES), "name": f.get("name") or fix, "what": f.get("what") or "", "why": "doubtful in real use",
+         "made_at": int(now), "was": {"on": True, "settings": dict(f.get("settings") or {})}, "decided": {"by": by, "at": int(now)},
          "pattern": {"title": "doubtful in real use", "checks": [], "verdict": "unclear", "confidence": 0.5, "evidence": []}}
-    rows.append(p)
-    save_proposals(rows, folder)
+
+    def change(rows):
+        if proving_again(rows, profile, fix):
+            raise ValueError("It is to be proven on the next test night already.")
+        rows.append(p)
+    update_proposals(change, folder)
     log_line(f"reprove {p['id']} on {model} asked by {by}", folder)
     return p
 

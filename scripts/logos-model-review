@@ -144,8 +144,12 @@ def apply(store, key, backend, reviewer, text):
         mi.log_line(f"review {mi.review_key(rec)} by {backend}: the answer was not JSON ({e})")
         raise SystemExit(f"the answer was not JSON: {e}")
     checked = mi.validate(raw, b, model_profiles.load_in_force(), mi.load_proposals())
-    review = mi.keep_review(rec, b, checked, backend, reviewer, backlog)
+    still_on = None if FORCED["on"] else (lambda: mi.backend_of(mi.load_settings()) != "off")   # switched off meanwhile: nothing kept
+    review = mi.keep_review(rec, b, checked, backend, reviewer, backlog, still_on=still_on)
     return review
+
+
+FORCED = {"on": False}
 
 
 def cmd_server(args):
@@ -178,6 +182,7 @@ def cmd_server(args):
     if args.what == "apply":
         if backend == "off" and not args.force:
             raise SystemExit("Model improvement is off")
+        FORCED["on"] = bool(args.force)
         review = apply(store, args.key, args.backend or backend, args.reviewer or "", sys.stdin.read())
         print(json.dumps({k: review[k] for k in ("key", "proposals", "dropped")} | {"patterns": len(review["patterns"]),
                           "needs_building": [(n["title"], n["backlog"]) for n in review["needs_building"]]}, indent=1, ensure_ascii=False))
@@ -191,15 +196,18 @@ def cmd_server(args):
             say("no finished night waits for a review")
             return 0
         key = mi.review_key(rec)
-        mi.mark_started(rec)
+        n = mi.mark_started(rec)                      # at most MAX_TRIES paid calls for one night
         b = make_bundle(store, rec)
         try:
             text, cost = mi.call_api(mi.prompt_text(b), settings)
         except Exception as e:
-            mi.log_line(f"review {key} by api: not done ({type(e).__name__}: {str(e)[:160]})")
+            mi.log_line(f"review {key} by api (try {n} of {mi.MAX_TRIES}): not done ({type(e).__name__}: {mi.scrub(str(e))[:160]})")
             say(f"not done: {e}")
             return 1
-        review = apply(store, key, "api", f"{cost['model']} ${cost['usd']:.2f}", text)
+        if mi.backend_of(mi.load_settings()) != "api":
+            mi.log_line(f"review {key} by api: the reviewer was changed or switched off meanwhile; its answer is not kept")
+            return 0
+        review = apply(store, key, "api", f"{cost['model']} ${cost['usd']:.2f}" + ("" if cost.get("counted", True) else " (worst case: not counted)"), text)
         say(f"reviewed {key}: {len(review['patterns'])} patterns, {len(review['proposals'])} proposed")
         return 0
     return 2
@@ -222,11 +230,51 @@ def ssh(host, repo, cmd, data=None, timeout=600):
 
 def claude_argv(model=None):
     """`claude -p` as narrow as it goes: no tools at all (it reads only the prompt it is given and writes JSON), no MCP
-    servers, no settings or memory of this machine, nothing kept; the answer held to the review's schema."""
+    servers, no settings or memory of this machine, nothing kept; the answer held to the review's schema. Run it
+    inside :func:`isolated_config`, so the CLI's own folder (user CLAUDE.md, memory, plugins) is not this user's."""
     from gateway import model_improvement as mi
     return ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(mi.SCHEMA), "--tools", "",
             "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--permission-mode", "dontAsk",
             "--no-session-persistence", *(["--model", model] if model else [])]
+
+
+class isolated_config:
+    """A config folder of its own for one `claude -p` (CLAUDE_CONFIG_DIR): empty but for a copy of the sign-in
+    (``.credentials.json``), so the user's CLAUDE.md, memory, settings, hooks and plugins on this machine are never
+    loaded into the review. A sign-in the CLI renewed during the run is copied back. ``env``: the environment to use."""
+
+    def __init__(self, home=None):
+        base = os.environ.get("CLAUDE_CONFIG_DIR") or str(Path(home or Path.home()) / ".claude")
+        self.creds = Path(base) / ".credentials.json"
+
+    def __enter__(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="logos-review-cc-")
+        self.dir = Path(self.tmp.name)
+        os.chmod(self.dir, 0o700)
+        self.was = None
+        if self.creds.exists():
+            self.was = self.creds.read_bytes()
+            fd = os.open(self.dir / ".credentials.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(self.was)
+        self.env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.dir), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            now = (self.dir / ".credentials.json").read_bytes() if (self.dir / ".credentials.json").exists() else None
+            if self.was is not None and now and now != self.was:
+                json.loads(now)                            # only a sign-in that reads back is copied home
+                tmp = self.creds.with_name(f".credentials.{os.getpid()}.tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(now)
+                os.replace(tmp, self.creds)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self.tmp.cleanup()
+        return False
 
 
 def answer_of(stdout):
@@ -265,10 +313,10 @@ def cmd_remote(args):
         if not shutil.which("claude"):
             local_log(f"{key}: the claude CLI is not on PATH")
             return 1
-        with tempfile.TemporaryDirectory() as empty:  # an empty folder: nothing of this machine's to read
+        with tempfile.TemporaryDirectory() as empty, isolated_config() as cfg:   # nothing of this machine's to read
             t0 = time.time()
             run = subprocess.run(claude_argv(args.model), input=got.stdout, cwd=empty, capture_output=True, text=True,
-                                 timeout=args.timeout)
+                                 timeout=args.timeout, env=cfg.env)
         if run.returncode:
             local_log(f"{key}: claude failed ({(run.stderr or run.stdout).strip()[-300:]})")
             return 1

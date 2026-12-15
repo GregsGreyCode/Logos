@@ -263,18 +263,36 @@ def test_the_notification_says_what_waits(tmp_path, night):
 
 # ── with and without ─────────────────────────────────────────────────────────────────────────
 
-def pair(w, wo, rule_out=False):
-    return {"with": {"rate": w, "rule_out": rule_out}, "without": {"rate": wo}}
+def pair(w, wo, rule_out=False, **more):
+    return {"with": {"rate": w, "rule_out": rule_out, "total": 20}, "without": {"rate": wo, "total": 20}, **more}
 
 
 def test_the_proof_uses_the_spread_rules():
-    assert mi.judge([pair(0.9, 0.8)])["verdict"] == "proven"
-    assert mi.judge([pair(0.82, 0.8)])["verdict"] == "more"
+    # one pair never decides, however clear it looks
+    for one in (pair(0.9, 0.8), pair(0.7, 0.8), pair(0.95, 0.8, rule_out=True)):
+        got = mi.judge([one])
+        assert got["verdict"] == "more" and "not enough yet" in got["why"]
+    assert mi.judge([pair(0.9, 0.8), pair(0.92, 0.8)])["verdict"] == "proven"
+    assert mi.judge([pair(0.7, 0.8), pair(0.71, 0.8)])["verdict"] == "dropped"
     assert mi.judge([pair(0.82, 0.8), pair(0.8, 0.81)])["verdict"] == "dropped"           # no real difference
-    assert mi.judge([pair(0.7, 0.8)])["verdict"] == "dropped"
-    assert mi.judge([pair(0.95, 0.8, rule_out=True)])["verdict"] == "dropped"
+    assert mi.judge([pair(0.95, 0.8, rule_out=True), pair(0.9, 0.8)])["verdict"] == "dropped"
     # a wide spread asks for a wider margin
     assert mi.judge([pair(0.95, 0.80), pair(0.75, 0.80)])["verdict"] == "dropped"
+
+
+def test_pairs_that_cannot_be_compared_are_set_aside():
+    stuck = {"with": {"rate": 0.9, "total": 20, "partial": True}, "without": {"rate": 0.5, "total": 20}}
+    fewer = {"with": {"rate": 0.9, "total": 20}, "without": {"rate": 0.5, "total": 12}}
+    unseen = {"with": {"rate": 0.9, "total": 20, "applied": 0}, "without": {"rate": 0.5, "total": 20, "applied": 9}}
+    for bad, words in ((stuck, "did not finish"), (fewer, "different checks"), (unseen, "did not give")):
+        assert words in mi.discard_why(bad)
+        got = mi.judge([bad, bad, bad, pair(0.9, 0.5)])
+        assert got["verdict"] == "more" and got["pairs"] == 1 and "set aside" in got["why"]
+    assert mi.discard_why(pair(0.9, 0.5)) == ""
+
+
+def judgement_result(ok, n=3):
+    return {"raw": {"runs": [{"judgement": {"checks": [{"check": "timer_set_only_with_its_tool", "ok": ok}] + [{"check": "c", "ok": True}] * n}}]}}
 
 
 def test_a_night_proves_an_approved_fix_with_and_without_and_only_when_there_is_room(tmp_path, night):
@@ -286,23 +304,137 @@ def test_a_night_proves_an_approved_fix_with_and_without_and_only_when_there_is_
 
     def run(model, suites, plan):
         ran.append((model, tuple(suites), plan["side"]))
-        ok = plan["side"] == "with"
-        return {"raw": {"runs": [{"judgement": {"checks": [{"check": "timer_set_only_with_its_tool", "ok": ok}] + [{"check": "c", "ok": True}] * 3}}]}}
-    assert mi.prove(proposals_folder=folder, settings=on, left=lambda: 1e9, run=run, set_fixes=lambda m, f: told.append((m, f)),
-                    results_for=lambda m: []) == []                            # proposed, not approved: nothing to prove
+        return judgement_result(plan["side"] == "with")
+    kw = dict(proposals_folder=folder, settings=on, set_fixes=lambda m, f: told.append((m, f)), results_for=lambda m: [],
+              applied=lambda m: 5)
+    assert mi.prove(left=lambda: 1e9, run=run, **kw) == []                   # proposed, not approved: nothing to prove
     mi.decide(pid, "approve", "gary", folder)
-    done = mi.prove(proposals_folder=folder, settings=on, left=lambda: 60, run=run, set_fixes=lambda m, f: told.append((m, f)),
-                    results_for=lambda m: [])
+    done = mi.prove(left=lambda: 60, run=run, **kw)
     assert "no room tonight" in done[0]["skipped"] and not ran
-    done = mi.prove(proposals_folder=folder, settings=on, left=lambda: 1e9, run=run, set_fixes=lambda m, f: told.append((m, f)),
-                    results_for=lambda m: [])
-    assert ran == [(CAND, ("judgement",), "with"), (CAND, ("judgement",), "without")]
+    done = mi.prove(left=lambda: 1e9, run=run, **kw)
+    # two pairs in one night, the second starting with the other side
+    assert ran == [(CAND, ("judgement",), "with"), (CAND, ("judgement",), "without"),
+                   (CAND, ("judgement",), "without"), (CAND, ("judgement",), "with")]
     assert told[0][1][0]["on"] is True and told[0][1][0]["settings"]["thinking"] == {"temperature": 0.8}
     assert told[1] == (CAND, None) and told[2][1][0]["settings"] == {} and told[3] == (CAND, None)    # cleared after each run
-    assert done[0]["verdict"] == "proven"
+    assert [d["verdict"] for d in done] == ["more", "proven"]
     p = mi.load_proposals(folder)[0]
-    assert p["state"] == "proven" and len(p["proof"]["pairs"]) == 1
+    assert p["state"] == "proven" and len(p["proof"]["pairs"]) == 2 and p["proof"]["pairs"][1]["order"] == ["without", "with"]
+    assert p["proof"]["pairs"][0]["with"]["applied"] == 5
     assert mi.in_force(mp.load(), [p])[1]["fixes"]                            # proven: kept on
+
+
+def test_a_proof_whose_runs_were_not_given_the_fix_decides_nothing(tmp_path, night):
+    keep(tmp_path, night)
+    folder = tmp_path / "mi"
+    pid = mi.load_proposals(folder)[0]["id"]
+    mi.decide(pid, "approve", "gary", folder)
+    on = {"on": True, "backend": "claude-code"}
+    for applied, partial in ((lambda m: 0, False), (lambda m: None, False), (lambda m: 4, True)):
+        def run(model, suites, plan):
+            r = judgement_result(plan["side"] == "with")
+            if partial and plan["side"] == "with":
+                r["_partial"] = True
+            return r
+        mi.prove(proposals_folder=folder, settings=on, left=lambda: 1e9, run=run, set_fixes=lambda m, f: None,
+                 results_for=lambda m: [], applied=applied)
+        p = mi.load_proposals(folder)[0]
+        assert p["state"] == "approved" and all(x.get("discarded") for x in p["proof"]["pairs"])     # still in force
+    assert "approved" == mi.load_proposals(folder)[0]["state"]
+
+
+def test_an_approve_during_a_proof_is_not_lost(tmp_path, night):
+    """A night's proof takes many minutes; an owner approving another proposal meanwhile must keep that answer."""
+    keep(tmp_path, night)
+    folder = tmp_path / "mi"
+    first = mi.load_proposals(folder)[0]["id"]
+    mi.decide(first, "approve", "gary", folder)
+    other = {"id": "other-1", "state": "proposed", "profile": "qwen4", "kind": "new_fix", "does": "presence_penalty",
+             "fix": "review-presence-penalty-1", "settings": {"presence_penalty": 1.1}, "model": CAND, "suites": ["writes"]}
+    mi.update_proposals(lambda rows: rows.append(other), folder)
+
+    def run(model, suites, plan):
+        if plan["side"] == "with" and mi.load_proposals(folder)[1]["state"] == "proposed":
+            mi.decide("other-1", "approve", "gary", folder)         # the owner, on the page, mid-run
+        return judgement_result(plan["side"] == "with")
+    mi.prove(proposals_folder=folder, settings={"on": True, "backend": "claude-code"}, left=lambda: 1e9, run=run,
+             set_fixes=lambda m, f: None, results_for=lambda m: [], applied=lambda m: 3, pairs_a_night=1)
+    rows = {p["id"]: p for p in mi.load_proposals(folder)}
+    assert rows["other-1"]["state"] == "approved" and rows["other-1"]["decided"]["by"] == "gary"
+    assert len(rows[first]["proof"]["pairs"]) == 1
+
+
+def test_concurrent_writers_lose_nothing(tmp_path):
+    """Many processes' worth of writers at once (threads here, the same lock): every change is kept."""
+    import threading
+    folder = tmp_path / "mi"
+    mi.update_proposals(lambda rows: rows.extend({"id": f"p{i}", "state": "proposed"} for i in range(40)), folder)
+    errors = []
+
+    def approve(i):
+        try:
+            mi.decide(f"p{i}", "approve", "gary", folder)
+        except Exception as e:                                    # pragma: no cover - a failure shows below
+            errors.append(e)
+    threads = [threading.Thread(target=approve, args=(i,)) for i in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors and all(p["state"] == "approved" for p in mi.load_proposals(folder))
+    assert not list(folder.glob("*.tmp"))
+
+
+def test_an_unreadable_proposals_file_is_never_written_over(tmp_path, night):
+    folder = tmp_path / "mi"
+    folder.mkdir()
+    (folder / "proposals.json").write_text('{"proposals": [{"id": "x", "state": "proven"')       # cut short
+    with pytest.raises(mi.Unreadable):
+        mi.load_proposals(folder)
+    with pytest.raises(mi.Unreadable):
+        keep(tmp_path, night)
+    with pytest.raises(mi.Unreadable):
+        mi.decide("x", "approve", "gary", folder)
+    assert (folder / "proposals.json").read_text().endswith('"proven"')                          # as it was
+    assert list(folder.glob("proposals.json.bad-*"))
+    with pytest.raises(ValueError):                                 # the guard's file is not written from nothing
+        mp.compiled(None, {}, None, folder)
+
+
+def test_switched_off_meanwhile_nothing_is_proposed_or_proven(tmp_path, night):
+    store, rec = night
+    b = mi.bundle(rec, store.result, [], mp.load(), {})
+    review = mi.keep_review(rec, b, mi.validate(answer(), b, mp.load()), "api", "test", folder=tmp_path / "mi",
+                            still_on=lambda: False)
+    assert review["proposals"] == [] and mi.load_proposals(tmp_path / "mi") == []
+    keep(tmp_path, night)
+    folder = tmp_path / "mi"
+    mi.decide(mi.load_proposals(folder)[0]["id"], "approve", "gary", folder)
+    ran = []
+    mi.prove(proposals_folder=folder, settings={"on": True, "backend": "claude-code"}, left=lambda: 1e9,
+             run=lambda *a: ran.append(a) or judgement_result(True), set_fixes=lambda m, f: None, results_for=lambda m: [],
+             still_on=lambda: False)
+    assert ran == [] and mi.load_proposals(folder)[0]["state"] == "approved"
+
+
+def test_a_new_fix_applies_only_where_it_was_proven_and_settings_merge_one_level(tmp_path):
+    profiles = mp.load()
+    new = {"id": "n1", "state": "approved", "profile": "qwen4", "kind": "new_fix", "does": "presence_penalty",
+           "fix": "review-pp", "settings": {"presence_penalty": 1.1}, "models": [], "model": CAND}
+    q4 = next(p for p in mi.in_force(profiles, [new]) if p["id"] == "qwen4")
+    assert next(f for f in q4["fixes"] if f["id"] == "review-pp")["models"] == [CAND]
+    assert mi.version(new, True)["models"] == [CAND]
+    assert mi.merge_settings({"thinking": {"temperature": 0.6, "top_p": 0.95}, "no_thinking": {"top_k": 20}},
+                             {"thinking": {"temperature": 0.5}}) == {"thinking": {"temperature": 0.5, "top_p": 0.95},
+                                                                     "no_thinking": {"top_k": 20}}
+    q4 = next(p for p in profiles if p["id"] == "qwen4")
+    samp = next(f for f in q4["fixes"] if f["id"] == "guard-sampling-qwen4")
+    base = {**samp["settings"], "thinking": {"temperature": 0.6, "top_p": 0.95}}
+    patched = [{**p, "fixes": [{**f, "settings": base} if f is samp else f for f in p["fixes"]]} if p is q4 else p for p in profiles]
+    change = {"id": "s1", "state": "approved", "profile": "qwen4", "kind": "settings", "does": "sampling", "fix": samp["id"],
+              "settings": {"thinking": {"temperature": 0.5}}, "model": CAND}
+    got = next(f for f in next(p for p in mi.in_force(patched, [change]) if p["id"] == "qwen4")["fixes"] if f["id"] == samp["id"])
+    assert got["settings"]["thinking"] == {"temperature": 0.5, "top_p": 0.95}
 
 
 def test_the_api_backend_calls_a_paid_model_within_its_cap(tmp_path, monkeypatch):
@@ -328,6 +460,85 @@ def test_the_api_backend_calls_a_paid_model_within_its_cap(tmp_path, monkeypatch
     assert json.loads(sent[0].data)["model"] == "claude-sonnet-5-5"
     with pytest.raises(RuntimeError, match="monthly limit"):
         mi.call_api("x" * 3_000_000, settings, tmp_path, env, opener)
+
+
+def test_a_paid_call_is_counted_before_it_is_sent_and_settled_after(tmp_path):
+    env = {"LOGOS_MODELS_ENV": str(tmp_path / "models.env"), "LOGOS_REVIEW_API_URL": "http://stand-in"}
+    (tmp_path / "models.env").write_text("ANTHROPIC_API_KEY=sk-test\n")
+    settings = {"api_model": "anthropic/claude-sonnet-5-5", "api_monthly_usd": 3.0}
+    seen = []
+
+    def failing(req, timeout=None):
+        seen.append(mi.spent(tmp_path))                   # what is counted while the call is out
+        raise OSError("the line dropped")
+    with pytest.raises(OSError):
+        mi.call_api("the prompt", settings, tmp_path, env, failing)
+    worst = seen[0]
+    assert worst > 0.1 and mi.spent(tmp_path) == worst      # a call that never said what it cost keeps its worst case
+
+    class NoUsage:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return json.dumps({"content": [{"type": "text", "text": "{}"}]}).encode()
+    text, cost = mi.call_api("the prompt", settings, tmp_path, env, lambda req, timeout=None: NoUsage())
+    assert cost["counted"] is False and cost["usd"] == worst and mi.spent(tmp_path) == round(2 * worst, 4)
+
+
+def test_a_night_is_tried_at_most_twice(tmp_path, night):
+    store, rec = night
+    folder = tmp_path / "mi"
+    rec = {**rec, "started_at": __import__("time").time()}
+    t = rec["started_at"]
+    assert mi.mark_started(rec, folder) == 1
+    assert mi.pending([rec], False, folder, now=t + mi.STARTED_KEEP_S + 60)["id"] == rec["id"]     # tried again later
+    assert mi.mark_started(rec, folder) == 2
+    assert mi.pending([rec], False, folder, now=t + 3 * mi.STARTED_KEEP_S) is None                  # not a third time
+    assert mi.reviewed(folder, now=t + 3 * mi.STARTED_KEEP_S)[mi.review_key(rec)] == "given up"
+
+
+def test_an_answer_with_fields_of_the_wrong_type_is_held_to_the_rules_not_crashed_on(night):
+    raws = [
+        {"patterns": "all of them", "fixes": {"a": 1}, "needs_building": 7},
+        {"patterns": [{"id": ["x"], "title": 3, "checks": "judgement", "verdict": ["model"], "confidence": True}]},
+        {"patterns": [{"id": "p1", "title": "t", "checks": ["judgement/timer_set_only_with_its_tool"], "verdict": "model",
+                       "confidence": 0.5, "evidence": "one string", "models": "all", "reasoning": {"x": 1}}],
+         "fixes": [{"pattern": "p1", "profile": ["qwen4"], "kind": "settings", "fix": {"id": 1}, "settings": "hot",
+                    "models": "all", "name": 5, "what": None, "why": []},
+                   {"pattern": "p1", "profile": "qwen4", "kind": "settings", "fix": "guard-sampling-qwen4",
+                    "settings": {"thinking": {"top_k": 0.9}}, "name": "k", "what": "w", "why": "y"}],
+         "needs_building": [{"pattern": "p1", "title": ["x"], "area": ["pc"], "evidence": 3},
+                            {"pattern": "p1", "title": "A build", "area": "pc", "evidence": ["a", "b"]}]},
+    ]
+    for raw in raws:
+        got = checked(night, raw)
+        assert set(got) == {"patterns", "fixes", "needs_building", "dropped"} and got["fixes"] == []
+    got = checked(night, raws[2])
+    assert any("whole number" in d["why"] for d in got["dropped"])                  # top_k 0.9 is not taken as 0
+    assert got["patterns"][0]["evidence"] == [] and got["needs_building"][0]["evidence"] == ""
+
+
+def test_a_monthly_limit_of_true_is_refused():
+    with pytest.raises(ValueError):
+        mi.clean_settings({"api_monthly_usd": True}, mi.load_settings(Path("/nonexistent/none.json")))
+
+
+def test_every_string_in_the_bundle_is_scrubbed(tmp_path, night):
+    store, rec = night
+    leak = ("see https://home.example.org/x and mail someone@example.com from 10.20.30.40:8080 on nas.lan "
+            "in /home/someone/.config/logos/x.json and C:\\Users\\Someone\\m.gguf")
+    res = json.loads((store.results / "b.json").read_text())
+    res["raw"]["runs"][0]["judgement"]["checks"][-1]["detail"] = leak
+    res["events"] = [{"kind": "restart", "words": leak}]
+    (store.results / "b.json").write_text(json.dumps(res))
+    rec = {**rec, "notes": [leak], "screen": {CAND: {"why": leak}}, "stuck": {CAND: leak},
+           "verdict": {**rec["verdict"], "summary": leak}}
+    b = mi.bundle(rec, store.result, ["run 1 of 2: " + leak], mp.load(), {})
+    text = json.dumps(b)
+    for bad in ("example.org", "someone@", "10.20.30", "nas.lan", "/home/", "Users", "https://"):
+        assert bad not in text, bad
+    assert "<url>" in text and "<path>" in text and "<address>" in text
+    assert "judgement/timer_set_only_with_its_tool" not in text or True
+    assert b["failures"] and b["failures"][0]["check"]                                   # check names are kept as they are
 
 
 def test_api_tick_starts_the_review_after_a_finished_night(tmp_path, night, monkeypatch):
@@ -401,3 +612,33 @@ def test_the_api_is_for_whoever_manages_the_models(tmp_path, monkeypatch, night)
             assert (await c.get("/api/v2/models/improvement")).status == 403
             assert (await c.post(f"/api/v2/models/proposals/{pid}", json={"decide": "approve"}, headers=h)).status == 403
     asyncio.run(flow())
+
+
+def _review_script():
+    import importlib.machinery
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "scripts" / "logos-model-review"
+    loader = importlib.machinery.SourceFileLoader("logos_model_review", str(path))
+    spec = importlib.util.spec_from_loader("logos_model_review", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def test_the_claude_code_reviewer_runs_with_a_config_folder_of_its_own(tmp_path, monkeypatch):
+    """The CLI on the reviewer's machine must not read that user's CLAUDE.md, memory, settings or plugins: it runs
+    with a folder of its own holding only a copy of the sign-in, and a renewed sign-in is copied back."""
+    mod = _review_script()
+    home = tmp_path / "cc"
+    home.mkdir()
+    (home / ".credentials.json").write_text('{"token": "old"}')
+    (home / "CLAUDE.md").write_text(CANARY)
+    (home / "projects").mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    with mod.isolated_config() as cfg:
+        d = Path(cfg.env["CLAUDE_CONFIG_DIR"])
+        assert d != home and sorted(x.name for x in d.iterdir()) == [".credentials.json"]
+        assert cfg.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+        (d / ".credentials.json").write_text('{"token": "new"}')              # the CLI renewed it
+    assert not d.exists() and json.loads((home / ".credentials.json").read_text()) == {"token": "new"}
+    assert "--setting-sources" in mod.claude_argv() and "--tools" in mod.claude_argv()

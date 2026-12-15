@@ -47,9 +47,15 @@ It writes `~/.config/systemd/user/logos-model-review.{service,timer}` and enable
 3. runs the CLI headless with the narrowest permissions that work: `claude -p --tools "" --strict-mcp-config
    --mcp-config '{"mcpServers":{}}' --setting-sources "" --permission-mode dontAsk --no-session-persistence
    --output-format json --json-schema <the review's schema>`, the prompt on its input, from an empty temporary
-   folder. **No tools at all**: it reads only what it is given and writes JSON; it cannot edit a repo, run a command or
-   deploy;
-4. sends the answer back over ssh (`apply --key … --backend claude-code`), where it is checked and kept.
+   folder, with a **config folder of its own** (`CLAUDE_CONFIG_DIR`: an empty temporary folder holding only a copy of
+   the CLI's sign-in, `.credentials.json`; a sign-in the CLI renews is copied back; auto-memory off), so that machine
+   user's CLAUDE.md, memory, settings, hooks and plugins never reach the review. **No tools at all**: it reads only
+   what it is given and writes JSON; it cannot edit a repo, run a command or deploy;
+4. sends the answer back over ssh (`apply --key … --backend claude-code`), where it is checked and kept (unless the
+   feature was switched off meanwhile: then nothing is proposed or put on the backlog).
+
+A night is tried at most twice (`MAX_TRIES`, either reviewer): a review that started and did not finish is tried
+again after two hours, once.
 
 Its own log: `~/.local/state/logos/model-review.log` on that machine. The ssh user needs only what the Logos user
 has; a key without a passphrase (or an agent) is needed, since the timer runs unattended (`BatchMode=yes`).
@@ -62,9 +68,11 @@ has; a key without a passphrase (or an agent) is needed, since the timer runs un
    monthly limit (3 dollars by default).
 
 The dashboard looks every five minutes; once a night's record is complete and has no review, it starts the review
-as its own systemd user unit (`logos-model-review`, `scripts/logos-model-review run`). A review that could go past
-the month's limit is not sent (its worst case is counted before: the prompt and the longest answer at the model's
-price); what each cost is kept in `~/.config/logos/model-improvement/spend.json`.
+as its own systemd user unit (`logos-model-review`, `scripts/logos-model-review run`). Before each call its worst case
+(the prompt at two bytes a token and the longest answer, at the model's price) is **reserved** in
+`~/.config/logos/model-improvement/spend.json` (under a lock); a call that could go past the month's limit is not
+sent. Once the provider says what it cost, the reservation is settled to that; a call that fails or does not say keeps
+its worst case (never counted as free). A spend file that does not parse stops all calls until it is looked at.
 
 The call goes from the review job straight to the provider, **not through the model gateway**: the gateway gives
 the agents only the local model (`BRAIN_STAYS_LOCAL`, docs/model-gateway.md), and the review is not an agent and
@@ -91,7 +99,10 @@ no testing-ground unit is running (`logos-testing-ground` or a hand-started `log
 - the PC's settings for those models (window, slots, GPU layers, experts on the CPU, KV cache, thinking level, the
   model's file name, never its path) and its hardware (graphics card, memory, free memory).
 
-Everything in it comes from the bench agent and a made-up household, so it may go to a cloud model. **Never** in it:
+Every string in it (excerpts, notes, the verdict's words, log lines, events) is **scrubbed** before it leaves
+(`model_improvement.scrub`): URLs, mail addresses, IP addresses, host names and absolute paths become `<url>`,
+`<email>`, `<address>`, `<host>`, `<path>`. Everything in it comes from the bench agent and a made-up household, so it
+may go to a cloud model. **Never** in it:
 the model guard's log of the real agents, anything from an agent's brain, a chat or mail. A test
 (`tests/unit/test_model_improvement.py`) builds a bundle with such files in place and checks that only the night's
 result files were read.
@@ -100,15 +111,16 @@ result files were read.
 
 The prompt (`infra/model-review/prompt-v1.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
 patterns (checks, evidence, verdict model / setup / unclear, confidence), fixes, and needs-building items. Whatever it
-answers, `model_improvement.validate` keeps only what follows these rules, and notes why it dropped the rest:
+answers, `model_improvement.validate` keeps only what follows these rules, and notes why it dropped the rest (a
+field of the wrong type is taken as missing, never a crash):
 
 - **A pattern** names checks that failed that night (`suite/check` or a suite), a verdict of model, setup or unclear,
   and a confidence from 0 to 1.
 - **A fix is a profile fix the guard applies from data**: a new fix doing one of `sampling`, `presence_penalty`,
   `reasoning_levels`, `loop_watch`, `image_tokens`, `heal_tool_calls` for a profile that has none doing that, or new
   settings for a guard fix the profile has (and on). Nothing else.
-- **Numbers only**, each within its range (`model_improvement.SETTINGS`): a fix holds no words, so it cannot carry an
-  answer to a test question.
+- **Numbers only**, each within its range (`model_improvement.SETTINGS`), whole numbers where the setting is one
+  (`top_k` 0.9 is refused, not taken as 0): a fix holds no words, so it cannot carry an answer to a test question.
 - **General**: a fix whose name or description names a test check, or repeats six words running from a test's
   question or answer, is dropped.
 - **Never weaker checks or rules**: anything (fix or needs-building item) asking to relax, skip or remove a check, a
@@ -125,7 +137,10 @@ answers, `model_improvement.validate` keeps only what follows these rules, and n
 
 ## Proposals
 
-Kept in `~/.config/logos/model-improvement/proposals.json` (owner-only), each with its state, the reviewer's
+Kept in `~/.config/logos/model-improvement/proposals.json` (owner-only; every change is a read-modify-write under a
+lock, `proposals.json.lock`, so an Approve during a night's proof is never lost; a file that does not parse is never
+written over or taken for none: it is kept as `proposals.json.bad-<time>`, and the page, the guard's file and the
+reviews stop with an error until it is put right), each with its state, the reviewer's
 pattern, evidence and reasoning, the model and suites it is proven on, the fix as it was before (`was`), and who
 decided and when:
 
@@ -138,14 +153,17 @@ decided and when:
 | dropped | they showed it does not | none |
 
 The approved and proven ones are added to the profiles the guard reads (`model_profiles.load_in_force`): a new fix is
-added to its profile, new settings replace the fix's own. The owner's switch on Model fixes works on them as on any
+added to its profile, for the models the proposal names or else only the model it is proven on (never wider than the
+proof); new settings go over the fix's own one level deep (`{"thinking": {"temperature": 0.5}}` changes that figure
+and keeps the thinking sampling's others). The owner's switch on Model fixes works on them as on any
 fix.
 
 **On the page** (Models › Manage › Model fixes, while the feature is on): a **Model improvement** panel first with
 the **Last review** line (when, which reviewer, how many patterns; behind its ⓘ the night, how many fixes and
 needs-building items), then in each profile's panel a **Proposed** row per proposal, the pattern, evidence and
 reasoning behind its ⓘ, with **Approve** and **Reject**. Approve puts it in the guard's file at once (it reads it
-within seconds). `POST /api/v2/models/proposals/{id} {"decide": "approve" | "reject"}` (admin, models capability).
+within seconds); if that file cannot be written the answer is still kept, and the page says so (200 with a
+`warning`). `POST /api/v2/models/proposals/{id} {"decide": "approve" | "reject"}` (admin, models capability).
 
 **Notifications**: while a proposal waits, whoever manages the models has one item ("Model fixes proposed", kind
 `model_fix`, under Requests) and one phone alert per review. No alert when a review proposed nothing.
@@ -159,17 +177,27 @@ was dropped and why).
 On the next test night, after its rounds (`scripts/logos-testing-ground`, `proofs`), each approved fix not yet proven
 gets two runs of its model on the suites of its pattern: one with the fix as approved, one with it as it was before.
 The fix's version for each run goes to the guard with `POST /guard/test-fixes {"model", "fixes": [...]}` (said again
-every minute; forgotten two minutes after, and cleared after each run). The guard gives it only to the requests it
-takes for the test's (the bench agent's by name, or unnamed ones for the model the test said it is running): **the
-agents' requests never see it**, even for the same model. Each such request's log line says `"test_fixes"`.
+every minute; forgotten two minutes after, and cleared after each run). The guard gives it only to the bench agent's
+own requests, by name: never to a request that names no agent (during a hold those may be the household's own small
+calls for the held model), and **the agents' requests never see it**, even for the same model. Each such request's
+log line says `"test_fixes"`, and the guard counts them (`applied` in `/guard/test-fixes` and `/guard/health`).
 
-The verdict uses the testing ground's spread rules (`model_improvement.judge`): the margin is 1.5 times the larger
+The two runs of a pair take turns going first (the next pair starts with the other), and up to two pairs run in one
+night when there is room. A pair is **set aside** (kept, not counted, with why) when a run did not finish (stuck,
+stopped, no result), the two runs had different checks, or the guard gave a run's requests none of the fix's version
+(`model_improvement.discard_why`).
+
+The verdict uses the testing ground's spread rules (`model_improvement.judge`), and only from **two or more** pairs
+that count: one pair never decides ("not enough yet", the fix stays as approved). The margin is 1.5 times the larger
 run-to-run spread seen in the pairs, never under 4 points (so 6 points at least).
 
 - **proven** when with the fix it passes more checks by the margin or more: kept on;
-- **dropped** when it is worse by the margin, when a privacy or decision check failed only with it, or after two
-  pairs with no clear difference: it no longer applies;
+- **dropped** when it is worse by the margin, when a privacy or decision check failed only with it, or with no clear
+  difference: it no longer applies;
 - otherwise another pair the next night.
+
+A fix leaves the guard only by such a verdict or by the owner. Switching the feature off stops the proofs before the
+next pair.
 
 It only runs when there is room before the night's end for both runs (from the model's own time for those suites in
 its last results); otherwise the night's notes say "no room tonight for the with-and-without proof of …". A night with
@@ -182,7 +210,7 @@ While the feature is on, the dashboard counts, from the model guard's log lines 
 the test's), how each fix in use does (`model_stats.Stats._use`, kept a month in `model-stats.json` as `fix_use`):
 per day, model and fix, and for all that model's requests (`_all`):
 
-- requests it acted on, errors, loop cuts, seconds;
+- requests it acted on, errors, loop cuts, requests whose caller went away (`drop`), seconds;
 - a healed tool call: did its result come back without an error on the agent's next request (`heal_ok`/`heal_bad`);
 - a loop cut: was the next request a good reply, another cut, or an error;
 - a person writing again within two minutes of an answer (`again`).
@@ -196,15 +224,21 @@ acted on against the profile's others, and the profile's errors before and after
 
 | Judgement | When |
 | --- | --- |
-| watch | it acted on fewer than 30 requests this week |
+| watch | it acted on fewer than 30 requests this week, or there is nothing to compare it with yet (too few requests it did not act on, no before and after, too few healed calls or cuts) |
 | doubtful | more errors when it acted (5 points or more), people asking again more often (10 points), more errors since it was switched on, most healed calls failing anyway, or a cut mostly followed by another cut |
-| keep | otherwise |
+| keep | it was compared and nothing above |
+
+The loop watch is recorded as acting only when it cuts, and a cut is logged as an error, so it is not compared with
+the profile's other requests: it is judged by what follows its cuts (`cut_ok` against `cut_again`), and in before and
+after its own cuts and requests whose caller went away are not counted as errors.
 
 On Models › Manage › Model fixes each such fix's line says "fine in use", "too little use to judge" or "doubtful in
 use"; the counts are behind its ⓘ, and its last with-and-without proof. A doubtful fix is **never switched off by
 itself**: the ⓘ suggests switching it off or proving it again, and **Prove again** asks for it
-(`POST /api/v2/models/profiles/{profile}/fixes/{fix}/reprove`): on the next test night its model runs once with it
-and once with it off, for the test's requests only; the agents keep it as it is. Fixes are never switched off on the
+(`POST /api/v2/models/profiles/{profile}/fixes/{fix}/reprove`): on the next test night a model among the fix's own
+runs once with it and once with it off, for the test's requests only; the agents keep it as it is. The button shows
+exactly when the server takes it (`can_reprove`: the fix is on, doubtful in use, and not waiting for a proof already);
+switching the fix off takes it away. Fixes are never switched off on the
 household to test them.
 
 A summary is kept once a week, and whenever a fix has had enough use to be judged for the first time

@@ -358,17 +358,26 @@ class TestFixes:
     def __init__(self, http, guard_root, every=None):
         self.http, self.root = http, guard_root
         self.every = HOLD_EVERY_S if every is None else every
-        self.body, self.over, self.thread = None, threading.Event(), None
+        self.body, self.over, self.thread, self.last = None, threading.Event(), None, {}
 
     def once(self):
         try:
             got = json.loads(self.http(f"{self.root}/guard/test-fixes", data=json.dumps(self.body or {"model": "", "fixes": []}).encode(),
                                        headers={"Content-Type": "application/json"}, timeout=5))
-            return bool(got.get("ok"))
+            self.last = got if isinstance(got, dict) else {}
+            return bool(self.last.get("ok"))
         except tg.Stopped:
             raise
         except Exception:
+            self.last = {}
             return False
+
+    def applied(self, model):
+        """How many of the test's requests the guard gave the version said now (None: it cannot say)."""
+        if not self.body or not self.once():
+            return None
+        n = self.last.get("applied")
+        return n if isinstance(n, int) and not isinstance(n, bool) else None
 
     def set(self, model, fixes):
         self.body = {"model": model, "fixes": fixes} if fixes else None
@@ -394,7 +403,11 @@ def proofs(store, rec, current, end, run_one, turn_to, http, guard_root, alone, 
     room before the end (gateway/model_improvement.py prove). Kept with the night's record."""
     from gateway import model_improvement as mi, model_profiles
     settings = mi.load_settings()
-    if mi.backend_of(settings) == "off" or not mi.due(mi.load_proposals()):
+    try:
+        if mi.backend_of(settings) == "off" or not mi.due(mi.load_proposals()):
+            return
+    except mi.Unreadable as e:                       # never decided from a file that does not parse
+        say(f"no with-and-without proofs tonight: {e}")
         return
     fixes = TestFixes(http, guard_root)
 
@@ -413,12 +426,18 @@ def proofs(store, rec, current, end, run_one, turn_to, http, guard_root, alone, 
         name = store.keep_result(Path(path))
         res = store.result(name) or {}
         res["_file"] = name
+        if got.get("stopped"):                       # stuck on a check: kept, but not compared with the other run
+            res["_partial"] = True
         rec.setdefault("proofs_files", {}).setdefault(model, []).append(name)
         return res
 
     try:
         done = mi.prove(proposals_folder=None, settings=settings, left=lambda: (end - dt.datetime.now()).total_seconds(),
-                        run=run, set_fixes=lambda m, f: fixes.set(m, f), results_for=results_for, say=say)
+                        run=run, set_fixes=lambda m, f: fixes.set(m, f), results_for=results_for, say=say,
+                        applied=fixes.applied, still_on=lambda: mi.backend_of(mi.load_settings()) != "off")
+    except mi.Unreadable as e:
+        say(f"the with-and-without proofs stopped: {e}")
+        done = []
     finally:
         fixes.release()
     if done:
@@ -645,7 +664,11 @@ def main():
     try:
         tidy(rt, guard_root, release=True)       # what an earlier night may have left (one that was killed outright)
         from gateway import model_improvement as mi
-        to_prove = mi.backend_of(mi.load_settings()) != "off" and bool(mi.due(mi.load_proposals()))
+        try:
+            to_prove = mi.backend_of(mi.load_settings()) != "off" and bool(mi.due(mi.load_proposals()))
+        except mi.Unreadable as e:
+            say(f"no with-and-without proofs tonight: {e}")
+            to_prove = False
         if holder is not None:
             if not current or not (settings.get("candidates") or to_prove):
                 say("nothing to compare: the model is not held")

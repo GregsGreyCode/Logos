@@ -32,14 +32,16 @@ def test_only_the_tests_requests_get_its_version_of_a_fix(guard):
     port = guard()
     off = [{"id": "guard-presence-penalty", "does": "presence_penalty", "on": False}]
     st, got = call(port, "POST", "/guard/test-fixes", {"model": "lm-studio/" + CUR, "fixes": off})
-    assert st == 200 and got["model"] == CUR and got["fixes"] == ["guard-presence-penalty:off"]
-    assert call(port)[1]["test_fixes"] == {"model": CUR, "fixes": ["guard-presence-penalty:off"]}
+    assert st == 200 and got["model"] == CUR and got["fixes"] == ["guard-presence-penalty:off"] and got["applied"] == 0
+    assert call(port)[1]["test_fixes"] == {"model": CUR, "fixes": ["guard-presence-penalty:off"], "applied": 0}
     assert b"three" in ask(port, named(BENCH, "bench without")).getresponse().read()
     assert b"three" in ask(port, named("Finch", "household")).getresponse().read()          # a person's agent, same model
     assert b"three" in ask(port, named(BENCH, "other model", model="example/model-b")).getresponse().read()
     assert "presence_penalty" not in sent("bench without")
     assert sent("household")["presence_penalty"] == 1.5                # the household never sees the test's version
     assert sent("other model")["presence_penalty"] == 1.5              # only for the model the test named
+    assert call(port)[1]["test_fixes"]["applied"] == 1                 # the bench's one request had it
+    assert call(port, "POST", "/guard/test-fixes", {"model": CUR, "fixes": off})[1]["applied"] == 1    # said again: kept
     # "with": a fix switched on for the test only, with its own sampling figures
     on = [{"id": "guard-sampling", "does": "sampling", "on": True, "settings": {"thinking": {"temperature": 0.9, "top_k": 20}}}]
     call(port, "POST", "/guard/test-fixes", {"model": CUR, "fixes": on})
@@ -85,3 +87,19 @@ def test_the_override_is_for_one_request_in_one_thread():
     p.over(None)
     assert p.fix(CUR, "presence_penalty")["on"] is True
     time.sleep(0)
+
+
+def test_unnamed_requests_never_get_the_tests_version_even_during_a_hold(guard):
+    """During a hold the household's own unnamed small calls for the held model pass as the test's: they must not get
+    a with-and-without version of a fix. Only the bench agent's named requests do."""
+    port = guard()
+    assert call(port, "POST", "/guard/hold", {"until": time.time() + 600, "by": "test", "says": "14:00", "model": CUR})[0] == 200
+    off = [{"id": "guard-presence-penalty", "does": "presence_penalty", "on": False}]
+    call(port, "POST", "/guard/test-fixes", {"model": CUR, "fixes": off})
+    unnamed = {"model": CUR, "stream": True, "messages": [{"role": "user", "content": "a small call that names no agent"}]}
+    assert b"three" in ask(port, unnamed).getresponse().read()
+    assert b"three" in ask(port, named(BENCH, "bench in the hold", model=CUR)).getresponse().read()
+    assert sent("a small call that names no agent")["presence_penalty"] == 1.5     # the profile as it is
+    assert "presence_penalty" not in sent("bench in the hold")
+    assert call(port)[1]["test_fixes"]["applied"] == 1
+    call(port, "DELETE", "/guard/hold")
