@@ -105,3 +105,15 @@ it passes as it came. Thinking is never held back. Whole replies are healed the 
 (`/test`, the evals' `--via`) is never touched.
 
 Each healed reply's log line says `"healed": n` and has the fix in `"fixes"`; the page counts them per profile.
+
+## Fixes a review proposes (15 Dec)
+
+With Model improvement on ([model-improvement.md](model-improvement.md)), a reviewer reads each test night and proposes
+profile fixes: a new guard fix (a `does` type) or new settings for one a profile has. A proposed fix has no effect; an
+approved or proven one is added to its profile (`model_profiles.load_in_force`, from
+`~/.config/logos/model-improvement/proposals.json`), so it is in the guard's file and on the page like any other, its
+row saying which proposal made it. A `sampling` fix may carry its own figures (`settings: {"thinking": {...},
+"no_thinking": {...}}`), used over the profile's.
+
+For the with-and-without proof the guard takes a version of one fix for the test's own requests only
+(`/guard/test-fixes`, `Profiles.over`): never the agents'.

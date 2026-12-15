@@ -484,3 +484,8 @@ button.pc-chip { cursor: pointer; }
 .mf-status:empty { display: none; }
 .mf-status { color: var(--bad); margin: var(--s-2) 0 0; }
 .mf-list .st-info::before { inset: -11px; }                 /* the ⓘ: 44 px to tap, as the switch */
+.mf-status.mf-ok { color: var(--text-2); }
+.mf-acts { display: flex; gap: var(--s-2); flex-wrap: wrap; justify-content: flex-end; }
+.mf-acts .st-btn { min-height: 44px; min-width: 64px; }
+.mf-proposed .st-short { color: var(--accent); }
+.mf-review-panel .mf-list > .st-row { min-height: 44px; }

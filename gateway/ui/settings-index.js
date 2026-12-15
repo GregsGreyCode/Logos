@@ -156,6 +156,8 @@ export const ROWS = [
   {"p":"metrics","t":"Quick commands","g":"House speaker speed"},
   {"p":"metrics","t":"Timers","g":"House speaker speed"},
   {"p":"metrics","t":"From the wake word to Logos","g":"House speaker speed","m":"The rest of the name, the question, the pause at its end, speech to text and the hop to Logos. Home Assistant does not say when the question ended, so this is one number."},
+  {"p":"improvement","s":"A stronger model reviews each test night and proposes model fixes.","m":"The fixes it proposes wait on Models › Manage › Model fixes for Approve or Reject. The next test night runs the model with and without each approved fix, and keeps it only if it clearly helps. It can only propose the fixes Logos applies from settings (sampling, presence penalty, thinking levels, the loop watch, the cost of a picture, healing tool calls). Anything else goes on the backlog as something to build.","i":1},
+  {"p":"improvement","t":"Model improvement","s":"Off"},
   {"p":"health","s":"Logos checks itself: backups, the AI computer, the disk, the agents.","k":"Plain words only: no addresses, keys or messages.","m":"The checks only read: nothing is changed, and the agents are not disturbed. For the details of a check, run logos doctor on the server.","i":1},
   {"p":"health","t":"Model server","g":"Checks","s":"Answering"},
   {"p":"health","t":"Disk","g":"Checks","k":"For the details, run logos doctor on the server."},

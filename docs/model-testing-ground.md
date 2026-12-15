@@ -358,6 +358,14 @@ the weekly test turns off and the card offers the next candidate. **Decline** ke
 the candidate is tested again next week. To make the switch permanent, change `model.default` in the
 agents' definitions and deploy.
 
+## With and without one fix (15 Dec 2026)
+
+With Model improvement on ([model-improvement.md](model-improvement.md)), after the night's rounds each approved fix not
+yet proven gets two runs of its model on the suites of its pattern, one with the fix and one without (the guard's
+`/guard/test-fixes`, for the test's requests only), when both fit before the end; the verdict marks the fix proven
+(kept on) or dropped, with the spread rules above. A night with no candidates still does these. Kept with the night
+(`proofs`, `proofs_files`), never counted in a model's verdict.
+
 ## Kept
 
 `~/.config/logos/testing-ground.json` (settings) and `~/.config/logos/testing-ground/` (history, the

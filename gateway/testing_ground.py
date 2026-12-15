@@ -2383,6 +2383,9 @@ async def _loop(app: Any) -> None:
         try:
             await asyncio.to_thread(tick, _store(app), dt.datetime.now())
             await asyncio.to_thread(tidy_tick, _store(app), lambda: _bench_up(app), n)
+            if n % 5 == 0:                                 # Model improvement's api reviewer, after a finished night
+                from gateway import model_improvement
+                await asyncio.to_thread(model_improvement.api_tick, _store(app))
         except asyncio.CancelledError:
             raise
         except Exception as e:

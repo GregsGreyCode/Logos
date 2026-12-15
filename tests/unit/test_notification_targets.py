@@ -33,7 +33,7 @@ def test_every_notification_link_is_a_screen_that_exists():
 
 def test_a_link_to_a_panel_names_one_the_manage_tab_draws():
     ids = set()
-    for f in ("models.js", "model-pc.js", "testing-ground.js", "models-ui.js"):
+    for f in ("models.js", "model-pc.js", "testing-ground.js", "models-ui.js", "model-fixes.js"):
         ids |= set(re.findall(r"panel\(\{ id: '([a-z-]+)'", (UI / f).read_text()))
     seen = 0
     for f, n, link in _links():
@@ -42,7 +42,7 @@ def test_a_link_to_a_panel_names_one_the_manage_tab_draws():
             assert m, (f, n, link)           # a model alert opens Manage at a panel, not the Overview's top
             assert m.group(1) in ids, (f, n, link)
             seen += 1
-    assert seen == 3
+    assert seen == 4
 
 
 def test_the_model_notifications_point_at_what_they_ask_about():

@@ -146,6 +146,17 @@ def load(folder: Optional[Path] = None) -> List[Dict[str, Any]]:
     return out
 
 
+def load_in_force(folder: Optional[Path] = None, proposals_folder: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """The profiles with the fixes Model improvement's approved and proven proposals add or change
+    (gateway/model_improvement.py in_force). With a folder of profiles of its own (a test) and no proposals folder,
+    the profiles alone."""
+    profiles = load(folder)
+    if folder is not None and proposals_folder is None:
+        return profiles
+    from gateway import model_improvement
+    return model_improvement.in_force(profiles, model_improvement.load_proposals(proposals_folder))
+
+
 def order(profiles: List[Mapping[str, Any]]) -> List[List[Any]]:
     """``[pattern, profile id]`` most particular first (a tie: the profiles' order)."""
     pairs = [(p, prof["id"], i) for i, prof in enumerate(profiles) for p in prof["models"]]
@@ -214,10 +225,11 @@ def apply_switches(profiles: List[Mapping[str, Any]], switches: Mapping[str, Any
 
 # ── for the guard ────────────────────────────────────────────────────────────────────────────
 
-def compiled(profiles: Optional[List[Mapping[str, Any]]] = None, switches: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
-    """What the guard reads (model_guard.Profiles): the profiles' guard and measure fixes, switches applied, and the
-    patterns most particular first. Words (what, why) stay here: the guard needs none."""
-    profiles = load() if profiles is None else profiles
+def compiled(profiles: Optional[List[Mapping[str, Any]]] = None, switches: Optional[Mapping[str, Any]] = None,
+             folder: Optional[Path] = None, proposals_folder: Optional[Path] = None) -> Dict[str, Any]:
+    """What the guard reads (model_guard.Profiles): the profiles' guard and measure fixes (with the approved proposals'),
+    switches applied, and the patterns most particular first. Words (what, why) stay here: the guard needs none."""
+    profiles = load_in_force(folder, proposals_folder) if profiles is None else profiles
     profiles = apply_switches(profiles, switches if switches is not None else load_switches())
     return {"order": order(profiles),
             "profiles": {p["id"]: {"sampling": p["sampling"], "thinking_levels": p["thinking_levels"],
@@ -298,6 +310,8 @@ def view(profiles: List[Mapping[str, Any]], switches: Mapping[str, Any], current
         for f in p["fixes"]:
             row = {k: f[k] for k in ("id", "kind", "does", "on", "default_on", "settings", "models", *TEXT)}
             row["from"] = f["defined_in"] if f["defined_in"] != p["id"] else ""
+            if f.get("proposal"):                    # made or changed by an approved Model improvement proposal
+                row["proposal"] = f["proposal"]
             row["acted"] = (counts.get(p["id"]) or {}).get(f["id"], 0) if f["does"] else None
             ch = changed.get(f"{p['id']}/{f['id']}")
             if ch and f["on"] != f["default_on"]:
@@ -324,16 +338,36 @@ def _current_and_candidates(app: Any) -> tuple:
     return current, cands
 
 
+def improvement(app: Any) -> Dict[str, Any]:
+    """Model improvement's part of the page (proposals waiting, the last review); ``{"on": False}`` while it is off."""
+    from gateway import model_improvement as mi
+    settings = mi.load_settings(app.get("model_improvement_path"))
+    if mi.backend_of(settings) == "off":
+        return {"on": False}
+    folder = app.get("model_improvement_dir")
+    return mi.page_view(settings, mi.load_proposals(folder), folder)
+
+
 async def _view(app: Any) -> Dict[str, Any]:
     import asyncio
     folder = app.get("model_profiles_dir")
     sw_path = app.get("model_fixes_path")
-    profiles = await asyncio.to_thread(load, folder)
+    profiles = await asyncio.to_thread(load_in_force, folder, app.get("model_improvement_dir"))
     switches = await asyncio.to_thread(load_switches, sw_path)
     current, cands = await asyncio.to_thread(_current_and_candidates, app)
     stats = app.get("model_stats")
     acted = await asyncio.to_thread(stats.fixes_acted, COUNT_DAYS) if stats is not None and hasattr(stats, "fixes_acted") else {}
-    return view(profiles, switches, current, cands, acted)
+    out = view(profiles, switches, current, cands, acted)
+    try:
+        imp = await asyncio.to_thread(improvement, app)
+    except (OSError, ValueError) as e:
+        logger.warning("model improvement: not read (%s)", e)
+        imp = {"on": False}
+    waiting = imp.pop("proposed", None) or []
+    for row in out["profiles"]:
+        row["proposed"] = [p for p in waiting if p.get("profile") == row["id"]]
+    out["improvement"] = imp
+    return out
 
 
 @rbac.require_admin("models")
@@ -363,7 +397,7 @@ async def handle_switch(request: Any) -> Any:
     user = dashboard_api._user(request) or {}
     folder, sw_path = app.get("model_profiles_dir"), app.get("model_fixes_path")
     try:
-        profiles = await asyncio.to_thread(load, folder)
+        profiles = await asyncio.to_thread(load_in_force, folder, app.get("model_improvement_dir"))
         switches = await asyncio.to_thread(save_switch, request.match_info["profile"], request.match_info["fix"],
                                            body["on"], str(user.get("username") or ""), sw_path, profiles)
     except KeyError:

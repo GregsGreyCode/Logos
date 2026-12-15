@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Model improvement's morning review (docs/model-improvement.md): a strong reviewer model reads a finished test
+night's failures and proposes fixes for the owner to approve on the Models page.
+
+On the Logos server:
+  scripts/logos-model-review pending            the night to review now, as JSON ({"night": null} when none, or off)
+  scripts/logos-model-review bundle [--key K]   what the reviewer reads (the night's test results only)
+  scripts/logos-model-review prompt [--key K]   the fixed prompt with that bundle (marks the review as started)
+  scripts/logos-model-review apply --key K --backend B [--reviewer R] < answer
+                                               check the reviewer's answer, keep the proposals, put needs-building
+                                               items on the backlog, log it
+  scripts/logos-model-review run                the api backend: all of the above with the paid model (started by the
+                                               dashboard after a night when the backend is api)
+  scripts/logos-model-review status             the setting, the last review, the proposals
+
+On a machine with the Claude Code CLI (the claude-code backend), which reaches the server over ssh:
+  scripts/logos-model-review remote --host USER@HOST [--repo ~/logos] [--model M]
+                                               if the server has a finished, unreviewed night: its prompt over
+                                               ssh, `claude -p` with no tools at all, the answer back over ssh
+  scripts/logos-model-review install-timer --host USER@HOST [--every 15min]
+                                               a systemd user timer here that runs `remote` every so often
+
+Nothing here changes a fix: proposals wait for the owner's Approve.
+"""
+import argparse, datetime as dt, json, os, shlex, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+if __name__ == "__main__" and sys.prefix == sys.base_prefix:
+    for _venv in ("venv", ".venv"):
+        if (REPO / _venv / "bin" / "python").exists():
+            os.execv(str(REPO / _venv / "bin" / "python"), [str(REPO / _venv / "bin" / "python"), __file__, *sys.argv[1:]])
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+UNITS = ("logos-testing-ground", "logos-testing-ground-now")
+LOCAL_LOG = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "logos" / "model-review.log"
+
+
+def say(s):
+    print(f"{time.strftime('%H:%M')} {s}", file=sys.stderr, flush=True)
+
+
+# ── on the Logos server ──────────────────────────────────────────────────────────────────────
+
+def night_running(store):
+    from gateway import testing_ground as tg
+    if store.live():
+        return True
+    for unit in UNITS:
+        try:
+            if subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit], timeout=10).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError):
+            return True
+    return tg.eval_running()
+
+
+def find(store, key=None):
+    from gateway import model_improvement as mi
+    hist = store.history()
+    if key:
+        return next((r for r in hist if mi.review_key(r) == key or r.get("night") == key), None)
+    return mi.pending(hist, night_running(store))
+
+
+def journal(rec):
+    """The night's own log lines (the testing ground's units only)."""
+    since = int(float(rec.get("started_at") or 0)) - 60
+    try:
+        until = int(dt.datetime.fromisoformat(rec["ended"]).timestamp()) + 600 if rec.get("ended") else since + 13 * 3600
+    except ValueError:
+        until = since + 13 * 3600
+    argv = ["journalctl", "--user", *[x for u in UNITS for x in ("-u", u)], "--since", f"@{since}", "--until", f"@{until}",
+            "-o", "cat", "--no-pager"]
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=60).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def make_bundle(store, rec):
+    from gateway import model_improvement as mi, model_pc, model_profiles
+    try:
+        pc = mi.pc_facts(model_pc.load().get("models") or [], model_pc.load(model_pc.seen_path()),
+                         [rec.get("current"), *(rec.get("candidates") or [])])
+    except Exception:
+        pc = {}
+    return mi.bundle(rec, store.result, journal(rec), model_profiles.load_in_force(), pc)
+
+
+def backlog(item):
+    """Put a needs-building item on the Docmost backlog, where this install has one (scripts/logos-backlog)."""
+    from gateway import model_improvement as mi
+    if not (Path.home() / ".config" / "logos" / "docmost").exists():
+        return "no backlog here"
+    script = [sys.executable, str(REPO / "scripts" / "logos-backlog")]
+    if "rows" not in BACKLOG:
+        got = subprocess.run([*script, "show"], cwd=REPO, capture_output=True, text=True, timeout=120)
+        if got.returncode:
+            return "not added (the backlog could not be read)"
+        BACKLOG["rows"] = mi.backlog_rows(got.stdout)
+    there = mi.already_there(item["title"], BACKLOG["rows"])
+    if there:
+        return f"there already: {there[:80]}"
+    today = dt.date.today()
+    left = f"{item['evidence']} (model review, {item['area']})"
+    got = subprocess.run([*script, "add", "--area", "Models", "--item", item["title"], "--status", f"Idea {today.day} {today:%b}",
+                          "--left", left[:600], "--size", "S"], cwd=REPO, capture_output=True, text=True, timeout=180)
+    if got.returncode:
+        return "not added (" + (got.stderr or got.stdout).strip().splitlines()[-1][:80] + ")" if (got.stderr or got.stdout).strip() else "not added"
+    BACKLOG["rows"].append(item["title"])
+    return "added"
+
+
+BACKLOG = {}
+
+
+def apply(store, key, backend, reviewer, text):
+    from gateway import model_improvement as mi, model_profiles
+    rec = find(store, key)
+    if rec is None:
+        raise SystemExit(f"no night {key}")
+    b = make_bundle(store, rec)
+    try:
+        raw = mi.parse_answer(text)
+    except ValueError as e:
+        mi.log_line(f"review {mi.review_key(rec)} by {backend}: the answer was not JSON ({e})")
+        raise SystemExit(f"the answer was not JSON: {e}")
+    checked = mi.validate(raw, b, model_profiles.load_in_force(), mi.load_proposals())
+    review = mi.keep_review(rec, b, checked, backend, reviewer, backlog)
+    return review
+
+
+def cmd_server(args):
+    from gateway import model_improvement as mi, testing_ground as tg
+    store = tg.Store()
+    settings = mi.load_settings()
+    backend = mi.backend_of(settings)
+    if args.what == "status":
+        print(json.dumps({"settings": settings, "backend": backend, "last_review": mi.last_review(),
+                          "proposals": mi.load_proposals()}, indent=1, ensure_ascii=False))
+        return 0
+    if args.what == "pending":
+        rec = find(store) if backend != "off" else None
+        print(json.dumps({"on": backend != "off", "backend": backend, "night": rec.get("night") if rec else None,
+                          "key": mi.review_key(rec) if rec else None}))
+        return 0
+    if args.what in ("bundle", "prompt"):
+        rec = find(store, args.key)
+        if rec is None:
+            raise SystemExit("no night to review")
+        b = make_bundle(store, rec)
+        if args.what == "bundle":
+            print(json.dumps(b, indent=1, ensure_ascii=False))
+        else:
+            if backend == "off" and not args.force:
+                raise SystemExit("Model improvement is off")
+            mi.mark_started(rec)
+            print(mi.prompt_text(b))
+        return 0
+    if args.what == "apply":
+        if backend == "off" and not args.force:
+            raise SystemExit("Model improvement is off")
+        review = apply(store, args.key, args.backend or backend, args.reviewer or "", sys.stdin.read())
+        print(json.dumps({k: review[k] for k in ("key", "proposals", "dropped")} | {"patterns": len(review["patterns"]),
+                          "needs_building": [(n["title"], n["backlog"]) for n in review["needs_building"]]}, indent=1, ensure_ascii=False))
+        return 0
+    if args.what == "run":
+        if backend != "api":
+            say(f"the reviewer is {backend}, not api: nothing to do here")
+            return 0
+        rec = find(store)
+        if rec is None:
+            say("no finished night waits for a review")
+            return 0
+        key = mi.review_key(rec)
+        mi.mark_started(rec)
+        b = make_bundle(store, rec)
+        try:
+            text, cost = mi.call_api(mi.prompt_text(b), settings)
+        except Exception as e:
+            mi.log_line(f"review {key} by api: not done ({type(e).__name__}: {str(e)[:160]})")
+            say(f"not done: {e}")
+            return 1
+        review = apply(store, key, "api", f"{cost['model']} ${cost['usd']:.2f}", text)
+        say(f"reviewed {key}: {len(review['patterns'])} patterns, {len(review['proposals'])} proposed")
+        return 0
+    return 2
+
+
+# ── on the machine with Claude Code ─────────────────────────────────────────────────────────
+
+def local_log(text):
+    LOCAL_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCAL_LOG, "a") as fh:
+        fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}\n")
+
+
+def ssh(host, repo, cmd, data=None, timeout=600):
+    where = f"~/{shlex.quote(repo[2:])}" if repo.startswith("~/") else shlex.quote(repo)
+    remote = f"cd {where} && python3 scripts/logos-model-review {cmd}"
+    return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, remote], input=data,
+                          capture_output=True, text=True, timeout=timeout)
+
+
+def claude_argv(model=None):
+    """`claude -p` as narrow as it goes: no tools at all (it reads only the prompt it is given and writes JSON), no MCP
+    servers, no settings or memory of this machine, nothing kept; the answer held to the review's schema."""
+    from gateway import model_improvement as mi
+    return ["claude", "-p", "--output-format", "json", "--json-schema", json.dumps(mi.SCHEMA), "--tools", "",
+            "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--permission-mode", "dontAsk",
+            "--no-session-persistence", *(["--model", model] if model else [])]
+
+
+def answer_of(stdout):
+    """The review's JSON from `claude -p --output-format json`: its structured output, else its result text."""
+    data = json.loads(stdout)
+    if isinstance(data, dict) and data.get("is_error"):
+        raise ValueError(str(data.get("result") or "an error")[:200])
+    out = data.get("structured_output") if isinstance(data, dict) else None
+    return json.dumps(out) if isinstance(out, dict) else str(data.get("result") or "")
+
+
+def cmd_remote(args):
+    lock = LOCAL_LOG.parent / "model-review.lock"
+    LOCAL_LOG.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode()); os.close(fd)
+    except FileExistsError:
+        if time.time() - lock.stat().st_mtime < 3 * 3600:
+            return 0
+        lock.unlink()
+        return cmd_remote(args)
+    try:
+        got = ssh(args.host, args.repo, "pending", timeout=120)
+        if got.returncode:
+            local_log(f"could not ask {args.host}: {(got.stderr or got.stdout).strip()[-200:]}")
+            return 1
+        want = json.loads(got.stdout or "{}")
+        if want.get("backend") != "claude-code" or not want.get("key"):
+            return 0                                  # off, another reviewer, or nothing finished and unreviewed
+        key = want["key"]
+        got = ssh(args.host, args.repo, f"prompt --key {shlex.quote(key)}", timeout=300)
+        if got.returncode or not got.stdout.strip():
+            local_log(f"{key}: no prompt ({(got.stderr or '').strip()[-200:]})")
+            return 1
+        if not shutil.which("claude"):
+            local_log(f"{key}: the claude CLI is not on PATH")
+            return 1
+        with tempfile.TemporaryDirectory() as empty:  # an empty folder: nothing of this machine's to read
+            t0 = time.time()
+            run = subprocess.run(claude_argv(args.model), input=got.stdout, cwd=empty, capture_output=True, text=True,
+                                 timeout=args.timeout)
+        if run.returncode:
+            local_log(f"{key}: claude failed ({(run.stderr or run.stdout).strip()[-300:]})")
+            return 1
+        try:
+            text = answer_of(run.stdout)
+        except ValueError as e:
+            local_log(f"{key}: no answer ({e})")
+            return 1
+        back = ssh(args.host, args.repo, f"apply --key {shlex.quote(key)} --backend claude-code --reviewer {shlex.quote('claude-code ' + (args.model or 'default'))}",
+                   data=text, timeout=600)
+        local_log(f"{key}: reviewed in {round(time.time() - t0)} s; " + (back.stdout.strip().replace("\n", " ")[:600] if not back.returncode
+                                                                         else f"apply failed: {(back.stderr or back.stdout).strip()[-300:]}"))
+        if args.keep:
+            out = LOCAL_LOG.parent / f"model-review-{key}.json"
+            out.write_text(text)
+        return back.returncode
+    finally:
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+SERVICE = """[Unit]
+Description=Logos model improvement: review a finished test night with Claude Code
+
+[Service]
+Type=oneshot
+Environment=PATH={path}
+ExecStart={python} {script} remote --host {host} --repo {repo}{model}
+TimeoutStartSec=3600
+"""
+TIMER = """[Unit]
+Description=Logos model improvement: look for a finished test night every {every}
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={every}
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def cmd_install(args):
+    d = Path.home() / ".config" / "systemd" / "user"
+    d.mkdir(parents=True, exist_ok=True)
+    py = REPO / ".venv" / "bin" / "python" if (REPO / ".venv").exists() else Path(sys.executable)
+    (d / "logos-model-review.service").write_text(SERVICE.format(
+        path=f"{Path(shutil.which('claude') or '/usr/bin/claude').parent}:/usr/local/bin:/usr/bin:/bin", python=py,
+        script=REPO / "scripts" / "logos-model-review", host=args.host, repo=args.repo,
+        model=f" --model {args.model}" if args.model else ""))
+    (d / "logos-model-review.timer").write_text(TIMER.format(every=args.every))
+    subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "--user", "enable", "--now", "logos-model-review.timer"], check=True)
+    print(f"installed: logos-model-review.timer every {args.every}; log {LOCAL_LOG}")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["pending", "bundle", "prompt", "apply", "run", "status", "remote", "install-timer"])
+    ap.add_argument("--key", help="the night's review key (pending says it), or the night's name")
+    ap.add_argument("--backend", choices=["claude-code", "api"])
+    ap.add_argument("--reviewer", default="")
+    ap.add_argument("--force", action="store_true", help="even with Model improvement off (a try by hand)")
+    ap.add_argument("--host", help="remote, install-timer: the Logos server, user@host")
+    ap.add_argument("--repo", default="~/logos", help="remote: the Logos checkout on the server")
+    ap.add_argument("--model", help="remote: the Claude model (the CLI's default otherwise)")
+    ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--keep", action="store_true", help="remote: keep the answer beside the log")
+    ap.add_argument("--every", default="15min")
+    args = ap.parse_args()
+    if args.what in ("remote", "install-timer"):
+        if not args.host:
+            ap.error("--host user@host")
+        return cmd_remote(args) if args.what == "remote" else cmd_install(args)
+    if args.what in ("apply",) and not args.key:
+        ap.error("--key")
+    return cmd_server(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

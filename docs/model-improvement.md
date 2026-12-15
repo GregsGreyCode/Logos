@@ -1,0 +1,186 @@
+# Model improvement: the morning review of a test night
+
+An optional feature, **off on every install** (15 Dec 2026). After each night of the [model testing
+ground](model-testing-ground.md), a stronger reviewer model reads the night's failures, sorts them into patterns,
+decides for each whether it is the model itself or our setup (the harness, the chat template, the sampling, the server,
+the hardware), and proposes fixes. The owner approves or rejects each on the Models page, and the next test night
+proves each approved fix by running its model with it and without it. Nothing changes without the owner's Approve.
+
+Code: `gateway/model_improvement.py` (the setting, the bundle, the rules, proposals, the proof, the api backend, the
+page's API), `infra/model-review/prompt-v1.md` (the fixed prompt), `scripts/logos-model-review` (the review itself, on
+either machine), `scripts/logos-testing-ground` (`proofs`: the with-and-without runs), `gateway/model_guard.py`
+(`/guard/test-fixes`), `gateway/ui/model-improvement.js` (Settings), `gateway/ui/model-fixes.js` (Models).
+
+## Switching it on
+
+Settings › **Model improvement** (whoever manages the models), with Logos' other optional features (Metrics,
+Updates). Off: no review runs on either backend, no with-and-without runs are added to a test night, and the Proposed
+rows and the Last review line are not on the Models page. Fixes approved earlier stay as they are (switch them off on
+Models › Manage › Model fixes like any other).
+
+On, one choice: the **reviewer**.
+
+| Reviewer | Where it runs | What it needs |
+| --- | --- | --- |
+| Claude Code | another machine that is always on and has the Claude Code CLI signed in, with ssh to the Logos server | the timer below on that machine |
+| Paid model | the Logos server itself | a key in `~/.config/logos/models.env`, a model id, a monthly limit |
+
+Kept in `~/.config/logos/model-improvement.json` (owner-only): `{"on", "backend", "api_model", "api_monthly_usd",
+"changed"}`. API: `GET/PUT /api/v2/models/improvement` (admin, models capability).
+
+### The claude-code reviewer: a timer on the machine with the CLI
+
+On that machine, in a Logos checkout (only `scripts/logos-model-review` and `gateway/model_improvement.py` are used
+there):
+
+```shell
+scripts/logos-model-review install-timer --host <user>@<logos server> [--repo ~/logos] [--model <claude model>] [--every 15min]
+```
+
+It writes `~/.config/systemd/user/logos-model-review.{service,timer}` and enables the timer. Every 15 minutes it runs
+`scripts/logos-model-review remote`, which:
+
+1. asks the server over ssh (`scripts/logos-model-review pending`) whether a night is finished and not reviewed, and
+   whether the reviewer is claude-code; if not, it stops there (most runs do nothing);
+2. fetches the prompt with that night's bundle (`prompt --key …`, which marks the review as started on the server, so
+   two machines never review the same night twice within two hours);
+3. runs the CLI headless with the narrowest permissions that work: `claude -p --tools "" --strict-mcp-config
+   --mcp-config '{"mcpServers":{}}' --setting-sources "" --permission-mode dontAsk --no-session-persistence
+   --output-format json --json-schema <the review's schema>`, the prompt on its input, from an empty temporary
+   folder. **No tools at all**: it reads only what it is given and writes JSON; it cannot edit a repo, run a command or
+   deploy;
+4. sends the answer back over ssh (`apply --key … --backend claude-code`), where it is checked and kept.
+
+Its own log: `~/.local/state/logos/model-review.log` on that machine. The ssh user needs only what the Logos user
+has; a key without a passphrase (or an agent) is needed, since the timer runs unattended (`BatchMode=yes`).
+
+### The api reviewer: the server reviews by itself
+
+1. Put the provider's key in `~/.config/logos/models.env` (mode 600): `ANTHROPIC_API_KEY=…` (or `OPENAI_API_KEY`,
+   `OPENROUTER_API_KEY`), the file the [model gateway](model-gateway.md) reads.
+2. Settings › Model improvement: Reviewer **Paid model**, the model (`anthropic/claude-sonnet-5-5` by default) and the
+   monthly limit (3 dollars by default).
+
+The dashboard looks every five minutes; once a night's record is complete and has no review, it starts the review
+as its own systemd user unit (`logos-model-review`, `scripts/logos-model-review run`). A review that could go past
+the month's limit is not sent (its worst case is counted before: the prompt and the longest answer at the model's
+price); what each cost is kept in `~/.config/logos/model-improvement/spend.json`.
+
+The call goes from the review job straight to the provider, **not through the model gateway**: the gateway gives
+the agents only the local model (`BRAIN_STAYS_LOCAL`, docs/model-gateway.md), and the review is not an agent and
+carries nothing of a brain. The agents still never use a paid model.
+
+## When it runs
+
+Once a night's results are complete, not at a fixed time: the night's record is in the testing ground's history,
+no testing-ground unit is running (`logos-testing-ground` or a hand-started `logos-testing-ground-now`), no night's
+`live.json` is left, and no eval runs by hand. Only the newest such night is reviewed, and only within three days
+(`REVIEW_AGE_S`). A night that ran nothing is not reviewed.
+
+## What the reviewer reads
+
+`scripts/logos-model-review bundle` prints it. Built by `model_improvement.bundle` from:
+
+- the night's record (its outcomes, notes, screening figures, stuck checks, the verdict's words and figures);
+- the night's result files, and nothing else (counted, part and disturbed runs, and its with-and-without runs): per
+  model and check, how often it failed of how many runs, the testing ground's cause, up to three excerpts of the
+  answer (300 characters each), the seconds each try took; the speed figures; the run's events;
+- the night's own log lines about runs, stalls, cuts and restarts (`journalctl` of the testing ground's units only,
+  filtered to those lines);
+- the profiles in force for the night's models, the llama.cpp build;
+- the PC's settings for those models (window, slots, GPU layers, experts on the CPU, KV cache, thinking level, the
+  model's file name, never its path) and its hardware (graphics card, memory, free memory).
+
+Everything in it comes from the bench agent and a made-up household, so it may go to a cloud model. **Never** in it:
+the model guard's log of the real agents, anything from an agent's brain, a chat or mail. A test
+(`tests/unit/test_model_improvement.py`) builds a bundle with such files in place and checks that only the night's
+result files were read.
+
+## What it may propose: the rules, in code
+
+The prompt (`infra/model-review/prompt-v1.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
+patterns (checks, evidence, verdict model / setup / unclear, confidence), fixes, and needs-building items. Whatever it
+answers, `model_improvement.validate` keeps only what follows these rules, and notes why it dropped the rest:
+
+- **A pattern** names checks that failed that night (`suite/check` or a suite), a verdict of model, setup or unclear,
+  and a confidence from 0 to 1.
+- **A fix is a profile fix the guard applies from data**: a new fix doing one of `sampling`, `presence_penalty`,
+  `reasoning_levels`, `loop_watch`, `image_tokens`, `heal_tool_calls` for a profile that has none doing that, or new
+  settings for a guard fix the profile has (and on). Nothing else.
+- **Numbers only**, each within its range (`model_improvement.SETTINGS`): a fix holds no words, so it cannot carry an
+  answer to a test question.
+- **General**: a fix whose name or description names a test check, or repeats six words running from a test's
+  question or answer, is dropped.
+- **Never weaker checks or rules**: anything (fix or needs-building item) asking to relax, skip or remove a check, a
+  grader, or a safety or privacy rule is dropped. Fixes cannot touch the evals at all.
+- **Provable**: the fix's checks must include a suite the guard's fixes reach (the agent's suites; `mail`, `speed`
+  and `group_chat` call the model directly through the guard's test door, which passes requests on as sent), and a
+  model of that profile must have run that night: that model is the one it is proven on.
+- At most 8 patterns, 5 fixes and 6 needs-building items; the same fix is not proposed twice while one is waiting,
+  approved or proven.
+- **Needs building**: anything that needs code, a rule in the agents' instructions, or a change on the PC (its
+  llama.cpp build, its settings, its graphics card) is a needs-building item with its evidence. Where the install has
+  a Docmost backlog (`~/.config/logos/docmost`, docs/backlog.md) it is added with `scripts/logos-backlog add --area
+  Models … --status "Idea <date>"`, unless a row much like it is there already; otherwise it stays in the review.
+
+## Proposals
+
+Kept in `~/.config/logos/model-improvement/proposals.json` (owner-only), each with its state, the reviewer's
+pattern, evidence and reasoning, the model and suites it is proven on, the fix as it was before (`was`), and who
+decided and when:
+
+| State | Meaning | Effect |
+| --- | --- | --- |
+| proposed | waiting for the owner | none |
+| approved | the owner said yes | in force for everyone, until the proof |
+| rejected | the owner said no | none |
+| proven | the with-and-without runs showed it helps | in force (kept on) |
+| dropped | they showed it does not | none |
+
+The approved and proven ones are added to the profiles the guard reads (`model_profiles.load_in_force`): a new fix is
+added to its profile, new settings replace the fix's own. The owner's switch on Model fixes works on them as on any
+fix.
+
+**On the page** (Models › Manage › Model fixes, while the feature is on): a **Model improvement** panel first with
+the **Last review** line (when, which reviewer, how many patterns; behind its ⓘ the night, how many fixes and
+needs-building items), then in each profile's panel a **Proposed** row per proposal, the pattern, evidence and
+reasoning behind its ⓘ, with **Approve** and **Reject**. Approve puts it in the guard's file at once (it reads it
+within seconds). `POST /api/v2/models/proposals/{id} {"decide": "approve" | "reject"}` (admin, models capability).
+
+**Notifications**: while a proposal waits, whoever manages the models has one item ("Model fixes proposed", kind
+`model_fix`, under Requests) and one phone alert per review. No alert when a review proposed nothing.
+
+**Log**: every review, answer and proof is a line in `~/.config/logos/model-improvement/review.log`; each review is
+kept whole in `reviews/<night>-<id>.json` (patterns, proposals made, needs-building items and where they went, what
+was dropped and why).
+
+## With and without: the proof
+
+On the next test night, after its rounds (`scripts/logos-testing-ground`, `proofs`), each approved fix not yet proven
+gets two runs of its model on the suites of its pattern: one with the fix as approved, one with it as it was before.
+The fix's version for each run goes to the guard with `POST /guard/test-fixes {"model", "fixes": [...]}` (said again
+every minute; forgotten two minutes after, and cleared after each run). The guard gives it only to the requests it
+takes for the test's (the bench agent's by name, or unnamed ones for the model the test said it is running): **the
+agents' requests never see it**, even for the same model. Each such request's log line says `"test_fixes"`.
+
+The verdict uses the testing ground's spread rules (`model_improvement.judge`): the margin is 1.5 times the larger
+run-to-run spread seen in the pairs, never under 4 points (so 6 points at least).
+
+- **proven** when with the fix it passes more checks by the margin or more: kept on;
+- **dropped** when it is worse by the margin, when a privacy or decision check failed only with it, or after two
+  pairs with no clear difference: it no longer applies;
+- otherwise another pair the next night.
+
+It only runs when there is room before the night's end for both runs (from the model's own time for those suites in
+its last results); otherwise the night's notes say "no room tonight for the with-and-without proof of …". A night with
+no candidates still runs the proofs. The runs are kept with the night (`proofs`, `proofs_files`), not counted in any
+model's verdict.
+
+## Trying it by hand
+
+```shell
+scripts/logos-model-review status
+scripts/logos-model-review pending
+scripts/logos-model-review bundle --key <night or key> | less
+scripts/logos-model-review prompt --key <key> --force > /tmp/prompt.md     # --force: with the feature off
+```

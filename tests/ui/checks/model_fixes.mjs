@@ -10,7 +10,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const reset = (fail = false) => fetch(`${BASE}/__model_fixes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fail }) });
+const reset = (fail = false, improvement = false) => fetch(`${BASE}/__model_fixes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fail, improvement }) });
 const asked = async () => (await fetch(`${BASE}/__model_fixes`)).json();
 const SEC = 'section[aria-label="Model fixes"]';
 const PANEL = (name) => `${SEC} section[aria-label="${name} fixes"]`;
@@ -25,6 +25,8 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.waitForSelector(SEC);
   await page.waitForTimeout(300);
 
+  // Model improvement off (every install's start): no Proposed rows, no Last review
+  ok(await page.locator(`${SEC} .mf-proposed`).count() === 0 && await page.locator(`${SEC} .mf-review-panel`).count() === 0, `${n}: with Model improvement off, nothing of it shows`);
   const heads = await page.locator(`${SEC} .md-panel h3`).allInnerTexts();
   ok(heads.join('|') === 'Qwen3.6|Qwen4|Any other model', `${n}: the agents' model first, then the candidate's, then any other (${heads.join('|')})`);
   ok((await page.locator(`${PANEL('Qwen3.6')} .mf-tag`).innerText()) === 'In use' && (await page.locator(`${PANEL('Qwen4')} .mf-tag`).innerText()) === 'Candidate'
@@ -90,6 +92,47 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.locator(`${ROW('Qwen4', 'guard-heal-tool-calls')} label.switch`).click();
   ok(await until(async () => /did not get it/.test(await text(`${PANEL('Qwen4')} .mf-status`))), `${n}: a failed save says why`);
   ok(await heal.isChecked(), `${n}: and the switch is back on`);
+
+  // Model improvement on (15 Dec): the last review's line, a Proposed row in its profile's panel with Approve and Reject
+  await reset(false, true);
+  await page.goto(`${BASE}/#/models/manage?at=fixes`);
+  await page.waitForSelector(`${SEC} .mf-proposed`);
+  await page.waitForTimeout(400);
+  const review = await text(`${SEC} .mf-review`);
+  ok(/Last review 1[56] Dec \d\d?:\d\d( [AP]M)? · Claude Code · 4 patterns/.test(review), `${n}: the last review: when, which reviewer, how many patterns (${review})`);
+  const PROP = (name, id) => `${PANEL(name)} .st-row[data-proposal="${id}"]`;
+  ok(/Cooler sampling while thinking Proposed · new settings for The card's sampling/.test(await text(PROP('Qwen4', 'rv-1'))), `${n}: a proposed fix is a Proposed row in its profile's panel`);
+  ok(/Heal tool calls on Qwen3.6 Proposed/.test(await text(PROP('Qwen3.6', 'rv-2'))), `${n}: each proposal in its own profile's panel`);
+  const shown = await page.locator(SEC).innerText();
+  ok(!/A lower temperature keeps/.test(shown) && !/Pattern:/.test(shown), `${n}: the reviewer's reasoning is not in view`);
+  ok(!/\byou\b|\byour\b/i.test(shown), `${n}: no "you" with the proposals either`);
+  await page.locator(`${PROP('Qwen4', 'rv-1')} .st-info`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.locator(`${PROP('Qwen4', 'rv-1')} .st-info`).click();
+  const why = await text(`${PROP('Qwen4', 'rv-1')} .st-more`);
+  ok(/Pattern: Thinking wanders on long checks \(our setup: sampling, 60% sure\)/.test(why) && /A lower temperature keeps/.test(why) && /Settings: thinking: temperature 0\.8/.test(why),
+    `${n}: the ⓘ holds the pattern, the reasoning and the settings`);
+  await page.locator(`${PROP('Qwen4', 'rv-1')} .st-info`).click();
+  const btns = await page.locator(`${SEC} .mf-acts button`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+  ok(btns.length === 4 && btns.every((x) => x >= 44), `${n}: Approve and Reject are 44 px to tap (${btns.join(',')})`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the proposals`);
+  await page.locator(PROP('Qwen4', 'rv-1')).screenshot({ path: `${OUT}/model-fixes-${n}-proposed-row.png` });
+  await page.locator(SEC).screenshot({ path: `${OUT}/model-fixes-${n}-proposed.png` });
+  // Approve: the row becomes the fix it made, in place; the page does not move
+  const ap = page.locator(`${PROP('Qwen4', 'rv-1')} .mf-approve`);
+  await ap.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const y1 = await page.locator(PANEL('Qwen4')).evaluate((e) => e.getBoundingClientRect().top);
+  await ap.click();
+  const said = await until(async () => (await asked()).find((x) => x.proposal === 'rv-1'));
+  ok(said && said.decide === 'approve', `${n}: Approve is sent (${JSON.stringify(said)})`);
+  ok(await until(async () => /Approved/.test(await text(PROP('Qwen4', 'rv-1'))) && /on now/.test(await text(`${PANEL('Qwen4')} .mf-status`))), `${n}: the row says Approved, and the panel says it is on now`);
+  ok(await page.locator(`${ROW('Qwen4', 'guard-sampling-qwen4')} [role="switch"]`).isChecked(), `${n}: the approved fix is on`);
+  ok(Math.abs((await page.locator(PANEL('Qwen4')).evaluate((e) => e.getBoundingClientRect().top)) - y1) < 1, `${n}: the page did not move`);
+  // Reject
+  await page.locator(`${PROP('Qwen3.6', 'rv-2')} .mf-reject`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.locator(`${PROP('Qwen3.6', 'rv-2')} .mf-reject`).click();
+  ok(await until(async () => /Rejected/.test(await text(PROP('Qwen3.6', 'rv-2')))), `${n}: a rejected one says Rejected`);
+  ok(!(await page.locator(`${ROW('Qwen3.6', 'guard-heal-tool-calls')} [role="switch"]`).isChecked()), `${n}: and its fix stays off`);
+  await page.screenshot({ path: `${OUT}/model-fixes-${n}-answered.png`, fullPage: false });
   ok(errs.length === 0, `${n}: no page errors ${errs.join('; ')}`);
   await ctx.close();
 }

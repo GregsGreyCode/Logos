@@ -3266,7 +3266,13 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
             failed = await asyncio.to_thread(testing_ground.night_notice, request.app.get("testing_ground_store") or testing_ground.Store())
         except Exception:
             failed = None
-        for item in (waiting, failed):
+        try:                                # Model improvement: proposed fixes waiting for Approve (15 Dec)
+            from gateway import model_improvement as _mi
+            fixes = await asyncio.to_thread(lambda: _mi.notification(_mi.load_settings(request.app.get("model_improvement_path")),
+                                                                     _mi.load_proposals(request.app.get("model_improvement_dir"))))
+        except Exception:
+            fixes = None
+        for item in (waiting, failed, fixes):
             if item:
                 items.append(item)
                 items.sort(key=lambda i: i.get("ts") or 0, reverse=True)

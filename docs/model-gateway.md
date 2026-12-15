@@ -286,6 +286,11 @@ not the house speaker's and asks for **exactly that model** is the test's (logge
 - While a night runs the household's **own** model, nothing is said: the household's own unnamed requests ask for
   that model too, and the two cannot be told apart from the request. They stay a person's, as before (see
   docs/model-testing-ground.md, "Requests with no name on them").
+- **One fix's version for the test (15 Dec)**: `POST /guard/test-fixes {"model": "<id>", "fixes": [{"id", "does",
+  "on", "settings", "models"}]}` gives the requests the guard takes for the test's, for that model, that version of
+  those profile fixes (Model improvement's with-and-without proof, docs/model-improvement.md). Never the household's,
+  even for the same model. Said again every minute, forgotten after 2; `{"fixes": []}` clears it. `/guard/health`
+  shows it as `test_fixes`, and each such request's log line as `"test_fixes"`.
 
 ### The model held for the test ("Test now, on its own", 11 Dec 2026)
 

@@ -2,8 +2,11 @@
 // the agents use now and the testing ground's candidates first, with its fixes as rows. A fix the model guard applies has
 // a switch, saved at once in place (the page keeps its place and the focus); what, why and since are behind its ⓘ, and
 // the short line says how often it acted this week. For whoever manages Logos.
-import { h, api, getJSON, modelName } from './util.js';
-import { setRow, toggle } from './setting.js';
+// Model improvement (15 Dec, gateway/model_improvement.py), only while it is on: a fix a review proposed is a "Proposed"
+// row in its profile's panel, the reviewer's reasoning behind its ⓘ, with Approve and Reject (answered in place: the row
+// becomes the fix, or says Rejected); and one "Last review" line, when, by which reviewer, how many patterns.
+import { h, api, getJSON, modelName, clockTime } from './util.js';
+import { setRow, toggle, button } from './setting.js';
 import { panel } from './models-ui.js';
 
 const PATH = '/api/v2/models/profiles';
@@ -32,6 +35,41 @@ function moreOf(f, names) {
   return lines;
 }
 
+const PROPOSALS = '/api/v2/models/proposals';
+const REVIEWER = { 'claude-code': 'Claude Code', api: 'Paid model' };
+const pct = (x) => `${Math.round(Number(x || 0) * 100)}%`;
+const setWords = (s) => Object.entries(s || {}).map(([k, v]) => (v && typeof v === 'object'
+  ? `${k.replace(/_/g, ' ')}: ${setWords(v)}` : `${k.replace(/_/g, ' ')} ${v}`)).join(', ');
+
+// What a proposed fix would change, in a few words.
+function proposedShort(p, fixes) {
+  const target = p.kind === 'settings' ? (fixes.find((f) => f.id === p.fix) || { name: p.fix }) : null;
+  return target ? `Proposed · new settings for ${target.name}` : 'Proposed · a new fix';
+}
+
+function proposedMore(p) {
+  const lines = [p.what];
+  if (p.why) lines.push(`Why: ${p.why}.`);
+  const pat = p.pattern || {};
+  if (pat.title) lines.push(`Pattern: ${pat.title} (${pat.verdict === 'setup' ? `our setup${pat.setup_part ? `: ${pat.setup_part}` : ''}` : pat.verdict === 'model' ? 'the model' : 'unclear'}, ${pct(pat.confidence)} sure).`);
+  for (const e of (pat.evidence || []).slice(0, 3)) lines.push(`· ${e}`);
+  if (p.reasoning) lines.push(p.reasoning);
+  const st = setWords(p.settings);
+  if (st) lines.push(`Settings: ${st}.`);
+  if (p.models && p.models.length) lines.push(`Only for ${p.models.map(modelName).join(', ')}.`);
+  if (p.model) lines.push(`Proven on ${modelName(p.model)}, with and without it, on the next test night.`);
+  return lines.filter(Boolean);
+}
+
+// The review's own line, at the head of Model fixes: when, which reviewer, how many patterns.
+function reviewPanel(imp) {
+  const r = imp.last_review;
+  const short = r ? `${day(r.at)} ${clockTime(r.at)} · ${REVIEWER[r.backend] || r.backend} · ${r.patterns} pattern${r.patterns === 1 ? '' : 's'}` : 'None yet';
+  const more = r ? [`The test night ${r.night}.`, `${r.proposed} fix${r.proposed === 1 ? '' : 'es'} proposed; ${r.needs_building} to build, on the backlog.`] : [];
+  const row = setRow({ title: 'Last review', short, more, cls: 'mf-review' });
+  return panel({ id: 'fixes', title: 'Model improvement', cols: 12, label: 'Model improvement', cls: 'mf-review-panel', body: [h('div', { class: 'st-list mf-list' }, row)] });
+}
+
 const sampleWords = (s) => Object.entries(s || {}).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ');
 
 function profilePanel(p, names) {
@@ -43,7 +81,7 @@ function profilePanel(p, names) {
   const think = sampleWords(p.sampling && p.sampling.thinking), quick = sampleWords(p.sampling && p.sampling.no_thinking);
   if (think || quick) why.push(`Sampling: ${think || 'the server\'s own'}; with thinking off, ${quick || 'the server\'s own'}.`);
   if (p.thinking_levels && p.thinking_levels.length) why.push(`Thinking levels it takes: ${p.thinking_levels.join(', ')}.`);
-  const rows = p.fixes.map((f) => {
+  const fixRow = (f) => {
     let row = null, saving = false;
     // Saved at once; the switch keeps the focus (not disabled meanwhile: that would drop it), a second tap waits.
     const sw = f.does ? toggle({ label: `${f.name} for ${p.name}`, checked: f.on, onChange: async (on) => {
@@ -53,7 +91,7 @@ function profilePanel(p, names) {
       const r = await api(`${PATH}/${encodeURIComponent(p.id)}/fixes/${encodeURIComponent(f.id)}`, { method: 'PUT', body: { on } }).catch(() => null);
       const out = r ? await r.json().catch(() => ({})) : {};
       saving = false;
-      if (!r || !r.ok) { sw.input.checked = !on; status.textContent = out.error || 'That did not save just now.'; return; }
+      if (!r || !r.ok) { sw.input.checked = !on; status.classList.remove('mf-ok'); status.textContent = out.error || 'That did not save just now.'; return; }
       const now = ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === f.id);
       if (now) Object.assign(f, now);
       row.classList.toggle('mf-off', !f.on);
@@ -64,14 +102,47 @@ function profilePanel(p, names) {
     } }) : null;
     row = setRow({ title: f.name, short: shortOf(f), more: moreOf(f, names), control: sw, cls: `mf-fix${f.on ? '' : ' mf-off'}`, attrs: { 'data-fix': f.id } });
     return row;
-  });
+  };
+  const rows = p.fixes.map(fixRow);
+  // A proposed fix: Approve or Reject, answered in place (the row becomes the fix it made, or says Rejected).
+  const proposedRow = (q) => {
+    let busy = false, row = null;
+    const answer = async (decide) => {
+      if (busy) return;
+      busy = true;
+      status.textContent = '';
+      const r = await api(`${PROPOSALS}/${encodeURIComponent(q.id)}`, { method: 'POST', body: { decide } }).catch(() => null);
+      const out = r ? await r.json().catch(() => ({})) : {};
+      busy = false;
+      if (!r || !r.ok) { status.classList.remove('mf-ok'); status.textContent = out.error || 'That did not save just now.'; return; }
+      status.classList.add('mf-ok');
+      const now = ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === q.fix);
+      // New settings for a fix it has: that fix's row is drawn again, and this one says Approved. A new fix: this row is it.
+      const had = now && list.querySelector(`.st-row[data-fix="${CSS.escape(q.fix)}"]`);
+      if (had) had.replaceWith(fixRow(now));
+      const next = decide === 'approve' && now && !had ? fixRow(now)
+        : setRow({ title: q.name, short: decide === 'approve' ? 'Approved' : 'Rejected', more: proposedMore(q), cls: 'mf-fix mf-answered', attrs: { 'data-proposal': q.id } });
+      row.replaceWith(next);
+      const focus = next.querySelector('[role="switch"], .st-info');
+      if (focus) focus.focus({ preventScroll: true });
+      status.textContent = decide === 'approve' ? `${q.name}: on now; proven on the next test night.` : `${q.name}: rejected.`;
+    };
+    const acts = h('div', { class: 'mf-acts' },
+      button('Approve', () => answer('approve'), { cls: 'mf-approve', attrs: { 'aria-label': `Approve ${q.name}` } }),
+      button('Reject', () => answer('reject'), { cls: 'mf-reject', attrs: { 'aria-label': `Reject ${q.name}` } }));
+    row = setRow({ title: q.name, short: proposedShort(q, p.fixes), more: proposedMore(q), control: acts, cls: 'mf-fix mf-proposed', attrs: { 'data-proposal': q.id } });
+    return row;
+  };
+  rows.push(...(p.proposed || []).map(proposedRow));
+  const list = h('div', { class: 'st-list mf-list' }, rows);
   return panel({ id: `fixes-${p.id}`, title: p.name, cols: 4, label: `${p.name} fixes`, cls: `mf-profile${p.in_use ? ' mf-in-use' : ''}`, why,
-    acts: [tag], body: [h('div', { class: 'st-list mf-list' }, rows), status] });
+    acts: [tag], body: [list, status] });
 }
 
 export function modelFixesPanels(v) {
   const names = Object.fromEntries((v.profiles || []).map((p) => [p.id, p.name]));
-  return (v.profiles || []).map((p) => profilePanel(p, names));
+  const imp = v.improvement || {};
+  return [imp.on ? reviewPanel(imp) : null, ...(v.profiles || []).map((p) => profilePanel(p, names))].filter(Boolean);
 }
 
 // The panels, or none: only whoever manages Logos may read them.

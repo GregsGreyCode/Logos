@@ -511,6 +511,54 @@ def model_fixes_api(method, p, body):
     if fix['on'] != fix['default_on']: fix['changed'] = {'at': 1797336000, 'by': 'gary'}
     else: fix.pop('changed', None)
     return 200, MF['v']
+# Model improvement (15 Dec, gateway/model_improvement.py): /__model_fixes {improvement: true} turns it on in the page's data,
+# with two proposed fixes and a last review; POST /api/v2/models/proposals/<id> {decide} answers one (fail: 500).
+MF_REVIEW = {'on': True, 'backend': 'claude-code', 'last_review': {'at': 1797400800, 'backend': 'claude-code', 'patterns': 4,
+             'proposed': 2, 'night': '2026-12-15-now-1111', 'needs_building': 2}}
+MF_PROPOSED = {
+    'qwen4': [{'id': 'rv-1', 'profile': 'qwen4', 'kind': 'settings', 'does': 'sampling', 'fix': 'guard-sampling-qwen4',
+               'settings': {'thinking': {'temperature': 0.8}}, 'models': [], 'model': 'example/model-b', 'name': 'Cooler sampling while thinking',
+               'what': 'The model guard gives Qwen4 temperature 0.8 while thinking', 'why': 'its thinking wandered on long checks',
+               'reasoning': 'A lower temperature keeps long thinking on track; expect judgement to improve.',
+               'pattern': {'title': 'Thinking wanders on long checks', 'verdict': 'setup', 'setup_part': 'sampling', 'confidence': 0.6,
+                           'checks': ['judgement/some_check'], 'evidence': ['two judgement checks ran to the token limit']}}],
+    'qwen3.6': [{'id': 'rv-2', 'profile': 'qwen3.6', 'kind': 'settings', 'does': 'heal_tool_calls', 'fix': 'guard-heal-tool-calls',
+                 'settings': {}, 'models': [], 'model': 'example/model-a', 'name': 'Heal tool calls on Qwen3.6',
+                 'what': 'The model guard turns a tool call written as text into a real one', 'why': 'one answer was a raw tool call',
+                 'reasoning': 'The same mistake Qwen4 makes, seen once.',
+                 'pattern': {'title': 'Raw tool-call text', 'verdict': 'setup', 'setup_part': 'template', 'confidence': 0.8,
+                             'checks': ['brain/x'], 'evidence': ['an answer started with <tool_call>']}}]}
+def model_fixes_improvement(on):
+    v = MF['v']
+    v['improvement'] = dict(MF_REVIEW) if on else {'on': False}
+    for prof in v['profiles']:
+        prof['proposed'] = [dict(x) for x in MF_PROPOSED.get(prof['id'], [])] if on else []
+def proposals_api(p, body):
+    if MF['v'] is None: MF['v'] = _model_fixes()
+    pid = p.rsplit('/', 1)[-1]
+    MF['asked'].append({'proposal': pid, 'decide': body.get('decide')})
+    if MF['fail']: return 500, {'error': 'Approved, but the guard did not get it: it takes it at the next deploy.'}
+    for prof in MF['v']['profiles']:
+        q = next((x for x in prof.get('proposed') or [] if x['id'] == pid), None)
+        if not q: continue
+        prof['proposed'] = [x for x in prof['proposed'] if x['id'] != pid]
+        if body.get('decide') == 'approve':
+            fix = next((f for f in prof['fixes'] if f['id'] == q['fix']), None)
+            if fix: fix.update(on=True, default_on=True, proposal=pid)
+        return 200, MF['v']
+    return 404, {'error': 'There is no such proposal.'}
+# Settings › Model improvement: off at first; /__model_improvement resets it (set: fields), GET lists what was saved.
+MI = {'v': None, 'asked': []}
+def _mi(): return {'on': False, 'backend': 'claude-code', 'api_model': 'anthropic/claude-sonnet-5-5', 'api_monthly_usd': 3.0,
+                   'api_key': False, 'api_spent_usd': 0.0, 'last_review': None}
+def improvement_api(method, body):
+    if MI['v'] is None: MI['v'] = _mi()
+    if method == 'GET': return 200, MI['v']
+    MI['asked'].append(body)
+    if 'backend' in body and body['backend'] not in ('claude-code', 'api'): return 400, {'error': 'The reviewer is Claude Code or a paid model.'}
+    if 'api_model' in body and '/' not in str(body['api_model']): return 400, {'error': 'A paid model is written provider/model, e.g. anthropic/claude-sonnet-5-5.'}
+    MI['v'].update({k: body[k] for k in ('on', 'backend', 'api_model', 'api_monthly_usd') if k in body})
+    return 200, MI['v']
 def testing_ground_api(method, p, body):
     if TG['v'] is None: TG['v'] = _testing_ground()
     v = TG['v']
@@ -1868,6 +1916,10 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = model_fixes_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_fixes':
             return self.send(200, json.dumps(MF['asked']).encode(), 'application/json')
+        if p == '/api/v2/models/improvement':
+            code, out = improvement_api('GET', {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__model_improvement':
+            return self.send(200, json.dumps(MI['asked']).encode(), 'application/json')
         if p.startswith('/api/v2/models/testing-ground/results/'):
             return self.send(200, json.dumps({'model': 'example/model-a', 'runs': 1}).encode(), 'application/json')
         if p in ('/', '/calendar'):
@@ -2190,7 +2242,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if p.startswith('/api/v2/models/pc/'):
             code, out = model_pc_api('POST', p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_fixes':
-            MF.update(v=_model_fixes(), asked=[], fail=bool(body.get('fail'))); return self.send(200, b'{}', 'application/json')
+            MF.update(v=_model_fixes(), asked=[], fail=bool(body.get('fail')))
+            model_fixes_improvement(bool(body.get('improvement'))); return self.send(200, b'{}', 'application/json')
+        if p.startswith('/api/v2/models/proposals/'):
+            code, out = proposals_api(p, body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__model_improvement':
+            MI.update(v=_mi(), asked=[]); MI['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
         if p == '/__testing_ground':
             TG.update(v=_testing_ground(), asked=[])
             st = body.get('set') or {}
@@ -2320,6 +2377,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.split('?')[0] in ('/api/v2/spotify/app', '/api/v2/spotify/player'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = spotify_api('PUT', self.path.split('?')[0], body); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.path.split('?')[0] == '/api/v2/models/improvement':
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = improvement_api('PUT', body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.split('?')[0].startswith('/api/v2/models/profiles/'):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = model_fixes_api('PUT', self.path.split('?')[0], body); return self.send(code, json.dumps(out).encode(), 'application/json')

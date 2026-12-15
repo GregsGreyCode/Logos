@@ -40,6 +40,8 @@ CALENDAR_CACHE_SECONDS = 60
 FIRST_SEEN_KEEP = 30 * 86400
 YEARLY = {"birthdays": "Birthday", "anniversaries": "Anniversary"}
 WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab", "mail_drafts", "mail_not_sent")
+# Kinds pushed though their group is not watched (15 Dec): Model improvement's proposed fixes, once per review.
+WATCHED_KINDS = ("model_fix",)
 COOLDOWN_SECONDS = 30 * 60
 WITHDRAWN = "maildraft:"           # 14 Dec: the alerts taken back from the phone once what they were about is over
 
@@ -179,6 +181,8 @@ def watched(item: Mapping[str, Any]) -> Optional[str]:
     """The kind an item alerts as, when this watch alerts for it: a problem only while it is one."""
     from gateway import notify_prefs
     base = notify_prefs.FEED_KIND.get(str(item.get("kind") or ""))
+    if item.get("kind") in WATCHED_KINDS:
+        return base
     if base not in WATCHED or (base == "agent_problems" and item.get("type") != "problem"):
         return None
     return notify_prefs.item_group(item)              # a widget's problem: muted by that widget's own line

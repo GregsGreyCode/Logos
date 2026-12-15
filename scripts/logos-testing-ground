@@ -350,6 +350,86 @@ class Holder:
         release_hold(self.http, self.root, self.say, always=True)
 
 
+class TestFixes:
+    """The with-and-without proof (Model improvement, docs/model-improvement.md): the guard is told which version of a
+    fix the test's own requests for one model get (POST /guard/test-fixes), again every minute (it forgets it after
+    two), and told to forget it after the run. The household's requests never get it."""
+
+    def __init__(self, http, guard_root, every=None):
+        self.http, self.root = http, guard_root
+        self.every = HOLD_EVERY_S if every is None else every
+        self.body, self.over, self.thread = None, threading.Event(), None
+
+    def once(self):
+        try:
+            got = json.loads(self.http(f"{self.root}/guard/test-fixes", data=json.dumps(self.body or {"model": "", "fixes": []}).encode(),
+                                       headers={"Content-Type": "application/json"}, timeout=5))
+            return bool(got.get("ok"))
+        except tg.Stopped:
+            raise
+        except Exception:
+            return False
+
+    def set(self, model, fixes):
+        self.body = {"model": model, "fixes": fixes} if fixes else None
+        if not self.once() and fixes:
+            raise RuntimeError("the model guard did not take the fix's version for the test")
+        if self.body and self.thread is None:
+            def loop():
+                while not self.over.wait(self.every):
+                    if self.body:
+                        self.once()
+            self.thread = threading.Thread(target=loop, daemon=True)
+            self.thread.start()
+
+    def release(self):
+        self.over.set()
+        if self.body:
+            self.body = None
+            self.once()
+
+
+def proofs(store, rec, current, end, run_one, turn_to, http, guard_root, alone, say=say):
+    """After the night's rounds: the with-and-without runs of the fixes approved and not yet proven, when there is
+    room before the end (gateway/model_improvement.py prove). Kept with the night's record."""
+    from gateway import model_improvement as mi, model_profiles
+    settings = mi.load_settings()
+    if mi.backend_of(settings) == "off" or not mi.due(mi.load_proposals()):
+        return
+    fixes = TestFixes(http, guard_root)
+
+    def results_for(model):
+        files = [f for r in reversed(store.history()) for f in reversed((r.get("results") or {}).get(model) or [])][:3]
+        return [x for x in (store.result(f) for f in files) if x]
+
+    def run(model, suites, plan):
+        turn_to(model)
+        left = (end - dt.datetime.now()).total_seconds()
+        got = run_one(model, {"candidate": False, "limit_s": round(max(60, min(left, tg.RUN_TIMEOUT_S))), "by": "proof",
+                              "suite_limits": {}, "times": tg.LIMIT_TIMES, "only": list(suites), **({"alone": True} if alone else {})})
+        path = got.get("path") if isinstance(got, dict) else None
+        if not path or (got.get("stopped") and got["stopped"].get("outcome") != tg.STUCK):
+            return None
+        name = store.keep_result(Path(path))
+        res = store.result(name) or {}
+        res["_file"] = name
+        rec.setdefault("proofs_files", {}).setdefault(model, []).append(name)
+        return res
+
+    try:
+        done = mi.prove(proposals_folder=None, settings=settings, left=lambda: (end - dt.datetime.now()).total_seconds(),
+                        run=run, set_fixes=lambda m, f: fixes.set(m, f), results_for=results_for, say=say)
+    finally:
+        fixes.release()
+    if done:
+        rec["proofs"] = done
+        rec.setdefault("notes", []).extend(d.get("skipped") or f"{d.get('verdict')}: the fix {d.get('proposal')} on {d.get('model')} ({d.get('why')})" for d in done)
+        try:
+            model_profiles.write_guard_file()        # a proven fix stays, a dropped one goes, for everyone
+        except (OSError, ValueError) as e:
+            say(f"the guard's profiles were not written ({e}): it takes them at the next deploy")
+
+
 class Naming:
     """A test that gives way: the guard is told which candidate it is running now (POST /guard/test-model), again
     every minute (the guard forgets it after two), so the bench agent's requests that name no agent are the test's
@@ -564,8 +644,10 @@ def main():
 
     try:
         tidy(rt, guard_root, release=True)       # what an earlier night may have left (one that was killed outright)
+        from gateway import model_improvement as mi
+        to_prove = mi.backend_of(mi.load_settings()) != "off" and bool(mi.due(mi.load_proposals()))
         if holder is not None:
-            if not current or not settings.get("candidates"):
+            if not current or not (settings.get("candidates") or to_prove):
                 say("nothing to compare: the model is not held")
                 holder = None
             elif tg.pc_busy(*pc_state()):        # nothing to hold the model for: the night says why it is skipped
@@ -582,6 +664,9 @@ def main():
                            run_eval=lambda m, plan: (turn_to(m), run_eval(m, plan, suites, via, guard, live, pc_state=pc_state))[1],
                            screen=lambda m: (turn_to(m), screen(m, via, guard))[1], tidy=lambda: tidy(rt, guard_root), live=live,
                            read_build=read_build, store=store, say=say, alone=holder is not None)
+        if to_prove:
+            proofs(store, rec, current, end, lambda m, plan: run_eval(m, plan, None, via, guard, live, pc_state=pc_state),
+                   turn_to, http, guard_root, holder is not None)
         keep()
         kept = True
         ended_well = not any(str(n).startswith("stopped: the test was stopped") for n in rec.get("notes") or [])

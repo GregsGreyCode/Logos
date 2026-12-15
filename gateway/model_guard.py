@@ -336,6 +336,61 @@ class TestModel:
             return self.model
 
 
+# The model test's with-and-without proof of one fix (15 Dec, docs/model-improvement.md): the test runs a model twice,
+# once with a fix and once without, and tells the guard which version of that fix its own requests get. Only requests
+# the guard takes for the test's (the bench agent's by name, or unnamed ones for the model the test says it runs) see
+# it; the household's never do, even for the same model. Forgotten TEST_MODEL_KEEP seconds after it was last said.
+TEST_FIXES_PATH = "/guard/test-fixes"   # POST {"model": id, "fixes": [{"id", "does", "on", "settings", "models"}]}; no fixes: none
+FIX_DOES = ("sampling", "presence_penalty", "reasoning_levels", "loop_watch", "image_tokens", "heal_tool_calls")
+
+
+def clean_test_fixes(fixes) -> list:
+    """The fix entries a test may give (see TEST_FIXES_PATH), or ValueError."""
+    if fixes in (None, []):
+        return []
+    if not isinstance(fixes, list) or len(fixes) > 8:
+        raise ValueError("fixes must be a list of at most 8")
+    out = []
+    for f in fixes:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not f["id"] or f.get("does") not in FIX_DOES \
+                or not isinstance(f.get("on"), bool) or not isinstance(f.get("settings", {}), dict) \
+                or not isinstance(f.get("models", []), list):
+            raise ValueError("each fix needs id, does, on, and settings and models if given")
+        out.append({"id": f["id"][:80], "does": f["does"], "on": f["on"], "settings": dict(f.get("settings") or {}),
+                    "models": [str(m)[:200] for m in f.get("models") or []]})
+    return out
+
+
+class TestFixes:
+    """The fixes a test running one model gives its own requests (see TEST_FIXES_PATH)."""
+    __test__ = False
+
+    def __init__(self, clock=time.monotonic, keep: float = TEST_MODEL_KEEP):
+        self.clock, self.keep, self.lock = clock, keep, threading.Lock()
+        self.model, self.fixes, self.at = "", [], 0.0
+
+    def set(self, model, fixes) -> dict:
+        fixes = clean_test_fixes(fixes)
+        with self.lock:
+            self.model, self.fixes, self.at = (plain_model(model) if fixes else ""), fixes, self.clock()
+            return self.view_locked()
+
+    def view_locked(self) -> dict:
+        return {"model": self.model, "fixes": [f["id"] + (":on" if f["on"] else ":off") for f in self.fixes]} if self.model else {}
+
+    def view(self) -> dict:
+        self.get(self.model)
+        with self.lock:
+            return self.view_locked()
+
+    def get(self, model):
+        """The test's fixes for a request asking for ``model``, or None."""
+        with self.lock:
+            if self.model and self.clock() - self.at > self.keep:
+                self.model, self.fixes = "", []
+            return list(self.fixes) if self.model and plain_model(model) == self.model else None
+
+
 class Hold:
     """The one hold on the model (see above): ``{"until", "by", "since", "says", "model"}`` or nothing. ``model``:
     the one the test is running now ("" when it has not said), see :func:`plain_model`."""
@@ -596,6 +651,7 @@ class Profiles:
         self.checked, self.mtime, self.lock = -PROFILES_CHECK, None, threading.Lock()
         self.data = data if data is not None else None
         self.fixed = data is not None
+        self.local = threading.local()   # the model test's own fixes for the request this thread serves (over)
 
     def _fresh(self) -> dict:
         if self.fixed:
@@ -635,11 +691,22 @@ class Profiles:
                 return pid, data["profiles"][pid]
         return "", {}
 
+    def over(self, fixes) -> None:
+        """For the request this thread serves now: the model test's own version of some fixes (a list of fix entries,
+        each replacing the profile's fix of the same id, or added; None: the profiles as they are). Set only for the
+        model test's requests (TEST_FIXES_PATH), so the household's never see it."""
+        self.local.over = list(fixes) if fixes else None
+
     def fix(self, model, does: str):
         """The model's fix that does ``does``, on and for this model ({"id", "settings", ...}), or None."""
         _, prof = self.profile(model)
         names = model_names(model)
-        for f in prof.get("fixes") or []:
+        fixes = prof.get("fixes") or []
+        over = getattr(self.local, "over", None)
+        if over:
+            ids = {f.get("id") for f in over}
+            fixes = [*over, *[f for f in fixes if f.get("id") not in ids]]
+        for f in fixes:
             if f.get("does") != does or not f.get("on"):
                 continue
             if f.get("models") and not any(fnmatch.fnmatchcase(n, str(p)) for p in f["models"] for n in names):
@@ -1620,6 +1687,9 @@ def sampling_for(model: str, thinking: bool = True, acted: list = None) -> dict:
     f = PROFILES.fix(model, "sampling")
     if f:
         out.update(PROFILES.sampling(model, thinking))
+        own = (f.get("settings") or {}).get("thinking" if thinking else "no_thinking")
+        if isinstance(own, dict):        # the fix's own figures over the profile's (a reviewed proposal, 15 Dec)
+            out.update({k: v for k, v in own.items() if isinstance(v, (int, float)) and not isinstance(v, bool)})
         if acted is not None and out:
             acted.append(f["id"])
     p = PROFILES.fix(model, "presence_penalty")
@@ -2178,6 +2248,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 test_yield=test_yield, on_yield=give_way, held=hold.left, line_bound=line_bound)
     hold.changed = gate.poke
     told = TestModel(keep=test_model_keep)       # a test that gives way: the candidate it is running now
+    test_fixes = TestFixes(keep=test_model_keep) # the test's with-and-without proof of one fix (15 Dec)
 
     def tests_model() -> str:
         """The model whose unnamed requests are the test's now (see TEST_MODEL_PATH): the hold's while the model is
@@ -2422,6 +2493,19 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._json(400, {"ok": False, "error": "model must be a model id, or empty for none"})
             return self._json(200, {"ok": True, "model": told.set(model) or None})
 
+        def _test_fixes(self) -> None:
+            """POST /guard/test-fixes {"model": id, "fixes": [...]}: the version of some fixes the test's own requests
+            for that model get, for a with-and-without proof (see TEST_FIXES_PATH). No fixes: none."""
+            try:
+                req = json.loads(self._body() or b"{}") or {}
+                if not isinstance(req, dict) or not (req.get("model") is None or isinstance(req.get("model"), str)):
+                    raise ValueError("model must be a model id")
+                got = test_fixes.set(req.get("model") or "", req.get("fixes"))
+            except (ValueError, AttributeError) as e:
+                return self._json(400, {"ok": False, "error": str(e)[:200]})
+            log(json.dumps({"event": "test_fixes", "at": time.strftime("%Y-%m-%d %H:%M:%S"), **got}), flush=True)
+            return self._json(200, {"ok": True, **got})
+
         def _stopped(self, model: str, stream: bool, said: str = STOP_SAID) -> None:
             """The whole "Stopped." reply (or ``said``), to a caller that has had nothing yet."""
             out = stopped_body(model, stream, said)
@@ -2454,6 +2538,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             out = json.dumps({"ok": True, "model_server_off": state["off"],
                               "off_since": state["off_since"], "hold": hold.view(), "busy": busy_now(), "queue": gate.view(), "live": running,
                               "test_agents": sorted(test_names), "test_model": tests_model() or None,
+                              "test_fixes": test_fixes.view() or None,
                               "doing": [doing_view(d, now) for d in list(doing.values())], "tools": tools_view(tools, now),
                               "turns": turns_view(turns, now), "recent": list(recent),
                               "warm": warmer.view()}).encode()
@@ -2490,8 +2575,26 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return sock
 
         def _pass(self) -> None:
+            try:
+                return self._pass_one()
+            finally:
+                PROFILES.over(None)                 # the test's own fixes were for that request only
+
+        def _for_test(self, body: bytes) -> bool:
+            """Whether a request will be the model test's (as :meth:`_pass_one` decides below), before the fixes act."""
+            whose = agent_of(body)
+            if whose:
+                return whose.lower() in test_names
+            if sub_of(body) is not None or priority(body) == SPEAKER:
+                return False
+            asked = plain_model(model_of(body))
+            return bool(asked) and asked == tests_model()
+
+        def _pass_one(self) -> None:
             self.close_connection = True
+            PROFILES.over(None)
             self._acted, self._heal, self._healed = [], {}, 0     # the model profile's fixes that acted (15 Dec)
+            self._test_fix = []
             via_test = self.path.startswith(TEST_PATH + "/")     # the model test's own door (see TEST)
             if via_test:
                 self.path = self.path[len(TEST_PATH):]
@@ -2501,6 +2604,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._hold()
             if self.command == "POST" and self.path == TEST_MODEL_PATH:
                 return self._test_model()
+            if self.command == "POST" and self.path == TEST_FIXES_PATH:
+                return self._test_fixes()
             if self.command == "GET" and self.path == HEALTH_PATH:
                 try:
                     return self._health()
@@ -2513,6 +2618,10 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             if self.command == "POST" and via_test:
                 self._key = body_key(body)           # passed on as sent: the test measures the model, not the guard
             elif self.command == "POST":
+                mine = test_fixes.get(model_of(body))
+                if mine is not None and self._for_test(body):
+                    PROFILES.over(mine)              # the test's with-or-without version of a fix, this request only
+                    self._test_fix = [f["id"] + (":on" if f["on"] else ":off") for f in mine]
                 full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for, pc_level,
                                                                      self._acted), self._acted)
                 body = short_for_speaker(self.path, full)   # a short speaker turn: its own prompt, its tools
@@ -2647,6 +2756,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     line["healed"] = self._healed
                     f = PROFILES.fix(model, "heal_tool_calls")
                     self._acted.append(f["id"] if f else "guard-heal-tool-calls")
+                if self._test_fix:               # the test's own version of a fix, for its with-and-without proof
+                    line["test_fixes"] = self._test_fix
                 if self._acted:                  # the model profile's fixes that acted on this request (15 Dec)
                     line["fixes"] = list(dict.fromkeys(self._acted))
                 if was.get("first"):             # how long the model read the prompt before its first word

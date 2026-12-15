@@ -539,3 +539,11 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 .notify-always-row { margin: var(--s-3) 0; }
 /* A phone: tighter rows (density, 13 Dec); every control keeps its 44 px target */
 @media (max-width: 599px) { .settings-body, .agent-settings .settings-cards { --st-row-pad: var(--s-2); --st-row-min: 52px; } }
+
+/* Settings › Model improvement (15 Dec): the paid model and its monthly limit, typed in the row. */
+.mi-model { width: min(18rem, 46vw); min-height: 44px; }
+.mi-cap { width: 5.5rem; min-height: 44px; }
+.mi-missing .st-short { color: var(--bad); }
+.mi-switch .st-control > .switch, .mi-backend .st-control > .switch { height: 44px; }
+.mi-switch .st-control > .switch .switch-track { inset: 8px 0; }
+.mi-backend .st-select { min-height: 44px; }
