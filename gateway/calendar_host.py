@@ -2,7 +2,7 @@
 
 Calendars live here instead of with Google: one Radicale CalDAV server in the ``logos-calendar``
 container and volume. Phones reach it only over Tailscale (``tailscale serve`` gives it an HTTPS
-address on the tailnet) and sync it into the Android calendar with DAVx5. The LAN and the
+address on the tailnet), for a CalDAV app, if one is used: the Calendar screen needs none. The LAN and the
 internet cannot reach it, and the container itself cannot reach anything (no DNS).
 
 Layout of the volume (mounted at /var/lib/radicale)::
@@ -35,7 +35,7 @@ with Radicale, so Radicale itself is never on the bridge. An agent definition sa
     calendar: {enabled: true, free_busy: {alex: Alex, sam: Sam}}   # Household + busy times only
 
 Passwords for people are written to ``~/.config/logos/calendar-<name>-password`` (mode 0600)
-so they can be typed into DAVx5; delete the file once the phone is set up.
+so they can be typed into a CalDAV app; delete the file once that is done.
 """
 
 from __future__ import annotations

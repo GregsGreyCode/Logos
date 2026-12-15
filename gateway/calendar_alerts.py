@@ -1,7 +1,7 @@
 """Event alerts and reminders, sent by Logos at their time (2 Dec).
 
 An event's alert (``alert``: minutes before its start) and a reminder (an alert at its time) were first left to the
-phones' own calendar apps (a VALARM). That only rings once the phone has synced, and DAVx5 syncs every few hours: a
+phones' own calendar apps (a VALARM). That only rings once the phone has synced, and a phone's sync app syncs every few hours: a
 reminder set ten minutes ahead never rang (2 Dec). So Logos sends them itself, as a phone alert through the
 Logos app, and no longer writes a VALARM (calendar_service).
 

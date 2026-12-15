@@ -14,14 +14,14 @@ Personal and household calendars live on our own server, not with Google (decide
   - Who is in which household is Settings › Households (F50, [households.md](households.md)); with no choice made there,
     the household agent's owners are the household, as before.
 - **History:** every change is committed to git inside the volume (`collections/.git`), with who made it. This is the backup and the undo.
-- **Passwords:** stored as bcrypt hashes in the volume. A new password is written once to `~/.config/logos/calendar-<name>-password` (mode 0600). Type it into DAVx5, then delete the file.
+- **Passwords:** stored as bcrypt hashes in the volume. A new password is written once to `~/.config/logos/calendar-<name>-password` (mode 0600). Delete the file once it is no longer needed.
 
 ## Setting it up on a machine
 
 ```shell
 scripts/logos-calendar up                     # start the calendar server
 scripts/logos-calendar add-person alex Alex   # an account for each person already in Logos
-tailscale serve --bg --https=8443 http://127.0.0.1:5232   # only for phones over Tailscale (DAVx5, below)
+tailscale serve --bg --https=8443 http://127.0.0.1:5232   # only for a CalDAV app on a phone (below)
 ```
 
 - `add-person <name> [display name]` takes the person's **Logos username** (the one they sign in to the
@@ -401,14 +401,15 @@ after that. Muting: Settings › Notifications, "Event alerts and reminders". Co
 
 ## On a phone (Android)
 
+The Calendar screen in Logos is the calendar on a phone: nothing else needs installing. The server is plain
+CalDAV, so a CalDAV app can also sync it into the phone's own calendar app, if you want that:
+
 1. Keep Tailscale on.
-2. Install DAVx5 (F-Droid or Play Store).
-3. In DAVx5, add an account with **Login with URL and user name**:
+2. In the CalDAV app, add an account by URL and user name:
    - URL: `https://logos.<tailnet>.ts.net:8443/`
    - your user name and password
-4. Tick the calendars to sync: your own and Household, and any of Other, Birthdays, Anniversaries and the
+3. Tick the calendars to sync: your own and Household, and any of Other, Birthdays, Anniversaries and the
    household's other people's calendars (`view-<name>`) you want.
-5. They now appear in the phone's calendar app next to any other accounts.
 
 ## The Calendar as its own app (4 Dec)
 
@@ -490,7 +491,6 @@ What that host serves (`gateway/calendar_app.py`):
 
 1. Export each Google calendar from Google Calendar on the web: Settings → Import & export → Export. This gives one `.ics` file per calendar.
 2. Import the file into the matching calendar. Pick one way:
-   - on the phone, open the `.ics` file and choose the DAVx5 calendar
    - upload it with `curl -u <name> -X PUT` per event
 3. Hide the Google calendars in the phone's calendar app once everything has arrived.
 

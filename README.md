@@ -70,7 +70,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
   box for your agent. Widgets can be moved and resized, and the phone can have its own layout.
 - **Calendar.** A CalDAV server ([Radicale](https://radicale.org)) with a calendar per person
   and a shared household one: a month (a day opens in a card over it) or a list. Add, change, move
-  and cancel events on the Calendar screen, ask your agent, or sync it to your phone with DAVx5.
+  and cancel events on the Calendar screen, on a phone or a desktop, or ask your agent.
   Birthdays, reminders and alerts, your own extra calendars, and dates found in email as suggestions.
 - **Lists.** Your own lists, and shared ones for the household, kept in Home Assistant (or by Logos
   for a household without it).
@@ -272,7 +272,7 @@ More detail is in [docs/architecture/](docs/architecture/).
   says so and sets nothing up). Until HTTPS is in place, do the first chat set-up through an SSH
   tunnel (`ssh -L 8091:localhost:8091 <host>`, then open `http://localhost:8091`). Phone alerts,
   the microphone and adding Logos to your home screen need HTTPS too.
-- Optional: Home Assistant, DAVx5, a mail account, an
+- Optional: Home Assistant, a mail account, an
   Anthropic API key (Advisor only), and the homelab services the widgets read.
 
 ## Install
@@ -338,7 +338,7 @@ There is no one-step installer yet. These are the steps the reference install us
    scripts/logos-calendar up
    ```
 
-   ([docs/calendar.md](docs/calendar.md) has the rest: DAVx5 on phones). The scripts in `scripts/`
+   ([docs/calendar.md](docs/calendar.md) has the rest). The scripts in `scripts/`
    use the repository's `venv` by themselves; there is no need to activate it.
 7. Create the admin account: open `http://localhost:8091` on the host (or through the SSH tunnel); until
    there is an account it opens the setup page. From another machine, run
