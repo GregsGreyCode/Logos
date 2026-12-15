@@ -377,12 +377,6 @@ def test_the_shipped_notes_read_cleanly():
             assert not line.endswith("…") and not wn.is_noise(line) and not re.search(r"[0-9a-f]{7,}|\.py\b|\.js\b", line), line
 
 
-def test_history_leaves_out_what_since_lists():
-    groups = [{"day": "2026-12-01", "label": "Today", "items": ["a", "b"]}, {"day": "2026-11-30", "label": "Yesterday", "items": ["c"]}]
-    fresh = [{"day": "2026-12-01", "label": "Today", "items": ["a", "b"]}]
-    assert wn.without(groups, fresh) == [{"day": "2026-11-30", "label": "Yesterday", "items": ["c"]}]
-
-
 def test_history_since_after_tapping_update(server, monkeypatch):
     _db, world, make = server
     yesterday = {"day": "2026-11-30", "label": "Yesterday", "items": ["Brain: x"]}
@@ -395,10 +389,45 @@ def test_history_since_after_tapping_update(server, monkeypatch):
         ("GET", "/api/v2/whats-new/history?since=" + "b" * 40, None),
         ("GET", "/api/v2/whats-new/history?since=" + "c" * 7, None),
         ("GET", "/api/v2/whats-new/history", None)])
-    assert s1 == 200 and got["fresh"] == SOME and got["since_known"] and got["groups"] == [yesterday]
+    days = [{"day": "2026-12-01", "count": 1}, {"day": "2026-11-30", "count": 1}]
+    assert s1 == 200 and got["fresh"] == SOME and got["since_known"]
+    assert got["groups"] == [] and got["calendar"] == days                 # the page opens on what is new; the calendar under it
     assert same["fresh"] == [] and same["since_known"]                     # nothing worth a line: the page says "Small fixes"
     assert unknown["fresh"] == [] and not unknown["since_known"]
-    assert "fresh" not in plain and len(plain["groups"]) == 2
+    assert "fresh" not in plain and plain["groups"] == SOME and plain["calendar"] == days     # the newest day, open at first
+
+
+def test_history_is_a_calendar_of_a_year_and_one_day_at_a_time(server, monkeypatch):
+    _db, world, make = server
+    changes = [ch("Calendar: one bar", ts(2026, 12, 3, 9)), ch("Calendar: two", ts(2026, 12, 3, 11)), ch("Lists: z", ts(2026, 12, 3, 12)),
+               ch("Brain: tidy", ts(2026, 3, 9, 9)), ch("Updates: quicker", ts(2026, 3, 9, 10), admin=True)]
+    for i, c in enumerate(changes):
+        c["sha"] = f"{i:040x}"
+    asked = {}
+
+    def between(seen, running, repo=None, limit=wn.MAX_COMMITS):
+        asked.update(limit=limit)
+        return changes
+    monkeypatch.setattr(wn, "base_before", lambda running, before: asked.update(before=before) or "e" * 40)
+    monkeypatch.setattr(wn, "changes_between", between)
+    monkeypatch.setattr(wn, "read_posts", lambda app, rt, hh, months: asked.update(months=list(months)) or {})
+    monkeypatch.setattr(wn, "read_notes", lambda path=None: ({}, 0.0))
+    monkeypatch.setattr(wn, "_commit_ts", lambda c: ts(2026, 12, 3, 13))
+    monkeypatch.setattr(wn.time, "time", lambda: ts(2026, 12, 4, 10))      # a Friday
+    world["running"] = "b" * 40
+    (s1, got), (_, march), (_, empty) = run(make, [
+        ("GET", "/api/v2/whats-new/history?tz=UTC", None),
+        ("GET", "/api/v2/whats-new/history?tz=UTC&day=2026-03-09", None),
+        ("GET", "/api/v2/whats-new/history?tz=UTC&day=2026-06-01", None)])
+    assert s1 == 200 and got["weeks"] == 53 and got["today"] == "2026-12-04"
+    assert got["first"] == "2025-12-01" and dt.date.fromisoformat(got["first"]).weekday() == 0       # 53 Mondays back, this week's counted
+    assert asked["before"] == ts(2025, 12, 1, 0) and asked["limit"] == wn.HISTORY_COMMITS            # not cut short at the pop-up's 600
+    assert asked["months"] == ["2026-03", "2026-12"]                       # the changelog: only months with changes
+    # how busy each day was (a member: what only an admin sees is not counted), and the newest day's lines
+    assert got["calendar"] == [{"day": "2026-12-03", "count": 3}, {"day": "2026-03-09", "count": 1}]
+    assert [g["day"] for g in got["groups"]] == ["2026-12-03"] and got["groups"][0]["items"] == ["Lists: z", "Calendar: two; one bar"]
+    assert [g["items"] for g in march["groups"]] == [["Brain: tidy"]] and march["calendar"] == got["calendar"]
+    assert empty["groups"] == []                                           # a day without changes
 
 
 # ── Details, for whoever manages Logos (4 Dec) ───────────────────────────
@@ -462,14 +491,12 @@ def test_a_days_post_maps_to_the_days_commits_as_a_group(links):
     assert g["details"][0] is None and g["details"][1]["covers"] == 2 and len(g["details"][1]["commits"]) == 2
 
 
-def test_details_follow_cap_and_without(links):
+def test_details_follow_cap(links):
     changes = [cm(s, f"T{s}: x", f"t{s}", ts(2026, 12, 1, 9 + i)) for i, s in enumerate("abc")]
     groups = wn.group_days(changes, {}, UTC, True, dt.date(2026, 12, 1), ts(2026, 12, 1, 13))
     assert groups[0]["items"] == ["Tc: x", "Tb: x", "Ta: x"]
     out, more = wn.cap(groups, 2)
     assert more == 1 and [d["commits"][0]["sha"] for d in out[0]["details"]] == ["c" * 7, "b" * 7]
-    left = wn.without(groups, [{"day": groups[0]["day"], "items": ["Tb: x"]}])
-    assert left[0]["items"] == ["Tc: x", "Ta: x"] and [d["commits"][0]["sha"] for d in left[0]["details"]] == ["c" * 7, "a" * 7]
 
 
 @pytest.mark.parametrize("origin,want", [
@@ -504,7 +531,7 @@ def test_history_endpoint_gives_details_to_the_admin_only(server, monkeypatch, l
     _db, world, make = server
     changes = [cm("a", "Calendar: one bar", "feat(cal): one bar", ts(2026, 12, 3, 9))]
     monkeypatch.setattr(wn, "base_before", lambda running, before: "e" * 40)
-    monkeypatch.setattr(wn, "changes_between", lambda seen, running, repo=None: changes)
+    monkeypatch.setattr(wn, "changes_between", lambda seen, running, repo=None, limit=0: changes)
     monkeypatch.setattr(wn, "read_posts", lambda *a: {})
     monkeypatch.setattr(wn, "read_notes", lambda path=None: ({}, 0.0))
     monkeypatch.setattr(wn, "_commit_ts", lambda c: ts(2026, 12, 3, 10))

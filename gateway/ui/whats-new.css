@@ -18,7 +18,7 @@
   .wn-panel { max-width: 520px; }
   .wn-ok { flex: 0 0 auto; }
 }
-.wn-page { margin: 0; gap: 18px; }
+.wn-page { margin: 0; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .wn-switch:not(:has(+ .st-group)) { margin-bottom: 8px; }   /* first on the page (5 Dec), a little apart from the changes under it; with a group of rows next (Tips, 11 Dec), the space every Settings page has between its groups */
 /* After an update (#/settings/whatsnew?since=…): what is new since this device's last version, first and highlighted. */
 /* Its words line up with the headings outside it ("Earlier", "After updates"): the box reaches out by its own padding and
@@ -29,7 +29,6 @@
 .wn-fresh-title { margin: 0; font-size: 16px; }
 .wn-fresh .wn-done { flex: none; min-height: 40px; min-width: 72px; }
 .wn-small { margin: 0; }
-.wn-earlier { margin: 0; font-size: 16px; }
 /* Details, for whoever manages Logos (4 Dec): under a plain line, closed at first; the words of "More ›" (setting.css
    .st-more-btn) and its box (.st-more), the commits as written with a short id linking to each. */
 .wn-fold { margin-top: 2px; }
@@ -47,3 +46,33 @@
 .wn-sha code { font-family: var(--font-mono); font-size: 12px; }
 .wn-commit-title { color: var(--muted); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .wn-chev { transition: none; } }
+/* The calendar (15 Dec): a year of weeks, a column each, a square a day, darker the more changed. A phone: squares
+   big enough for a finger, the newest weeks in view and the older ones a swipe to the right; a desktop: the whole year
+   across the page. The shades are the look's own accent, so each look draws it in its colours. */
+.wn-cal { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wn-cal-scroll { overflow-x: auto; overscroll-behavior-x: contain; padding: 3px; margin: -3px; scrollbar-width: thin; }
+.wn-grid { --cell: 28px; display: grid; grid-template-columns: auto repeat(var(--weeks), var(--cell)); gap: 4px; width: max-content; align-items: center; }
+.wn-month { grid-row: 1; font-size: 11px; line-height: 1.5; color: var(--muted); white-space: nowrap; }
+.wn-wd { grid-column: 1; font-size: 11px; line-height: 1; color: var(--muted); padding-right: 4px; }
+.wn-cell { display: block; width: 100%; min-width: 0; min-height: 0; aspect-ratio: 1; margin: 0; padding: 0; border: 0; border-radius: 4px; appearance: none;
+  background: color-mix(in srgb, var(--muted) 16%, transparent); }
+.wn-cell[data-level="1"] { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.wn-cell[data-level="2"] { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.wn-cell[data-level="3"] { background: color-mix(in srgb, var(--accent) 80%, transparent); }
+.wn-cell[data-level="4"] { background: var(--accent); }
+button.wn-cell { cursor: pointer; }
+button.wn-cell:hover { outline: 1px solid var(--muted); outline-offset: 1px; }
+button.wn-cell[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+button.wn-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 2px; }
+.wn-legend { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 11px; color: var(--muted); }
+.wn-legend .wn-cell { width: 12px; border-radius: 3px; }
+.wn-day-view { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.wn-day-view[hidden] { display: none; }
+.wn-day-head { display: flex; align-items: center; gap: 6px; }
+.wn-day-title { margin: 0; font-size: 16px; }
+.wn-steps { display: flex; gap: 6px; margin-left: auto; flex: none; }
+.wn-step { flex: none; width: 44px; min-width: 44px; min-height: 40px; padding: 0; font-size: 20px; line-height: 1; }
+@media (min-width: 871px) {
+  .wn-grid { width: auto; max-width: 860px; gap: 3px; grid-template-columns: auto repeat(var(--weeks), minmax(9px, 1fr)); }
+  .wn-cell { border-radius: 3px; }
+}

@@ -2,7 +2,7 @@
 // the first time that morning"). The server (gateway/whats_new.py) knows, per person, the version they were last
 // shown and whether today's look already happened; this page asks it on opening, on coming back to the screen and
 // now and then while open (a deploy overnight, the app left open), and shows the sheet when it says so: in plain
-// words, by day, "Got it" to mark it seen, "See everything" for Settings › What's new (the last 30 days).
+// words, by day, "Got it" to mark it seen, "See everything" for Settings › What's new (a calendar of the last year).
 // Never over something open (a pop-up, the account panel, first-visit tips), never while a text field has the focus:
 // it waits for those to end. Settings › Notifications › Show what's new after updates turns it off.
 //
@@ -117,10 +117,10 @@ function detailsFold(d) {
   return h('div', { class: 'wn-fold' }, btn, list);
 }
 
-function lines(groups, more, { details = false } = {}) {
+function lines(groups, more, { details = false, names = true } = {}) {
   return [
     ...groups.map((g) => h('section', { class: 'wn-day', 'aria-label': g.label },
-      h('h3', { class: 'wn-day-name' }, g.label),
+      names ? h('h3', { class: 'wn-day-name' }, g.label) : '',
       h('ul', { class: 'wn-items' }, ...g.items.map((t, i) => {
         const d = details && Array.isArray(g.details) ? g.details[i] : null;
         return h('li', {}, t, d && (d.commits || []).length ? detailsFold(d) : '');
@@ -180,16 +180,124 @@ export function start() {
   setInterval(() => check(true), CHECK_EVERY);
 }
 
-// Settings › What's new: the last 30 days, the same words, for everyone. One line at the top (3 Dec); the days'
-// changes are content (.st-content), not settings; the switch comes first, above the changes (5 Dec: easy to find
-// without scrolling past 30 days of them), and stays put while they load.
+// ── the calendar (15 Dec: "a calendar a little like GitHub's heat map where you can click on a day") ──
+// A year of weeks, one column each (Monday at the top), one square a day, darker the more changed that day. A day
+// with changes is a button: it shows that day's lines under the calendar (and Details, for whoever manages Logos).
+// Days are plain dates as the server counts them (the person's time zone), handled here as UTC so none shifts.
+const DAY = 86400000;
+const dateOf = (iso) => new Date(`${iso}T00:00:00Z`);
+const isoOf = (date) => date.toISOString().slice(0, 10);
+const fmt = (iso, opts) => dateOf(iso).toLocaleDateString(undefined, { timeZone: 'UTC', ...opts });
+const LEVELS = 4;
+// Busy days here run from a handful of changes to a hundred: the square root keeps the quiet ones apart.
+export const levelOf = (count, most) => (count > 0 ? Math.max(1, Math.ceil(LEVELS * Math.sqrt(count / Math.max(most, 1)))) : 0);
+
+function calendar({ first, today, weeks, counts, onPick }) {
+  const most = Math.max(1, ...counts.values());
+  const grid = h('div', { class: 'wn-grid', style: `--weeks:${weeks}` });
+  ['Mon', 'Wed', 'Fri'].forEach((name, i) => grid.append(h('span', { class: 'wn-wd', 'aria-hidden': 'true', style: `grid-row:${2 + i * 2}` }, name)));
+  const cells = new Map();
+  const start = dateOf(first).getTime();
+  for (let w = 0; w < weeks; w++) {
+    for (let d = 0; d < 7; d++) {
+      const iso = isoOf(new Date(start + (w * 7 + d) * DAY));
+      if (iso > today) break;
+      if (iso.endsWith('-01') || (w === 0 && d === 0 && Number(iso.slice(8)) <= 14)) {
+        grid.append(h('span', { class: 'wn-month', 'aria-hidden': 'true', style: `grid-column:${w + 2} / span 4` }, fmt(iso, { month: 'short' })));
+      }
+      const n = counts.get(iso) || 0;
+      const place = `grid-column:${w + 2};grid-row:${d + 2}`;
+      if (!n) { grid.append(h('span', { class: 'wn-cell', 'data-level': '0', 'aria-hidden': 'true', style: place })); continue; }
+      const cell = h('button', { type: 'button', class: 'wn-cell', 'data-level': String(levelOf(n, most)), 'data-day': iso, style: place, tabindex: '-1',
+        'aria-pressed': 'false', title: `${fmt(iso, { weekday: 'short', day: 'numeric', month: 'short' })}: ${n} change${n === 1 ? '' : 's'}`,
+        'aria-label': `${fmt(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${n} change${n === 1 ? '' : 's'}`,
+        onclick: () => onPick(iso) });
+      cells.set(iso, cell);
+      grid.append(cell);
+    }
+  }
+  const days = [...cells.keys()];                   // oldest first
+  // One stop for the Tab key; the arrows go from one day with changes to the next.
+  grid.addEventListener('keydown', (e) => {
+    const at = days.indexOf(e.target.dataset && e.target.dataset.day);
+    const to = { ArrowLeft: at - 1, ArrowUp: at - 1, ArrowRight: at + 1, ArrowDown: at + 1, Home: 0, End: days.length - 1 }[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    const next = cells.get(days[Math.max(0, Math.min(days.length - 1, to))]);
+    for (const c of cells.values()) c.tabIndex = c === next ? 0 : -1;
+    next.focus();
+  });
+  const scroll = h('div', { class: 'wn-cal-scroll' }, grid);
+  const legend = h('div', { class: 'wn-legend', 'aria-hidden': 'true' }, 'Less',
+    ...[0, 1, 2, 3, 4].map((l) => h('span', { class: 'wn-cell', 'data-level': String(l) })), 'More');
+  const node = h('div', { class: 'wn-cal', role: 'group', 'aria-label': 'Changes by day, the last year' }, scroll, legend);
+  // A phone shows the newest weeks first, the older ones a swipe away; a chosen day is brought into view sideways
+  // only (the page itself stays where it is).
+  const reveal = (cell) => {
+    if (!cell) { scroll.scrollLeft = scroll.scrollWidth; return; }
+    const c = cell.getBoundingClientRect(), s = scroll.getBoundingClientRect();
+    if (c.left < s.left) scroll.scrollLeft -= s.left - c.left + 8;
+    else if (c.right > s.right) scroll.scrollLeft += c.right - s.right + 8;
+  };
+  const select = (iso) => {
+    const stop = cells.has(iso) ? iso : days[days.length - 1];
+    for (const [day, c] of cells) { c.setAttribute('aria-pressed', String(day === iso)); c.tabIndex = day === stop ? 0 : -1; }
+    reveal(cells.get(iso));
+  };
+  return { node, days, select, reveal };
+}
+
+// The calendar and, under it, the chosen day: its name between two arrows (the day with changes before, and after),
+// then its lines. A day's lines are asked for once (?day=), and kept while the page is open.
+function history(d, { picked = null } = {}) {
+  const counts = new Map((d.calendar || []).map((x) => [x.day, x.count]));
+  const got = new Map((d.groups || []).map((g) => [g.day, g]));
+  let now = '';
+  const name = h('h2', { class: 'wn-day-title' });
+  const step = (by) => { const i = cal.days.indexOf(now) + by; if (now && cal.days[i]) pick(cal.days[i]); };
+  const arrow = (by, label, sign) => h('button', { type: 'button', class: 'btn quiet small wn-step', 'aria-label': label, onclick: () => step(by) }, sign);
+  const older = arrow(-1, 'The day with changes before this one', '‹'), newer = arrow(1, 'The day with changes after this one', '›');
+  const out = h('div', { class: 'wn-body wn-day-lines' });
+  const view = h('section', { class: 'wn-day-view', 'aria-live': 'polite', hidden: true }, h('div', { class: 'wn-day-head' }, name, h('div', { class: 'wn-steps' }, older, newer)), out);
+  const show = (iso, g) => {
+    if (now !== iso) return;
+    name.textContent = (g && g.label) || fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+    out.replaceChildren(...(g ? lines([g], 0, { details: true, names: false })
+      : [h('p', { class: 'when wn-small' }, 'Could not load this day. Try again in a moment.')]));
+  };
+  async function pick(iso) {
+    now = iso;
+    view.hidden = false;
+    cal.select(iso);
+    const i = cal.days.indexOf(iso);
+    older.disabled = i <= 0;
+    newer.disabled = i < 0 || i >= cal.days.length - 1;
+    if (got.has(iso)) { show(iso, got.get(iso)); return; }
+    name.textContent = fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+    out.replaceChildren(loading('rows', 3));
+    let g = null;
+    try { g = ((await getJSON(withZone('/api/v2/whats-new/history', { day: iso }))).groups || [])[0] || null; } catch (e) { g = null; }
+    if (g) got.set(iso, g);
+    show(iso, g);
+  }
+  const cal = calendar({ first: d.first, today: d.today, weeks: d.weeks || 53, counts, onPick: pick });
+  const node = block('wn-page st-content', cal.node, view);
+  if (picked && counts.has(picked)) pick(picked); else cal.select('');
+  requestAnimationFrame(() => cal.reveal(null));
+  return node;
+}
+
+// Settings › What's new: the last year as a calendar, a day's changes at a time, the same words, for everyone. One
+// line at the top (3 Dec); the changes are content (.st-content), not settings; the switch comes first, above them
+// (5 Dec: easy to find without scrolling), and stays put while they load. It opens on the newest day with changes.
 // After an update (#/settings/whatsnew?since=<the version before>): "New since your last update" first, highlighted,
-// with "Small fixes and improvements" when nothing there is worth a line, and Done back to where the person was.
+// with "Small fixes and improvements" when nothing there is worth a line, and Done back to where the person was; the
+// calendar under it, no day chosen yet.
 export function whatsNewPage(body, extra = null) {
   let alive = true;
   const since = sinceOf();
   const back = since ? returnRoute() : '';
-  const top = () => (since ? null : intro({ title: "What's new", short: 'The last 30 days.' }));
+  const top = () => (since ? null : intro({ title: "What's new", short: 'Pick a day to see what changed.' }));
   const done = () => { try { sessionStorage.removeItem(BACK_KEY); } catch (e) { /* none */ } location.hash = back || '#/home'; };
   const sw = showSwitch();
   // The tips and the set-up, once more (11 Dec: they had a page of their own, for two rows); not after an update.
@@ -197,7 +305,7 @@ export function whatsNewPage(body, extra = null) {
   body.replaceChildren(blocks(top(), sw, ...more, loading('rows', 4)));
   getJSON(withZone('/api/v2/whats-new/history', since ? { since } : {})).then((d) => {
     if (!alive) return;
-    const groups = (d && d.groups) || [];
+    const any = !!(d && d.first && d.today && (d.calendar || []).length);
     const fresh = (d && d.fresh) || [];
     const freshBlock = since ? block('wn-fresh st-content', h('div', { class: 'wn-fresh-head' },
       h('h2', { class: 'wn-fresh-title' }, 'New since your last update'),
@@ -206,7 +314,7 @@ export function whatsNewPage(body, extra = null) {
     // Read: the morning sheet need not say it again (whats_new.py: this version is seen).
     if (since && d && d.commit) post('/api/v2/whats-new/seen', { commit: d.commit });
     body.replaceChildren(blocks(top(), sw, ...more, freshBlock,
-      groups.length ? block('wn-body wn-page st-content', since ? h('h2', { class: 'wn-earlier' }, 'Earlier') : '', ...lines(groups, 0, { details: true }))
+      any ? history(d, { picked: since ? null : ((d.groups || [])[0] || {}).day })
         : since ? '' : block('', emptyState({ icon: 'update', heading: 'Nothing new lately', text: 'Changes to Logos show here after each update.' }))));
   }).catch(() => {
     if (alive) body.replaceChildren(blocks(...more, emptyState({ icon: 'update', heading: 'Could not load what changed', text: 'Try again in a moment.' })));

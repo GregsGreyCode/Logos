@@ -68,7 +68,7 @@ After an update, each person hears what changed from Logos itself, not only from
 daily post. The first time they open Logos that day, if it was updated since they last looked, a sheet
 **What's new in Logos** lists the changes in plain words, by day ("Today", "Yesterday", "Friday 27
 November"), at most 12 lines and "and N more". **Got it** closes it and marks that version seen; **See
-everything** opens Settings › Logos › **What's new**, the last 30 days, for everyone. On a phone it is a
+everything** opens Settings › Logos › **What's new**, a calendar of the last year, for everyone. On a phone it is a
 sheet from the bottom, on a desktop a dialog in the middle; it moves as Settings › Animations and the
 device's reduced motion say, in each person's own look.
 
@@ -108,7 +108,7 @@ last look>}` and `whats_new` = `"on"` / `"off"`.
 | `GET /api/v2/whats-new[?tz=Area/City]` | `{show, groups: [{day, label, items}], more, commit, day, enabled, first}` |
 | `POST /api/v2/whats-new/shown` | the sheet opened: nothing more today |
 | `POST /api/v2/whats-new/seen {commit}` | Got it: that version (else the running one) is seen |
-| `GET /api/v2/whats-new/history[?since=<commit>]` | `{groups}`: the last 30 days, for Settings › What's new; with `since`, also `fresh` and `since_known` |
+| `GET /api/v2/whats-new/history[?day=YYYY-MM-DD][&since=<commit>]` | For Settings › What's new: `calendar` (`[{day, count}]`, the days with changes in the last `weeks` weeks, `first` to `today`) and `groups`, one day's lines (`day`'s, else the newest day's); with `since`, also `fresh` and `since_known`, and `groups` empty until a day is asked for |
 
 Since 4 Dec, tapping **Reload** on "Logos has been updated" (or **Update now** here) starts over on
 Settings › What's new with what is new since the version that device ran, highlighted; an update that

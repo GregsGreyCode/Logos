@@ -63,7 +63,7 @@ async function open(mob) {
   await json('**/api/v2/skills/library/*', { id: 'bin-day-a1b2c3', name: 'bin-day', description: 'Work out which bin goes out this week.', text: SKILL_TEXT, version: 2, shared_by: 'gary', shared_at: now - 86400, from_agent: 'gary', skill: 'bin-day' });
   await json('**/api/v2/mail', MAIL);
   await json('**/api/v2/metrics', { enabled: false });
-  await json('**/api/v2/whats-new/history?*', { groups: HISTORY, days: 30 });
+  await json('**/api/v2/whats-new/history?*', { calendar: [{ day: '2026-12-01', count: 2 }], groups: HISTORY, weeks: 53, first: '2025-12-01', today: '2026-12-01' });
   return { ctx, page, errs };
 }
 

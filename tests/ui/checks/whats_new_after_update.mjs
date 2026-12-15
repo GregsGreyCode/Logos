@@ -13,6 +13,9 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const FRESH = [{ day: '2026-12-04', label: 'Today', items: ['Lights on Home: a light that can change colour has a small colour button',
   'Email: your agent can save a reply as a draft in your own Drafts folder'] }];
 const EARLIER = [{ day: '2026-12-03', label: 'Yesterday', items: ['Calendar: each event says who added it'] }];
+// The calendar under it (15 Dec): how busy each day was; a day's lines come when it is picked (?day=).
+const CAL = { calendar: [{ day: '2026-12-04', count: 2 }, { day: '2026-12-03', count: 1 }], weeks: 53, first: '2025-12-01', today: '2026-12-04' };
+const dayOf = (r) => new URL(r.request().url()).searchParams.get('day');
 
 async function setup(viewport, phone) {
   const ctx = await browser.newContext({ viewport, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
@@ -25,7 +28,9 @@ async function setup(viewport, phone) {
   await page.route('**/api/v2/whats-new?*', (r) => r.fulfill({ json: { show: false, groups: [], more: 0, commit: s.commit, enabled: true, first: false } }));
   await page.route('**/api/v2/whats-new/history*', (r) => { const since = new URL(r.request().url()).searchParams.get('since');
     if (since) s.sinces.push(since);
-    return r.fulfill({ json: since ? { groups: EARLIER, fresh: s.fresh, since_known: true, days: 30, commit: s.commit } : { groups: [...FRESH, ...EARLIER], days: 30, commit: s.commit } }); });
+    const day = dayOf(r);
+    return r.fulfill({ json: since ? { ...CAL, groups: [], fresh: s.fresh, since_known: true, commit: s.commit }
+      : { ...CAL, groups: day ? [...FRESH, ...EARLIER].filter((g) => g.day === day) : FRESH, commit: s.commit } }); });
   await page.route('**/api/v2/whats-new/s*', (r) => { if (r.request().url().includes('/seen')) s.seen.push(JSON.parse(r.request().postData() || '{}')); return r.fulfill({ json: { ok: true } }); });
   return { ctx, page, errs, s };
 }
@@ -56,8 +61,10 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
   ok(bg !== 'rgba(0, 0, 0, 0)', `${tag}: highlighted (${bg})`);
   const fb = await fresh.boundingBox();
   ok(fb && fb.y < viewport.height * 0.6, `${tag}: in view without scrolling (${fb && Math.round(fb.y)})`);
-  const pageText = await page.locator('.settings-body').innerText();
-  ok(pageText.includes('Earlier') && pageText.includes('who added it'), `${tag}: the earlier changes below`);
+  ok(await page.locator('.wn-fresh + .wn-page .wn-cal').isVisible() && await page.locator('.wn-cell[aria-pressed="true"]').count() === 0
+    && !(await page.locator('.wn-day-view').isVisible()), `${tag}: the calendar below, no day picked yet`);
+  await page.locator('.wn-cell[data-day="2026-12-03"]').click(); await page.waitForTimeout(500);
+  ok((await page.locator('.wn-day-view').innerText()).includes('who added it'), `${tag}: picking an earlier day shows its changes`);
   ok(s.seen.some((x) => x.commit === 'def5678'), `${tag}: the version is marked seen (no morning pop-up for it again)`);
   ok(await page.locator('.wn-panel').count() === 0, `${tag}: no pop-up over it`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}whats-new-after-update-${tag}.png` });
@@ -108,7 +115,7 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
 // ── Details, for whoever manages Logos (4 Dec) ──
 // The server sends `details` to the admin only (tests/unit/test_whats_new.py); here: the admin's page shows a closed
 // Details under each line that has one (one for a day's notes, under its last line), in "New since your last update"
-// and in "Earlier", opening the commits as written with links; someone else's page (no details sent) shows none.
+// and in the day picked on the calendar, opening the commits as written with links; someone else's page (no details sent) shows none.
 const GH = (c) => `https://github.com/Example/Logos/commit/${c.repeat(40)}`;
 const det = (c, title, covers = 1) => ({ covers, commits: [{ sha: c.repeat(7), title, url: GH(c) }] });
 const FRESH_D = [{ ...FRESH[0], details: [null, { covers: 2, commits: [det('a', 'F52 feat(lights): colour button (#41)').commits[0],
@@ -121,11 +128,11 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
     await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
       me.role = role; me.version = { commit: 'def5678', date: 1795392000 }; await r.fulfill({ json: me }); });
     await page.route('**/api/v2/whats-new?*', (r) => r.fulfill({ json: { show: false, groups: [], more: 0, commit: 'def5678', enabled: true, first: false } }));
-    await page.route('**/api/v2/whats-new/history*', (r) => r.fulfill({ json: role === 'admin'
-      ? { groups: EARLIER_D, fresh: FRESH_D, since_known: true, days: 30, commit: 'def5678' }
-      : { groups: EARLIER, fresh: FRESH, since_known: true, days: 30, commit: 'def5678' } }));
+    await page.route('**/api/v2/whats-new/history*', (r) => r.fulfill({ json: { ...CAL, fresh: role === 'admin' ? FRESH_D : FRESH, since_known: true, commit: 'def5678',
+      groups: dayOf(r) === '2026-12-03' ? (role === 'admin' ? EARLIER_D : EARLIER) : [] } }));
     await page.route('**/api/v2/whats-new/s*', (r) => r.fulfill({ json: { ok: true } }));
     await page.goto(`${BASE}/#/settings/whatsnew?since=abc1234`); await page.waitForTimeout(2200);
+    await page.locator('.wn-cell[data-day="2026-12-03"]').click(); await page.waitForTimeout(500);       // a day picked on the calendar
     const folds = page.locator('.wn-details');
     if (role === 'user') {
       ok(await page.locator('.wn-fresh').isVisible() && await folds.count() === 0 && await page.locator('.wn-commits').count() === 0,
@@ -133,9 +140,9 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
       ok(!/[0-9a-f]{7}/.test(await page.locator('.settings-body').innerText()), `${tag}: and no commit ids`);
       await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}whats-new-details-member-${tag}.png` });
     } else {
-      ok(await folds.count() === 2, `${tag}: the admin sees Details: one for the day's notes, one for the earlier line (${await folds.count()})`);
+      ok(await folds.count() === 2, `${tag}: the admin sees Details: one for the day's notes, one for the line of the day picked (${await folds.count()})`);
       const inFresh = page.locator('.wn-fresh .wn-details'), inEarlier = page.locator('.wn-page .wn-details');
-      ok(await inFresh.count() === 1 && await inEarlier.count() === 1, `${tag}: in "New since your last update" and in "Earlier"`);
+      ok(await inFresh.count() === 1 && await inEarlier.count() === 1, `${tag}: in "New since your last update" and under the calendar`);
       ok((await inFresh.getAttribute('aria-label')).includes('2 lines above'), `${tag}: the notes' Details says it covers the lines above`);
       ok(await inFresh.getAttribute('aria-expanded') === 'false' && !(await page.locator('.wn-fresh .wn-commits').isVisible()), `${tag}: closed at first`);
       ok((await page.locator('.wn-fresh li').first().innerText()).trim().indexOf('Details') === -1, `${tag}: the first notes line has no fold of its own`);
@@ -157,7 +164,7 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
       // the keyboard: Enter on the Earlier one opens it, again closes it
       await inEarlier.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
       ok(await inEarlier.getAttribute('aria-expanded') === 'true' && await page.locator('.wn-page .wn-commits').isVisible()
-        && (await page.locator('.wn-page .wn-commits').innerText()).includes('feat(cal): created_by on events'), `${tag}: the keyboard opens Details in Earlier`);
+        && (await page.locator('.wn-page .wn-commits').innerText()).includes('feat(cal): created_by on events'), `${tag}: the keyboard opens Details under the calendar`);
       await page.keyboard.press('Space'); await page.waitForTimeout(150);
       ok(await inEarlier.getAttribute('aria-expanded') === 'false' && !(await page.locator('.wn-page .wn-commits').isVisible()), `${tag}: and closes it`);
     }

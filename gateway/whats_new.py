@@ -29,7 +29,10 @@ line, standing for that day's commits (docs/whats-new.md). Nobody else gets ``de
 ``GET /api/v2/whats-new[?tz=Area/City]``      what is new for you, and whether to show it now
 ``POST /api/v2/whats-new/shown``              the sheet opened (no second one today)
 ``POST /api/v2/whats-new/seen {commit}``      Got it: the version shown is seen
-``GET /api/v2/whats-new/history[?since=<commit>]``  Settings › What's new: the last :data:`HISTORY_DAYS` days; with
+``GET /api/v2/whats-new/history[?day=YYYY-MM-DD][&since=<commit>]``  Settings › What's new: ``calendar``, how much
+                                              changed on each day of the last :data:`HISTORY_WEEKS` weeks (the page
+                                              draws them as a calendar of squares, darker for a busier day), and
+                                              ``groups``, one day's lines: ``day``'s, else the newest day's; with
                                               ``since`` (after tapping Update) also ``fresh``: what is new since it
 """
 from __future__ import annotations
@@ -56,8 +59,9 @@ NOTES = Path(__file__).resolve().parent / "whats_new_notes.md"
 STATE_KEY = "whats_new_seen"
 PREF = "whats_new"
 MAX_ITEMS = 12
-HISTORY_DAYS = 30
-MAX_COMMITS = 600                  # far more than a month of Logos; a very old version is cut short, not slow
+HISTORY_WEEKS = 53                 # Settings › What's new: a year of weeks, Monday to Sunday, the last one this week
+MAX_COMMITS = 600                  # after an update: far more than anyone is behind; a very old version is cut short, not slow
+HISTORY_COMMITS = 8000             # the year's calendar: one git log, a fraction of a second, remembered per version
 MAX_LINE = 160
 POSTS_CACHE_S = 600
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
@@ -144,9 +148,9 @@ def known(repo: Path, commit: str) -> Optional[str]:
 _SEP, _END = "\x1f", "\x1e"
 
 
-def _log(repo: Path, *args: str) -> List[Dict[str, Any]]:
-    """[{sha, parents, ts, subject, body, files}] for ``git log <args>``."""
-    out = _git(repo, "log", f"--format={_END}%H{_SEP}%P{_SEP}%ct{_SEP}%s{_SEP}%b{_SEP}", "--name-only", f"--max-count={MAX_COMMITS}", *args)
+def _log(repo: Path, *args: str, limit: int = MAX_COMMITS) -> List[Dict[str, Any]]:
+    """[{sha, parents, ts, subject, body, files}] for ``git log <args>``, the newest ``limit`` at most."""
+    out = _git(repo, "log", f"--format={_END}%H{_SEP}%P{_SEP}%ct{_SEP}%s{_SEP}%b{_SEP}", "--name-only", f"--max-count={limit}", *args)
     rows = []
     for chunk in out.split(_END)[1:]:
         parts = chunk.split(_SEP)
@@ -190,11 +194,11 @@ def _item(sha: str, ts: int, subject: str, files: List[str] = (), body: str = ""
     return {"sha": sha, "ts": ts, "title": title, "admin": admin_only(subject, files) or admin_only(title), "subject": raw}
 
 
-def changes_between(seen: str, running: str, repo: Path = REPO) -> List[Dict[str, Any]]:
+def changes_between(seen: str, running: str, repo: Path = REPO, limit: int = MAX_COMMITS) -> List[Dict[str, Any]]:
     """What ``running`` has that ``seen`` has not, as {sha, ts, title, admin}, newest first. Each change takes the time
     it reached the main line (a branch's commits, the time of its merge). Noise is left out here."""
     out: List[Optional[Dict[str, Any]]] = []
-    for c in _log(repo, "--first-parent", f"{seen}..{running}"):
+    for c in _log(repo, "--first-parent", f"{seen}..{running}", limit=limit):
         if len(c["parents"]) < 2:
             out.append(_item(c["sha"], c["ts"], c["subject"], c["files"], c["body"]))
             continue
@@ -419,7 +423,8 @@ def details_of(changes: Iterable[Dict[str, Any]]) -> List[Dict[str, str]]:
 def group_days(changes: List[Dict[str, Any]], posts: Mapping[dt.date, str], tz: dt.tzinfo, admin: bool, today: dt.date,
                running_ts: float, seen_ts: float = 0.0, notes: Optional[Mapping[dt.date, List[Tuple[str, bool]]]] = None,
                notes_ts: float = 0.0) -> List[Dict[str, Any]]:
-    """[{day, label, items}] newest day first. When none of a day was seen already: its hand-written notes when there
+    """[{day, label, items, count}] newest day first (``count``: how many changes the day had, for the calendar's
+    shade: its commits this person may see, else its lines). When none of a day was seen already: its hand-written notes when there
     are some (and the day's changes made after the notes were written), else its changelog post's lines when the day is
     over before the running version's (so all of it is here); else the commits'."""
     notes = notes or {}
@@ -450,7 +455,8 @@ def group_days(changes: List[Dict[str, Any]], posts: Mapping[dt.date, str], tz: 
         lines = block + [t for t, _x in entries]
         if not lines:
             continue
-        g: Dict[str, Any] = {"day": day.isoformat(), "label": day_label(day, today), "items": lines}
+        g: Dict[str, Any] = {"day": day.isoformat(), "label": day_label(day, today), "items": lines,
+                             "count": len({c["sha"] for c in cs if c.get("sha")}) or len(lines)}
         if admin:                             # never for anyone else: not in the answer at all
             det: List[Optional[Dict[str, Any]]] = [None] * len(block)
             if block and details_of(block_of):
@@ -674,11 +680,16 @@ async def handle_seen(request: web.Request) -> web.Response:
     return await _mark(request, seen=True)
 
 
+def history_start(today: dt.date, weeks: int = HISTORY_WEEKS) -> dt.date:
+    """The calendar's first day: the Monday ``weeks`` weeks back, this week counted."""
+    return today - dt.timedelta(days=today.weekday() + 7 * (weeks - 1))
+
+
 def history_build(app: Any, runtime: Any, household: Optional[str], running: str, tz: dt.tzinfo, admin: bool,
-                  now: float, days: int = HISTORY_DAYS) -> List[Dict[str, Any]]:
-    """Blocking: the last ``days`` days of changes, for Settings › What's new."""
+                  now: float, weeks: int = HISTORY_WEEKS) -> List[Dict[str, Any]]:
+    """Blocking: the days with changes in the last ``weeks`` weeks, for Settings › What's new."""
     today = dt.datetime.fromtimestamp(now, tz).date()
-    first = today - dt.timedelta(days=days - 1)
+    first = history_start(today, weeks)
     start = dt.datetime.combine(first, dt.time(0), tz).timestamp()
     base = base_before(running, start)
     cache = app.setdefault("whats_new_history", {})
@@ -687,14 +698,15 @@ def history_build(app: Any, runtime: Any, household: Optional[str], running: str
         if len(cache) > 20:
             cache.clear()
         if base:
-            cache[key] = changes_between(base, running)
+            cache[key] = changes_between(base, running, limit=HISTORY_COMMITS)
         else:
-            cache[key] = [c for c in changes_between(_root(running), running) if c["ts"] >= start]
+            cache[key] = [c for c in changes_between(_root(running), running, limit=HISTORY_COMMITS) if c["ts"] >= start]
     changes = cache[key]
-    posts = read_posts(app, runtime, household, _months(first, today))
+    have = {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}
+    # The brain's changelog, only for the months something changed in (and this one): not a read per empty month.
+    posts = read_posts(app, runtime, household, sorted({f"{d:%Y-%m}" for d in have | {today}}))
     notes, notes_ts = read_notes()
     # Days with a post or notes but no commit left here (all of it noise, or only the homelab's): they still count.
-    have = {dt.datetime.fromtimestamp(c["ts"], tz).date() for c in changes}
     stand_ins = [{"sha": "", "ts": dt.datetime.combine(d, dt.time(0), tz).timestamp(), "title": "", "admin": False}
                  for d in set(posts) | set(notes) if first <= d <= today and d not in have]
     return group_days(changes + stand_ins, posts, tz, admin, today, _commit_ts(running), 0.0, notes, notes_ts)
@@ -707,25 +719,13 @@ def _root(running: str) -> str:
         return running
 
 
-def without(groups: List[Dict[str, Any]], fresh: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The history less what ``fresh`` already lists above it (the same day's same line), and days left empty."""
-    shown = {(g["day"], i) for g in fresh for i in g["items"]}
-    out = []
-    for g in groups:
-        keep = [k for k, i in enumerate(g["items"]) if (g["day"], i) not in shown]
-        if keep:
-            got = {**g, "items": [g["items"][k] for k in keep]}
-            if "details" in g:
-                got["details"] = [g["details"][k] for k in keep]
-            out.append(got)
-    return out
-
-
 async def handle_history(request: web.Request) -> web.Response:
-    """GET /api/v2/whats-new/history[?since=<commit>] — {groups}: the last 30 days, for everyone. With ``since`` (the
-    version this device ran before its person tapped Update): also ``fresh``, everything new since then (not capped),
-    and ``since_known`` (false when that version is not in this Logos: an install from elsewhere, a version gone);
-    ``groups`` then leaves out what ``fresh`` lists."""
+    """GET /api/v2/whats-new/history[?day=YYYY-MM-DD][&since=<commit>] — for everyone: ``calendar``, [{day, count}] for
+    each day with changes in the last ``weeks`` weeks (``first`` to ``today``, in the person's time zone), and
+    ``groups``, the lines of one day: ``day``'s when asked, else the newest day's. With ``since`` (the version this
+    device ran before its person tapped Update): also ``fresh``, everything new since then (not capped), and
+    ``since_known`` (false when that version is not in this Logos: an install from elsewhere, a version gone);
+    ``groups`` is then empty until a day is asked for (``fresh`` is what the page opens on)."""
     from gateway.dashboard_api import _user
     user = _user(request)
     running = await asyncio.to_thread(running_commit)
@@ -736,8 +736,15 @@ async def handle_history(request: web.Request) -> web.Response:
     except Exception:
         logger.warning("whats-new: could not read the history", exc_info=True)
         groups = []
-    out: Dict[str, Any] = {"groups": groups, "days": HISTORY_DAYS, "commit": running}
-    since = str(request.query.get("since") or "")
+    today = dt.datetime.fromtimestamp(now, tz).date()
+    since, day = str(request.query.get("since") or ""), str(request.query.get("day") or "")
+    if day:
+        one = [g for g in groups if g["day"] == day]
+    else:
+        one = [] if since else groups[:1]
+    out: Dict[str, Any] = {"calendar": [{"day": g["day"], "count": g.get("count") or len(g["items"])} for g in groups],
+                           "groups": one, "weeks": HISTORY_WEEKS, "first": history_start(today).isoformat(),
+                           "today": today.isoformat(), "commit": running}
     if since:
         fresh: Optional[List[Dict[str, Any]]] = None
         if running and _SHA.match(since):
@@ -746,8 +753,6 @@ async def handle_history(request: web.Request) -> web.Response:
             except Exception:
                 logger.warning("whats-new: could not list the changes since %s", since[:12], exc_info=True)
         out.update(fresh=fresh or [], since_known=fresh is not None)
-        if fresh:
-            out["groups"] = without(groups, fresh)
     return web.json_response(out)
 
 

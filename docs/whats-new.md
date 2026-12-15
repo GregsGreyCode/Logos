@@ -1,8 +1,11 @@
 # What's new: how it is written, and what people see after an update (4 Dec 2026)
 
-Settings › Logos › **What's new** lists what changed in Logos over the last 30 days, by day. The same
-lines appear in the morning pop-up after an update and on the page that opens after someone taps
-**Update** (below). How it is built and when the pop-up shows: [updates.md](updates.md#whats-new-for-everyone-1-dec-2026).
+Settings › Logos › **What's new** shows the last year as a calendar (15 Dec 2026): a square a day, a
+column a week, darker the more changed that day. Picking a day shows what changed on it, under the
+calendar; the page opens on the newest day with changes, and two arrows step to the day with changes
+before and after. A phone shows the newest weeks, the older ones a swipe to the right. The same lines
+appear in the morning pop-up after an update and on the page that opens after someone taps **Update**
+(below). How it is built and when the pop-up shows: [updates.md](updates.md#whats-new-for-everyone-1-dec-2026).
 
 ## Adding entries
 
@@ -32,7 +35,7 @@ Lines are taken, first found first, from:
 
 ### Details, for whoever manages Logos
 
-On Settings › What's new (in **New since your last update** and in the days below it), whoever manages Logos also
+On Settings › What's new (in **New since your last update** and in the day picked on the calendar), whoever manages Logos also
 sees a small **Details** button, closed at first, under the lines. It opens the technical version: the commit titles
 as they were written, each with its short id linking to the commit (on GitHub, built from the repository's own
 `origin` remote; `LOGOS_COMMIT_URL=https://…/{sha}` in the gateway's environment for anywhere else; no remote it
@@ -74,7 +77,8 @@ each device they use:
 
 Opening it marks that version seen for the person (`POST /api/v2/whats-new/seen`), so the morning pop-up
 does not repeat it. The page asks `GET /api/v2/whats-new/history?since=<version before>`, which adds
-`fresh` (what is new since then, not capped) and `since_known`, and leaves those lines out of `groups`.
+`fresh` (what is new since then, not capped) and `since_known`; the calendar sits under it with no day
+picked yet.
 
 In the browser: `gateway/ui/whats-new.js` (`noteUpdate` before each reload for a newer version,
 `afterLoad` on start, `updatedToast`, the page), `gateway/ui/app.js` (the update bar, Update now's
