@@ -136,6 +136,8 @@ MAX_NAME = 80
 TRUST_AFTER = 3                         # Yes taps from one sender before its events go straight in (issue #93)
 DRAFT_DAYS = 30                         # an open draft nobody answered is put away after this
 ADDED_SHOWN_DAYS = 7                    # an event added on its own stays listed (with Undo) this long
+HISTORY_DAYS = 90                       # what happened to each calendar is kept this long (Calendar › settings › History)
+HISTORY_PAGE = 200                      # and shown this many at a time, newest first
 ADDRESS_RE = re.compile(r"^[^@\s<>]{1,64}@[^@\s<>]{1,190}$")
 
 
@@ -703,7 +705,11 @@ class Drafts:
                 trusted INTEGER DEFAULT 0, since REAL, PRIMARY KEY (person, address));
             CREATE TABLE IF NOT EXISTS energy (person TEXT PRIMARY KEY, settings TEXT, changed REAL, by TEXT,
                 suggestion TEXT);
-            CREATE TABLE IF NOT EXISTS email_updates (person TEXT PRIMARY KEY, auto INTEGER DEFAULT 0, changed REAL);""")
+            CREATE TABLE IF NOT EXISTS email_updates (person TEXT PRIMARY KEY, auto INTEGER DEFAULT 0, changed REAL);
+            CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, path TEXT, action TEXT,
+                title TEXT, start TEXT, was TEXT DEFAULT '', by TEXT DEFAULT '', via TEXT DEFAULT '',
+                event TEXT DEFAULT '', draft TEXT DEFAULT '', note TEXT DEFAULT '');
+            CREATE INDEX IF NOT EXISTS history_path ON history (path, id);""")
         have = {r[1] for r in self.db.execute("PRAGMA table_info(drafts)")}
         if "energy" not in have:
             self.db.execute("ALTER TABLE drafts ADD COLUMN energy TEXT DEFAULT ''")    # F52: what the draft takes
@@ -1238,6 +1244,68 @@ class Service:
         """This service changed something in ``path``: what was read of it is out of date now."""
         self.cache.forget(path.rsplit("/", 1)[0] + "/")
 
+    # history (16 Dec): what this service did to each calendar, for the people who see that calendar
+
+    def _record(self, agent: str, path: str, action: str, title: str, start: str = "", was: Optional[Dict[str, str]] = None,
+                event: str = "", note: str = "") -> None:
+        """One line of a calendar's history: ``action`` (added, changed, moved_in, moved_out, removed) on the calendar
+        at ``path`` (its collection), by whom (the person, or the household) and how (the person on the Calendar
+        screen, or an agent). Kept with the drafts, :data:`HISTORY_DAYS` days. Never in the way of the change itself.
+        A change made straight in the calendar from a phone's own app does not pass here, and is not listed."""
+        try:
+            now = self.clock().timestamp()
+            self.drafts.run("INSERT INTO history (at, path, action, title, start, was, by, via, event, note) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            (now, path.rsplit("/", 1)[0] + "/", action, str(title or "")[:MAX_TEXT], str(start or ""),
+                             json.dumps(was, ensure_ascii=False) if was else "", self._by(agent),
+                             "person" if self.agents[agent].get("editor") else "agent", str(event or ""), str(note or "")[:200]))
+            self.drafts.run("DELETE FROM history WHERE at < ?", (now - HISTORY_DAYS * 86400,))
+        except Exception as err:                    # the calendar was changed; only its history line is missing
+            self.log(f"{agent} history not written: {type(err).__name__}")
+
+    def history(self, agent: str, calendar: str = "", before: Any = 0) -> Dict[str, Any]:
+        """What happened to the calendars this agent (or key) sees in full, its own and the ones it may only read,
+        newest first: never a calendar it knows only the busy times of. ``calendar``: that one only; ``before``: an
+        entry's id, for the ones before it."""
+        a = self.agents[agent]
+        seen = {**(a.get("read") or {}), **(a.get("full") or {})}
+        if calendar:
+            if calendar not in seen:
+                raise Refused(f"'{calendar}' is not a calendar you can see. Yours: {', '.join(seen) or 'none'}.")
+            seen = {calendar: seen[calendar]}
+        by_path = {v["path"]: (k, str(v.get("label") or k)) for k, v in seen.items() if v.get("path")}
+        if not by_path:
+            return {"history": [], "days": HISTORY_DAYS, "more": False}
+        try:
+            before = int(before or 0)
+        except (TypeError, ValueError):
+            before = 0
+        marks = ",".join("?" * len(by_path))
+        rows = self.drafts.run(f"SELECT * FROM history WHERE path IN ({marks}) AND at > ? "
+                               + ("AND id < ? " if before > 0 else "") + "ORDER BY id DESC LIMIT ?",
+                               (*by_path, self.clock().timestamp() - HISTORY_DAYS * 86400,
+                                *((before,) if before > 0 else ()), HISTORY_PAGE + 1))
+        tz = self.tz(agent)
+        out = []
+        for r in rows[:HISTORY_PAGE]:
+            key, label = by_path[r["path"]]
+            who = self._by_name(r["by"])
+            if r["via"] == "agent" and r["by"] != HOUSEHOLD_BY:
+                who = f"{who}'s agent"
+            item = {"id": r["id"], "at": show(dt.datetime.fromtimestamp(r["at"], dt.timezone.utc), tz), "calendar": key,
+                    "shows": label, "action": r["action"], "title": r["title"], "start": r["start"],
+                    "by": who[:1].upper() + who[1:]}
+            if r["was"]:
+                try:
+                    item["was"] = json.loads(r["was"])
+                except ValueError:
+                    pass
+            for k in ("event", "draft", "note"):
+                if r[k]:
+                    item[k] = r[k]
+            out.append(item)
+        return {"history": out, "days": HISTORY_DAYS, "more": len(rows) > HISTORY_PAGE}
+
     def agent_for_token(self, token: str) -> Optional[str]:
         for name, a in self.agents.items():
             if token and a.get("token") and hmac.compare_digest(token.encode(), a["token"].encode()):
@@ -1443,6 +1511,8 @@ class Service:
                               str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule, alert_min, reminder,
                               self._by(agent), tz))
         self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else "") + (" (reminder)" if reminder else ""))
+        self._record(agent, cal["path"], "added", title, show(s, tz), event=f"{calendar}/{name}",
+                     note="repeats" if rule else "reminder" if reminder else "")
         out: Dict[str, Any] = {"added": {"id": f"{calendar}/{name}", "calendar": calendar, "title": title,
                                          "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if s_day else e, tz),
                                          "all_day": s_day}}
@@ -1527,6 +1597,9 @@ class Service:
         if is_reminder:
             tag, who, end = None, None, ""          # a reminder has no energy, nobody going, and no end of its own
         old_s, old_e = ev.dtstart.value, (ev.dtend.value if "dtend" in ev.contents else None)
+        old_title = str(ev.summary.value) if "summary" in ev.contents else ""
+        old_place = str(ev.contents["location"][0].value) if "location" in ev.contents else ""
+        old_key, old_path, old_day = key, path, not isinstance(old_s, dt.datetime)
         all_day = not isinstance(old_s, dt.datetime)
         length = (old_e - old_s) if old_e is not None else (dt.timedelta(days=1) if all_day else dt.timedelta(hours=1))
         switched = False
@@ -1667,6 +1740,28 @@ class Service:
         else:
             self._put(path, cal.serialize(), etag)
         self.log(f"{agent} update_event {event_id}" + (" (made repeating)" if rule else ""))
+        # Its history: what it was before, only where that changed (the title, when, where).
+        try:
+            new_title = str(ev.summary.value) if "summary" in ev.contents else ""
+            new_place = str(ev.contents["location"][0].value) if "location" in ev.contents else ""
+            was: Dict[str, str] = {}
+            if new_title != old_title:
+                was["title"] = old_title
+            if show(s, tz) != show(old_s, tz) or all_day != old_day:
+                was["start"] = show(old_s, tz)
+            elif old_e is not None and show(e, tz) != show(old_e, tz):
+                was["end"] = show(old_e - dt.timedelta(days=1) if old_day else old_e, tz)
+            if new_place != old_place:
+                was["location"] = old_place
+            if dest is not None:
+                src = self._full(agent, old_key)
+                self._record(agent, old_path, "moved_out", new_title, show(s, tz), {"to": str(dest.get("label") or calendar)})
+                self._record(agent, dest["path"], "moved_in", new_title, show(s, tz),
+                             {**was, "from": str(src.get("label") or old_key)}, event=event_id)
+            else:
+                self._record(agent, path, "changed", new_title, show(s, tz), was, event=event_id)
+        except Exception as err:                    # the event is saved; only its history line is missing
+            self.log(f"{agent} history not written: {type(err).__name__}")
         out: Dict[str, Any] = {"updated": {"id": event_id, "calendar": key,
                                            "title": str(ev.summary.value) if "summary" in ev.contents else "",
                                            "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if all_day else e, tz),
@@ -1689,6 +1784,7 @@ class Service:
         finally:
             self._changed(path)
         self.log(f"{agent} cancel_event {event_id}")
+        self._record(agent, path, "removed", title, show(ev.dtstart.value, self.tz(agent)))
         return {"cancelled": {"id": event_id, "title": title}}
 
     def empty_calendar(self, agent: str, calendar: str, to: str = "", peek: Any = False) -> Dict[str, Any]:
@@ -1722,6 +1818,9 @@ class Service:
             if dest is not None:
                 self._changed(dest["path"])
         self.log(f"{agent} empty_calendar {calendar} {'moved' if dest is not None else 'deleted'} {done}")
+        if dest is not None and done:
+            self._record(agent, dest["path"], "moved_in", f"{done} event{'' if done == 1 else 's'}", "",
+                         {"from": str(cal.get("label") or calendar)}, note="calendar emptied")
         return {"calendar": calendar, "events": done, **({"moved_to": to} if dest is not None else {"deleted": True})}
 
     # birthdays (F53) and anniversaries (30 Nov): the only repeating events an agent may add or change
@@ -1772,6 +1871,7 @@ class Service:
         file = f"{uid}.ics"
         self._put(cal["path"] + urllib.parse.quote(file), build_birthday(uid, name, month, day, year, self.clock(), y))
         self.log(f"{agent} {y.add} {y.key}/{file}")
+        self._record(agent, cal["path"], "added", y.said(name), f"{month:02d}-{day:02d}", event=f"{y.key}/{file}")
         return {"added": self._birthday_out(f"{y.key}/{file}", name, month, day, year)}
 
     def _change_yearly(self, agent: str, y: Yearly, event_id: str, name: str = "", date: str = "") -> Dict[str, Any]:
@@ -1793,6 +1893,8 @@ class Service:
                     raise Refused(f"{y.said(new_name)} is already there (id '{y.key}/{file}').")
         self._put(path, build_birthday(str(ev.uid.value), new_name, month, day, year, self.clock(), y), etag)
         self.log(f"{agent} {y.change} {event_id}")
+        self._record(agent, path, "changed", y.said(new_name), f"{month:02d}-{day:02d}",
+                     {"title": y.said(old_name)} if new_name != old_name else None, event=event_id)
         return {"changed": self._birthday_out(event_id, new_name, month, day, year)}
 
     def _remove_yearly(self, agent: str, y: Yearly, event_id: str) -> Dict[str, Any]:
@@ -1802,6 +1904,7 @@ class Service:
         finally:
             self._changed(path)
         self.log(f"{agent} {y.remove} {event_id}")
+        self._record(agent, path, "removed", y.said(str(ev.contents[y.marker][0].value)))
         return {"removed": {"id": event_id, "name": str(ev.contents[y.marker][0].value)}}
 
     def add_birthday(self, agent: str, name: str, date: str) -> Dict[str, Any]:
@@ -2036,6 +2139,10 @@ class Service:
         added = {**got["added"], **{k: v for k, v in got.items() if k.startswith("energy_")}}
         self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = ?, decided = ?, calendar = ? "
                         "WHERE id = ?", (added["id"], 1 if automatic else 0, self.clock().timestamp(), cal, did))
+        # Its history line says where it came from, and which draft (so one added without asking can be undone there).
+        self.drafts.run("UPDATE history SET draft = ?, note = ? WHERE event = ? AND action = 'added'",
+                        (did, ("without asking, " if automatic else "") + f"from {r['source']}" if r["source"] else
+                         ("without asking" if automatic else ""), added["id"]))
         return {**added, "draft": did}
 
     def accept_draft(self, agent: str, draft_id: str, calendar: str = "") -> Dict[str, Any]:
@@ -2907,6 +3014,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                        sure=not str(args.get("unsure") or "").strip(),
                                                        alert=args.get("alert")),
             "list_drafts": lambda: svc.list_drafts(agent),
+            # The person's own, from the Calendar screen only (not in TOOLS).
+            "calendar_history": lambda: svc.history(agent, str(args.get("calendar") or ""), args.get("before") or 0),
             "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or ""),
             "discard_draft": lambda: svc.discard_draft(agent, args.get("id")),
             "undo_draft": lambda: svc.undo_draft(agent, args.get("id")),

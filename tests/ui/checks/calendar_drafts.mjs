@@ -31,6 +31,15 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     r.fulfill({ json: action === 'accept' && id === 'd1' ? { added: {}, trusted: 'info@dentist.example', note: 'From now on, events from info@dentist.example go straight in (each one can be undone).' }
       : action === 'undo' ? { undone: id, untrusted: 'club@yoga.example' } : { ok: true } });
   });
+  // The calendars' history (16 Dec), as calendar_service.history answers.
+  const asked = [];
+  const HIST = [
+    { id: 9, at: '2026-12-02 08:15', calendar: 'personal', shows: 'Gary', action: 'added', title: 'Yoga class', start: '2026-12-01 18:00', by: "Gary's agent", draft: 'd3', note: 'without asking, from email from the yoga club' },
+    { id: 8, at: '2026-12-02 07:40', calendar: 'household', shows: 'Household', action: 'changed', title: 'Dinner out', start: '2026-12-05 19:30', by: 'Gary', was: { title: 'Dinner', start: '2026-12-04 19:00', location: 'Home' } },
+    { id: 7, at: '2026-12-01 21:05', calendar: 'household', shows: 'Household', action: 'moved_in', title: 'Boiler service', start: '2026-12-09', by: 'Béla', was: { from: 'Yours' } },
+    { id: 6, at: '2026-12-01 09:00', calendar: 'personal', shows: 'Gary', action: 'removed', title: 'Old plan', start: '2026-12-03 10:00', by: 'Gary' }];
+  await page.route('**/api/v2/calendar/history*', (r) => { const c = new URL(r.request().url()).searchParams.get('calendar') || ''; asked.push(c);
+    r.fulfill({ json: { history: HIST.filter((x) => !c || x.calendar === c), days: 90, more: false } }); });
   await page.route('**/api/v2/calendar/senders/forget', async (r) => { posts.push(['forget', JSON.parse(r.request().postData()).address]); r.fulfill({ json: { forgotten: 'x' } }); });
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1300);
 
@@ -67,14 +76,30 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(posts.at(-1).join() === 'd2,discard', `${n}: Discard throws it away`);
   ok(counted > 0, `${n}: and the bell's number is counted again at once (2 Dec), not on the next minute`);
 
+  // Calendar settings (the gear): the senders added without asking, and History, where what email added keeps its Undo.
   await page.locator('button[aria-label="Calendar settings"]:visible').first().click(); await page.waitForTimeout(700);
-  const auto = added.locator('.cal-set-added'), senders = added.locator('.cal-set-senders');
-  ok((await auto.innerText()).includes('Added from email this week') && await auto.locator('.cal-set-auto').count() === 1
-    && (await senders.innerText()).includes('Senders added without asking') && await senders.getByRole('button', { name: 'Ask first again' }).count() === 1,
-    `${n}: Calendar settings lists them: this week's with Undo, the senders with Ask first again`);
+  const senders = added.locator('.cal-set-senders');
+  ok((await senders.innerText()).includes('Senders added without asking') && await senders.getByRole('button', { name: 'Ask first again' }).count() === 1
+    && await added.locator('.cal-set-added').count() === 0, `${n}: Calendar settings lists the senders with Ask first again`);
   await page.screenshot({ path: `${process.argv[2]}/calendar-settings-added-${n}.png` });
-  await auto.getByRole('button', { name: 'Undo' }).click(); await page.waitForTimeout(500);
-  ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await added.locator('.cal-set-said').innerText()) && await auto.locator('.cal-set-auto').count() === 0,
+  await added.locator('.cal-set-history').click(); await page.waitForTimeout(900);
+  const hist = page.locator('.cal-history');
+  const text = await hist.innerText();
+  ok(/Added\s+Yoga class/.test(text) && text.includes('Without asking, from email from the yoga club') && text.includes("Gary's agent · 08:15"),
+    `${n}: History says what was added, where it came from and who did it`);
+  ok(/Changed\s+Dinner out/.test(text) && text.includes('Was “Dinner”') && text.includes('at Home') && /Moved in\s+Boiler service/.test(text) && text.includes('From Yours')
+    && /Removed\s+Old plan/.test(text), `${n}: a change says what it was before, a move where from, and what was removed`);
+  ok(await hist.locator('.cal-hist-day').count() === 2 && await hist.locator('.cal-hist-row').count() === 4, `${n}: by day, newest first`);
+  ok(await hist.locator('.cal-hist-undo').count() === 1 && await hist.locator('.cal-hist-added .cal-hist-undo').count() === 1, `${n}: Undo only on what was added without asking this week`);
+  const hb = await hist.boundingBox();
+  ok(hb && hb.x >= 0 && hb.x + hb.width <= vp.width + 1 && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: it fits the screen`);
+  await page.screenshot({ path: `${process.argv[2]}/calendar-history-${n}.png` });
+  await hist.getByRole('button', { name: 'Household' }).click(); await page.waitForTimeout(600);
+  ok(asked.at(-1) === 'household' && await hist.locator('.cal-hist-row').count() === 2 && await hist.getByRole('button', { name: 'Household' }).getAttribute('aria-pressed') === 'true',
+    `${n}: a calendar's chip shows that calendar's history alone`);
+  await hist.getByRole('button', { name: 'All' }).click(); await page.waitForTimeout(600);
+  await hist.getByRole('button', { name: 'Undo' }).click(); await page.waitForTimeout(700);
+  ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await hist.locator('.cal-hist-said').innerText()) && await hist.locator('.cal-hist-undo').count() === 0,
     `${n}: Undo takes it out and the sender is asked about again`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   ok(await box.isHidden(), `${n}: nothing left, nothing shown`);

@@ -1549,7 +1549,7 @@ function email(body, sub = '') {
           more: ['Every quarter of an hour your agent looks at your new email for dates (an appointment, a party, a delivery) '
             + 'and puts them on your calendar as suggestions, for you to Add or Discard on the Calendar screen.',
           'After you have added 3 suggestions from the same email address, events from that address go straight in, each one '
-            + 'with Undo (in Calendar settings, the gear, under "Added from email this week"). Discarding one of its suggestions starts the count again; "Ask first again" there stops it.',
+            + 'with Undo (in History: the gear on the Calendar screen). Discarding one of its suggestions starts the count again; "Ask first again" there stops it.',
           'Your agent restarts to use the change. If it is writing a reply, Logos waits for it to finish first; its memory and chats are kept.'] }),
         updRow);
       getJSON('/api/v2/me/calendar-email-updates').then((u) => {

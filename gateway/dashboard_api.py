@@ -3586,6 +3586,23 @@ async def handle_calendar_drafts(request: web.Request) -> web.Response:
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 
+async def handle_calendar_history(request: web.Request) -> web.Response:
+    """GET /api/v2/calendar/history[?calendar=<key>][&before=<id>] — what was added, changed, moved or removed in the
+    calendars you see, newest first, with who did it: always with your own editor key, so never a calendar you know
+    only the busy times of."""
+    from gateway import home
+    user = _user(request)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "calendar_unavailable"}, status=503)
+    try:
+        before = max(0, int(request.query.get("before") or 0))
+    except ValueError:
+        before = 0
+    out = await asyncio.to_thread(home.calendar_history, runtime, user["username"], str(request.query.get("calendar") or "")[:40], before)
+    return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
+
+
 async def handle_home_lights(request: web.Request) -> web.Response:
     """GET /api/v2/home/lights — rooms, how many lights are on, and each room's scenes; POST {targets, on,
     brightness?, rgb? | kelvin?} switches them (a colour or white only reaches the lights that can take it);
@@ -3873,6 +3890,7 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/home/coming", handle_home_coming)
     app.router.add_get("/api/v2/calendar", handle_calendar)
     app.router.add_get("/api/v2/calendar/drafts", handle_calendar_drafts)
+    app.router.add_get("/api/v2/calendar/history", handle_calendar_history)
     app.router.add_post("/api/v2/calendar/drafts/{id}/{action}", require_csrf(handle_calendar_drafts))
     app.router.add_post("/api/v2/calendar/senders/forget", require_csrf(handle_calendar_drafts))
     app.router.add_get("/api/v2/calendar/energy", handle_calendar_energy)                # F52

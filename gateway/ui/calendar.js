@@ -985,12 +985,7 @@ export async function calendarView(root, rest, state) {
     drawOff();
     const offGroup = h('section', { class: 'st-group cal-set-off-group', 'aria-label': 'Days not counted' },
       h('h2', { class: 'st-h' }, 'Days not counted'), offList);
-    // From email, without asking: this week's events, each with Undo, and the senders whose events go straight in.
-    const fromMail = (x) => [x.source, x.sender].filter(Boolean).join(' · ');
-    const autoRows = addedNow.auto.map((x) => { const row = actionRow({ title: x.title, short: [whenLong({ ...x, end: x.end || '' }), fromMail(x)].filter(Boolean).join(' · '),
-      label: 'Undo', cls: 'cal-set-auto', attrs: { 'data-draft': x.id }, onClick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/undo`, {}, (o) => {
-        const words = `“${x.title}” is taken out${o.untrusted ? `; ${o.untrusted} is asked about again` : ''}.`;
-        said.textContent = words; row.remove(); return words; }) }); return row; });
+    // The senders whose events from email go straight in (what was added is in History, with Undo).
     const trustRows = addedNow.trusted.map((a) => { const row = actionRow({ title: a, label: 'Ask first again', cls: 'cal-set-trusted',
       onClick: () => draftDo('/api/v2/calendar/senders/forget', { address: a }, () => {
         const words = `Events from ${a} will be asked about again.`;
@@ -1003,10 +998,70 @@ export async function calendarView(root, rest, state) {
       st && st.on ? duringGroup : '',
       st && st.on ? offGroup : '',
       group('Calendars', { cls: 'cal-set-cals' }, openRow({ title: 'Event types and colours', short: 'Add, edit or delete a type; choose each colour', cls: 'cal-set-types',
-        onOpen: (e) => { const opener = setBtn; close(); colours(palNow, opener); } })),
-      autoRows.length ? group('Added from email this week', { cls: 'cal-set-added' }, ...autoRows) : '',
+        onOpen: (e) => { const opener = setBtn; close(); colours(palNow, opener); } }),
+      openRow({ title: 'History', short: 'What was added, changed or removed, and by whom', cls: 'cal-set-history',
+        onOpen: () => { close(); showHistory(); } })),
       trustRows.length ? group('Senders added without asking', { cls: 'cal-set-senders' }, ...trustRows) : '',
       said) });
+  }
+  // History (16 Dec: "a history menu of things that have happened to each calendar"): what was added, changed, moved
+  // or removed in the calendars this person sees, newest first, by day, with who did it; one calendar at a time with
+  // the chips. An event that email added without asking keeps its Undo here for a week (it stood under the calendar).
+  const HIST_WORDS = { added: 'Added', changed: 'Changed', moved_in: 'Moved in', moved_out: 'Moved out', removed: 'Removed' };
+  const histWhen = (t) => { t = String(t || '');
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(t)) return `${dayWords(parse(t))}, ${timeOf(t)}`;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return dayWords(parse(t));
+    const md = /^(\d{2})-(\d{2})$/.exec(t);
+    return md ? new Date(2000, Number(md[1]) - 1, Number(md[2])).toLocaleDateString([], { day: 'numeric', month: 'long' }) : t; };
+  const histWas = (x) => { const w = x.was || {}, out = [];
+    if (w.from) out.push(`From ${w.from}`);
+    if (w.to) out.push(`To ${w.to}`);
+    const was = [w.title ? `“${w.title}”` : '', w.start ? histWhen(w.start) : '', w.end ? `until ${histWhen(w.end)}` : '',
+      'location' in w ? (w.location ? `at ${w.location}` : 'no place') : ''].filter(Boolean);
+    if (was.length) out.push(`Was ${was.join(', ')}`);
+    return out.join(' · '); };
+  function showHistory() {
+    let cal = '', rows = [], more = false, names = null, open = true;
+    const said = h('p', { class: 'when cal-hist-said', role: 'status' });
+    const chips = h('div', { class: 'cal-hist-cals', role: 'group', 'aria-label': 'Which calendar' });
+    const list = h('div', { class: 'cal-hist-list' }, loading('rows', 4));
+    const close = sheet({ title: 'Calendar history', body: h('div', { class: 'cal-history' }, chips, list, said), onClose: () => { open = false; } });
+    const nameOf = (x) => ownerOf(x.calendar, x.shows);
+    const undo = (x) => draftDo(`/api/v2/calendar/drafts/${x.draft}/undo`, {}, (o) => {
+      const words = `“${x.title}” is taken out${o.untrusted ? `; ${o.untrusted} is asked about again` : ''}.`;
+      addedNow = { ...addedNow, auto: addedNow.auto.filter((d) => d.id !== x.draft) };      // undone: no second Undo
+      said.textContent = words; fetchMore(true); return words; });
+    const row = (x) => { const canUndo = x.action === 'added' && x.draft && addedNow.auto.some((d) => d.id === x.draft);
+      const el = h('li', { class: `cal-hist-row cal-hist-${x.action}`, 'data-id': String(x.id) },
+        h('div', { class: 'cal-hist-what' },
+          h('span', { class: 'cal-hist-line' }, h('span', { class: 'cal-hist-verb' }, HIST_WORDS[x.action] || 'Changed'), ' ', h('strong', {}, x.title || '(no title)')),
+          h('span', { class: 'when' }, [histWhen(x.start), cal ? '' : nameOf(x)].filter(Boolean).join(' · ')),
+          histWas(x) || x.note ? h('span', { class: 'when cal-hist-was' }, [histWas(x), x.note ? x.note[0].toUpperCase() + x.note.slice(1) : ''].filter(Boolean).join(' · ')) : null,
+          h('span', { class: 'when cal-hist-by' }, `${x.by} · ${timeOf(x.at)}`)),
+        canUndo ? h('button', { type: 'button', class: 'btn small quiet cal-hist-undo', onclick: () => undo(x) }, 'Undo') : null);
+      return el; };
+    const draw = () => {
+      if (!rows.length) { list.replaceChildren(none(cal ? 'Nothing has changed in this calendar lately.' : 'Nothing has changed lately.')); return; }
+      const days = new Map();
+      for (const x of rows) { const k = x.at.slice(0, 10); if (!days.has(k)) days.set(k, []); days.get(k).push(x); }
+      list.replaceChildren(...[...days].map(([k, xs]) => h('section', { class: 'cal-hist-day', 'aria-label': dayWords(parse(k)) },
+        h('h3', { class: 'label' }, dayWords(parse(k))), h('ul', {}, xs.map(row)))),
+        more ? h('button', { type: 'button', class: 'btn small quiet cal-hist-more', onclick: () => fetchMore(false) }, 'Earlier') : '');
+    };
+    const drawChips = () => chips.replaceChildren(...(names && names.size > 1 ? [['', 'All'], ...names] : []).map(([k, n]) =>
+      h('button', { type: 'button', class: 'cal-hist-chip', 'aria-pressed': String(k === cal), onclick: () => { cal = k; drawChips(); fetchMore(true); } }, n)));
+    async function fetchMore(fresh) {
+      const q = new URLSearchParams({ ...(cal ? { calendar: cal } : {}), ...(!fresh && rows.length ? { before: String(rows[rows.length - 1].id) } : {}) }).toString();
+      const d = await getJSON(`/api/v2/calendar/history${q ? `?${q}` : ''}`).catch(() => null);
+      if (!open || !alive) return;
+      if (!d || d.error) { if (fresh) list.replaceChildren(none((d && d.message) || 'The history could not be read just now.')); return; }
+      rows = fresh ? (d.history || []) : [...rows, ...(d.history || [])];
+      more = !!d.more;
+      if (names === null) { names = new Map(rows.map((x) => [x.calendar, nameOf(x)])); drawChips(); }
+      draw();
+    }
+    fetchMore(true);
+    return close;
   }
   const weekLine = (key) => {
     const say = weekSaysAll(weekOf(key));

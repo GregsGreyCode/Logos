@@ -246,6 +246,19 @@ def drafts(runtime: Any, username: str, post=None) -> Dict[str, Any]:
         return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
 
 
+def calendar_history(runtime: Any, username: str, calendar: str = "", before: int = 0, post=None) -> Dict[str, Any]:
+    """What happened to the calendars this person sees (calendar_service.Service.history), with their own editor key."""
+    host, token = _editor(runtime, username)
+    if not token:
+        return {"error": "no_calendar"}
+    try:
+        return rpc_result((post or _post)(host.service_url(), _call("calendar_history", {"calendar": calendar, "before": before}), token))
+    except ValueError as e:
+        return {"error": "refused", "message": str(e)[:300]}
+    except Exception:
+        return {"error": "calendar_unavailable", "message": "The calendar could not be reached just now."}
+
+
 def draft_action(runtime: Any, username: str, action: str, draft_id: str, calendar: str = "", post=None) -> Dict[str, Any]:
     if action not in DRAFT_ACTIONS and action != "forget":
         return {"error": "refused", "message": "Unknown action."}

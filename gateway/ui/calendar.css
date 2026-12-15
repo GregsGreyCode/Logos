@@ -519,3 +519,19 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
   .btn.cal-act .icon { width: 22px; height: 22px; }
   .btn.cal-act .cal-act-word { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+/* Calendar history (16 Dec; calendar.js showHistory): by day, newest first; each line what happened and to what, when
+   the event is, what it was before, and who did it. */
+.cal-history { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.cal-hist-cals { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-hist-cals:empty { display: none; }
+.cal-hist-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-pill); background: none; color: inherit; font: inherit; font-size: var(--t-md); cursor: pointer; }
+.cal-hist-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.cal-hist-list { display: flex; flex-direction: column; gap: 16px; }
+.cal-hist-day ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.cal-hist-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.cal-hist-day li:first-child { border-top: 0; }
+.cal-hist-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.cal-hist-verb { color: var(--muted); }
+.cal-hist-removed strong { text-decoration: line-through; text-decoration-color: var(--muted); }
+.cal-hist-undo { flex: none; }
+.cal-hist-more { align-self: flex-start; }
