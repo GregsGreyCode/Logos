@@ -232,6 +232,9 @@ async function skillOne(body, agent, name, wide, alive) {
       setRow({ title: 'Changed', short: s.changes ? times(s.changes, s.changed) : 'not since it was made', cls: 'skill-changed' })),
     h('div', { class: 'st-content skill-content' }, s.description ? h('p', {}, s.description) : '', text, files || ''),
     actions, flow, msg);
+  // From Notifications' "Share with the household" (?share=1): the usual Share starts at once, the check and the exact text as ever.
+  const offered = /[?&]share=1(&|$)/.test(location.hash.split('#').pop());
+  if (offered) history.replaceState(history.state, '', location.hash.replace(/[?&]share=1/, ''));
 
   async function post(path, payload) {
     const r = await api(path, { method: 'POST', body: payload }).catch(() => null);
@@ -288,6 +291,7 @@ async function skillOne(body, agent, name, wide, alive) {
     h('button', { type: 'button', class: 'btn quiet', onclick: () => blocked(final, []) }, 'Edit'),
     h('button', { type: 'button', class: 'btn quiet', onclick: idle }, 'Cancel')));
   }
+  if (offered) check(null);
 }
 
 // A skill in the library: its text, and Unshare for who shared it (or whoever manages Logos).

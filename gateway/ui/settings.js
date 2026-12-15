@@ -968,7 +968,7 @@ export function levelControl(name, label, levels, value, onPick) {   // Settings
   }
   return choice({ name, label, value, onPick, options: levels.map((v) => ({ value: v, label: LEVEL[v][0], short: LEVEL[v][1] })) });
 }
-const SELF_EVIDENT = new Set(['timers', 'birthdays', 'brain', 'updates', 'mail_drafts', 'calendar_alerts', 'health']);   // the title says it all
+const SELF_EVIDENT = new Set(['timers', 'birthdays', 'brain', 'updates', 'mail_drafts', 'calendar_alerts', 'health', 'skill_share']);   // the title says it all
 function kindRow(k, control, cls = '', attrs = {}) {
   const short = SELF_EVIDENT.has(k.id) ? '' : (k.short || '');           // a kind with no line of its own: its words sit behind ⓘ, the title says it
   return setRow({ title: k.name, short, more: short !== (k.text || '') ? (k.text || k.short) : null, control, cls: `notify-kind${cls}`, attrs: { 'data-kind': k.id, ...attrs },
@@ -981,7 +981,7 @@ const KIND_GROUPS = [
   ['Waiting on you', ['requests', 'network', 'speaker']],
   ['Calendar and time', ['calendar_alerts', 'timers', 'calendar_suggestions', 'birthdays']],
   ['Email', ['mail_drafts', 'mail_not_sent']],
-  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'updates', 'health', 'voice', 'permissions', 'account']],
+  ['Logos and home', ['agent_problems', 'homelab', 'brain', 'skill_share', 'updates', 'health', 'voice', 'permissions', 'account']],
 ];
 function kindSections(settingsP, focus) {
   const kinds = slot(group('Kinds of notification', { cls: 'notify-kinds-group', list: h('div', { class: 'notify-kinds' }, loading('rows', 4)) }));

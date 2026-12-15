@@ -1083,6 +1083,7 @@ def register(app: Any) -> None:
     app.router.add_get("/api/v2/skills/library/{id}", handle_library_text)
     app.router.add_post("/api/v2/skills/library/{id}/unshare", require_csrf(handle_unshare))
     app.router.add_post(AGENT_PATH, handle_agent)
-    from gateway import skills_store, skills_wanted
+    from gateway import skills_share_offers, skills_store, skills_wanted
+    skills_share_offers.register(app)
     skills_store.register(app)                              # before the library's own {id} paths: fixed words first
     skills_wanted.register(app)

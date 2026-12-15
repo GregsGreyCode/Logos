@@ -320,9 +320,9 @@ const dayWord = (ts) => {
   return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long' });
 };
 const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', homelab: 'Homelab', homelab_done: 'Homelab', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', advisor: 'Claude Advisor',
-  budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', agent_restarting: 'Agent', agent_outage: 'Agent', permissions: 'Permissions' };
+  budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', agent_restarting: 'Agent', agent_outage: 'Agent', permissions: 'Permissions', skill_share: 'Skills' };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-function feedRow(i, TYPES, onOpen, opens = null) {
+function feedRow(i, TYPES, onOpen, opens = null, reload = null) {
   // A message's title already says who wrote it, so its second line is just the words.
   const source = i.source || (i.kind === 'brain' ? `${i.who}'s brain` : i.kind === 'chat' ? '' : KIND_LABEL[i.kind] || '');
   const type = i.type || 'update';
@@ -335,17 +335,24 @@ function feedRow(i, TYPES, onOpen, opens = null) {
   // A tap opens it in place (the whole text, and a way to go to it) and marks it read (22 Nov).
   const go = i.link ? h('a', { href: i.link, class: 'btn small feed-go' }, i.go || (i.kind === 'chat' ? 'Open the chat' : i.kind === 'brain' ? 'Open the page'
     : i.kind === 'logos-update' ? 'Update' : 'Open')) : null;
+  // Logos suggests sharing a skill (skill_share): Not now sets the offer aside for good, for everyone, on every device.
+  const notNow = i.dismiss ? h('button', { type: 'button', class: 'btn small quiet feed-dismiss', onclick: async (e) => {
+    e.stopPropagation();
+    e.currentTarget.disabled = true;
+    await api('/api/v2/skills/share-offers/dismiss', { method: 'POST', body: i.dismiss }).catch(() => null);
+    if (reload) reload();
+  } }, 'Not now') : null;
   const row = h('div', { class: `feed-item type-${type} kind-${i.kind}${i.fresh ? ' fresh' : ''}${i.kind === 'ai' ? (i.up ? ' up' : ' down') : ''}`,
     role: 'button', tabindex: '0', 'aria-expanded': 'false' },
     h('span', { class: 'feed-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'feed-body' },
       h('span', { class: 'feed-top' }, chip, h('strong', { class: 'feed-title' }, i.title), h('span', { class: 'when' }, time)),
       second ? h('span', { class: 'feed-text' }, second) : null,
-      h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), go)),
+      h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), go, notNow)),
     i.fresh ? h('span', { class: 'visually-hidden feed-new' }, ' (new)') : null);
   if (opens && opens.has(i.id)) { row.classList.add('open'); row.setAttribute('aria-expanded', 'true'); }     // still open after a refresh
   const toggle = (e) => {
-    if (e.target.closest('a')) return;                    // the Open button goes on its own
+    if (e.target.closest('a, button')) return;                    // the Open button goes on its own
     const open = row.classList.toggle('open');
     row.setAttribute('aria-expanded', String(open));
     if (opens) { if (open) opens.add(i.id); else opens.delete(i.id); }
@@ -570,7 +577,7 @@ export async function noticeboardView(root, rest, state) {
   const opens = new Set(), fresh = arrivals();
   let isNew = () => false, drawn = '';
   const row = (i) => {
-    const el = feedRow(opened.has(i.id) ? { ...i, fresh: false } : i, TYPES, readOne, opens);
+    const el = feedRow(opened.has(i.id) ? { ...i, fresh: false } : i, TYPES, readOne, opens, () => load());
     if (isNew(i.id)) el.classList.add('fade-up', 'nb-arrived');
     return el;
   };

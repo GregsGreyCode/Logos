@@ -102,6 +102,37 @@ A skill's text is read only when its own person opens it. The list is kept for a
 Sharing the same agent's skill again adds a **version**; the newest is the one agents find. **Unshare** removes
 the skill from the library. Copies agents already took stay with them: they are theirs.
 
+### Logos suggests sharing (16 Dec)
+
+Nobody had to press Share for the library to fill, so Logos suggests it. In Notifications, one item per skill:
+"Gary's agent has used its skill "bin-day" 5 times", with **Share with the household** and **Not now**. It is an
+update: it never sends a phone alert, and it is not counted on the bell. Settings › Notifications › **Skills worth
+sharing** turns it off.
+
+A skill is offered when all of these hold:
+
+- it is the agent's own skill (not one hermes ships, not from a hub, not archived);
+- it did not come from the library;
+- it is not shared yet;
+- it has been loaded at least 3 times (`THRESHOLD` in `gateway/skills_share_offers.py`);
+- its agent uses the library and belongs to someone;
+- its offer was not set aside.
+
+Plain code decides this. The agent is not involved and never learns of it, and no skill's text is read: only its name
+and its counts.
+
+- **Who sees it.** Whoever may Share that skill: the agent's own people (for the household agent, the people who may
+  share its skills). An admin who can only see names does not get it. Households keep their own walls.
+- **Share with the household** opens the skill's own page and starts Share there: the privacy check, then the exact
+  text, as ever. Nothing is shared in one tap.
+- **Not now** sets the offer aside for good, for everyone and on every device. It is kept in
+  `~/.config/logos/skills-share-offers.json` (owner-only; agent, skill, who, when) and audited as
+  `skill_share_offer_dismissed`. The item also goes once the skill is shared. The same file keeps when each offer
+  was first made, so an offer does not look new again after the dashboard restarts.
+- **Cost.** Reading an agent's skills starts a short-lived helper, so the dashboard looks at each agent about every
+  30 minutes in the background and keeps the answer in memory. Notifications reads only that and never waits on a
+  helper. An agent that cannot be read is skipped until the next look.
+
 ### The library
 
 `~/.config/logos/skills-library.json` on the host, mode 0600: per shared skill its name, description, which agent
@@ -265,16 +296,18 @@ Not built: publishing a skill to a store from Logos, counts or scores, and any k
 | `POST /api/v2/skills/share` `{agent, name, text}` | checked again, then into the library: `{id, version, unchanged}`; 422 with `problems` when blocked |
 | `GET /api/v2/skills/library/{id}` | a shared skill in full (anyone in its household; another household: 404) |
 | `POST /api/v2/skills/library/{id}/unshare` | out of the library |
+| `POST /api/v2/skills/share-offers/dismiss` `{agent, name}` | **Not now** on a suggestion: set aside for good; 404 for who may not share that agent's skills |
 | `GET /api/v2/skills/wanted` | `{wanted: [{id, agent, agent_name, what, why, first_at, last_at, count, again, may_settle}]}`, open ones only; `?brief=1`: `{open: n}` |
 | `POST /api/v2/skills/wanted/{id}/dismiss` or `/done` | set one aside, or close it |
 | `GET /api/v2/skills/store` | `{set, name, skills: [{slug, name, description, category, version, author, updated, icon, in_library}], categories, may_add}`; `{set: false, how}` with none set; `error` when it cannot be read; `?brief=1`: `{set, count, may_add}`; `?fresh=1` skips the cache |
 | `GET /api/v2/skills/store/{slug}` | one skill: its line, `text`, `sha`, `warnings: [{line, kind, what, text}]`, `problems`, `may_add`, `in_library`, `library_same` |
 | `POST /api/v2/skills/store/{slug}/add` `{sha}` | into the household's library: `{id, version, unchanged, closed}`; 403 for who may not, 409 when the text is not the one read, 422 with `problems` when the checks stop it |
 
-Code: `gateway/skills_library.py`, `gateway/skills_wanted.py`, `gateway/skills_store.py`, `gateway/ui/skills.js`,
+Code: `gateway/skills_library.py`, `gateway/skills_share_offers.py`, `gateway/skills_wanted.py`, `gateway/skills_store.py`, `gateway/ui/skills.js`,
 `gateway/ui/skill-store.js`, `infra/agent-plugins/logos-skills-library/`, the store `skills-store/`; tests:
 `tests/unit/test_skills_library.py`, `tests/unit/test_skills_wanted.py`, `tests/unit/test_skills_store.py`,
-`tests/unit/test_logos_skills_store.py`, `tests/ui/checks/skills_library.mjs`,
+`tests/unit/test_logos_skills_store.py`, `tests/unit/test_skills_share_offers.py`, `tests/ui/checks/skill_share_offer.mjs`,
+`tests/ui/checks/skills_library.mjs`,
 `tests/ui/checks/skills_wanted.mjs`, `tests/ui/checks/skill_store.mjs`.
 
 **Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their household, can turn an agent's use of the

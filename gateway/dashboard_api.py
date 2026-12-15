@@ -3246,6 +3246,11 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
     # Calendar suggestions waiting for Add or Discard, and birthdays today or tomorrow (30 Nov: notify_watch.py).
     from gateway import notify_watch
     items.extend(await notify_watch.calendar_items(request.app, runtime, agents, user, now))
+    # Logos suggests sharing a skill an agent keeps using (gateway/skills_share_offers.py): memory only, no helper.
+    if not for_alerts:
+        from gateway import skills_share_offers
+        items.extend(await asyncio.to_thread(skills_share_offers.notifications_for, request.app, agents,
+                                             getattr(runtime, "env", None)))
     # E3 step 2: a reply your agent saved in your Drafts, waiting for you to send it (gateway/mail_connect.py).
     from gateway import mail_connect
     items.extend(await mail_connect.drafts_notifications(request.app, runtime, user["username"], now))
@@ -3866,6 +3871,8 @@ def register(app: web.Application) -> None:
     app.on_startup.append(_watch_ai)
     from gateway import notify_watch          # phone alerts for calendar suggestions, birthdays, problems (30 Nov)
     app.on_startup.append(notify_watch.start)
+    from gateway import skills_share_offers   # Logos suggests sharing a skill an agent keeps using (16 Dec)
+    app.on_startup.append(skills_share_offers.start)
     from gateway import calendar_alerts       # event alerts and reminders, at their time (2 Dec)
     app.on_startup.append(calendar_alerts.start)
     from gateway import model_pc_watch        # the model PC's watcher went quiet (11 Dec)

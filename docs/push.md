@@ -7,7 +7,8 @@ Notifications: requests (renames, homelab approvals), sites an agent wants to re
 or voice print, permission and agent changes, event alerts and reminders, timers, calendar suggestions,
 birthdays, agent problems, homelab widget problems, changes to your account, drafts to send (and a reply
 that was not sent) and, for whoever manages Logos, Logos health (`push.send_to`). iPhone is not supported
-for now (22 Nov).
+for now (22 Nov). Some kinds never reach a phone: brain changes, and (16 Dec) Skills worth sharing, Logos's
+suggestion to share a skill (docs/skills.md).
 
 A notification says **who** wrote (and the group's name). For an **agent's** reply it also says
 **what**: the agent hands Logos the first words as it sends them (see "What an agent said" below).

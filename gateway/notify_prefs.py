@@ -135,6 +135,11 @@ GROUPS: List[Dict[str, Any]] = [
      "levels": (ALERT, QUIET), "admin": "models"},
     {"id": "homelab", "name": "Homelab alerts",
      "text": "A Home widget needs a look: a service down, a disk full.", "levels": PUSHED, "default": QUIET},
+    # 16 Dec: Logos suggests sharing a skill an agent keeps using (gateway/skills_share_offers.py). Never alerts.
+    {"id": "skill_share", "name": "Skills worth sharing",
+     "short": "Logos suggests sharing a skill your agent keeps using.",
+     "text": "Logos suggests sharing a skill your agent has used several times with the household. You choose; nothing "
+             "is shared until you check it.", "levels": SHOWN},
     {"id": "brain", "name": "Brain changes",
      "text": "Pages your agents changed, and pages with two copies to tidy up.", "levels": SHOWN},
     # 4 Dec: a check of Settings › Health turned red (gateway/health.py). Quiet (no phone alert: there is nothing in
@@ -165,7 +170,7 @@ FEED_KIND = {
     "widget": "homelab",
     "calendar_draft": "calendar_suggestions", "birthday": "birthdays", "timer": "timers",
     "mail_draft": "mail_drafts", "mail_not_sent": "mail_not_sent",
-    "brain": "brain", "conflict": "brain",
+    "brain": "brain", "conflict": "brain", "skill_share": "skill_share",
     "logos-update": "updates",
 }
 
