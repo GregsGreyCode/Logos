@@ -91,7 +91,8 @@ const switchFirst = (page) => page.evaluate(() => {
   ok(inView && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the newest weeks are in view, and the page does not scroll sideways');
   const size = await cell(page, '2026-11-27').boundingBox();
   ok(size.width >= 26 && Math.abs(size.width - size.height) < 1, `a phone: squares a finger can hit (${Math.round(size.width)})`);
-  ok((await cell(page, '2026-11-27').getAttribute('aria-label')).includes('27 November 2026: 1 change'), 'each says its day and how much changed');
+  const says = await cell(page, '2026-11-27').getAttribute('aria-label');      // the date in the browser's own way ("27 November", "November 27")
+  ok(/Friday/.test(says) && /November/.test(says) && /\b27\b/.test(says) && says.endsWith('2026: 1 change'), `each says its day and how much changed (${says})`);
   await cell(page, '2026-11-27').tap(); await page.waitForTimeout(500);
   ok(/friday 27 november/i.test(await shown(page)) && (await shown(page)).includes('Phone: the bottom bar is yours to choose') && !(await shown(page)).includes('lights off'),
     'tapping a day shows that day\'s changes instead');
