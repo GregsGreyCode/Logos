@@ -17,7 +17,11 @@ const GROUPS = [
 ];
 const HISTORY = [...GROUPS, { day: '2026-11-27', label: 'Friday 27 November', items: ['Phone: the bottom bar is yours to choose'] },
   { day: '2026-03-09', label: 'Monday 9 March', items: ['Brain: pages open faster'] }];
-const COUNTS = { '2026-12-01': 40, '2026-11-30': 9, '2026-11-27': 1, '2026-03-09': 3 };
+// A busy day: thirty lines, each with its commit for whoever manages Logos.
+const BUSY = { day: '2026-11-19', label: 'Thursday 19 November', items: Array.from({ length: 30 }, (_, i) => `Lights: change number ${i + 1} of the day`),
+  details: Array.from({ length: 30 }, (_, i) => ({ covers: 1, commits: [{ sha: `${i}`.padStart(7, 'a'), title: `feat(lights): step ${i + 1}`, url: '' }] })) };
+HISTORY.splice(3, 0, BUSY);
+const COUNTS = { '2026-11-19': 30, '2026-12-01': 40, '2026-11-30': 9, '2026-11-27': 1, '2026-03-09': 3 };
 // The server's answer (gateway/whats_new.py handle_history): how busy each day was, and one day's lines (the newest's at first).
 const history = (url, asked) => { const day = new URL(url).searchParams.get('day'); if (day) asked.push(day);
   return { calendar: HISTORY.map((g) => ({ day: g.day, count: COUNTS[g.day] })), groups: HISTORY.filter((g) => (day ? g.day === day : g === HISTORY[0])),
@@ -37,12 +41,12 @@ async function setup(viewport, phone, look = null) {
   return { ctx, page, errs, s };
 }
 const panel = (page) => page.locator('.wn-panel');
-// Settings › What's new: the "After updates" switch sits above the list of changes, in the page and on screen.
-const switchFirst = (page) => page.evaluate(() => {
-  const sw = document.querySelector('.settings-body .wn-switch');
-  const list = document.querySelector('.settings-body .wn-fresh') || document.querySelector('.settings-body .wn-page');
-  if (!sw || !list) return false;
-  return !!(sw.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) && sw.getBoundingClientRect().bottom <= list.getBoundingClientRect().top;
+// Settings › What's new: the calendar and its day come first, near the top; the "After updates" switch under them (15 Dec).
+const calendarFirst = (page) => page.evaluate(() => {
+  const sw = document.querySelector('.settings-body .wn-switch'), cal = document.querySelector('.settings-body .wn-page');
+  if (!sw || !cal) return false;
+  return cal.getBoundingClientRect().top - document.querySelector('.settings-body').getBoundingClientRect().top < 90
+    && cal.getBoundingClientRect().bottom <= sw.getBoundingClientRect().top;
 });
 
 // ── a phone ──
@@ -79,7 +83,7 @@ const switchFirst = (page) => page.evaluate(() => {
   ok(page.url().endsWith('#/settings/whatsnew') && await panel(page).count() === 0, 'See everything opens Settings › What\'s new');
   const pageText = await page.locator('.settings-body').innerText();
   // The calendar: a square for each day with changes, darker for a busier one; it opens on the newest day.
-  ok(await page.locator('button.wn-cell').count() === 4 && await page.locator('.wn-grid span.wn-cell').count() === 366 - 4,
+  ok(await page.locator('button.wn-cell').count() === 5 && await page.locator('.wn-grid span.wn-cell').count() === 366 - 5,
     `a calendar of the last year: a square a day, the days with changes to pick (${await page.locator('button.wn-cell').count()} of ${await page.locator('.wn-grid .wn-cell').count()})`);
   const levels = await page.locator('button.wn-cell').evaluateAll((els) => Object.fromEntries(els.map((e) => [e.dataset.day, [e.dataset.level, getComputedStyle(e).backgroundColor]])));
   ok(levels['2026-12-01'][0] === '4' && levels['2026-11-27'][0] === '1' && levels['2026-11-30'][0] > levels['2026-11-27'][0]
@@ -88,9 +92,17 @@ const switchFirst = (page) => page.evaluate(() => {
     'it opens on the newest day, with its changes');
   ok(!pageText.includes('Phone: the bottom bar is yours to choose') && !/yesterday/i.test(pageText), 'and no long list of every day');
   const inView = await cell(page, '2026-12-01').evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; });
-  ok(inView && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the newest weeks are in view, and the page does not scroll sideways');
+  // 15 Dec: "I don't want to scroll across it": the weeks that fit, over the whole width, nothing to scroll sideways.
+  const flat = await page.evaluate(() => { const g = document.querySelector('.wn-grid'), b = document.querySelector('.wn-page').getBoundingClientRect(), r = g.getBoundingClientRect();
+    return [[g, g.parentElement, document.documentElement].every((e) => e.scrollWidth <= e.clientWidth + 1) && getComputedStyle(g).overflowX === 'visible', Math.round(r.left - b.left), Math.round(b.right - r.right)]; });
+  ok(inView && flat[0] && flat[1] <= 1 && flat[2] <= 1, `the newest weeks are in view, the calendar as wide as the page, nothing scrolls sideways (${flat})`);
   const size = await cell(page, '2026-11-27').boundingBox();
-  ok(size.width >= 26 && Math.abs(size.width - size.height) < 1, `a phone: squares a finger can hit (${Math.round(size.width)})`);
+  ok(size.width >= 22 && Math.abs(size.width - size.height) < 1, `a phone: squares a finger can hit (${Math.round(size.width)})`);
+  ok(!(await cell(page, '2026-03-09').isVisible()) && await page.getByRole('button', { name: 'Later weeks' }).isDisabled(), 'the weeks before are a turn away, not squeezed in');
+  await page.getByRole('button', { name: 'Earlier weeks' }).tap(); await page.waitForTimeout(200);
+  ok(!(await cell(page, '2026-12-01').isVisible()) && await page.locator('.wn-grid .wn-cell:visible').count() > 60, 'Earlier weeks turns to the weeks before');
+  await page.getByRole('button', { name: 'Later weeks' }).tap(); await page.waitForTimeout(200);
+  ok(await cell(page, '2026-12-01').isVisible(), 'Later weeks comes back');
   const says = await cell(page, '2026-11-27').getAttribute('aria-label');      // the date in the browser's own way ("27 November", "November 27")
   ok(/Friday/.test(says) && /November/.test(says) && /\b27\b/.test(says) && says.endsWith('2026: 1 change'), `each says its day and how much changed (${says})`);
   await cell(page, '2026-11-27').tap(); await page.waitForTimeout(500);
@@ -99,15 +111,16 @@ const switchFirst = (page) => page.evaluate(() => {
   ok(s.days.join() === '2026-11-27' && await cell(page, '2026-11-27').getAttribute('aria-pressed') === 'true' && await cell(page, '2026-12-01').getAttribute('aria-pressed') === 'false',
     `asked for once, and marked on the calendar (${s.days.join()})`);
   await page.getByRole('button', { name: 'The day with changes before this one' }).tap(); await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/whats-new-busy-day-phone.png` });
+  await page.getByRole('button', { name: 'The day with changes before this one' }).tap(); await page.waitForTimeout(500);
   ok((await shown(page)).includes('Brain: pages open faster') && await page.getByRole('button', { name: 'The day with changes before this one' }).isDisabled(),
     'the arrow steps to the day with changes before it (months back), and stops at the oldest');
   const march = await cell(page, '2026-03-09').evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; });
-  ok(march, 'the calendar moves sideways to show it');
-  await page.getByRole('button', { name: 'The day with changes after this one' }).tap(); await page.waitForTimeout(300);
-  await page.getByRole('button', { name: 'The day with changes after this one' }).tap(); await page.waitForTimeout(500);
-  ok(/yesterday/i.test(await shown(page)) && s.days.join() === '2026-11-27,2026-03-09,2026-11-30', `and forward again; a day already read is not asked for twice (${s.days.join()})`);
+  ok(march, 'the calendar turns to its weeks');
+  for (let i = 0; i < 3; i++) { await page.getByRole('button', { name: 'The day with changes after this one' }).tap(); await page.waitForTimeout(400); }
+  ok(/yesterday/i.test(await shown(page)) && s.days.join() === '2026-11-27,2026-11-19,2026-03-09,2026-11-30', `and forward again; a day already read is not asked for twice (${s.days.join()})`);
   ok(pageText.includes("Show what's new after updates"), 'with the switch');
-  ok(await switchFirst(page), 'the switch comes first, above the changes');
+  ok(await calendarFirst(page), 'the calendar comes first, the switch under the day');
   await page.screenshot({ path: `${OUT}/whats-new-page-phone.png`, fullPage: false });
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await ctx.close();
@@ -137,16 +150,32 @@ const switchFirst = (page) => page.evaluate(() => {
   ok(await page.getByText("Show what's new after updates").count() === 0, "Settings › Notifications no longer repeats the after-updates switch (11 Dec: on What's new only)");
   await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1500);
   ok(await page.locator('.set-row[href="#/settings/whatsnew"]').count() === 1, "Settings lists What's new");
-  ok(await switchFirst(page), 'desktop: the switch comes first, above the changes');
+  ok(await calendarFirst(page), 'desktop: the calendar comes first, the switch under the day');
   const fit = await page.evaluate(() => { const g = document.querySelector('.wn-grid').getBoundingClientRect(), b = document.querySelector('.settings-body').getBoundingClientRect();
-    const sc = document.querySelector('.wn-cal-scroll'); return [g.right <= b.right + 1, sc.scrollWidth <= sc.clientWidth + 1, Math.round(document.querySelector('button.wn-cell').getBoundingClientRect().width)]; });
-  ok(fit[0] && fit[1] && fit[2] >= 9, `desktop: the whole year across the page, nothing to scroll (squares of ${fit[2]})`);
+    const sc = document.querySelector('.wn-cal'); return [g.right <= b.right + 1, sc.scrollWidth <= sc.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1, Math.round(document.querySelector('button.wn-cell').getBoundingClientRect().width)]; });
+  ok(fit[0] && fit[1] && fit[2] >= 10, `desktop: as wide as the page, nothing to scroll (squares of ${fit[2]})`);
   // the keyboard: one Tab stop, the arrows between days with changes, Enter picks
   const stops = await page.locator('button.wn-cell').evaluateAll((els) => els.filter((e) => e.tabIndex === 0).map((e) => e.dataset.day));
   ok(stops.join() === '2026-12-01', `one stop for Tab, on the day shown (${stops.join()})`);
   await cell(page, '2026-12-01').focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('Enter'); await page.waitForTimeout(500);
   ok((await shown(page)).includes('Phone: the bottom bar is yours to choose'), 'the arrows go between days with changes, Enter shows one');
   await page.locator('.wn-page').screenshot({ path: `${OUT}/whats-new-calendar-desktop.png` });
+  // A busy day stays short: its first lines, Details at the end of each line (not a row of its own), two columns here.
+  await cell(page, '2026-11-19').click(); await page.waitForTimeout(500);
+  const rows = () => page.locator('.wn-day-lines .wn-items > li');
+  ok(await rows().count() === 10 && (await shown(page)).includes('30 changes'), `a busy day opens on its first lines (${await rows().count()} of 30)`);
+  const tight = await page.evaluate(() => { const lis = [...document.querySelectorAll('.wn-day-lines .wn-items > li')];
+    const r = lis.map((l) => l.getBoundingClientRect()), b = lis[0].querySelector('.wn-details').getBoundingClientRect();
+    return [Math.max(...r.map((x) => x.height)), new Set(r.map((x) => Math.round(x.left))).size, b.top >= r[0].top - 3 && b.bottom <= r[0].bottom + 3,
+      Math.round(document.querySelector('.wn-switch').getBoundingClientRect().top)]; });
+  ok(tight[0] <= 30 && tight[2], `Details sits at the end of its line (rows of ${tight[0]})`);
+  ok(tight[1] === 2, `desktop: the lines in two columns (${tight[1]})`);
+  ok(tight[3] < 860, `the switch under it is still on the screen (${tight[3]})`);
+  await page.locator('.wn-page').screenshot({ path: `${OUT}/whats-new-busy-day-desktop.png` });
+  await rows().first().locator('.wn-details').click(); await page.waitForTimeout(200);
+  ok((await rows().first().innerText()).includes('feat(lights): step 1'), 'and still opens the commit as written');
+  await page.getByRole('button', { name: 'Show all 30' }).click(); await page.waitForTimeout(200);
+  ok(await rows().count() === 30 && await page.getByRole('button', { name: 'Show all 30' }).count() === 0, 'Show all 30 shows the rest');
   await page.screenshot({ path: `${OUT}/whats-new-page-desktop.png` });
   ok(errs.length === 0, `desktop: no page errors ${errs.join('|')}`);
   await ctx.close();

@@ -31,13 +31,14 @@
 .wn-small { margin: 0; }
 /* Details, for whoever manages Logos (4 Dec): under a plain line, closed at first; the words of "More ›" (setting.css
    .st-more-btn) and its box (.st-more), the commits as written with a short id linking to each. */
-.wn-fold { margin-top: 2px; }
-.wn-details { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 2px; margin: -4px 0 -4px -2px; border: 0; background: none;
+/* 15 Dec: the button sits at the end of its line, not on a row of its own (a day of 32 lines was 64 rows). */
+.wn-fold { display: contents; }
+.wn-details { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; margin: -2px 0 -2px 4px; border: 0; background: none; vertical-align: baseline;
   color: var(--accent-text, var(--accent)); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .wn-details:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
 .wn-chev { display: inline-block; transition: transform .15s; }
 .wn-details[aria-expanded="true"] .wn-chev { transform: rotate(90deg); }
-.wn-items .wn-commits { margin: 2px 0 4px; padding: 8px 10px; list-style: none; display: flex; flex-direction: column; gap: 6px;
+.wn-items .wn-commits { margin: 4px 0 4px; padding: 8px 10px; list-style: none; display: flex; flex-direction: column; gap: 6px;
   border-left: 3px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; line-height: 1.4; }
 .wn-items .wn-commits[hidden] { display: none; }
 .wn-items .wn-commits li { padding-left: 0; display: flex; gap: 8px; align-items: baseline; }
@@ -46,13 +47,12 @@
 .wn-sha code { font-family: var(--font-mono); font-size: 12px; }
 .wn-commit-title { color: var(--muted); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .wn-chev { transition: none; } }
-/* The calendar (15 Dec): a year of weeks, a column each, a square a day, darker the more changed. A phone: squares
-   big enough for a finger, the newest weeks in view and the older ones a swipe to the right; a desktop: the whole year
-   across the page. The shades are the look's own accent, so each look draws it in its colours. */
+/* The calendar (15 Dec): a year of weeks, a column each, a square a day, darker the more changed. Never wider than the
+   page: as many weeks as fit (whats-new.js), spread over its width, with arrows to the weeks before. The shades are the look's own accent, so each look draws it in its colours. */
 .wn-cal { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.wn-cal-scroll { overflow-x: auto; overscroll-behavior-x: contain; padding: 3px; margin: -3px; scrollbar-width: thin; }
-.wn-grid { --cell: 28px; display: grid; grid-template-columns: auto repeat(var(--weeks), var(--cell)); gap: 4px; width: max-content; align-items: center; }
-.wn-month { grid-row: 1; font-size: 11px; line-height: 1.5; color: var(--muted); white-space: nowrap; }
+.wn-grid { display: grid; grid-template-columns: auto repeat(var(--weeks, 53), minmax(0, 1fr)); gap: 4px; align-items: center; min-width: 0; }
+.wn-grid [hidden] { display: none; }
+.wn-month { grid-row: 1; font-size: 11px; line-height: 1.5; color: var(--muted); white-space: nowrap; overflow: hidden; min-width: 0; }
 .wn-wd { grid-column: 1; font-size: 11px; line-height: 1; color: var(--muted); padding-right: 4px; }
 .wn-cell { display: block; width: 100%; min-width: 0; min-height: 0; aspect-ratio: 1; margin: 0; padding: 0; border: 0; border-radius: 4px; appearance: none;
   background: color-mix(in srgb, var(--muted) 16%, transparent); }
@@ -70,9 +70,19 @@ button.wn-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accen
 .wn-day-view[hidden] { display: none; }
 .wn-day-head { display: flex; align-items: center; gap: 6px; }
 .wn-day-title { margin: 0; font-size: 16px; }
+.wn-day-sum { white-space: nowrap; }
+/* The day's lines: two columns where the page is wide enough for them. */
+.wn-day-lines .wn-items { display: block; columns: 2 300px; column-gap: 28px; }
+.wn-day-lines .wn-items > li { break-inside: avoid; margin-bottom: 6px; }
+.wn-all-day { align-self: flex-start; }
 .wn-steps { display: flex; gap: 6px; margin-left: auto; flex: none; }
 .wn-step { flex: none; width: 44px; min-width: 44px; min-height: 40px; padding: 0; font-size: 20px; line-height: 1; }
+.wn-cal-foot { display: flex; align-items: center; gap: 8px; }
+.wn-cal-foot .wn-legend { margin-left: auto; }
+.wn-pager { margin-left: 0; }
+.wn-pager[hidden] { display: none; }
+@media (max-width: 870px) { .wn-wd { display: none; } }
 @media (min-width: 871px) {
-  .wn-grid { width: auto; max-width: 860px; gap: 3px; grid-template-columns: auto repeat(var(--weeks), minmax(9px, 1fr)); }
+  .wn-grid { gap: 3px; }
   .wn-cell { border-radius: 3px; }
 }

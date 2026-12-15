@@ -3,7 +3,10 @@
 Settings › Logos › **What's new** shows the last year as a calendar (15 Dec 2026): a square a day, a
 column a week, darker the more changed that day. Picking a day shows what changed on it, under the
 calendar; the page opens on the newest day with changes, and two arrows step to the day with changes
-before and after. A phone shows the newest weeks, the older ones a swipe to the right. The same lines
+before and after. The calendar is never wider than the page and never scrolls sideways: it shows as many
+weeks as fit (about a year on a desktop, about three months on a phone), the newest first, with two arrows
+to turn to the weeks before. It comes first on the page, the "After updates" switch and the tips under
+it. A busy day opens on its first ten lines with **Show all**; on a wide page the lines are in two columns. The same lines
 appear in the morning pop-up after an update and on the page that opens after someone taps **Update**
 (below). How it is built and when the pop-up shows: [updates.md](updates.md#whats-new-for-everyone-1-dec-2026).
 
@@ -36,7 +39,7 @@ Lines are taken, first found first, from:
 ### Details, for whoever manages Logos
 
 On Settings › What's new (in **New since your last update** and in the day picked on the calendar), whoever manages Logos also
-sees a small **Details** button, closed at first, under the lines. It opens the technical version: the commit titles
+sees a small **Details** button, closed at first, at the end of the line. It opens the technical version: the commit titles
 as they were written, each with its short id linking to the commit (on GitHub, built from the repository's own
 `origin` remote; `LOGOS_COMMIT_URL=https://…/{sha}` in the gateway's environment for anywhere else; no remote it
 knows: titles and ids without links). Nobody else gets them: the server leaves them out of its answer
