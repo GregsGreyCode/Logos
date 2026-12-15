@@ -251,6 +251,10 @@ tapped. A small sheet asks how it is written, with **Always** (the default) or *
 - **Just here** changes only the words on this screen until it is reloaded; nothing is sent and the
   agent is not asked again.
 
+**Saying that it can be done (15 Dec).** Under a voice message sent in the last ten minutes, one muted line: "Tap a word
+to fix how it is written". Once per browser (`logos.tip.fixword`): gone for good when a word is first tapped, or three
+days after it first showed. The sheet's Always says where the fix is kept (Settings › Household words).
+
 A message's actions (tap or click the message) also have **Fix a word**, to type a word or two that
 were heard. A household word itself is never "heard as" another ("Sam" cannot become "Samuel").
 

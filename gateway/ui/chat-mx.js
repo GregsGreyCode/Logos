@@ -1116,15 +1116,27 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // What speech-to-text heard, word by word: a tap on a word opens Fix a word (chat-fix.js, 4 Dec). The fixes made
   // here are kept by message, for this screen only.
   const fixedHere = new Map();
-  const fixWord = (id) => (word) => openFix({ heard: word,
+  const fixWord = (id) => (word) => { try { localStorage.setItem('logos.tip.fixword', 'done'); } catch { /* private mode */ } for (const t of document.querySelectorAll('.mx-voice-tip')) t.remove(); return openFix({ heard: word,
     say: (t) => note.replaceChildren(typeof t === 'string' ? document.createTextNode(t) : t),
     onLocal: (from, to) => {
       const list = (fixedHere.get(id) || []).filter(([f]) => f.toLowerCase() !== from.toLowerCase());
       if (to) list.push([from, to]);
       fixedHere.set(id, list);
       draw(false);
-    } });
+    } }); };
   const heardWords = (text, id) => fixableWords(applyFixes(text, fixedHere.get(id)), fixWord(id));
+  // Once per browser (15 Dec): under a voice message just sent, say that its words can be tapped. It goes for good
+  // when a word is first tapped, or three days after it was first shown.
+  const TIP_FIX = 'logos.tip.fixword', TIP_FIX_DAYS = 3, TIP_FIX_FRESH = 10 * 60 * 1000;
+  const fixTip = (ts) => {
+    try {
+      const seen = localStorage.getItem(TIP_FIX);
+      if (seen === 'done' || Date.now() - ts > TIP_FIX_FRESH) return null;
+      if (!seen) localStorage.setItem(TIP_FIX, String(Date.now()));
+      else if (Date.now() - Number(seen) > TIP_FIX_DAYS * 86400000) { localStorage.setItem(TIP_FIX, 'done'); return null; }
+      return h('div', { class: 'mx-voice-tip' }, 'Tap a word to fix how it is written');
+    } catch { return null; }
+  };
   // ── A question the agent's own Logos plugin asks (logos-web-confirm, docs/web-reader.md "After reading the web"):
   // an action it holds back until you allow it. It is a message from the agent with org.logos.confirm: { ask: { id,
   // what } } beside its words, which only the plugin can send (a model writes a message's words, never its fields).
@@ -1247,7 +1259,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     else if (mine && content['org.logos.voice'] && content['org.logos.voice'].seconds > 0) {
       // A voice message: its shape and length, the transcript underneath (each word can be fixed).
       heardText = String(content.body || '');
-      body = [voiceBar(content['org.logos.voice']), h('div', { class: 'mx-voice-words' }, ...heardWords(heardText, ev.getId()))];
+      body = [voiceBar(content['org.logos.voice']), h('div', { class: 'mx-voice-words' }, ...heardWords(heardText, ev.getId())), fixTip(ev.getTs())].filter(Boolean);
     } else if (fromAgent && content['org.logos.speaker'] && typeof content['org.logos.speaker'].heard === 'string') {
       // Said through the house speaker (V1.3, logos-speaker-chat): the words heard, then the agent's answer.
       // Who spoke is not known, so it is the agent's message quoting them, never shown as someone's own.

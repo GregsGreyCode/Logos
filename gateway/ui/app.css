@@ -3210,6 +3210,7 @@ html.dialog-open { overflow: hidden; }
 .mx-voice-time { flex: none; font: 500 var(--t-xs) var(--font-body); font-variant-numeric: tabular-nums; opacity: .85; }
 .mx-voice-words { font-size: var(--t-md); line-height: 1.45; overflow-wrap: anywhere; }
 .mx-voice-words.wait { opacity: .7; font-style: italic; }
+.mx-voice-tip { margin-top: 4px; font-size: var(--t-sm); opacity: .7; }
 /* Said through the house speaker (V1.3): the words heard above the agent's answer. */
 .mx-speaker { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
 .mx-speaker:last-child { margin-bottom: 0; }

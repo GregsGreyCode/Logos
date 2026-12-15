@@ -32,6 +32,7 @@ for (const phone of [true, false]) {
   ok(!(await echo.innerText()).includes('🎙️'), `${n}: without the raw 🎙️ "…" wrapping`);
   ok(await echo.locator('button.mx-w').count() === 6, `${n}: each word of it can be tapped`);
   ok(await page.locator('.mx-turn.me .mx-voice-words button.mx-w', { hasText: 'Zoey' }).count() === 1, `${n}: so can the words of your own voice message`);
+  ok(await page.locator('.mx-turn.me .mx-voice-tip').innerText().catch(() => '') === 'Tap a word to fix how it is written', `${n}: a line under a voice message just sent says its words can be tapped (15 Dec)`);
   await echo.screenshot({ path: `${OUT}/chat-fix-echo-${n}.png` });
 
   // Always.
@@ -41,6 +42,7 @@ for (const phone of [true, false]) {
   ok(await form.locator('input[type="text"]').nth(0).inputValue() === 'Leena', `${n}: with the word heard`);
   ok(await form.locator('.fs-save').isDisabled(), `${n}: Save is greyed until the spelling changes`);
   ok(await form.locator('input[value="always"]').isChecked(), `${n}: Always is chosen at first`);
+  ok(/Kept in Settings › Household words/.test(await form.innerText()), `${n}: Always says where the fix is kept`);
   await form.locator('input[type="text"]').nth(1).fill('Lina');
   const save = form.locator('.fs-save');
   ok(!(await save.isDisabled()) && await save.isVisible() && await save.evaluate((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }),
@@ -50,6 +52,7 @@ for (const phone of [true, false]) {
   ok(JSON.stringify(posts.at(-1)) === '{"heard":"Leena","word":"Lina"}', `${n}: Always sends what was heard and the spelling`);
   ok(await form.count() === 0, `${n}: the sheet closes`);
   ok(/Tell Lina the soup/.test(await echo.innerText()), `${n}: the words shown change at once`);
+  ok(await page.locator('.mx-voice-tip').count() === 0 && await page.evaluate(() => localStorage.getItem('logos.tip.fixword')) === 'done', `${n}: once a word was tapped, that line is gone for good`);
   const status = page.locator('.mx-note');
   ok(/Saved: “Leena” is written “Lina” from the next voice note/.test(await status.innerText()), `${n}: it says what it saved and when it applies`);
   await page.screenshot({ path: `${OUT}/chat-fix-saved-${n}.png` });
