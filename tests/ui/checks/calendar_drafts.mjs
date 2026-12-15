@@ -1,6 +1,6 @@
 // Draft events on the Calendar screen (C6): what agents found in screenshots, photos, forwarded messages and emails,
-// above the calendar with Add and Discard; events added on their own this week with Undo; the senders trusted, each
-// with "Ask first again". Nothing shows when there is nothing. Phone and desktop. Honours $PORT.
+// above the calendar with Add and Discard; events added on their own this week with Undo and the senders trusted, each
+// with "Ask first again", in Calendar settings (the gear; 16 Dec). Nothing shows when there is nothing. Phone and desktop. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -34,7 +34,7 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   await page.route('**/api/v2/calendar/senders/forget', async (r) => { posts.push(['forget', JSON.parse(r.request().postData()).address]); r.fulfill({ json: { forgotten: 'x' } }); });
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1300);
 
-  const box = page.locator('#cal-drafts'), added = page.locator('#cal-added');
+  const box = page.locator('#cal-drafts'), added = page.locator('.cal-settings');
   ok(await box.isVisible() && (await box.locator('.label').textContent()) === 'To add? (2)', `${n}: two drafts above the calendar`);
   const d1 = box.locator('[data-draft="d1"]');
   const t1 = await d1.innerText();
@@ -51,11 +51,11 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
     return { h: Math.round(r.height), gap: Math.round(Math.max(0, ...gaps)) };
   });
   ok(geo.gap <= 8 && geo.h <= 220, `${n}: a draft card is compact, its lines together (${geo.h} px tall, widest gap ${geo.gap} px)`);
-  ok(await added.locator('details', { hasText: 'Added on their own this week (1)' }).count() === 1
-    && await added.locator('details', { hasText: 'Added without asking, from one sender' }).count() === 1, `${n}: the automatic adds and trusted senders fold away`);
-  // 9 Dec: they stood above the calendar; they belong below it, and the drafts box holds only what waits for an answer.
-  { const [a, c] = [await added.boundingBox(), await page.locator('.cal-body').boundingBox()];
-    ok(a && c && a.y >= c.y + c.height - 1 && await box.locator('details').count() === 0, `${n}: and they are below the calendar, not above it`); }
+  // 16 Dec: what was added without asking is not on the Calendar page (two folded lines under it): it is in Calendar
+  // settings, the gear.
+  ok(await page.locator('#cal-added, .cal-draft-more').count() === 0 && !(await page.locator('.page.calendar').innerText()).includes('on their own'),
+    `${n}: the automatic adds and trusted senders are not on the page`);
+  ok(await page.locator('.cal-title-btn svg').count() === 0, `${n}: the month's name has no arrow after it`);
 
   await d1.locator('button', { hasText: 'Add' }).click(); await page.waitForTimeout(500);
   ok(posts.at(-1).join() === 'd1,accept' && /From now on, events from info@dentist.example go straight in/.test(await page.locator('.cal-note').innerText()),
@@ -67,9 +67,16 @@ for (const [n, vp, touch] of [['phone', { width: 390, height: 844 }, true], ['de
   ok(posts.at(-1).join() === 'd2,discard', `${n}: Discard throws it away`);
   ok(counted > 0, `${n}: and the bell's number is counted again at once (2 Dec), not on the next minute`);
 
-  await added.locator('summary', { hasText: 'Added on their own' }).click();
-  await added.locator('button', { hasText: 'Undo' }).click(); await page.waitForTimeout(500);
-  ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await page.locator('.cal-note').innerText()), `${n}: Undo takes it out and the sender is asked about again`);
+  await page.locator('button[aria-label="Calendar settings"]:visible').first().click(); await page.waitForTimeout(700);
+  const auto = added.locator('.cal-set-added'), senders = added.locator('.cal-set-senders');
+  ok((await auto.innerText()).includes('Added from email this week') && await auto.locator('.cal-set-auto').count() === 1
+    && (await senders.innerText()).includes('Senders added without asking') && await senders.getByRole('button', { name: 'Ask first again' }).count() === 1,
+    `${n}: Calendar settings lists them: this week's with Undo, the senders with Ask first again`);
+  await page.screenshot({ path: `${process.argv[2]}/calendar-settings-added-${n}.png` });
+  await auto.getByRole('button', { name: 'Undo' }).click(); await page.waitForTimeout(500);
+  ok(posts.at(-1).join() === 'd3,undo' && /club@yoga.example is asked about again/.test(await added.locator('.cal-set-said').innerText()) && await auto.locator('.cal-set-auto').count() === 0,
+    `${n}: Undo takes it out and the sender is asked about again`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(400);
   ok(await box.isHidden(), `${n}: nothing left, nothing shown`);
   // #/calendar/drafts (30 Nov): a calendar suggestion in Notifications opens straight on the drafts.
   state = { ...state, drafts: [{ id: 'd9', calendar: 'personal', title: 'Concert', start: '2026-12-09 19:30', end: '', all_day: false, status: 'open', source: 'your screenshot' }] };

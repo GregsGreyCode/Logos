@@ -12,7 +12,6 @@
 .cal-title-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: var(--r-ctl);
   background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .cal-title-btn:hover { background: var(--chip); }
-.cal-title-btn .icon { flex: none; width: 18px; height: 18px; color: var(--muted); }
 /* "‹ November 2026 ›": the arrows are on the period they step through; Today is its own button, quiet when the period
    shown already has today in it (28 Nov). */
 .cal-nav { gap: 2px; }
@@ -428,14 +427,11 @@ a.home-row:hover .home-title, .home-row[data-href]:hover .home-title { color: va
    senders fold away under them. */
 .cal-drafts { display: grid; gap: .5rem; margin: 0; }
 .cal-drafts > .label { margin: 0; }
-.cal-added { margin-top: .75rem; }
 .cal-draft { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
   padding: .6rem .75rem; border-left: 3px dashed var(--accent, currentColor); }
 .cal-draft-what { display: grid; align-content: start; gap: .1rem; min-width: 0; flex: 1 1 16rem; }   /* a row: 16rem wide, not tall (.card is a column; 1 Dec) */
 .cal-draft-what strong { overflow-wrap: anywhere; }
 .cal-draft .row { gap: .4rem; }
-.cal-draft-more summary { cursor: pointer; font-size: .9rem; }
-.cal-draft-more ul { margin: .35rem 0 0; padding-left: 1.1rem; display: grid; gap: .25rem; font-size: .9rem; }
 
 /* ── F52 Energy budget ─────────────────────────────────────────────────────────────────────────────────────────
    A week's load: a strip along the bottom of its row in the month (each day holds its seventh), a bar over the week;

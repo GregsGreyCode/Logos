@@ -446,7 +446,7 @@ export async function calendarView(root, rest, state) {
   // Go to a date: Logos's own picker, centred under the month's name and kept on the screen (30 Nov: the
   // browser's own one opened off to the left). The month view picks a month (a year at a time); the others a day.
   const titleBtn = h('button', { type: 'button', class: 'cal-title-btn', title: 'Go to a date', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
-    titleText, icon(['M6 9l6 6 6-6']));
+    titleText);                         // no arrow after it (16 Dec: "it's obvious you can click on it to change the date")
   const jump = h('div', { class: 'cal-jump card', role: 'dialog', 'aria-label': 'Go to a date', hidden: true });
   const title = h('h2', { class: 'cal-title' }, titleBtn);   // (the picker goes on the body while open: the top bar
                                                               // it sits in on a phone would carry it along)
@@ -547,12 +547,12 @@ export async function calendarView(root, rest, state) {
   // Draft events (C6): what an agent found in a screenshot, a photo, a forwarded message or an email, to add or throw
   // away here. Above the calendar, only when there is something.
   const draftsBox = h('section', { class: 'cal-drafts', id: 'cal-drafts', 'aria-label': 'Drafts to add', tabindex: '-1', hidden: true });
-  // What was added without asking (this week's, with Undo; the senders trusted to): below the calendar (9 Dec: the
-  // folded line stood above it), only when there is something.
-  const addedBox = h('section', { class: 'cal-drafts cal-added', id: 'cal-added', 'aria-label': 'Added without asking', hidden: true });
+  // What was added without asking (this week's, with Undo; the senders trusted to) is in Calendar settings, the gear
+  // (16 Dec: two folded lines under the calendar were not needed there), kept here from the last look.
+  let addedNow = { auto: [], trusted: [], after: 3 };
   const band = h('header', { class: 'page-band cal-band' }, h('h1', { class: 'visually-hidden' }, 'Calendar'));
   // Entered as the Calendar app (/calendar) in a browser: the offer to install it (calendar-app.js); else nothing.
-  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, installHint(), draftsBox, body, addedBox);
+  const page = h('div', { class: 'page calendar' }, band, bar, keyRow, note, installHint(), draftsBox, body);
   root.replaceChildren(page);
   // On a phone "‹ November 2026 ›" takes the top bar's middle, where "Calendar" was (29 Nov), so Month · Week ·
   // Day · List and the month itself move up a row. Back in the page's own bar on a wider screen, and when you leave.
@@ -985,6 +985,16 @@ export async function calendarView(root, rest, state) {
     drawOff();
     const offGroup = h('section', { class: 'st-group cal-set-off-group', 'aria-label': 'Days not counted' },
       h('h2', { class: 'st-h' }, 'Days not counted'), offList);
+    // From email, without asking: this week's events, each with Undo, and the senders whose events go straight in.
+    const fromMail = (x) => [x.source, x.sender].filter(Boolean).join(' · ');
+    const autoRows = addedNow.auto.map((x) => { const row = actionRow({ title: x.title, short: [whenLong({ ...x, end: x.end || '' }), fromMail(x)].filter(Boolean).join(' · '),
+      label: 'Undo', cls: 'cal-set-auto', attrs: { 'data-draft': x.id }, onClick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/undo`, {}, (o) => {
+        const words = `“${x.title}” is taken out${o.untrusted ? `; ${o.untrusted} is asked about again` : ''}.`;
+        said.textContent = words; row.remove(); return words; }) }); return row; });
+    const trustRows = addedNow.trusted.map((a) => { const row = actionRow({ title: a, label: 'Ask first again', cls: 'cal-set-trusted',
+      onClick: () => draftDo('/api/v2/calendar/senders/forget', { address: a }, () => {
+        const words = `Events from ${a} will be asked about again.`;
+        said.textContent = words; row.remove(); return words; }) }); return row; });
     const close = sheet({ title: 'Calendar settings', body: h('div', { class: 'cal-settings st-form' },
       st && st.on ? group('Energy budget', { cls: 'cal-set-energy' }, bar, shows, ...Object.keys(RULE_WORDS).filter((k) => st.rules[k]).map((k) => rule(k)),
         checkinRow({ id: 'cal-set-checkin', checked: !!st.checkin, put }),
@@ -994,6 +1004,8 @@ export async function calendarView(root, rest, state) {
       st && st.on ? offGroup : '',
       group('Calendars', { cls: 'cal-set-cals' }, openRow({ title: 'Event types and colours', short: 'Add, edit or delete a type; choose each colour', cls: 'cal-set-types',
         onOpen: (e) => { const opener = setBtn; close(); colours(palNow, opener); } })),
+      autoRows.length ? group('Added from email this week', { cls: 'cal-set-added' }, ...autoRows) : '',
+      trustRows.length ? group('Senders added without asking', { cls: 'cal-set-senders' }, ...trustRows) : '',
       said) });
   }
   const weekLine = (key) => {
@@ -1659,7 +1671,7 @@ export async function calendarView(root, rest, state) {
   async function loadDrafts() {
     const d = await getJSON('/api/v2/calendar/drafts').catch(() => null);
     if (!alive) return;
-    if (!d || d.error) { draftsBox.hidden = true; addedBox.hidden = true; return; }
+    if (!d || d.error) { draftsBox.hidden = true; return; }
     drawDrafts(d);
     if (toDrafts) {
       toDrafts = false;
@@ -1693,23 +1705,13 @@ export async function calendarView(root, rest, state) {
           (o) => o.note || `“${x.title}” is in ${x.calendar === 'personal' ? 'your calendar' : ownerOf(x.calendar)}.`) }, x.replaces ? 'Change it' : 'Add'),
         h('button', { type: 'button', class: 'btn small quiet', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/discard`, {},
           () => `“${x.title}” is thrown away.`) }, 'Discard')));
-    const autoRow = (x) => h('li', {}, `“${x.title}”, ${whenLong({ ...x, end: x.end || '' })}, from ${x.sender || x.source} `,
-      h('button', { type: 'button', class: 'linkish small', onclick: () => draftDo(`/api/v2/calendar/drafts/${x.id}/undo`, {},
-        (o) => `“${x.title}” is taken out${o.untrusted ? `; ${o.untrusted} is asked about again` : ''}.`) }, 'Undo'));
-    const trustRow = (a) => h('li', {}, `${a} `, h('button', { type: 'button', class: 'linkish small',
-      onclick: () => draftDo('/api/v2/calendar/senders/forget', { address: a }, () => `Events from ${a} will be asked about again.`) }, 'Ask first again'));
     draftsBox.replaceChildren(...[
       open.length ? h('h2', { class: 'label' }, (() => { const word = open.every((x) => x.replaces) ? 'To change?' : 'To add?';
         return open.length === 1 ? word : `${word} (${open.length})`; })()) : null,
       ...open.map(card),
     ].filter(Boolean));
-    addedBox.replaceChildren(...[
-      auto.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added on their own this week (${auto.length})`), h('ul', {}, auto.map(autoRow))) : null,
-      trusted.length ? h('details', { class: 'cal-draft-more' }, h('summary', {}, `Added without asking, from ${trusted.length === 1 ? 'one sender' : `${trusted.length} senders`}`),
-        h('p', { class: 'when' }, `After you add ${d.trust_after || 3} events from the same email address, its events go straight in.`), h('ul', {}, trusted.map(trustRow))) : null,
-    ].filter(Boolean));
+    addedNow = { auto, trusted, after: d.trust_after || 3 };
     draftsBox.hidden = !draftsBox.childElementCount;
-    addedBox.hidden = !addedBox.childElementCount;
   }
 
   state.refresh = () => { loadDrafts(); return load(true); };

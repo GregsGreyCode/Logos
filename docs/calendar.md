@@ -230,7 +230,7 @@ Every call is logged in `docker logs logos-calendar-service`: the agent, the act
 
 A date an agent *finds* (in a screenshot or photo sent for another reason, a forwarded message, or an email) goes
 through `propose_event`. When the agent is sure it is the person's (a booking or appointment in their name, a clear
-day) it goes **straight in**, is listed under "Added on their own this week", and the agent says so in one line with
+day) it goes **straight in**, is listed in the Calendar's settings (the gear) under "Added from email this week", and the agent says so in one line with
 Undo (8 Dec). When it is not sure it gives `unsure` (what it is unsure of), and the date is saved as a **draft** that
 the agent asks about. A calendar marked **Suggest** only ever gets drafts. A date the person *asks* to add (a
 screenshot with "put this in") is added straight away, as before.
@@ -256,9 +256,9 @@ screenshot with "put this in") is added straight away, as before.
   in common are enough ("Annual property inspection" and "Property inspection (agency)"). Two titles that each have a naming word of their own are two
   things, even from one sender on one day (two certificates' deadlines), and each gets its own draft.
 - **Trusted senders:** a draft from an email carries its sender's address. When the person has tapped **Add** on
-  three drafts from the same address, its events go straight in even when the agent is unsure, each reported with **Undo** (and listed on the
-  Calendar screen under "Added on their own this week"). A **Discard** starts that address's count again; an
-  **Undo** takes it off the list; "Ask first again" on the Calendar screen does the same.
+  three drafts from the same address, its events go straight in even when the agent is unsure, each reported with **Undo** (and listed in the
+  Calendar's settings, the gear, under "Added from email this week"). A **Discard** starts that address's count again; an
+  **Undo** takes it off the list; "Ask first again" there, under "Senders added without asking", does the same.
 - **What an email can do:** since 8 Dec an email the agent is sure about is added without asking, so a crafted email
   could put an event in the person's own calendar (only there, never anyone else's, and never Birthdays); each is
   reported in the chat with Undo. The trusted list below still cannot be changed by an email.
