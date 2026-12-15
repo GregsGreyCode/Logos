@@ -26,6 +26,8 @@ Kept in ``~/.logos/model-stats.json`` (owner-only), for the Models dashboard's 1
 - ``spans`` ``[[t0, t1, why]]``, why in off / game / loading / ready: written on a change of state, gaps under 90 s merged.
 - ``gpu_m``: one-minute GPU points, last :data:`GPU_MIN_HOURS` hours. ``gpu``: five-minute points, :data:`GPU_HOURS` hours
   (8 days). ``gpu_h``: hourly, :data:`ROW_DAYS` days, made from the five-minute points as they age out.
+- ``fixes`` ``{day: {model: {fix id: n}}}``: the model profiles' fixes that acted on a request (the guard's ``fixes``,
+  15 Dec), :data:`ROW_DAYS` days, for the Models page's Model fixes.
 - ``tok`` ``[[slot, read, cached, gen]]``: llama-server's token counters' increase per five minutes, 8 days; ``tok_h``
   the same per hour, 31 days.
 
@@ -146,7 +148,7 @@ class Stats:
             d = json.loads(self.file.read_text())
             if isinstance(d, dict) and isinstance(d.get("rows"), list):
                 for k, empty in (("off", {}), ("seen", {}), ("loads", []), ("gpu", []), ("floors", {}), ("gpu_h", []),
-                                 ("gpu_m", []), ("spans", []), ("tok", []), ("tok_h", [])):
+                                 ("gpu_m", []), ("spans", []), ("tok", []), ("tok_h", []), ("fixes", {})):
                     if not isinstance(d.get(k), type(empty)):
                         d[k] = empty
                 if not isinstance(d.get("split"), dict):
@@ -155,7 +157,7 @@ class Stats:
         except (OSError, ValueError):
             pass
         return {"since": self.clock(), "last": [0, 0], "rows": [], "off": {}, "seen": {}, "loads": [], "gpu": [], "floors": {},
-                "gpu_h": [], "gpu_m": [], "spans": [], "tok": [], "tok_h": [], "split": {"tests": 0}}
+                "gpu_h": [], "gpu_m": [], "spans": [], "tok": [], "tok_h": [], "fixes": {}, "split": {"tests": 0}}
 
     def save(self, force: bool = False) -> None:
         with self.lock:
@@ -208,6 +210,8 @@ class Stats:
         keep_long = datetime.fromtimestamp(long).strftime("%Y-%m-%dT%H")
         for k in ("off", "seen"):
             d[k] = {h: v for h, v in d[k].items() if h >= keep_long}
+        keep_day = keep_long[:10]
+        d["fixes"] = {day: v for day, v in (d.get("fixes") or {}).items() if day >= keep_day}
 
     def _fold_gpu(self, now: float) -> None:
         """Five-minute points older than :data:`GPU_HOURS` become part of an hourly one:
@@ -316,6 +320,12 @@ class Stats:
                         row["k"] = 1
                     if r.get("cut"):
                         row["x"] = 1
+                    fixes = [str(x)[:60] for x in r.get("fixes") or [] if isinstance(x, str)][:12] if isinstance(r.get("fixes"), list) else []
+                    if fixes:                              # the model profiles' fixes that acted (15 Dec)
+                        day = datetime.fromtimestamp(stamp[0]).strftime("%Y-%m-%d")
+                        per = self.data.setdefault("fixes", {}).setdefault(day, {}).setdefault(str(r.get("m") or "")[:80], {})
+                        for fid in fixes:
+                            per[fid] = per.get(fid, 0) + 1
                     for src, dst in (("tools_back", "tb"), ("tools_failed", "tf")):
                         names = [str(x)[:80] for x in r.get(src) or [] if isinstance(x, str)][:12] if isinstance(r.get(src), list) else []
                         if names:
@@ -331,6 +341,21 @@ class Stats:
                 self.data["rows"].append(row)
                 n += 1
         return n
+
+    def fixes_acted(self, days: int = 7, now: Optional[float] = None) -> Dict[str, Dict[str, int]]:
+        """{model: {fix id: requests it acted on}} over the last ``days`` days (today included)."""
+        now = self.clock() if now is None else now
+        first = datetime.fromtimestamp(now - (days - 1) * 86400).strftime("%Y-%m-%d")
+        out: Dict[str, Dict[str, int]] = {}
+        with self.lock:
+            for day, models in (self.data.get("fixes") or {}).items():
+                if day < first:
+                    continue
+                for model, fixes in models.items():
+                    mine = out.setdefault(model, {})
+                    for fid, n in fixes.items():
+                        mine[fid] = mine.get(fid, 0) + int(n)
+        return out
 
     # ── the fixed prompt ──
 

@@ -332,12 +332,15 @@ def test_the_proposal_lists_what_is_needed_and_what_no_longer_is():
            "kv_cache": "q8_0", "gpu_layers": 99, "mmproj": "C:\\llama\\models\\mmproj.gguf", "model": "C:\\x.gguf"}]
     c = tg.changes("qwen/qwen3.6-35b-a3b", "qwen/qwen4-35b-a3b", reg, pc)
     assert c["agents_model"] == {"from": "qwen/qwen3.6-35b-a3b", "to": "qwen/qwen4-35b-a3b"}
-    assert {e["id"] for e in c["needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser", "guard-sampling-qwen4"}
+    # 15 Dec: the fixes come from the model profiles; Qwen4's has healing tool calls written as text too.
+    assert {e["id"] for e in c["needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser", "guard-sampling-qwen4",
+                                              "guard-heal-tool-calls"}
     assert {e["id"] for e in c["no_longer_needed"]} == {"guard-presence-penalty", "guard-loop-watch"}
     assert [e["id"] for e in c["measure_again"]] == ["image-tokens"]
     assert c["pc_settings"]["window"] == 135168 and "model" not in c["pc_settings"]
     back = tg.changes("qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b", reg, [])
-    assert {e["id"] for e in back["no_longer_needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser", "guard-sampling-qwen4"}
+    assert {e["id"] for e in back["no_longer_needed"]} == {"guard-reasoning-levels", "rule-refused-tool", "pc-tool-call-parser", "guard-sampling-qwen4",
+                                                           "guard-heal-tool-calls"}
     assert back["pc_settings"] is None
     # 7 Dec: an id as the agents give it to the model gateway (its provider first) matches the same entries.
     penalty = next(e for e in reg if e["id"] == "guard-presence-penalty")

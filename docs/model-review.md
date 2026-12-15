@@ -167,15 +167,15 @@ approve when it meets the bar, see [model-testing-ground.md](model-testing-groun
 ## A fair setup for each model (11 Dec)
 
 A model is tested with what its own card asks for, not with what the current model needed. The model guard adds
-sampling per model (`gateway/model_guard.py` `SAMPLING`): Qwen4 gets temperature 1.0, top_p 0.95, top_k 20 and no
+sampling per model (the model profiles since 15 Dec, `infra/model-profiles/`, docs/model-profiles.md; before,
+`gateway/model_guard.py` `SAMPLING`): Qwen4 gets temperature 1.0, top_p 0.95, top_k 20 and no
 presence penalty when thinking (0.7, 0.8, 20 and 1.5 with thinking off); every other model gets the guard's presence
 penalty of 1.5 alone, which was added for Qwen3.6's loops. Before this, Qwen4 had been tried with Qwen3.6's penalty and
 the server's default temperature. A request that sets a field keeps its own. When a new model is added to the
-candidates, read its card and add its line there first.
+candidates, read its card and give it a profile (or a line in one) first.
 
 14 Dec: `qwen/qwen4-35b-a3b-pp`, a copy of Qwen4 on the PC (`scripts/logos-models pc copy`), gets the same figures but
-presence penalty 1.5 while thinking too: its own line comes before the `qwen/qwen4*` pattern, as the first line that
-matches counts (`infra/model-workarounds.yaml` `guard-sampling-qwen4-pp`). It tests whether the penalty keeps Qwen4's
+presence penalty 1.5 while thinking too (the Qwen4 profile's fix `guard-sampling-qwen4-pp`, for that model only). It tests whether the penalty keeps Qwen4's
 thinking from wandering, after one request thought for over 11 minutes on the night of 13-14 Dec.
 
 Every result is also copied to `~/.config/logos/eval-results/`, outside the checkout.

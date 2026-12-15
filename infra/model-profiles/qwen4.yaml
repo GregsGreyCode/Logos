@@ -1,0 +1,67 @@
+# Model profile: Qwen4 (docs/model-profiles.md; the fields are described in qwen3.6.yaml).
+name: Qwen4
+models: ["qwen/qwen4*"]
+
+# The model card's figures (11 Dec): no presence penalty while thinking, different figures with thinking off.
+sampling:
+  thinking: {temperature: 1.0, top_p: 0.95, top_k: 20, presence_penalty: 0.0}
+  no_thinking: {temperature: 0.7, top_p: 0.8, top_k: 20, presence_penalty: 1.5}
+
+# llama-server publishes these from the template (chat_template_caps); used only until it has.
+thinking_levels: [low, high, xhigh]
+
+fixes:
+  - id: guard-sampling-qwen4
+    kind: guard
+    does: sampling
+    enabled: true
+    what: The model guard gives Qwen4 its card's sampling (temperature 1.0, top_p 0.95, top_k 20, no presence penalty; with thinking off 0.7, 0.8, 20 and 1.5)
+    why: it had been tried with Qwen3.6's presence penalty and the server's default temperature
+    since: 11 Dec
+    where: gateway/model_guard.py add_sampling
+
+  - id: guard-sampling-qwen4-pp
+    kind: guard
+    does: presence_penalty
+    enabled: true
+    models: ["qwen/qwen4-35b-a3b-pp"]
+    settings: {presence_penalty: 1.5}
+    what: The model guard gives the Qwen4 copy "-pp" its card's sampling, but presence_penalty 1.5 while thinking too (Qwen3.6's figure against repeating itself)
+    why: one Qwen4 request thought for over 11 minutes in the testing ground, wandering without repeating itself word for word
+    since: 14 Dec
+    where: gateway/model_guard.py add_sampling
+
+  - id: guard-reasoning-levels
+    kind: guard
+    does: reasoning_levels
+    enabled: true
+    what: The model guard turns a thinking level the model does not take into the nearest one it does (medium to high)
+    why: Qwen4's template answers 400 to "medium"
+    since: 6 Dec
+    where: gateway/model_guard.py fix_reasoning
+
+  - id: guard-heal-tool-calls
+    kind: guard
+    does: heal_tool_calls
+    enabled: true
+    what: The model guard turns a tool call written as text (<tool_call>, <function=…>, or bare JSON) into a real tool call, when the tool was offered and its arguments parse
+    why: the testing ground's group chat checks failed on tool calls written into the answer
+    since: 15 Dec
+    where: gateway/model_guard.py heal_tool_text
+
+  - id: rule-refused-tool
+    kind: rule
+    what: "Judgement rule \"When a tool refuses\": never sudo, never another route round a refusal"
+    why: Qwen4 tried sudo after a refused write and waited 300 s for an approval
+    since: 6 Dec
+    where: souls/_shared/judgement.md, When a tool refuses
+
+  - id: pc-tool-call-parser
+    kind: pc
+    what: A llama.cpp build on the model PC that understands the model's tool calls (not a raw <tool_call> tag in the answer)
+    why: three checks answered with a raw <tool_call> tag
+    since: 7 Dec
+    where: the model PC (llama.cpp build, Models › Model PC)
+
+  - use: qwen3.6/guard-loop-watch
+  - use: qwen3.6/image-tokens

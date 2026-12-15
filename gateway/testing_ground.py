@@ -20,7 +20,7 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
   says so. Plumbing signs are counted per model: raw ``<tool_call>`` text in answers, timeouts.
 - **A proposal** when a candidate meets the bar (:func:`make_proposal`): an admin's Notifications item ("needs",
   kind ``model_switch``) and the card's Approve / Decline. It lists the agents' model change, the per-model settings
-  the candidate has on the PC, and from infra/model-workarounds.yaml what the new model needs and what was there
+  the candidate has on the PC, and from the model profiles (infra/model-profiles/) what the new model needs and what was there
   only for the old one. Approving (:func:`approve`) writes the agents' local override exactly as
   ``scripts/logos-models local use`` does, then recreates the agents one at a time, each when it is idle. Declining
   keeps the weekly test going.
@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "logos-testing-ground"
-REGISTRY = REPO / "infra" / "model-workarounds.yaml"
+REGISTRY = REPO / "infra" / "model-profiles"     # the model profiles' fixes (gateway/model_profiles.py)
 UNIT = "logos-testing-ground"
 FILE = "testing-ground.json"           # the settings, beside the other Logos settings
 DIR = "testing-ground"                 # history.json, proposal.json, state.json, results/*.json
@@ -775,13 +775,15 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
 # ── the proposal ─────────────────────────────────────────────────────────────────────────────
 
 def load_registry(path: Optional[Path] = None) -> List[Dict[str, Any]]:
-    """infra/model-workarounds.yaml: the model-specific workarounds Logos knows of."""
-    import yaml
+    """The model-specific fixes Logos knows of: each fix the model profiles (infra/model-profiles/, 15 Dec; before,
+    infra/model-workarounds.yaml) define, with the models it was made for (gateway/model_profiles.py registry)."""
+    from gateway import model_profiles
     try:
-        rows = yaml.safe_load(Path(path or REGISTRY).read_text()) or []
-    except (OSError, ValueError):
+        profiles = model_profiles.load(path or REGISTRY)
+    except (OSError, ValueError) as e:
+        logger.warning("testing ground: the model profiles were not read (%s)", e)
         return []
-    return [r for r in rows if isinstance(r, dict) and r.get("id") and isinstance(r.get("models"), list)]
+    return model_profiles.registry(profiles)
 
 
 def applies(entry: Mapping[str, Any], model: str) -> bool:

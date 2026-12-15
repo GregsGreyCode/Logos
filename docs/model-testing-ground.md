@@ -6,7 +6,7 @@ admin approves it. Nothing switches by itself (the household's rule: propose, te
 
 Code: `gateway/testing_ground.py` (settings, schedule, verdict, proposal, the card's API, starting and stopping),
 `scripts/logos-testing-ground` (the night), `gateway/ui/testing-ground.js` (the card),
-`infra/model-workarounds.yaml` (the registry below).
+`infra/model-profiles/` (the model profiles: the fixes listed below; docs/model-profiles.md).
 
 ## Turning it on
 
@@ -345,9 +345,11 @@ When a candidate meets the bar, admins with the models capability get a Notifica
 
 - the agents' model, from and to;
 - the candidate's settings on the PC (window, slots, thinking, experts on the CPU, KV cache, photos);
-- from `infra/model-workarounds.yaml`: what the new model **needs**, what was there only for the old one
-  (**no longer needed**), and figures measured on the old model (**to measure again**). Nothing is removed
-  by the switch; each is its own change, tested like any other.
+- from the model profiles (`infra/model-profiles/`, docs/model-profiles.md; until 15 Dec
+  `infra/model-workarounds.yaml`): what the new model **needs** (each fix defined for models it matches), what was
+  there only for the old one (**no longer needed**), and figures measured on the old model (**to measure again**).
+  Nothing is removed by the switch; a fix is switched off on Models › Manage › Model fixes, or dropped from its
+  profile as its own change, tested like any other.
 
 **Approve** writes `agents/all.local.yaml` exactly as `scripts/logos-models local use <id>` does, then
 recreates the agents one at a time, each when it is idle (an agent busy for 30 minutes is left for a

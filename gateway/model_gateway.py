@@ -542,6 +542,14 @@ class ModelGateway:
         # The model PC's thinking level of each model not set to "default": it wins over the agent's ask (model_guard.fix_reasoning).
         from gateway import model_pc
         thinking = json.dumps(model_pc.thinking_levels(), sort_keys=True)
+        # The model profiles with the owner's switches (gateway/model_profiles.py): written afresh each time, read by the
+        # guard within seconds of a change (not part of the stamp: a change needs no restart).
+        from gateway import model_profiles
+        profiles_dir = model_profiles.guard_dir()
+        try:
+            model_profiles.write_guard_file(profiles_dir)
+        except (OSError, ValueError) as e:
+            print(f"model guard: the model profiles were not written ({e}); it uses what it has")
         stamp = hashlib.sha256((upstream + GUARD_FILE.read_text() + image + load + warm + tests + thinking).encode()).hexdigest()[:16]
         names = self.rt.run(["docker", "ps", "--filter", f"name=^{GUARD_CONTAINER}$", "--format", "{{.Names}}"],
                             check=False).split()
@@ -559,6 +567,7 @@ class ModelGateway:
                      "-p", f"{self.bind_address()}:{GUARD_PORT}:{GUARD_PORT}",
                      "-v", f"{GUARD_FILE}:/app/model_guard.py:ro",
                      "-v", f"{GUARD_VOLUME}:/state", "-e", "GUARD_STATE=/state",
+                     "-v", f"{profiles_dir}:/profiles:ro", "-e", f"GUARD_PROFILES=/profiles/{model_profiles.GUARD_FILE}",
                      "-e", f"GUARD_UPSTREAM={upstream.rsplit('/v1', 1)[0]}", "-e", f"GUARD_PORT={GUARD_PORT}",
                      "-e", f"GUARD_LOAD={load}",                # each model's window (model_guard.Loader)
                      *(["-e", f"GUARD_WARM_EVERY={warm}"] if warm else []),

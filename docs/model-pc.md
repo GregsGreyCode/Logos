@@ -163,7 +163,7 @@ of the model file for `kv` and `layers`).
 | 24 GB, with experts in memory | Qwen4 35B A3B | `lmstudio-community/Qwen4-35B-A3B-GGUF` Q4_K_M, 36 GB | 135,168 |
 
 All of one family, because that is the family this project has run and has workarounds for
-(`infra/model-workarounds.yaml`); only Qwen3.6 35B A3B and Qwen4 35B A3B have been run by a household with
+(the model profiles, `infra/model-profiles/`); only Qwen3.6 35B A3B and Qwen4 35B A3B have been run by a household with
 Logos. All see photos (each has a picture part).
 
 **How it is chosen.** With its own window each entry fits a card of its size whole, with the formula above,

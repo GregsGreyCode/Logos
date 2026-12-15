@@ -1,0 +1,52 @@
+# Model profile: Qwen3.6 (docs/model-profiles.md). What the model guard does for these models, and the other fixes
+# Logos has for them (the agents' instructions, the model PC). The owner switches a fix off or on in Models › Manage ›
+# Model fixes; that choice is kept in ~/.config/logos/model-fixes.json, not here.
+#
+#   name             as the page shows it
+#   models           model ids or patterns (* and ?) as the model server names them; the most particular pattern of
+#                    all profiles wins ("qwen/qwen4-35b-a3b-pp" before "qwen/qwen4*" before "*")
+#   sampling         added to a chat request that does not set the field itself, with thinking and without
+#                    (reasoning_effort "none"); only while the profile's `does: sampling` fix is on
+#   thinking_levels  the thinking levels the model takes, when the model server publishes none
+#   fixes            each: id, kind (guard | rule | pc | measure), does (what the guard does; guard and measure
+#                    kinds), enabled (on or off), settings, models (narrower than the profile's, optional), what, why, since, where.
+#                    `use: <profile>/<id>` takes a fix defined in another profile; `enabled` and `settings` may differ.
+name: Qwen3.6
+models: ["qwen/qwen3.6*"]
+
+fixes:
+  - id: guard-presence-penalty
+    kind: guard
+    does: presence_penalty
+    enabled: true
+    settings: {presence_penalty: 1.5}
+    what: The model guard adds presence_penalty 1.5 (Qwen's advice against repeating itself while thinking)
+    why: four replies lost to a repetition loop in thinking
+    since: 20 Nov
+    where: gateway/model_guard.py add_sampling
+
+  - id: guard-loop-watch
+    kind: guard
+    does: loop_watch
+    enabled: true
+    settings: {ratio: 8.0, tool_ratio: 50.0, window: 12000, every: 2000, warmer_by: 0.3}
+    what: The model guard cuts a reply whose thinking goes round in circles, and asks again a little warmer
+    why: 715 s of looping thinking; a safety net, worth keeping until the new model has run a while
+    since: 21 Nov
+    where: gateway/model_guard.py, the loop watch (F33)
+
+  - id: image-tokens
+    kind: measure
+    does: image_tokens
+    enabled: true
+    settings: {tokens: 1600}
+    what: A picture counts as 1,600 tokens in the queue (measured 709 to 1,372 on this model)
+    why: screenshots made a short chat look too long to share the model
+    since: 27 Nov
+    where: gateway/model_guard.py estimate
+
+  - use: qwen4/guard-reasoning-levels
+
+  # Not seen on this model in the testing ground's results (15 Dec): off until it is.
+  - use: qwen4/guard-heal-tool-calls
+    enabled: false

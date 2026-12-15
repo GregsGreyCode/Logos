@@ -49,9 +49,11 @@ question and a one-token answer (:class:`Warmer`). The server then still holds t
 speaks. It takes 0.1 to 1 s when they are still held, and adds nothing to any conversation.
 
 Apart from that it keeps nothing (the log line of a named agent's chat says how big the parts of its prompt are, never
-what they say: :func:`prompt_shape`), and changes two things in the traffic: models whose reasoning is only on or
-off get no ``reasoning_effort`` level they cannot take (:func:`fix_reasoning`), and a chat request
-that sets no presence penalty gets one (:func:`add_presence_penalty`), against thinking that loops. A house-speaker
+what they say: :func:`prompt_shape`), and changes the traffic as each model's profile says (:class:`Profiles`,
+docs/model-profiles.md, 15 Dec): a ``reasoning_effort`` level the model cannot take becomes one it can
+(:func:`fix_reasoning`), a chat request gets the model's sampling where it sets none (:func:`add_presence_penalty`: for
+most models a presence penalty against thinking that loops), and a tool call the model wrote as text becomes a real one
+(:func:`parse_tool_text`, :class:`Healer`). A house-speaker
 turn Logos marked short gets only its own short prompt and the speaker's tools (:func:`short_for_speaker`). Stdlib only;
 runs in the ``logos-model-guard`` container (see :mod:`gateway.model_gateway`).
 """
@@ -551,6 +553,119 @@ SUB_MARK = "logos-sub"
 SUB = "sub"                   # the kind shown for it (``who``); its place in the line is SCHEDULED's
 
 
+# ── model profiles (15 Dec, docs/model-profiles.md) ─────────────────────────────────────────
+# What the guard does for a model (its sampling, presence penalty, thinking levels, loop watch, the cost of a picture,
+# healing tool calls written as text) comes from the model profiles (infra/model-profiles/*.yaml), with the owner's
+# switches applied. gateway/model_profiles.py writes them as one JSON file (this guard reads no YAML), mounted at
+# GUARD_PROFILES; the guard looks at the file's time every PROFILES_CHECK seconds and reads it again when it changed,
+# so a switch takes effect within seconds, without a restart. With no file (a guard started by hand) the repo's
+# profiles are read when this runs from the repo, else :func:`_builtin`: what the guard did for any model before.
+PROFILES_CHECK = 5.0
+
+
+def _builtin() -> dict:
+    return {"order": [["*", "default"]], "profiles": {"default": {
+        "sampling": {"thinking": {}, "no_thinking": {}}, "thinking_levels": [], "fixes": [
+            {"id": "guard-presence-penalty", "does": "presence_penalty", "on": True,
+             "settings": {"presence_penalty": PRESENCE_PENALTY}, "models": []},
+            {"id": "guard-loop-watch", "does": "loop_watch", "on": True, "settings": {}, "models": []},
+            {"id": "guard-reasoning-levels", "does": "reasoning_levels", "on": True, "settings": {}, "models": []},
+            {"id": "image-tokens", "does": "image_tokens", "on": True, "settings": {"tokens": IMAGE_TOKENS}, "models": []}]}}}
+
+
+def _from_repo():
+    """The repo's profiles, no switches (tests, a guard run from a checkout); None when not in the repo."""
+    try:
+        from gateway import model_profiles
+        return model_profiles.compiled(switches={})
+    except Exception:
+        return None
+
+
+def model_names(model) -> list:
+    """A model id, and without its provider first when it has one ("lm-studio/qwen/qwen4-x")."""
+    model = str(model or "")
+    return [model] + ([model.split("/", 1)[1]] if model.count("/") >= 2 else [])
+
+
+class Profiles:
+    """The model profiles as the guard uses them: which profile a model has, and its fix that does something."""
+
+    def __init__(self, path: str = "", data: dict = None, clock=time.monotonic, log=print):
+        self.path, self.clock, self.log = path or "", clock, log
+        self.checked, self.mtime, self.lock = -PROFILES_CHECK, None, threading.Lock()
+        self.data = data if data is not None else None
+        self.fixed = data is not None
+
+    def _fresh(self) -> dict:
+        if self.fixed:
+            return self.data
+        now = self.clock()
+        with self.lock:
+            if self.data is not None and now - self.checked < PROFILES_CHECK:
+                return self.data
+            self.checked = now
+            if self.path:
+                try:
+                    mtime = os.stat(self.path).st_mtime_ns
+                except OSError:
+                    mtime = None
+                if mtime is not None and mtime != self.mtime:
+                    try:
+                        with open(self.path) as f:
+                            data = json.load(f)
+                        if not isinstance(data, dict) or not isinstance(data.get("profiles"), dict):
+                            raise ValueError("no profiles")
+                        self.data, self.mtime = data, mtime
+                        self.log(json.dumps({"event": "profiles", "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                             "profiles": sorted(data["profiles"])}), flush=True)
+                    except (OSError, ValueError) as e:
+                        self.log(json.dumps({"event": "profiles_unread", "error": str(e)[:200]}), flush=True)
+                        self.mtime = mtime
+            if self.data is None:
+                self.data = _from_repo() or _builtin()
+            return self.data
+
+    def profile(self, model) -> tuple:
+        """(profile id, profile) for a model: the most particular pattern of all profiles that matches."""
+        data = self._fresh()
+        names = model_names(model)
+        for pattern, pid in data.get("order") or []:
+            if any(fnmatch.fnmatchcase(n, str(pattern)) for n in names) and pid in data["profiles"]:
+                return pid, data["profiles"][pid]
+        return "", {}
+
+    def fix(self, model, does: str):
+        """The model's fix that does ``does``, on and for this model ({"id", "settings", ...}), or None."""
+        _, prof = self.profile(model)
+        names = model_names(model)
+        for f in prof.get("fixes") or []:
+            if f.get("does") != does or not f.get("on"):
+                continue
+            if f.get("models") and not any(fnmatch.fnmatchcase(n, str(p)) for p in f["models"] for n in names):
+                continue
+            return f
+        return None
+
+    def sampling(self, model, thinking: bool) -> dict:
+        _, prof = self.profile(model)
+        return dict((prof.get("sampling") or {}).get("thinking" if thinking else "no_thinking") or {})
+
+    def levels(self, model) -> list:
+        _, prof = self.profile(model)
+        return list(prof.get("thinking_levels") or [])
+
+
+PROFILES = Profiles(os.environ.get("GUARD_PROFILES", ""))
+
+
+def use_profiles(data=None, path: str = "") -> Profiles:
+    """Set the profiles the guard uses (tests; ``data`` None and no path: the repo's or the built-in ones)."""
+    global PROFILES
+    PROFILES = Profiles(path, data)
+    return PROFILES
+
+
 # A picture costs the model a fixed number of tokens, whatever the size of its base64 text. On 27 Nov
 # two phone screenshots (720x1600, ~118,000 base64 characters each) made a conversation of under 50,000
 # tokens look like 119,000, over the 96,512 window, so the queue took it for one that could never
@@ -576,16 +691,32 @@ def _pictures(req: dict) -> tuple:
     return count, size
 
 
-def estimate(body: bytes) -> int:
+def image_tokens(model) -> int:
+    """What a picture counts for this model (its profile's ``image_tokens`` fix), or 0 with that fix off."""
+    f = PROFILES.fix(model, "image_tokens")
+    try:
+        return int((f.get("settings") or {}).get("tokens") or IMAGE_TOKENS) if f else 0
+    except (TypeError, ValueError):
+        return IMAGE_TOKENS
+
+
+def estimate(body: bytes, acted: list = None) -> int:
     """Tokens a chat request may take in the shared window: its prompt plus room for the reply.
-    Pictures count :data:`IMAGE_TOKENS` each, not their base64 text."""
+    Pictures count :data:`IMAGE_TOKENS` each (the model profile's figure), not their base64 text."""
     try:
         req = json.loads(body)
         reply = int(req.get("max_tokens") or req.get("max_completion_tokens") or REPLY_RESERVE)
         count, size = _pictures(req)
+        each = image_tokens(req.get("model")) if count else 0
     except (ValueError, TypeError, AttributeError):
-        reply, count, size = REPLY_RESERVE, 0, 0
-    return int(max(0, len(body) - size) / BYTES_PER_TOKEN) + count * IMAGE_TOKENS + min(reply, REPLY_RESERVE)
+        reply, count, size, each = REPLY_RESERVE, 0, 0, 0
+    if count and not each:
+        size = 0                     # the fix off: the picture's text counts, as before 27 Nov
+    elif count and acted is not None:
+        f = PROFILES.fix(req.get("model"), "image_tokens")
+        if f:
+            acted.append(f["id"])
+    return int(max(0, len(body) - size) / BYTES_PER_TOKEN) + count * each + min(reply, REPLY_RESERVE)
 
 
 def priority(body: bytes) -> int:
@@ -1311,7 +1442,7 @@ def is_full(first: bytes) -> bool:
 EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")     # reasoning levels, least to most
 
 
-def fix_reasoning(path: str, body: bytes, options_for, pc_level=lambda model: "default") -> bytes:
+def fix_reasoning(path: str, body: bytes, options_for, pc_level=lambda model: "default", acted: list = None) -> bytes:
     """Make a chat request's ``reasoning_effort`` one the model can take.
 
     hermes asks for a level ("medium"). A model whose reasoning is only on or off (LM Studio
@@ -1329,7 +1460,11 @@ def fix_reasoning(path: str, body: bytes, options_for, pc_level=lambda model: "d
     gives a request's ``reasoning_effort`` precedence over its own ``--chat-template-kwargs``, so hermes'
     "medium" (made "high" above) would undo a copy set to think low. For a model set to anything but
     ``default`` the request gets that level ("none" for ``off``), or none at all when the model's published
-    levels leave it out (the server's own setting then stands). A request asking for "none" (or "off") keeps it."""
+    levels leave it out (the server's own setting then stands). A request asking for "none" (or "off") keeps it.
+
+    Since 15 Dec the level is made one the model takes only while its profile's ``reasoning_levels`` fix is on (the
+    PC's level wins either way), and a model whose server publishes no levels yet takes the profile's
+    ``thinking_levels``. ``acted``: that fix's id is appended when it changed the level."""
     if not path.split("?", 1)[0].endswith("/chat/completions") or b"reasoning_effort" not in body:
         return body
     try:
@@ -1340,7 +1475,7 @@ def fix_reasoning(path: str, body: bytes, options_for, pc_level=lambda model: "d
     if not isinstance(effort, str) or effort == "none":
         return body
     model = str(req.get("model") or "")
-    options = set(options_for(model) or [])
+    options = set(options_for(model) or []) or set(PROFILES.levels(model))
     pc = pc_level(model) or "default"
     if pc != "default" and effort != "off":
         want = "none" if pc == "off" else pc
@@ -1351,16 +1486,21 @@ def fix_reasoning(path: str, body: bytes, options_for, pc_level=lambda model: "d
         else:
             del req["reasoning_effort"]
         return json.dumps(req).encode()
-    if not options:
+    fix = PROFILES.fix(model, "reasoning_levels")
+    if not options or fix is None:
         return body
     if options <= {"off", "on"}:
         del req["reasoning_effort"]
+        if acted is not None:
+            acted.append(fix["id"])
         return json.dumps(req).encode()
     levels = [e for e in EFFORTS if e in options]
     if effort in options or effort not in EFFORTS or not levels:
         return body
     at = EFFORTS.index(effort)
     req["reasoning_effort"] = min(levels, key=lambda e: (abs(EFFORTS.index(e) - at), -EFFORTS.index(e)))
+    if acted is not None:
+        acted.append(fix["id"])
     return json.dumps(req).encode()
 
 
@@ -1470,35 +1610,35 @@ PRESENCE_PENALTY = 1.5
 
 # What a model's own card asks for, where it is not this guard's default (11 Dec: Qwen4 was tried with the 1.5
 # presence penalty that Qwen3.6 needs against looping, and whatever temperature the server defaults to; its card
-# asks for none of the first and its own figures for the rest, different with thinking off). Patterns as the model
-# server names models ("qwen/qwen4*"); an id with its provider first ("lm-studio/qwen/qwen4-...") matches too.
-# Each field is only ever added: a request that sets one keeps its own. The first pattern that matches counts, so a
-# more particular one goes before the pattern it is a case of.
-_QWEN4 = {"thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "presence_penalty": 0.0},
-          "no_thinking": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5}}
-SAMPLING = [
-    # 14 Dec, for the testing ground: a copy of Qwen4 on the PC (`pc copy`) with the card's figures and Qwen3.6's
-    # presence penalty while thinking too. On the night of 13-14 Dec one Qwen4 request ran over 11 minutes in the
-    # judgement checks, thinking that wandered without repeating itself word for word (which the loop watch misses).
-    ("qwen/qwen4-35b-a3b-pp", {**_QWEN4, "thinking": {**_QWEN4["thinking"], "presence_penalty": PRESENCE_PENALTY}}),
-    ("qwen/qwen4*", _QWEN4),
-]
+# asks for none of the first and its own figures for the rest, different with thinking off). Since 15 Dec this is the
+# model profile's ``sampling`` (its ``does: sampling`` fix), then its ``presence_penalty`` fix (14 Dec: the Qwen4 copy
+# "-pp" thinks with Qwen3.6's 1.5 too), else nothing. Each field is only ever added: a request that sets one keeps
+# its own.
+def sampling_for(model: str, thinking: bool = True, acted: list = None) -> dict:
+    """The sampling fields to add for this model, from its profile (see above)."""
+    out = {}
+    f = PROFILES.fix(model, "sampling")
+    if f:
+        out.update(PROFILES.sampling(model, thinking))
+        if acted is not None and out:
+            acted.append(f["id"])
+    p = PROFILES.fix(model, "presence_penalty")
+    if p:
+        try:
+            out["presence_penalty"] = float((p.get("settings") or {}).get("presence_penalty", PRESENCE_PENALTY))
+        except (TypeError, ValueError):
+            out["presence_penalty"] = PRESENCE_PENALTY
+        if acted is not None:
+            acted.append(p["id"])
+    return out
 
 
-def sampling_for(model: str, thinking: bool = True) -> dict:
-    """The sampling fields to add for this model: its card's (SAMPLING), else the guard's presence penalty alone."""
-    names = [model] + ([model.split("/", 1)[1]] if model.count("/") >= 2 else [])
-    for pattern, sets in SAMPLING:
-        if any(fnmatch.fnmatchcase(n, pattern) for n in names):
-            return dict(sets["thinking" if thinking else "no_thinking"])
-    return {"presence_penalty": PRESENCE_PENALTY}
-
-
-def add_presence_penalty(path: str, body: bytes) -> bytes:
+def add_presence_penalty(path: str, body: bytes, acted: list = None) -> bytes:
     """Give a chat request the sampling its model wants (:func:`sampling_for`), each field unless the request sets
     its own: for most models that is :data:`PRESENCE_PENALTY` alone. Every kind of request (a chat, the house
     speaker, a scheduled job). 7 Dec: only the request's own field counts; before, the word anywhere in it (a page
-    the agent had read that mentions it) left the request without one."""
+    the agent had read that mentions it) left the request without one. ``acted``: the ids of the fixes that added a
+    field are appended (the log line's ``fixes``)."""
     if not path.split("?", 1)[0].endswith("/chat/completions"):
         return body
     try:
@@ -1507,12 +1647,18 @@ def add_presence_penalty(path: str, body: bytes) -> bytes:
         return body
     if not isinstance(req, dict):
         return body
-    want = sampling_for(str(req.get("model") or ""), thinking=req.get("reasoning_effort") != "none")
+    which = []
+    want = sampling_for(str(req.get("model") or ""), thinking=req.get("reasoning_effort") != "none", acted=which)
     add = {k: v for k, v in want.items() if k not in req}
     if not add:
         return body
+    if acted is not None:
+        acted.extend(x for x in which if x not in acted)
     req.update(add)
     return json.dumps(req).encode()
+
+
+add_sampling = add_presence_penalty
 
 
 # ── the loop watch (F33) ─────────────────────────────────────────────────────
@@ -1631,8 +1777,8 @@ def body_key(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
-def warm_after_loop(body: bytes) -> bytes:
-    """The same request again after a loop cut: a little more temperature."""
+def warm_after_loop(body: bytes, by: float = LOOP_TEMPERATURE) -> bytes:
+    """The same request again after a loop cut: a little more temperature (the loop watch's ``warmer_by``)."""
     try:
         req = json.loads(body)
     except ValueError:
@@ -1643,8 +1789,322 @@ def warm_after_loop(body: bytes) -> bytes:
         base = float(req.get("temperature")) if req.get("temperature") is not None else 0.6
     except (TypeError, ValueError):
         base = 0.6
-    req["temperature"] = round(min(1.0, base + LOOP_TEMPERATURE), 2)
+    req["temperature"] = round(min(1.0, base + by), 2)
     return json.dumps(req).encode()
+
+
+def loop_watch_for(model, ratio: float = LOOP_RATIO, window: int = LOOP_WINDOW, every: int = LOOP_EVERY):
+    """A LoopWatch for this model's reply, with its profile's settings over the guard's (None: the fix is off)."""
+    f = PROFILES.fix(model, "loop_watch")
+    if f is None or ratio <= 0:
+        return None
+    st = f.get("settings") or {}
+    try:
+        w = LoopWatch(int(st.get("window", window)), int(st.get("every", every)), float(st.get("ratio", ratio)),
+                      float(st.get("tool_ratio", TOOL_LOOP_RATIO)))
+    except (TypeError, ValueError):
+        w = LoopWatch(window, every, ratio)
+    w.fix_id = f["id"]
+    return w
+
+
+def warmer_by(model) -> float:
+    f = PROFILES.fix(model, "loop_watch")
+    try:
+        return float(((f or {}).get("settings") or {}).get("warmer_by", LOOP_TEMPERATURE))
+    except (TypeError, ValueError):
+        return LOOP_TEMPERATURE
+
+
+# ── tool calls written as text (15 Dec) ─────────────────────────────────────────────────────
+# Qwen models sometimes write a tool call into the answer instead of making it: the testing ground's group chat checks
+# on 13-15 Dec answered "<tool_call>\n<function=execute_code>\n<parameter=code>\n…" (Qwen3-Coder's XML form, which
+# llama-server's parser missed), and the model's JSON form ("<tool_call>{"name": …, "arguments": …}</tool_call>") or bare
+# JSON are the same mistake. hermes then shows the person the raw text and runs nothing. When the model's profile has
+# ``heal_tool_calls`` on, the guard turns such text into proper OpenAI ``tool_calls``, streamed or not: only a tool the
+# request offered, only arguments that parse (an object; an XML parameter typed by the tool's schema), and only when
+# nothing but the calls follows the first mark (text before it stays the answer's text). Anything else is left as it was.
+# A streamed reply's content is held back from the first sign of a mark until it is clear (the end of the reply for a
+# whole mark); the thinking before it is not. Each repair is counted in the log line (``healed``).
+HEAL_MARKS = ("<tool_call>", "<function=")
+_HEAL_BLOCK = re.compile(r"<tool_call>(.*?)(?:</tool_call>|\Z)", re.S)
+_HEAL_FUNC = re.compile(r"<function=([^>\n]{1,80})>(.*?)(?:</function>|\Z)", re.S)
+_HEAL_PARAM = re.compile(r"<parameter=([^>\n]{1,80})>(.*?)(?:</parameter>|(?=<parameter=)|\Z)", re.S)
+
+
+def heal_tools(body: bytes) -> dict:
+    """The tools a chat request offers: name -> the properties of its parameters (for typing XML values)."""
+    try:
+        tools = json.loads(body).get("tools")
+    except (ValueError, TypeError, AttributeError):
+        return {}
+    out = {}
+    for t in tools if isinstance(tools, list) else ():
+        f = t.get("function") if isinstance(t, dict) and isinstance(t.get("function"), dict) else t
+        if isinstance(f, dict) and isinstance(f.get("name"), str) and f["name"]:
+            params = f.get("parameters") if isinstance(f.get("parameters"), dict) else {}
+            props = params.get("properties") if isinstance(params.get("properties"), dict) else {}
+            out[f["name"]] = props
+    return out
+
+
+def _json_call(obj, tools: dict):
+    """(name, arguments) from {"name", "arguments" | "parameters"} (or OpenAI's {"function": {…}}), or None."""
+    if isinstance(obj, dict) and isinstance(obj.get("function"), dict) and "name" not in obj:
+        obj = obj["function"]
+    if not isinstance(obj, dict) or not isinstance(obj.get("name"), str) or obj["name"] not in tools:
+        return None
+    args = obj.get("arguments", obj.get("parameters", {}))
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except ValueError:
+            return None
+    return (obj["name"], args) if isinstance(args, dict) else None
+
+
+def _xml_value(raw: str, schema):
+    """A parameter's value as written between its tags, typed by the tool's schema; a ValueError when it does not
+    parse as that type."""
+    value = raw[1:] if raw.startswith("\n") else raw
+    value = value[:-1] if value.endswith("\n") else value
+    kind = schema.get("type") if isinstance(schema, dict) else None
+    kinds = set(kind) if isinstance(kind, list) else {kind}
+    if not kind or "string" in kinds:
+        return value
+    got = json.loads(value.strip())
+    ok = {"integer": lambda v: isinstance(v, int) and not isinstance(v, bool), "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+          "boolean": lambda v: isinstance(v, bool), "object": lambda v: isinstance(v, dict), "array": lambda v: isinstance(v, list),
+          "null": lambda v: v is None}
+    if not any(ok.get(k, lambda v: True)(got) for k in kinds):
+        raise ValueError(f"not {kind}")
+    return got
+
+
+def _xml_calls(text: str, tools: dict):
+    """[(name, arguments)] from one or more <function=…> elements (nothing else but blanks between), or None."""
+    calls, pos = [], 0
+    for m in _HEAL_FUNC.finditer(text):
+        if text[pos:m.start()].strip():
+            return None
+        name = m.group(1).strip()
+        if name not in tools:
+            return None
+        args, at, inner = {}, 0, m.group(2)
+        for pm in _HEAL_PARAM.finditer(inner):
+            if inner[at:pm.start()].strip():
+                return None
+            key = pm.group(1).strip()
+            try:
+                args[key] = _xml_value(pm.group(2), (tools.get(name) or {}).get(key))
+            except ValueError:
+                return None
+            at = pm.end()
+        if inner[at:].strip():
+            return None
+        calls.append((name, args))
+        pos = m.end()
+    return calls if calls and not text[pos:].strip() else None
+
+
+def _block_calls(block: str, tools: dict):
+    block = block.strip()
+    if block.startswith("<function="):
+        return _xml_calls(block, tools)
+    if block.startswith("{"):
+        try:
+            c = _json_call(json.loads(block), tools)
+        except ValueError:
+            return None
+        return [c] if c else None
+    return None
+
+
+def parse_tool_text(text, tools: dict):
+    """``(the text before the calls, [(name, arguments)])`` when an answer's text is tool calls written out (see
+    above), else None."""
+    if not tools or not isinstance(text, str) or not text.strip():
+        return None
+    starts = [i for i in (text.find(m) for m in HEAL_MARKS) if i >= 0]
+    if starts:
+        at = min(starts)
+        prefix, rest = text[:at], text[at:]
+        if rest.startswith("<function="):
+            calls = _xml_calls(rest, tools)
+            return (prefix, calls) if calls else None
+        calls, pos = [], 0
+        for m in _HEAL_BLOCK.finditer(rest):
+            if rest[pos:m.start()].strip():
+                return None
+            got = _block_calls(m.group(1), tools)
+            if not got:
+                return None
+            calls.extend(got)
+            pos = m.end()
+        return (prefix, calls) if calls and not rest[pos:].strip() else None
+    s = text.strip()
+    if s.startswith("```"):
+        s = re.sub(r"\A```[A-Za-z]*\s*|\s*```\Z", "", s)
+    if s[:1] not in ("{", "["):
+        return None
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return None
+    items = obj if isinstance(obj, list) else [obj]
+    calls = [_json_call(o, tools) for o in items]
+    return ("", calls) if calls and all(calls) else None
+
+
+def _call_id() -> str:
+    return "call_" + os.urandom(9).hex()
+
+
+def _tool_call(i: int, name: str, args: dict) -> dict:
+    return {"index": i, "id": _call_id(), "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}
+
+
+def heal_whole(data: bytes, tools: dict) -> tuple:
+    """A whole (not streamed) chat reply: ``(the reply, calls healed)``, its first choice's text turned into
+    ``tool_calls`` when it is calls written out."""
+    try:
+        reply = json.loads(data)
+        choice = reply["choices"][0]
+        msg = choice["message"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return data, 0
+    if not isinstance(msg, dict) or msg.get("tool_calls"):
+        return data, 0
+    got = parse_tool_text(msg.get("content"), tools)
+    if not got:
+        return data, 0
+    prefix, calls = got
+    msg["content"] = prefix.strip() or None
+    msg["tool_calls"] = [{k: v for k, v in _tool_call(i, n, a).items() if k != "index"} for i, (n, a) in enumerate(calls)]
+    choice["finish_reason"] = "tool_calls"
+    return json.dumps(reply).encode(), len(calls)
+
+
+class Healer:
+    """Reads a streamed chat reply (server-sent events) and passes it on, holding back its text from the first sign of
+    a tool call written out; at the end of the reply that text becomes ``tool_calls`` when it is calls (see above),
+    else it goes on as it came. ``feed(chunk)`` returns what to send now, ``close()`` what is left at the end."""
+
+    def __init__(self, tools: dict):
+        self.tools, self.pending, self.sent, self.text = tools, b"", "", ""
+        self.held, self.state, self.healed, self.last = [], "watch", 0, None
+
+    def _may(self, text: str) -> bool:
+        if any(m in text for m in HEAL_MARKS):
+            return True
+        if any(text.endswith(m[:k]) for m in HEAL_MARKS for k in range(1, len(m))):
+            return True
+        t = text.lstrip()                                 # bare JSON: an object, or a list of objects
+        return not self.sent.strip() and (t[:1] == "{" or (t[:1] == "[" and t[1:].lstrip()[:1] in ("", "{")))
+
+    def feed(self, chunk: bytes) -> bytes:
+        if self.state == "done":
+            out, self.pending = self.pending + chunk, b""
+            return out
+        self.pending += chunk
+        *lines, self.pending = self.pending.split(b"\n")
+        return b"".join(self._line(line) for line in lines)
+
+    def close(self) -> bytes:
+        tail, self.pending = self.pending, b""
+        if self.state != "hold":
+            return tail
+        if tail:
+            self.held.append((tail, None))
+        return self._resolve()
+
+    def _release(self) -> bytes:
+        out = b"".join(raw for raw, _ in self.held)
+        self.sent, self.text, self.held, self.state = self.sent + self.text, "", [], "watch"
+        return out
+
+    def _line(self, line: bytes) -> bytes:
+        raw = line + b"\n"
+        if self.state == "done":
+            return raw
+        s, ev = line.strip(), None
+        if s.startswith(b"data:"):
+            if s[5:].strip() == b"[DONE]":
+                return (self._resolve() if self.state == "hold" else b"") + raw
+            try:
+                ev = json.loads(s[5:])
+            except ValueError:
+                ev = None
+        if not isinstance(ev, dict):
+            if self.state == "hold":
+                self.held.append((raw, None))
+                return b""
+            return raw
+        self.last = ev
+        choices = ev.get("choices") if isinstance(ev.get("choices"), list) else []
+        choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+        delta = choice.get("delta") if isinstance(choice.get("delta"), dict) else {}
+        piece = delta.get("content") if isinstance(delta.get("content"), str) else ""
+        if delta.get("tool_calls"):                       # real tool calls: nothing to heal
+            out = self._release() + raw
+            self.state = "done"
+            return out
+        if self.state == "watch":
+            if piece and self._may(self.sent + piece):
+                self.state, self.text = "hold", piece
+                self.held.append((raw, ev))
+                if choice.get("finish_reason"):
+                    return self._resolve()
+                return b""
+            self.sent += piece
+            if choice.get("finish_reason"):
+                self.state = "done"
+            return raw
+        self.held.append((raw, ev))
+        self.text += piece
+        if choice.get("finish_reason"):
+            return self._resolve()
+        if not self._may(self.sent + self.text):
+            return self._release()
+        return b""
+
+    def _resolve(self) -> bytes:
+        got = parse_tool_text(self.sent + self.text, self.tools)
+        prefix, calls = got if got else ("", [])
+        if not calls or not (prefix.startswith(self.sent) or not self.sent.strip()):
+            out = self._release()
+            self.state = "done"
+            return out
+        extra = prefix[len(self.sent):] if prefix.startswith(self.sent) else ""
+        base = {k: self.last[k] for k in ("id", "object", "created", "model", "system_fingerprint") if k in (self.last or {})}
+        ev = lambda delta, finish=None: b"data: " + json.dumps({**base, "choices": [
+            {"index": 0, "delta": delta, "finish_reason": finish}]}).encode() + b"\n\n"
+        out, finish = [], None
+        for raw, e in self.held:
+            if e is None:
+                continue
+            choices = e.get("choices") if isinstance(e.get("choices"), list) else []
+            choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+            if choice.get("finish_reason"):
+                finish = e
+                continue
+            delta = {k: v for k, v in (choice.get("delta") or {}).items() if k not in ("content", "role") and v not in (None, "")}
+            if delta:                                     # thinking that came in among the text
+                out.append(ev(delta))
+        if extra.strip():
+            out.append(ev({"content": extra}))
+        for i, (name, args) in enumerate(calls):
+            out.append(ev({"tool_calls": [_tool_call(i, name, args)]}))
+        if finish is not None:
+            finish = json.loads(json.dumps(finish))
+            finish["choices"][0]["finish_reason"] = "tool_calls"
+            finish["choices"][0]["delta"] = {}
+            out.append(b"data: " + json.dumps(finish).encode() + b"\n\n")
+        else:
+            out.append(ev({}, "tool_calls"))
+        self.held, self.text, self.state, self.healed = [], "", "done", len(calls)
+        return b"".join(out)
 
 
 def off_body() -> bytes:
@@ -2031,6 +2491,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
 
         def _pass(self) -> None:
             self.close_connection = True
+            self._acted, self._heal, self._healed = [], {}, 0     # the model profile's fixes that acted (15 Dec)
             via_test = self.path.startswith(TEST_PATH + "/")     # the model test's own door (see TEST)
             if via_test:
                 self.path = self.path[len(TEST_PATH):]
@@ -2052,7 +2513,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             if self.command == "POST" and via_test:
                 self._key = body_key(body)           # passed on as sent: the test measures the model, not the guard
             elif self.command == "POST":
-                full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for, pc_level))
+                full = add_presence_penalty(self.path, fix_reasoning(self.path, quick_for_speaker(self.path, body), options_for, pc_level,
+                                                                     self._acted), self._acted)
                 body = short_for_speaker(self.path, full)   # a short speaker turn: its own prompt, its tools
                 short = body is not full
                 now = time.monotonic()
@@ -2060,7 +2522,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     looped.pop(k, None)
                 self._key = body_key(body)
                 if is_chat(self.command, self.path) and self._key in looped:
-                    body = warm_after_loop(body)       # hermes asking again after a loop cut
+                    body = warm_after_loop(body, warmer_by(model_of(body)))       # hermes asking again after a loop cut
+                if is_chat(self.command, self.path) and PROFILES.fix(model_of(body), "heal_tool_calls"):
+                    self._heal = heal_tools(body)      # a tool call written as text becomes one (15 Dec)
             if not is_chat(self.command, self.path) or time.monotonic() - state["known_off_at"] < known_off:
                 if is_chat(self.command, self.path):    # refused at once, the model known to be off: counted (9 Dec), under
                     # a name of its own so nothing that adds up the "chat" lines (tokens, cost) takes it for a reply
@@ -2068,7 +2532,7 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                                     "who": WHO.get(priority(body), "person"), **({"agent": agent_of(full)} if agent_of(full) else {})}), flush=True)
                 return self._forward(body)          # lookups, and "the model is off" answers, never queue
             options_for("")                          # keeps the window and slots fresh (every ten minutes)
-            tokens, prio = estimate(body), priority(body)
+            tokens, prio = estimate(body, self._acted), priority(body)
             self._who, whose = WHO.get(prio, "person"), agent_of(full)
             parent = sub_of(body)
             if parent is not None:                   # a sub-agent's request: with scheduled work, named as its parent's
@@ -2167,6 +2631,10 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     record["model"] = fixed
                     options["at"] = -OPTIONS_TTL     # the window may have changed: the queue looks again
                 record.update(self._forward(body) or {})
+                if record.get("status") == "loop_cut":
+                    f = PROFILES.fix(model_of(body), "loop_watch")
+                    if f:
+                        self._acted.append(f["id"])
             finally:
                 gate.leave(ticket)
                 was = doing.pop(ticket, None) or {}
@@ -2175,6 +2643,12 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         "who": self._who, **({"agent": whose} if whose else {}), "est_tokens": tokens,
                         "waited_s": round(waited, 1), "forced": forced, "alongside": alongside,
                         "seconds": round(time.monotonic() - began, 1), **record}
+                if self._healed:                 # tool calls written as text, made real (15 Dec)
+                    line["healed"] = self._healed
+                    f = PROFILES.fix(model, "heal_tool_calls")
+                    self._acted.append(f["id"] if f else "guard-heal-tool-calls")
+                if self._acted:                  # the model profile's fixes that acted on this request (15 Dec)
+                    line["fixes"] = list(dict.fromkeys(self._acted))
                 if was.get("first"):             # how long the model read the prompt before its first word
                     line["first_s"] = round(was["first"] - began, 1)
                 if test and line.get("tool"):    # the test's "did it call a tool it was offered" (names only)
@@ -2238,6 +2712,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                         conn.close()
                         sleep(retry_every)
                         continue
+                    heal = self._heal if resp.status == 200 and is_chat(self.command, self.path) else {}
+                    if heal and length is not None:      # a whole reply: its text may be tool calls written out
+                        first, self._healed = heal_whole(first, heal)
                     self.send_response(resp.status)
                     for k, v in resp.getheaders():
                         if k.lower() not in HOP:
@@ -2249,16 +2726,16 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     self.send_header("Connection", "close")
                     self.end_headers()
                     tail = b""
-                    watch = (LoopWatch(loop_window, loop_every, loop_ratio)
-                             if length is None and resp.status == 200 and is_chat(self.command, self.path) and loop_ratio > 0
-                             else None)
+                    watch = (loop_watch_for(model_of(body), loop_ratio, loop_window, loop_every)
+                             if length is None and resp.status == 200 and is_chat(self.command, self.path) else None)
+                    healer = Healer(heal) if heal and length is None else None
                     live_id = next(live_ids)
                     if mine is not None:
                         mine["first"], mine["watch"], mine["sent"] = mine["first"] or time.monotonic(), watch, True
                     if watch is not None:
                         live[live_id] = {"since": time.monotonic(), "who": getattr(self, "_who", "person"), "watch": watch}
                     try:
-                        return self._stream(resp, first, length, watch, tail)
+                        return self._stream(resp, first, length, watch, tail, healer)
                     finally:
                         live.pop(live_id, None)
                 except (OSError, http.client.HTTPException) as e:
@@ -2288,21 +2765,28 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 pass
             return {"status": "stopped"}
 
-        def _stream(self, resp, chunk, length, watch, tail):
-            """Copy the reply to the caller as it comes; cut it if its thinking loops (F33)."""
+        def _stream(self, resp, chunk, length, watch, tail, healer=None):
+            """Copy the reply to the caller as it comes; cut it if its thinking loops (F33); a tool call written as
+            text becomes one (``healer``, 15 Dec)."""
             whose, carry, called = getattr(self, "_tools_of", "") if resp.status == 200 else "", b"", False
             calls_a_tool, first_call = False, ""       # for anyone's request, not only a person's turn (9 Dec)
-            while chunk:
-                self.wfile.write(chunk if length is not None else b"%x\r\n%s\r\n" % (len(chunk), chunk))
+
+            def send(out):
+                nonlocal tail, carry, calls_a_tool, first_call, called
+                if not out:                # never an empty chunk: it would end the reply
+                    return
+                self.wfile.write(out if length is not None else b"%x\r\n%s\r\n" % (len(out), out))
                 self.wfile.flush()         # streamed replies must not sit in a buffer
-                tail = (tail + chunk)[-4096:]
+                tail = (tail + out)[-4096:]
                 if resp.status == 200 and (whose or not calls_a_tool):   # the tool the model calls, from the moment it names it
-                    name = called_in(carry + chunk)
-                    carry = chunk[-_CALL_CARRY:]
+                    name = called_in(carry + out)
+                    carry = out[-_CALL_CARRY:]
                     if name:
                         calls_a_tool, first_call = True, first_call or name
                         if whose:
                             tools[whose], called = {"tool": name, "at": time.monotonic()}, True
+            while chunk:
+                send(healer.feed(chunk) if healer is not None else chunk)
                 if length is not None:
                     break
                 if watch is not None and watch.feed(chunk):
@@ -2311,11 +2795,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     self.close_connection = True
                     if watch.why == "tool":
                         print(f"reply cut: a tool call's arguments went round in circles (x{watch.tool_worst:.1f} "
-                              f"over the last {loop_window} characters, {watch.tool_chars} streamed)", flush=True)
+                              f"over the last {watch.window} characters, {watch.tool_chars} streamed)", flush=True)
                         return {"status": "loop_cut", "loop_ratio": round(watch.tool_worst, 1),
                                 "chars": watch.tool_chars, "loop_in": "tool_args"}
                     print(f"reply cut: its thinking went round in circles (x{watch.worst:.1f} over the last "
-                          f"{loop_window} characters, {watch.chars} streamed)", flush=True)
+                          f"{watch.window} characters, {watch.chars} streamed)", flush=True)
                     return {"status": "loop_cut", "loop_ratio": round(watch.worst, 1), "chars": watch.chars}
                 chunk = resp.read1(65536)
             mine = getattr(self, "_doing", None)
@@ -2324,6 +2808,9 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             if mine is not None and mine.get("yield"):         # cut for a household request: no closing chunk, so
                 self.close_connection = True                   # its caller sees a dropped reply and asks again
                 return {"status": "yielded"}
+            if healer is not None:
+                send(healer.close())
+                self._healed = healer.healed
             if whose and not called:   # a whole reply that calls no tool: the turn's answer
                 tools.pop(whose, None)
             if length is None:

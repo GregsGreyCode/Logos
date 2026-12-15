@@ -627,6 +627,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _model_pc.register(app)
     from gateway import testing_ground as _testing_ground  # Models › Testing ground: candidates tested weekly at night
     _testing_ground.register(app)
+    from gateway import model_profiles as _model_profiles  # Models › Manage › Model fixes: the profiles' switches (15 Dec)
+    _model_profiles.register(app)
     from gateway import matrix_proxy as _matrix_proxy   # M1: the browser's Matrix device reaches the server here
     _matrix_proxy.register(app)
     from gateway import updates as _updates

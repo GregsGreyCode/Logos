@@ -1,0 +1,11 @@
+# Model profile: any model no other profile names (docs/model-profiles.md; the fields are described in qwen3.6.yaml).
+# What the model guard did for every model before profiles (15 Dec): Qwen3.6's presence penalty and loop watch,
+# a thinking level made one the model takes, and Qwen3.6's figure for a picture.
+name: Any other model
+models: ["*"]
+
+fixes:
+  - use: qwen3.6/guard-presence-penalty
+  - use: qwen3.6/guard-loop-watch
+  - use: qwen4/guard-reasoning-levels
+  - use: qwen3.6/image-tokens
