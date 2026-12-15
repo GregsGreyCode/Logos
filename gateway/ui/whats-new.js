@@ -321,7 +321,7 @@ function history(d, { picked = null } = {}) {
     show(iso, g);
   }
   const cal = calendar({ first: d.first, today: d.today, weeks: d.weeks || 53, counts, onPick: pick });
-  const node = block('wn-page st-content', cal.node, view);
+  const node = h('div', { class: 'wn-page wn-span st-content' }, cal.node, view);
   if (picked && counts.has(picked)) pick(picked); else cal.select('');
   return node;
 }
@@ -348,7 +348,7 @@ export function whatsNewPage(body, extra = null) {
     if (!alive) return;
     const any = !!(d && d.first && d.today && (d.calendar || []).length);
     const fresh = (d && d.fresh) || [];
-    const freshBlock = since ? block('wn-fresh st-content', h('div', { class: 'wn-fresh-head' },
+    const freshBlock = since ? h('div', { class: 'wn-fresh wn-span st-content' }, h('div', { class: 'wn-fresh-head' },
       h('h2', { class: 'wn-fresh-title' }, 'New since your last update'),
       back ? h('button', { type: 'button', class: 'btn small wn-done', 'aria-label': 'Done: back to where you were', onclick: done }, 'Done') : ''),
     fresh.length ? h('div', { class: 'wn-body' }, ...lines(fresh, 0, { details: true })) : h('p', { class: 'wn-small' }, 'Small fixes and improvements.')) : '';

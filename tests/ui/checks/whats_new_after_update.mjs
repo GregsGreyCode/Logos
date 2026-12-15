@@ -120,7 +120,8 @@ for (const width of [1720, 2400]) {
   const r = await page.evaluate(() => ['.wn-fresh', '.wn-cal', '.wn-day-view', '.wn-switch'].map((q) => { const b = document.querySelector(`.settings-body ${q}`).getBoundingClientRect();
     return [Math.round(b.left), Math.round(b.top), Math.round(b.bottom), Math.round(b.width)]; }));
   ok(r.every((b, i) => i === 0 || b[1] >= r[i - 1][2]), `${width} wide: what is new, the calendar, the day, the switch: each under the one before (${r.map((b) => b[1]).join(' ')})`);
-  ok(r.every((b) => Math.abs(b[0] - r[1][0]) <= 14 && b[3] <= 890), `${width} wide: in one column (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
+  if (width > 2000) ok(r[3][3] <= 560, `${width} wide: the switch no wider than a column of settings (${r[3][3]})`);
+  ok(r.every((b) => Math.abs(b[0] - r[1][0]) <= 14 && b[3] <= 890), `${width} wide: from the same left edge (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
   await page.screenshot({ path: `${OUT}/wide/whats-new-after-update-${width}.png` });
   ok(errs.length === 0, `${width} wide: no page errors ${errs.join('|')}`);
   await ctx.close();
