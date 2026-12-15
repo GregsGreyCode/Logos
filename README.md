@@ -25,8 +25,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 </p>
 <p align="center"><em>Home on a desktop and on a phone. All screenshots use made-up data from the UI tests' fake server.</em></p>
 
-> **Status:** this is Logos v2, a personal project that is still changing quickly. Coming from
-> Logos v1? See [Why v2](#why-v2).
+> **Status:** a personal project that is still changing quickly.
 
 ## Design choices
 
@@ -76,22 +75,23 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 - **Lists.** Your own lists, and shared ones for the household, kept in Home Assistant (or by Logos
   for a household without it).
 <p align="center">
-  <img src="docs/images/readme/routines-desktop.png" alt="The Routines screen with All selected: routines that start when you say a phrase, each with its phrases, what it does and whose agent it belongs to, then the ready-made ones" width="72%">
+  <img src="docs/images/readme/routines-desktop.png" alt="The Routines screen: on the left the routines that start when you say a phrase, each with its phrases and what it does; on the right the ones that run at a time; tabs for Ready-made and History" width="72%">
   &nbsp;
-  <img src="docs/images/readme/routines-phone.png" alt="The same Routines screen on a phone, one card for each routine" width="22%">
+  <img src="docs/images/readme/routines-phone.png" alt="The same Routines screen on a phone, one row for each routine" width="22%">
 </p>
 
 - **Morning briefing and routines.** A short message each morning. The Routines screen has every
-  routine in one place: ones that run at a time, ready-made ones to switch on, and ones that start
-  when you say a phrase. Ask an agent for a new one in your own words.
+  routine in one place: the ones that start when you say a phrase beside the ones that run at a
+  time, a tab of ready-made ones to switch on, and a history of what ran and what failed. Make one
+  on the screen, or ask an agent in your own words.
 
 ### Memory
 
 - **Brain.** Each agent writes what it learns into a markdown vault, which you can browse and
   edit from the Brain screen: a folder tree with pins, recent pages and search, pages with working
-  links and "Linked from" lists, on the phone as well as the desktop (editing and new pages on a wide
-  screen only, for now). Each night the agent tidies it, and a weekly digest sums up what
-  changed.
+  links and "Linked from" lists. You edit and add pages on the phone as well as the desktop, saved
+  as you type; a desktop has tabs and two pages side by side, and a deleted page can be restored.
+  Each night the agent tidies it, and a weekly digest sums up what changed.
 - **Vault.** Photos and documents sent to an agent are kept, with a note about each in the brain,
   and can be searched by words or by meaning.
 - **Skills.** An agent writes down how it did something as a skill it can use again. The Skills
@@ -118,7 +118,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
   lists, the speaker, email, web search, timers and more. An admin can lower any of them, and the
   service behind each one enforces it.
 - **Take an agent with you.** A person's agent, with everything it knows and their own calendars
-  and lists, exports as one file locked with a passphrase, for another Logos.
+  and lists, exports as one file locked with a passphrase, and another Logos brings it in.
 - **Noticeboard.** How agents pass things to each other, with a log; the receiving person decides.
 - **Lights** and scenes through [Home Assistant](https://www.home-assistant.io).
 - **Homelab widgets** (optional): services, Proxmox, backups, ad blocking, media, downloads,
@@ -147,7 +147,7 @@ repository, so the speaker cannot be set up from this repository alone.
 
 - **Wake words** are each agent's own name. Rename an agent and the speaker answers to the new
   name at once, with nothing to train.
-- **Quick commands.** Lights, scenes, lists, timers, alarms, the time and the volume are done by
+- **Answered at once.** Lights, scenes, lists, timers, alarms, the time and the volume are done by
   Logos itself, without the model, in English and French.
 - **Music** (optional). "Play some jazz" starts it on a Spotify Connect speaker, such as an Echo with its
   microphone off, from the Spotify account of whoever asked: their voice says whose, or "on Sam's Spotify", and
@@ -167,6 +167,11 @@ repository, so the speaker cannot be set up from this repository alone.
   allow it once, always, or deny it.
 - **Email** (optional). An agent can read its person's Gmail or Outlook and draft replies. You
   send a draft yourself, from Logos or from your own mail app; an agent can never send.
+- **Finding things to buy** (optional). An agent searches online shops (Shopify) and shows up to
+  three cards; a side panel beside the chat compares them. You pay on the shop's own checkout:
+  Logos buys nothing and holds no card details.
+- **A restaurant table.** An agent finds a restaurant on OpenTable and hands you the booking link;
+  you pick the time and confirm there yourself.
 - **Claude Advisor** (optional). An agent can ask Claude a question once you approve the text
   and the cost, within a monthly budget.
 - **The home network** (optional). The Household agent can use a fixed menu of homelab actions:
@@ -203,6 +208,9 @@ repository, so the speaker cannot be set up from this repository alone.
   back. What's new lists what changed, day by day.
 - **Health.** Settings › Health runs the same checks as `venv/bin/logos doctor`, every six hours, and
   puts a check that starts failing in Notifications.
+- **When an agent is down.** A restart Logos makes itself (an update, a settings change) says so
+  and raises no alarm; anything else is a problem in Notifications. Either way the outage is kept,
+  with its times and its reason.
 - **What failed and why.** The Activity screen counts the requests that were not done, grouped by
   reason, against the period before. It asks no model and keeps none of what was said.
 
@@ -212,7 +220,7 @@ repository, so the speaker cannot be set up from this repository alone.
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/activity-desktop.png" alt="An agent's Activity screen: what was just done with Undo, and What failed and why, each reason counted against the day before" width="72%">
+  <img src="docs/images/readme/activity-desktop.png" alt="An agent's Activity screen: what it is doing now, runs and failures today and over seven days, what was just done with Undo, and a chart of runs by day" width="72%">
 </p>
 
 ## How it works
@@ -238,33 +246,12 @@ repository, so the speaker cannot be set up from this repository alone.
   `agents/<name>.local.yaml`. People's own agents are kept outside the repository
   (`~/.logos/people/agents/`); [agents/examples/person.yaml](agents/examples/person.yaml) shows one.
 
-- A request is first tried by **Logos itself** (fixed code, no model: timers, the time, quick commands
+- A request is first tried by **Logos itself** (fixed code, no model: timers, the time, set phrases
   for the lights, lists, routines) and only then handed to the **agent**, which needs the model. Which
   of the two handled a request, and why one was not answered, is recorded and shown:
   [who does what](docs/architecture/who-does-what.md).
 
 More detail is in [docs/architecture/](docs/architecture/).
-
-## Why v2
-
-**What v1 was.** Logos v1 (March to April 2026, last release v1.0.20, tagged
-[`v1-final`](https://github.com/GregsGreyCode/Logos/tree/v1-final)) set out to be a general
-"control plane for agentic AI": any agent, any model provider, many chat channels and many
-users. It had STAMP run records, a setup wizard that benchmarked models, seven messaging
-channels, a "world view" of the agents and a Compare tab.
-
-**What we learnt.** It had one user, and most of the effort went into infrastructure rather
-than into the agents being useful. Each model route needed its own k3s cluster in Docker, the
-dispatch path was rebuilt several times, and several promised features never got past the data
-model. After months idle it no longer survived a host reboot.
-
-**What changed.** v2 was stripped down in place from November 2026, removing over 160,000
-lines. It kept what worked (upstream hermes-agent in a sandbox, a web chat, local models) and
-rebuilt the rest for one household, phone first.
-
-**If you ran v1.** There is no upgrade path: v2 is a fresh install. v1's documents are in
-[docs/archive/v1/](docs/archive/v1/), and the old README is on the
-[`v1-final` tag](https://github.com/GregsGreyCode/Logos/blob/v1-final/README.md).
 
 ## What you need
 
@@ -370,7 +357,7 @@ There is no one-step installer yet. These are the steps the reference install us
    ```yaml
    model:
      provider: lmstudio                    # keep: Logos's name for any local model server
-     base_url: http://192.0.2.10:8080/v1   # llama-swap, LM Studio or llama.cpp, with /v1
+     base_url: http://192.0.2.10:8080/v1   # llama-swap or llama.cpp, with /v1         
      default: qwen/qwen3.6-35b-a3b         # exactly an id the server lists at /v1/models
      # context_length: 65536               # plain llama.cpp only: Logos cannot read its window
    ```
@@ -408,7 +395,7 @@ Not done yet:
 
 - A one-step installer for a new household.
 - An agent sending, deleting or moving email (it drafts; you send).
-- Importing an exported agent, and exporting and removing in one step.
+- Exporting an agent and removing it in one step.
 - Reading scanned PDFs (they are kept, not read).
 - Phone alerts on iPhone (Android with Chrome only).
 - Home Assistant and the house speaker for a second household on the same install.
@@ -418,24 +405,23 @@ Not done yet:
 
 Off until someone switches it on: the energy budget, reply drafts in your mailbox, phone
 notifications, fingerprint sign-in and the app lock, the homelab gate and the home connectors,
-trying new models, Prometheus and OTLP metrics, answers written as they come (streaming), sub-agents,
+trying new models, finding things to buy, Prometheus and OTLP metrics, answers written as they come (streaming), sub-agents,
 and self sign-up (nothing in the app turns that on).
 
 ## Documentation
 
 | Topic | Docs |
 | --- | --- |
-| Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md) |
+| Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md), [streaming.md](docs/streaming.md) (answers written as they come) |
 | People | [people.md](docs/people.md), [onboarding.md](docs/onboarding.md) (a new person's first-run setup), [households.md](docs/households.md), [roles.md](docs/roles.md) (who can do what), [permissions.md](docs/permissions.md) (what each agent may do), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md), [agent-export.md](docs/agent-export.md) (take an agent to another Logos) |
 | Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md), [try-household-flows.md](docs/try-household-flows.md) |
-| Memory | [vault.md](docs/vault.md), [skills.md](docs/skills.md) |
-| Agents together | [noticeboard.md](docs/noticeboard.md) |
+| Memory | [brain-tabs.md](docs/brain-tabs.md), [vault.md](docs/vault.md), [skills.md](docs/skills.md) |
+| Agents together | [noticeboard.md](docs/noticeboard.md), [subagents.md](docs/subagents.md) |
 | Voice | [voice.md](docs/voice.md), [music.md](docs/music.md) (music from your own Spotify) |
-| Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [advisor.md](docs/advisor.md), [homelab-safety.md](docs/homelab-safety.md) and [home-connectors.md](docs/home-connectors.md) (the home network: a fixed menu, Jellyseerr, Docmost spaces) |
+| Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [shopping.md](docs/shopping.md), [panels.md](docs/panels.md) (the side panel), [tables.md](docs/tables.md) (a restaurant table), [advisor.md](docs/advisor.md), [homelab-safety.md](docs/homelab-safety.md) and [home-connectors.md](docs/home-connectors.md) (the home network: a fixed menu, Jellyseerr, Docmost spaces) |
 | Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md), [model-pc.md](docs/model-pc.md), [model-review.md](docs/model-review.md), [model-testing-ground.md](docs/model-testing-ground.md) |
 | Running it | [updates.md](docs/updates.md), [whats-new.md](docs/whats-new.md), [doctor.md](docs/doctor.md) (health checks), [failure-digest.md](docs/failure-digest.md) (what failed and why), [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [model-metrics.md](docs/model-metrics.md) |
 | Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [project/REPO_STRUCTURE.md](docs/project/REPO_STRUCTURE.md), [ui-text.md](docs/ui-text.md) (words on screen), [messages.md](docs/messages.md), [opening.md](docs/opening.md) |
-| History | [archive/v1/](docs/archive/v1/) |
 
 ## Tests
 
@@ -446,8 +432,7 @@ tests/ui/run.sh        # screen checks at phone, foldable and desktop sizes
 ```
 
 CI runs both on pushes and pull requests to `main` and `v2`
-([.github/workflows/tests.yml](.github/workflows/tests.yml)); the screen checks currently run past
-CI's time limit, so run them locally. See
+([.github/workflows/tests.yml](.github/workflows/tests.yml)). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to work on the repo.
 
 ## License
