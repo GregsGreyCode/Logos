@@ -132,7 +132,7 @@
 /* stacked bars (an agent's window cut into what fills it) */
 .vz-stack-list { display: flex; flex-direction: column; gap: 14px; padding: 10px 0 4px; }
 .vz-stack-r { display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr) minmax(120px, auto); gap: 10px; align-items: center; font-size: 13px; }
-.vz-stack-n { color: var(--text-1); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vz-stack-n { color: var(--text-1); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
 .vz-stack-bar { position: relative; display: flex; height: 16px; border-radius: 4px; background: var(--viz-grid); }
 .vz-seg { display: block; height: 100%; background: var(--c); box-shadow: inset -1px 0 0 var(--surface); }
 .vz-seg:first-child { border-radius: 4px 0 0 4px; }
@@ -149,8 +149,9 @@
 .vz-stk-sw.vz-talk { background: repeating-linear-gradient(135deg, var(--text-2) 0 2px, transparent 2px 4px); }
 .vz-stk-cut { height: 12px; border-left: 2px dashed var(--text-2); display: inline-block; }
 @media (max-width: 700px) {
-  .vz-stack-r { grid-template-columns: minmax(0, 1fr) auto; }
+  .vz-stack-r { grid-template-columns: minmax(7em, 1fr) auto; }
   .vz-stack-bar { grid-column: 1 / -1; grid-row: 2; }
+  .vz-rank-n { white-space: normal; overflow-wrap: break-word; }      /* a name wraps on a phone rather than being cut (15 Dec) */
 }
 
 /* Table toggle and the table twin */

@@ -248,11 +248,11 @@ export function factCells(f) {
   };
 }
 
-export function modelCard({ name, title = '', sub = '', facts, mark = '', details = null, actions = [], cls = '' }) {
+export function modelCard({ name, title = '', sub = '', facts, mark = '', details = null, actions = [], headActs = [], cls = '' }) {
   const cells = factCells(facts);
   return h('li', { class: `pc-card${cls ? ` ${cls}` : ''}`, 'data-fit': fitOf(facts.fit).code, 'data-window': facts.window_mark || null },
-    h('div', { class: 'pc-card-head' }, h('strong', { class: 'pc-card-name', title: title || null }, name),
-      sub ? h('span', { class: 'when pc-card-sub' }, sub) : null),
+    h('div', { class: 'pc-card-top' }, h('div', { class: 'pc-card-head' }, h('strong', { class: 'pc-card-name', title: title || null }, name),
+      sub ? h('span', { class: 'when pc-card-sub' }, sub) : null), headActs.length ? h('div', { class: 'pc-card-headacts' }, headActs) : null),
     h('dl', { class: 'pc-facts' }, FACTS.map(([key, label]) => h('div', { class: `pc-fact pc-fact-${key}`, 'data-fact': key },
       h('dt', {}, label), h('dd', {}, cells[key])))),
     mark ? h('p', { class: 'when pc-card-mark' }, mark) : null,
@@ -527,6 +527,36 @@ function gamesPart(v, repaint) {
     acts: [h('div', { class: 'pc-notice' }, h('span', { class: 'when pc-notice-l' }, 'Notice on the PC'), sw)], body });
 }
 
+// A "⋯" button opening a small menu (15 Dec): Escape and a click elsewhere close it, the arrow keys move, and the first item has the
+// focus when it opens. The menu is fixed to the button's place so the table's own scroll box does not cut it off.
+function rowMenu(label, items) {
+  const btn = h('button', { type: 'button', class: 'btn ghost pc-more-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': label, title: 'More' }, '⋯');
+  const list = h('div', { class: 'pc-more-list', role: 'menu', 'aria-label': label, hidden: true },
+    items.map((i) => h('button', { type: 'button', role: 'menuitem', class: i.danger ? 'danger' : '', 'aria-label': i.label || null, onclick: () => { set(false); i.run(); } }, i.text)));
+  const el = h('div', { class: 'pc-more' }, btn, list);
+  const at = () => {        // below the button, or above it when the screen ends first
+    const r = btn.getBoundingClientRect(), room = window.innerHeight - r.bottom, need = list.offsetHeight || 100;
+    list.style.top = `${Math.round(room < need + 8 && r.top > need + 8 ? r.top - need - 4 : r.bottom + 4)}px`; list.style.right = `${Math.round(window.innerWidth - r.right)}px`;
+  };
+  const away = (e) => { if (!el.contains(e.target)) set(false); };
+  const esc = (e) => { if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); set(false); btn.focus(); } };
+  let top0 = 0;
+  const far = () => { if (Math.abs(btn.getBoundingClientRect().top - top0) > 1) set(false); };        // closes once the page has moved from under it
+  function set(on) {
+    list.hidden = !on; btn.setAttribute('aria-expanded', String(on));
+    const f = on ? 'addEventListener' : 'removeEventListener';
+    document[f]('click', away); document[f]('keydown', esc, true); window[f]('scroll', far, true); window[f]('resize', far);
+    if (on) { top0 = btn.getBoundingClientRect().top; at(); list.querySelector('button').focus({ preventScroll: true }); }
+  }
+  btn.addEventListener('click', (e) => { e.stopPropagation(); set(list.hidden); });
+  list.addEventListener('keydown', (e) => {
+    const b = [...list.querySelectorAll('button')], i = b.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); b[(i + 1) % b.length].focus({ preventScroll: true }); } else if (e.key === 'ArrowUp') { e.preventDefault(); b[(i - 1 + b.length) % b.length].focus({ preventScroll: true }); }
+    else if (e.key === 'Tab') set(false);
+  });
+  return el;
+}
+
 // The Model PC row of Manage (13 Dec, the plan's chunk 4): a strip (is the PC there, what it has, Restart / Set up again) and "Models on
 // the PC" as a table (a card each on a narrow panel: both are drawn, the panel's width decides which shows). A model's llama settings
 // open as a row under it. Downloads are rows of their own, with Stop.
@@ -548,13 +578,15 @@ export function pcPanels(v, repaint, measured = {}) {
     if (!r.ok) { status.textContent = r.out.error || 'Could not remove it.'; return; }
     repaint();
   };
+  // Change stays in view; Copy and Remove are in a "⋯" menu (15 Dec, density: three buttons took a fifth of every row).
   const actions = (m) => [
     h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Change ${m.id}`, onclick: () => edit(v, m, repaint) }, 'Change'),
-    h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Copy ${m.id}`, onclick: () => edit(v, m, repaint, { copy: true }) }, 'Copy'),
-    h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Remove ${m.id}`, onclick: () => remove(m) }, 'Remove')];
+    rowMenu(`More about ${modelName(m.id)}`, [
+      { text: 'Copy', label: `Copy ${m.id}`, run: () => edit(v, m, repaint, { copy: true }) },
+      { text: 'Remove', label: `Remove ${m.id}`, run: () => remove(m), danger: true }])];
   const factsOf = (m) => ({ fit: (facts[m.id] || {}).fit, size: (facts[m.id] || {}).size, window: m.window, window_mark: (facts[m.id] || {}).window_mark, photos: !!m.mmproj, here: measured[m.id], downloads: null });
   const markOf = (m) => ((facts[m.id] || {}).window_mark === 'small' && v.need ? `Too small a window for these agents: they need ${Math.round(v.need.window_min / 1000)}k.` : '');
-  const cards = v.models.map((m) => modelCard({ name: modelName(m.id), title: m.id, sub: variantWords(m), facts: factsOf(m), mark: markOf(m), details: detail(m), actions: actions(m) }));
+  const cards = v.models.map((m) => modelCard({ name: modelName(m.id), title: m.id, sub: variantWords(m), facts: factsOf(m), mark: markOf(m), details: detail(m), headActs: actions(m), cls: 'pc-card-mini' }));
   // the table: the same seven facts down the columns (Downloads is for the models on offer)
   const COLS = FACTS.filter(([k]) => k !== 'downloads');
   const tr = (m) => {

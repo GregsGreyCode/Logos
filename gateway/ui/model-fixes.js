@@ -16,13 +16,13 @@ const num = (n) => Number(n).toLocaleString('en-GB');
 
 // What a fix did this week, in a few words; where a fix that is not the guard's lives.
 function shortOf(f) {
-  if (f.kind === 'rule') return 'In the agents\' instructions';
+  if (f.kind === 'rule') return 'In instructions';
   if (f.kind === 'pc') return 'On the model PC';
   if (!f.on) return 'Off';
   const n = f.acted || 0;
-  if (f.does === 'heal_tool_calls') return n ? `${num(n)} healed this week` : 'None to heal this week';
-  if (f.does === 'loop_watch') return n ? `${num(n)} cut this week` : 'No loops this week';
-  return n ? `${num(n)} request${n === 1 ? '' : 's'} this week` : 'Not used this week';
+  if (f.does === 'heal_tool_calls') return n ? `${num(n)} healed` : 'None to heal';
+  if (f.does === 'loop_watch') return n ? `${num(n)} cut` : 'No loops';
+  return n ? `${num(n)} request${n === 1 ? '' : 's'}` : 'Not used';
 }
 
 // How a fix in use does in real use (Model improvement on): its judgement in a word or two, the counts behind the ⓘ.
@@ -39,6 +39,7 @@ function useMore(f) {
   else if (pr && pr.verdict) lines.push(`Last proof${pr.at ? ` (${day(pr.at)})` : ''}: ${pr.verdict === 'proven' ? 'it helps' : pr.verdict === 'dropped' ? 'no help' : 'not settled'}${pr.why ? `, ${pr.why}` : ''}.`);
   return lines;
 }
+const weekOf = (f) => (f.kind === 'rule' || f.kind === 'pc' || !f.on ? shortOf(f) : `${shortOf(f)} this week`) + useShort(f);
 
 function moreOf(f, names) {
   const lines = [f.what];
@@ -112,7 +113,7 @@ function profilePanel(p, names) {
       row.classList.toggle('mf-off', !f.on);
       row.classList.toggle('mf-doubt', !!(f.on && f.use && f.use.verdict === 'doubtful'));
       const short = row.querySelector('.st-short');
-      if (short) short.textContent = shortOf(f) + useShort(f);
+      if (short) { short.textContent = shortOf(f) + useShort(f); short.title = weekOf(f); }
       const more = row.querySelector(':scope > .st-more');
       if (more) more.replaceChildren(...moreOf(f, names).map((t) => h('p', {}, t)));
     } }) : null;
@@ -136,6 +137,7 @@ function profilePanel(p, names) {
     }
     const control = again ? h('div', { class: 'mf-acts' }, again, sw) : sw;
     row = setRow({ title: f.name, short: shortOf(f) + useShort(f), more: moreOf(f, names), control, cls: `mf-fix${f.on ? '' : ' mf-off'}${doubt ? ' mf-doubt' : ''}`, attrs: { 'data-fix': f.id } });
+    const sh = row.querySelector('.st-short'); if (sh) sh.title = weekOf(f);
     return row;
   };
   const rows = p.fixes.map(fixRow);
@@ -170,7 +172,7 @@ function profilePanel(p, names) {
   };
   rows.push(...(p.proposed || []).map(proposedRow));
   const list = h('div', { class: 'st-list mf-list' }, rows);
-  return panel({ id: `fixes-${p.id}`, title: p.name, cols: 4, label: `${p.name} fixes`, cls: `mf-profile${p.in_use ? ' mf-in-use' : ''}`, why,
+  return panel({ id: `fixes-${p.id}`, title: p.name, sub: 'this week', cols: 4, label: `${p.name} fixes`, cls: `mf-profile${p.in_use ? ' mf-in-use' : ''}`, why,
     acts: [tag], body: [list, status] });
 }
 

@@ -346,7 +346,13 @@ FAKE['/api/v2/me/energy'] = {'on': True, 'checkin': False, 'rules': _EN_RULES, '
   'suggestion': None, 'members': [{'key': 'alex', 'name': 'Alex'}], 'person': 'alex'}
 # Models (28 Nov): the agents' model on llama-swap, with the PC's live numbers (gateway/model_server_metrics.live).
 _SWAP_MODEL = 'qwen/qwen3.6-35b-a3b'
-FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'agents': [], 'all_agents': True, 'total': None,
+def _who_agent(name, shown, mins):   # 15 Dec: Manage's "Who answers" strip needs agents to be seen (a long model name, "9 minutes ago")
+    import datetime as _dt
+    last = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(minutes=mins)).isoformat()
+    return {'name': name, 'display_name': shown, 'test': False, 'now': {'kind': 'local', 'label': 'Local model'},
+            'current': {'kind': 'local', 'provider': 'local', 'model': 'qwen/qwen3.6-35b-a3b', 'last_call': last, 'since': last}, 'fallbacks': []}
+FAKE['/api/v2/models'] = {'month': 'November', 'paid_providers': [], 'all_agents': True, 'total': None,
+  'agents': [_who_agent('gary', "Gary's agent", 9), _who_agent('bela', "Béla's agent", 9), _who_agent('household', 'Household agent', 120)],
   'status': {'model_server': {'up': True, 'ready': True, 'loaded': [{'model': _SWAP_MODEL, 'context': 135168}], 'wanted': [_SWAP_MODEL]},
              'services': [{'name': 'Model gateway', 'up': True, 'what': 'passes every model call on, enforces limits'}, {'name': 'Model guard', 'up': True, 'what': 'refuses at once when the model server is off'},
                           {'name': 'Voice', 'up': True, 'what': 'voice notes to text'}, {'name': 'Noticeboard', 'up': True, 'what': 'messages between agents'},

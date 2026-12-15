@@ -33,12 +33,12 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
     && await page.locator(`${PANEL('Any other model')} .mf-tag`).count() === 0, `${n}: In use and Candidate are marked, nothing else`);
   // a row's words, its ⓘ's letter left out
   const text = async (sel) => (await page.locator(sel).evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.st-info').forEach((b) => b.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t; })).replace(/\s+/g, ' ').trim();
-  ok(/Presence penalty 1,204 requests this week/.test(await text(ROW('Qwen3.6', 'guard-presence-penalty'))), `${n}: how often a fix acted this week`);
-  ok(/Loop watch 2 cut this week/.test(await text(ROW('Qwen3.6', 'guard-loop-watch'))), `${n}: loop cuts counted`);
-  ok(/Heal tool calls written as text 4 healed this week/.test(await text(ROW('Qwen4', 'guard-heal-tool-calls'))), `${n}: healed tool calls counted`);
+  ok(/Presence penalty 1,204 requests/.test(await text(ROW('Qwen3.6', 'guard-presence-penalty'))), `${n}: how often a fix acted this week`);
+  ok(/Loop watch 2 cut/.test(await text(ROW('Qwen3.6', 'guard-loop-watch'))), `${n}: loop cuts counted`);
+  ok(/Heal tool calls written as text 4 healed/.test(await text(ROW('Qwen4', 'guard-heal-tool-calls'))), `${n}: healed tool calls counted`);
   ok(/Heal tool calls written as text Off/.test(await text(ROW('Qwen3.6', 'guard-heal-tool-calls')))
     && !(await page.locator(`${ROW('Qwen3.6', 'guard-heal-tool-calls')} [role="switch"]`).isChecked()), `${n}: a fix the profile has off shows off`);
-  ok(/When a tool refuses In the agents' instructions/.test(await text(ROW('Qwen4', 'rule-refused-tool')))
+  ok(/When a tool refuses In instructions/.test(await text(ROW('Qwen4', 'rule-refused-tool')))
     && await page.locator(`${ROW('Qwen4', 'rule-refused-tool')} [role="switch"]`).count() === 0, `${n}: a rule is named, with no switch (it is not the guard's)`);
   // no explanatory paragraphs in view: what/why/since are behind the ⓘ; no "you"
   const all = await page.locator(SEC).innerText();
@@ -117,7 +117,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the proposals`);
   // Stage 2: how each fix in use does in real use, a word or two in view, the counts behind its ⓘ; a doubtful one can be
   // proven again on a test night (never switched off by itself); a proof's verdict behind the ⓘ
-  ok(/Presence penalty 1,204 requests this week · fine in use/.test(await text(ROW('Qwen3.6', 'guard-presence-penalty'))), `${n}: a fix fine in real use says so`);
+  ok(/Presence penalty 1,204 requests · fine in use/.test(await text(ROW('Qwen3.6', 'guard-presence-penalty'))), `${n}: a fix fine in real use says so`);
   ok(/Cost of a picture .* · too little use to judge/.test(await text(ROW('Qwen3.6', 'image-tokens'))), `${n}: too little use says so`);
   ok(/· doubtful in use/.test(await text(ROW('Qwen3.6', 'guard-loop-watch'))) && await page.locator(`${ROW('Qwen3.6', 'guard-loop-watch')}.mf-doubt`).count() === 1,
     `${n}: a doubtful one is marked`);

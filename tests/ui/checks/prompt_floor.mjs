@@ -35,14 +35,14 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1600, height: 1000
   ok(/speaker's short prompt 7,480/.test(await text()), `${label}: the speaker's short prompt is its own figure`);
   ok(await block.locator('.vz-stack-leg > span').count() >= 5, `${label}: one legend names the parts`);
   const tools = page.locator('[data-panel="tools"]');
-  ok(/Largest tool descriptions/i.test(await tools.innerText()) && /mail send/i.test(await tools.innerText()), `${label}: the largest tool descriptions are named, in their own panel`);
+  ok(/Largest tool descriptions/i.test(await tools.innerText()) && /mail send/i.test(await tools.innerText()), `${label}: the largest tool descriptions are named, in the Fixed prompt size panel (15 Dec: no card of their own)`);
   // the tip
-  const info = block.locator('.md-hh .st-info');
+  const info = block.locator(':scope > .md-hh .st-info');
   await info.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(150);
-  ok(await info.getAttribute('aria-expanded') === 'true' && /80 % of its window/.test(await block.locator('.st-more').innerText()), `${label}: the (i) opens, from the keyboard, and says when older messages are summarised`);
+  ok(await info.getAttribute('aria-expanded') === 'true' && /80 % of its window/.test(await block.locator(':scope > .st-more').innerText()), `${label}: the (i) opens, from the keyboard, and says when older messages are summarised`);
   const long = await block.evaluate((el) => [...el.querySelectorAll('p')].filter((p) => !p.closest('.st-more') && !p.closest('[hidden]') && p.textContent.trim().length > 90).map((p) => p.textContent.trim().slice(0, 40)));
   ok(long.length === 0, `${label}: no explanatory paragraph in view (${long.join('|') || 'none'})`);
-  const tb = block.locator('.vz-tbtn');
+  const tb = block.locator('.vz-tbtn').first();
   await tap(tb); await page.waitForTimeout(150);
   ok(await block.locator('table tbody tr').count() === 8 && /Tool descriptions/i.test(await block.locator('table').innerText()), `${label}: the same as a table, a row for each part`);
   const spill = await page.$$eval('.md-panel', (els) => els.filter((e) => { const R = e.getBoundingClientRect(); return [...e.querySelectorAll('*')].some((d) => { const r = d.getBoundingClientRect(); return r.width && !d.closest('[hidden], .visually-hidden, .chart-tip, .table-box, .vz-tbl-scroll, .pc-table-box') && (r.right > R.right + 1 || r.left < R.left - 1); }); }).map((e) => e.dataset.panel));

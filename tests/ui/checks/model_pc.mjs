@@ -53,7 +53,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // the others one height; side by side, not full width.
   const pcOwn = mob ? ['Restart the model server', 'Set up again'] : [];
   const rest = boxes.filter((b) => !pcOwn.includes(b.t)), own = boxes.filter((b) => pcOwn.includes(b.t));
-  ok(rest.length >= (mob ? 7 : 9) && new Set(rest.map((b) => b.h)).size === 1, `${n}: every other button on the card is one height (${[...new Set(rest.map((b) => b.h))].join(', ')} px)`);
+  ok(rest.length >= (mob ? 5 : 7) && new Set(rest.map((b) => b.h)).size === 1, `${n}: every other button on the card is one height (${[...new Set(rest.map((b) => b.h))].join(', ')} px)`);
   if (mob) {
     // 13 Dec: no longer smaller (44 px targets everywhere on a phone); they stay side by side, in the strip's header
     ok(own.length === 2 && own[0].h === own[1].h && own[0].h >= 44 && own[0].top === own[1].top,
@@ -84,7 +84,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(JSON.stringify((await asked()).at(-1)) === JSON.stringify(['put', ['example/model-a', 'example/model-a-low']]), `${n}: the whole list was sent`);
 
   // A copy needs a new name; a taken one is refused in the form.
-  await page.getByRole('button', { name: 'Copy example/model-a', exact: true }).click();
+  await page.getByRole('button', { name: 'More about Model A', exact: true }).click();      // 15 Dec: Copy and Remove are in the row's ⋯ menu
+  await page.locator('.pc-more-list:not([hidden])').getByRole('menuitem', { name: 'Copy example/model-a', exact: true }).click();
   await sheet.waitFor();
   ok(await sheet.locator('[name="id"]').inputValue() === 'example/model-a-copy', `${n}: a copy starts with a new name`);
   await sheet.locator('[name="id"]').fill('example/model-a');
@@ -97,7 +98,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Model A Wide/.test(await text()) && (mob ? /Window\s*262k tokens/ : /262k\s*tokens/).test(await text()), `${n}: the copy is on the list`);
 
   // Remove asks first.
-  await page.getByRole('button', { name: 'Remove example/model-a-wide' }).click();
+  await page.getByRole('button', { name: 'More about Model A Wide', exact: true }).click();
+  await page.locator('.pc-more-list:not([hidden])').getByRole('menuitem', { name: 'Remove example/model-a-wide' }).click();
   ok(/Its files stay on the PC/.test(await page.locator('.ask-panel').last().innerText()), `${n}: removing says the files stay`);
   await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(500);
   ok(!/Model A Wide/.test(await text()), `${n}: removed`);

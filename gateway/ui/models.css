@@ -321,7 +321,11 @@
 @media (max-width: 599px) {
   .md .md-ht { flex: 1 1 100%; }
   .md .md-acts { flex: 1 1 100%; justify-content: flex-start; }
-  .md .md-hh > .md-acts > .st-info { margin-left: auto; order: 9; }
+  /* 15 Dec (density): the ⓘ rides on the title's line at the right, not on a line of its own under it. */
+  .md .md-hh { position: relative; }
+  .md .md-ht { padding-right: 34px; box-sizing: border-box; }
+  .md .md-hh > .md-acts > .st-info { position: absolute; top: 3px; right: 3px; margin: 0; }
+  .md .md-acts:has(> .st-info:only-child) { display: contents; }
 }
 
 /* Manage (13 Dec, models.js, model-pc.js, testing-ground.js, models-week.js, models-cost.js): four rows of panels on the same grid. */
@@ -425,7 +429,10 @@ button.pc-chip { cursor: pointer; }
 .m-agent { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 8px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); font-size: 13px; }
 .m-agent .mk-grow { flex: 1 1 auto; min-width: 0; }
 .m-agent b { display: block; font-weight: 600; }
-.m-agent-last { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-agent-last { display: block; font-size: 11px; overflow-wrap: anywhere; }
+.m-agent b { overflow-wrap: anywhere; }
+.m-agent b .m-dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
+.m-agent .m-tag { flex: 0 1 auto; }
 
 /* Cost: the stat strip beside the Claude table; the prices in one line. */
 .m-cost-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; align-items: start; }
@@ -476,10 +483,19 @@ button.pc-chip { cursor: pointer; }
 /* Models › Manage › Model fixes (15 Dec, model-fixes.js): a panel per model profile, its fixes as rows with a switch. The
    switch keeps its look and gets a 44 px tall place to tap. */
 .mf-list { margin: 0; }
-.mf-list > .st-row { padding: var(--s-2) 0; min-height: 48px; justify-content: center; }
+/* One line a fix (15 Dec, density): the name and its ⓘ, the count as muted words at the right before the switch; the count drops under the
+   name only when the panel is too narrow for both. A fix with no switch keeps its words where the others' counts are. */
+.mf-list > .st-row { padding: 2px 0; min-height: 40px; justify-content: center; }
+.mf-list > .st-row > .st-main { min-height: 0; flex-wrap: wrap; gap: 0 10px; }
+.mf-list .st-text { display: contents; }
+.mf-list .st-head { flex: 1 1 10em; min-width: 0; }
+.mf-list .st-short { flex: 0 1 auto; margin-left: auto; text-align: right; font-size: 12px; }
+.mf-list .st-control { margin-left: 0; width: 44px; justify-content: flex-end; }
+.mf-list > .st-row:not(:has(.st-control)) > .st-main { padding-right: 54px; }
 .mf-list .st-control > .switch { height: 44px; }
 .mf-list .st-control > .switch .switch-track { inset: 8px 0; }
 .mf-list .switch-track::after { top: 3px; }
+@media (pointer: coarse), (max-width: 599px) { .mf-list > .st-row { min-height: 44px; } .mf-list .st-control > .switch { height: 44px; } .mf-list .st-control > .switch .switch-track { inset: 8px 0; } }
 .mf-off .st-title { color: var(--text-2); }
 .mf-status:empty { display: none; }
 .mf-status { color: var(--bad); margin: var(--s-2) 0 0; }
@@ -491,3 +507,49 @@ button.pc-chip { cursor: pointer; }
 .mf-review-panel .mf-list > .st-row { min-height: 44px; }
 .mf-doubt .st-short { color: var(--warn-ink); }
 .mf-acts .switch { align-self: center; }
+
+/* Fixed prompt size and the largest tool descriptions in one panel (15 Dec): side by side only where there is room. */
+.mw-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 20px; }
+@media (min-width: 1300px) { .mw-two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
+.mw-tools .md-hh { margin: 10px 0 0; }
+.mw-tools h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-1); }
+
+/* Pausing and testing (15 Dec, density): the speaker's one row sits under Pause the model, and the testing ground spans both, so neither
+   card is stretched to the other's height. The card needs no heading of its own: its row says it. */
+.m-speaker > .md-hh { display: none; }
+.m-speaker .st-list > .st-row { padding: 0; }
+.md-grid > .m-pause { align-self: start; }
+@media (min-width: 1101px) { [data-group="manage-pause"] .m-tg { grid-row: span 2; } }
+@media (min-width: 1101px) { [data-group="manage-pause"] .md-grid { grid-template-rows: auto 1fr; } .md-grid > .m-speaker { align-self: start; } }
+/* Notes under a figure wrap rather than being cut (15 Dec: "0.81 kWh answering (£0.20) · 1.58 kWh kept lo…"). */
+.md .vz-d, .md .vz-sub, .md .vz-l { white-space: normal; overflow-wrap: anywhere; }
+
+/* Models on the PC (15 Dec, density): Change in view and Copy / Remove in a "⋯" menu; a card is a title line with its two buttons, the
+   fit, and the figures running on in a line or two. */
+.pc-more { position: relative; display: inline-block; }
+.pc-more-btn { min-width: 36px; padding: 0 10px !important; font-weight: 700; letter-spacing: 1px; }
+.pc-more-list { position: fixed; z-index: 30; min-width: 150px; padding: 6px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-ctl, 10px); background: var(--raised, var(--surface)); box-shadow: 0 6px 24px rgb(0 0 0 / 35%); }
+.pc-more-list[hidden] { display: none; }
+.pc-more-list button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.pc-more-list button:hover, .pc-more-list button:focus-visible { background: var(--chip); outline: none; }
+.pc-more-list button.danger { color: var(--bad, var(--ink)); }
+.pc-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.pc-card-top .pc-card-head { flex: 1 1 auto; }
+.pc-card-headacts { flex: none; display: flex; gap: 6px; align-items: center; }
+.pc-card-headacts .btn { min-height: 36px; padding: 0 12px; margin: 0; font-size: 13px; }
+.pc-card-mini { gap: 6px; padding: 10px 12px; }
+.pc-card-mini .pc-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; border: 0; border-radius: 0; background: none; overflow: visible; }
+.pc-card-mini .pc-fact { flex-direction: row; align-items: baseline; gap: 5px; min-height: 0; padding: 0; background: none; font-size: var(--t-sm); }
+.pc-card-mini .pc-fact-fit { flex: 1 0 100%; padding: 0; }
+.pc-card-mini .pc-fact dt { flex: none; }
+.pc-card-mini .pc-fact dt::after { content: ""; }
+.pc-card-mini .pc-fact dd { font-size: var(--t-sm); }
+.pc-card-mini .pc-fact-fit dt { display: none; }
+.pc-card-mini .pc-card-more > summary { min-height: 28px; }
+@media (pointer: coarse), (max-width: 599px) { .pc-card-headacts .btn { min-height: 44px; } .pc-card-mini .pc-card-more > summary { min-height: 40px; } }
+.pc-card-mini .pc-num { font-size: var(--t-sm); font-weight: 600; }
+.pc-card-mini .pc-facts { gap: 2px 10px; }
+.pc-card-mini .pc-fact-downloads { display: none; }      /* a model already on the PC has no downloads to count */
+.pc-rowacts .btn { height: 36px; box-sizing: border-box; }
+@media (pointer: coarse), (max-width: 599px) { .pc-rowacts .btn, .pc-card-headacts .btn { height: 44px; } }
+.pc-card-headacts .btn { box-sizing: border-box; }

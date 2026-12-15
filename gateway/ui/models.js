@@ -33,9 +33,12 @@ function whoPanel(d, sub) {
     const own = d.agents.filter((a) => !a.test);
     const cell = (a) => {
       const c = a.current;
+      const local = a.now.kind === 'local';
+      // Local is the usual case and the panel's sub-line already says how many: a dot with the words in its title, not a pill per agent.
       return h('li', { class: 'm-agent', 'data-agent': a.name || '' },
-        h('div', { class: 'mk-grow' }, h('b', {}, a.display_name), h('span', { class: 'when m-agent-last' }, c ? `${modelName(c.model)} · ${ago(c.last_call)}` : 'No answers yet')),
-        h('span', { class: `m-tag ${a.now.kind === 'local' ? 'ok' : a.now.kind === 'none' ? 'bad' : ''}` }, a.now.kind === 'local' ? `● ${a.now.label}` : a.now.label));
+        h('div', { class: 'mk-grow' }, h('b', {}, local ? h('span', { class: 'm-dot', role: 'img', 'aria-label': a.now.label, title: a.now.label }) : null, a.display_name),
+          h('span', { class: 'when m-agent-last', title: c ? c.model : '' }, c ? `${modelName(c.model)} · ${ago(c.last_call)}` : 'No answers yet')),
+        local ? null : h('span', { class: `m-tag ${a.now.kind === 'none' ? 'bad' : ''}`, title: a.now.label }, a.now.label));
     };
     return panel({ id: 'who', title: 'Who answers', cols: 12, sub, label: 'Agents', why: 'Every agent answers on the home server: nothing is sent out or spent.',
       body: [own.length ? h('ul', { class: 'm-agents' }, own.map(cell)) : h('p', { class: 'when' }, 'No agents yet.')] });
@@ -148,7 +151,7 @@ export async function modelsView(root, rest = []) {
     return h('div', { class: 'md md-manage' }, h('div', { class: 'md-groups' },
       group('manage-pc', 'Model PC', pc.panels, { label: 'Model PC' }),
       group('manage-pause', 'Pausing and testing', [pc.pause, ground,
-        speaker && panel({ id: 'speaker', title: 'Speaker', cols: 12, cls: 'm-speaker', body: [speaker.querySelector('.st-list')] })]),
+        speaker && panel({ id: 'speaker', title: 'Speaker', cols: 5, cls: 'm-speaker', body: [speaker.querySelector('.st-list')] })]),
       fixes.length ? group('manage-fixes', 'Model fixes', fixes, { label: 'Model fixes' }) : null,
       group('manage-agents', 'Agents and their windows', [who, ...weekBlocks(week, names)]),
       group('manage-cost', 'Cost', costPanels({ c, d, state: costState }))));

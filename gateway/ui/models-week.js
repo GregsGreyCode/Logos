@@ -4,6 +4,7 @@
 import { h } from './util.js';
 import { statTile, statStrip, stackBars, rankedBars, tableView } from './charts.js';
 import { panel } from './models-ui.js';
+import { tip } from './setting.js';
 
 const count = (n) => Number(n || 0).toLocaleString();
 // A length of time in the unit that reads best: "0.8 s", "42 s", "3 min", "2 h 10 min".
@@ -52,11 +53,14 @@ export function weekBlocks(s, names = {}) {
   const tiles = statStrip([statTile({ label: 'Minimum window', value: k(need.window_min), unit: 'tokens', delta: `comfortable from ${k(need.window_comfortable)}` }),
     statTile({ label: 'Largest fixed prompt', value: count(need.fixed), delta: need.agent ? nameOf(need.agent) : null })]);
   tiles.classList.add('mw-pair');
-  const fixed = panel({ id: 'prompt', title: 'Fixed prompt size', cols: 8, sub: scope, why, acts: [tableView(bars)], body: [tiles, bars.node] });
   const largest = new Map();
   for (const a of inView) for (const x of (a.tools || {}).largest || []) largest.set(x.tool, Math.max(largest.get(x.tool) || 0, x.tokens));
   const top = [...largest].sort((x, y) => y[1] - x[1]).slice(0, 8);
   const rank = rankedBars({ label: 'Largest tool descriptions', rows: top.map(([name, n]) => ({ name: short(name), value: n })), fmt: count });
-  const tools = panel({ id: 'tools', title: 'Largest tool descriptions', cols: 4, why: 'Tokens each tool description adds to every request: the first to trim.', acts: top.length ? [tableView(rank)] : [], body: [rank.node] });
-  return [fixed, tools];
+  // 15 Dec (density): the tools' ranking sits in the same panel, beside the bars on a wide screen and under them otherwise, not as a card of its own.
+  const tip2 = tip('Largest tool descriptions', 'Tokens each tool description adds to every request: the first to trim.');
+  const toolsBlock = h('section', { class: 'mw-tools', 'aria-label': 'Largest tool descriptions', 'data-panel': 'tools' },
+    h('div', { class: 'md-hh' }, h('div', { class: 'md-ht' }, h('h4', {}, 'Largest tool descriptions')), h('div', { class: 'md-acts' }, tip2.btn, ...(top.length ? [tableView(rank)] : []))), tip2.more, rank.node);
+  const fixed = panel({ id: 'prompt', title: 'Fixed prompt size', cols: 12, sub: scope, why, acts: [tableView(bars)], body: [tiles, h('div', { class: 'mw-two' }, bars.node, toolsBlock)] });
+  return [fixed];
 }

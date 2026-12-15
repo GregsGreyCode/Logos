@@ -59,8 +59,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     `${n}: Details opens them, the file by its name only`);
   ok(await noSideways(), `${n}: no sideways scroll with the cards`);
   if (mob) ok(await perRow(mine) === 1, `${n}: one card a row on a phone`);
-  const cols = !mob ? 0 : await mine.first().locator('.pc-fact:not(.pc-fact-fit)').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().left))).size);
-  ok(!mob || cols === 3 || cols === 2, `${n}: the facts sit in ${cols} columns`);
+  // 15 Dec (density): a model on the PC keeps its facts in a line or two, not a grid
+  const lines = !mob ? 0 : await mine.first().locator('.pc-fact:not(.pc-fact-fit)').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+  ok(!mob || (lines >= 1 && lines <= 3), `${n}: the facts run on in ${lines} lines`);
   await page.locator(SEC).screenshot({ path: `${OUT}/model-cards-pc-${n}.png` });
 
   // What is not known keeps its place: the PC listed no files, and nobody tested the model.
