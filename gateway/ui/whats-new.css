@@ -85,9 +85,8 @@ button.wn-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accen
   .wn-cell { border-radius: 3px; }
 }
 /* A wide screen lays a Settings page's blocks out in columns (setting.css). What is new, the calendar and the day are
-   not blocks of settings: they span the columns, one under the other, wide enough for the whole year (15 Dec: in
+   not blocks of settings: they span the columns, one under the other, as wide as the columns of settings under them together (15 Dec: in
    columns the day's changes landed to the right of the calendar). The switch and the tips flow in columns under them. */
-.st-blocks > .wn-span { max-width: 860px; }
 @container st-page (min-width: 868px) {
   .st-blocks.wn-blocks { max-width: 1108px !important; }      /* also with one group left (after an update): room for the year */
   .st-blocks.wn-blocks > .st-group { max-width: 540px; }

@@ -121,8 +121,15 @@ for (const width of [1720, 2400]) {
     return [Math.round(b.left), Math.round(b.top), Math.round(b.bottom), Math.round(b.width)]; }));
   ok(r.every((b, i) => i === 0 || b[1] >= r[i - 1][2]), `${width} wide: what is new, the calendar, the day, the switch: each under the one before (${r.map((b) => b[1]).join(' ')})`);
   if (width > 2000) ok(r[3][3] <= 560, `${width} wide: the switch no wider than a column of settings (${r[3][3]})`);
-  ok(r.every((b) => Math.abs(b[0] - r[1][0]) <= 14 && b[3] <= 890), `${width} wide: from the same left edge (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
+  ok(r.every((b) => Math.abs(b[0] - r[1][0]) <= 14 && b[3] <= 1140), `${width} wide: from the same left edge (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
   await page.screenshot({ path: `${OUT}/wide/whats-new-after-update-${width}.png` });
+  // the page by itself: the calendar is as wide as the settings under it (After updates, Tips), not narrower (15 Dec)
+  await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1800);
+  const e = await page.evaluate(() => { const b = (q) => document.querySelector(`.settings-body ${q}`).getBoundingClientRect();
+    const g = [...document.querySelectorAll('.settings-body .st-blocks > .st-group')].map((x) => x.getBoundingClientRect());
+    return [Math.round(b('.wn-cal').left), Math.round(b('.wn-cal').right), Math.round(Math.min(...g.map((x) => x.left))), Math.round(Math.max(...g.map((x) => x.right)))]; });
+  ok(Math.abs(e[0] - e[2]) <= 2 && Math.abs(e[1] - e[3]) <= 2, `${width} wide: the calendar and the settings under it share their edges (${e})`);
+  await page.screenshot({ path: `${OUT}/wide/whats-new-page-${width}.png` });
   ok(errs.length === 0, `${width} wide: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
