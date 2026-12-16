@@ -2,7 +2,7 @@
 
 The PC's watcher says what the machine has (graphics cards and their memory, system memory, free disk, processor
 threads: ``hardware`` below checks it); ``rate`` then says, for one model file, whether it fits. Nothing is measured
-on the PC and no model is loaded to find out: it is sizes, and so an estimate (docs/model-pc.md, "Does it fit").
+on the PC and no model is loaded to find out: it is sizes, and so an estimate (docs/model-pc-internals.md, "Does it fit").
 
     needed = model file + picture file + window + 1 GiB
 

@@ -1,7 +1,7 @@
 // The house speaker's guide (10 Dec: "more of an advice page of how we've done it with the home assistant preview,
 // what to buy and how to set it up with a process"): what to buy, how it goes together, then the two Settings pages
 // each person has for it. At Settings › Speaker › Guide; the set-up's "Make it yours" list opens it, and so does
-// Settings › Speaker while the speaker voices are off. The steps themselves are in docs/voice.md.
+// Settings › Speaker while the speaker voices are off. The steps themselves are in docs/speaker.md.
 import { h } from './util.js';
 import { blocks, group, setRow, openRow } from './setting.js';
 

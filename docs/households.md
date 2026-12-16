@@ -176,7 +176,7 @@ install from before is unchanged. A value that names no household is ignored. Th
 
 ### Household words
 
-Each household has its own Settings › Household words (docs/voice.md): its people edit it, whoever manages Logos and
+Each household has its own Settings › Household words (docs/voice-notes.md): its people edit it, whoever manages Logos and
 its household admins may open it from another household. The first household's list is the file it always was
 (`~/.config/logos/household-words.json`), another's `household-words-<id>.json`; nothing is migrated, so one household
 is exactly as before. Each agent is told its own household's words, voice notes are put right with the agent's

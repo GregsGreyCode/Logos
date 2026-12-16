@@ -158,7 +158,7 @@ The stages, each only when it happened:
 
 | Stage | What it says |
 | --- | --- |
-| Heard | Speech became words; how many seconds of speech, when Logos's own speech to text heard it. Also then: how long was listened to, whether that stopped at a pause or ran to Home Assistant's limit of about 15 s (worked out from the length: Home Assistant decides when to stop and does not say why) or was stopped by Logos itself because the request was whole (off by default; [voice.md](../voice.md), "Logos ends the listening itself"), and how much of the end was dropped before the words were made because it was quieter than the request or in another voice ([voice.md](../voice.md), "When a TV keeps the speaker listening") |
+| Heard | Speech became words; how many seconds of speech, when Logos's own speech to text heard it. Also then: how long was listened to, whether that stopped at a pause or ran to Home Assistant's limit of about 15 s (worked out from the length: Home Assistant decides when to stop and does not say why) or was stopped by Logos itself because the request was whole (off by default; [speaker.md](../speaker.md#logos-ends-the-listening-itself)), and how much of the end was dropped before the words were made because it was quieter than the request or in another voice ([speaker.md](../speaker.md#when-a-tv-keeps-the-speaker-listening)) |
 | Wake | By the agent's name, the speaker's button, a follow-up without the name, or "stop" while a timer rang |
 | Logos | Which fixed handlers were tried, and which one took it, or that none matched |
 | Agent | Handed over or not; whether the AI computer was on; whether "One moment." was said first; how many tools were used (a count, never which) |
@@ -181,7 +181,7 @@ Where it is shown:
   gives it the last records for its own speaker and chats. It can say which way a request went and
   why; it cannot say what was said, because the record does not hold it.
 - **For whoever manages Logos**: each speaker turn's `voice:` and `voice timing:` lines in the gateway
-  log, and Settings › Speaker › House speaker speed ([docs/voice.md](../voice.md)).
+  log, and Settings › Speaker › House speaker speed ([docs/speaker.md](../speaker.md#what-handled-a-request-and-how-long-it-took)).
 
 ### What failed and why
 

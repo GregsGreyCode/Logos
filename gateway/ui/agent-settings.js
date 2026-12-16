@@ -358,7 +358,7 @@ export async function agentSettingsView(root, name) {
         'Always: it thinks before every answer at the speaker. Slower, by a few seconds or more. Its answers in chats always think first, whatever is chosen here.'] });
     chatRows.push(thinkRow);
   }
-  // Ask after reading the web (10 Dec; docs/web-reader.md "After reading the web"): only for an agent that reads the
+  // Ask after reading the web (10 Dec; docs/web-confirm.md): only for an agent that reads the
   // web. On unless switched off; in use after the restart.
   if (v.web_confirm) {
     let webRow = null;

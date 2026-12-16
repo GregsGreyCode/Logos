@@ -22,7 +22,7 @@ voice: true
 
 model:
   provider: lmstudio
-  base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/dev.local.yaml
+  base_url: http://192.0.2.117:8080/v1   # placeholder; put the real address in agents/dev.local.yaml
   default: qwen/qwen3.6-35b-a3b
   context_length: 65536           # until the model server is seen; then set from its loaded window (local_models.auto_context)
   gateway: true

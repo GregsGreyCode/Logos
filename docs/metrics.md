@@ -54,8 +54,8 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_brain_sync_conflicts{agent}` | conflict copies waiting to be sorted out, left from when brains were synced to phones |
 | `logos_noticeboard_open_requests{agent}` | requests waiting on the agent's person |
 | `logos_model_up` | 1 when the AI computer answers (absent with no local model) |
-| `logos_model_server_up{server}`, `logos_model_gpu_*`, `logos_model_*_tokens_*`, `logos_model_request_seconds{who}` … | the model PC's own numbers (llama-swap, llama-server) and the guard's per-request times: see docs/llama-swap.md, "Numbers for Prometheus and Grafana", and the Grafana dashboard docs/grafana/logos-model.json |
-| `logos_local_energy_kwh_total{phase}`, `logos_local_cost_total{currency}`, `logos_cloud_equivalent_cost_usd_total{model}`, `logos_tokens_total{kind}` | local vs cloud since tracking began: the GPU's energy (answering, kept loaded), its electricity cost, what Claude would have charged, and tokens (prompt, cached, completion). See docs/llama-swap.md, "Local vs cloud" |
+| `logos_model_server_up{server}`, `logos_model_gpu_*`, `logos_model_*_tokens_*`, `logos_model_request_seconds{who}` … | the model PC's own numbers (llama-swap, llama-server) and the guard's per-request times: see "The model PC's numbers" below, and the Grafana dashboard docs/grafana/logos-model.json |
+| `logos_local_energy_kwh_total{phase}`, `logos_local_cost_total{currency}`, `logos_cloud_equivalent_cost_usd_total{model}`, `logos_tokens_total{kind}` | local vs cloud since tracking began: the GPU's energy (answering, kept loaded), its electricity cost, what Claude would have charged, and tokens (prompt, cached, completion). See [models-page.md](models-page.md#cost-local-vs-cloud) |
 | `logos_widget_needs{widget}` | 1 when a Home widget's last check needs someone |
 | `logos_voice_turn_seconds{agent,model,turn,outcome}` | histogram: how long a question through the house speaker took. `turn` is `first` (the day's first, which reads the agent's whole instructions) or `followup`; `outcome` is `ok`, `slow` (answer promised in the chat), `failed` or `down`. Since the dashboard last started |
 | `logos_voice_e2e_seconds{path,stage,thinking}` | histogram over the last 7 days of house-speaker turns, by stage (wake word to answer) |
@@ -74,6 +74,100 @@ agent"). The widget numbers come from each widget's last copy: `/metrics` never 
 - Real questions, typical time: `histogram_quantile(0.5, sum by (le, turn) (rate(logos_voice_turn_seconds_bucket{outcome="ok"}[1d])))`
   (0.9 for the slow ones).
 - Split by `model` to compare models after a swap.
+
+## The model PC's numbers
+
+With Metrics on, `/metrics` also carries the model PC's own numbers, and the Models page shows the live ones
+(GPU memory and temperature, reading and writing speed, prompt cache, what the PC is working on).
+
+- Logos asks the PC at most every 15 s, with 2.5 s timeouts, and never waits more than 4 s in a scrape
+  (`gateway/model_server_metrics.py`).
+- When the PC is off only `logos_model_server_up{server} 0` is exported, never an old number.
+- Logos only asks `/upstream/<model>/…` for a model that `/running` says is `ready`: asking for another would
+  load that model.
+
+### What llama-swap and llama-server offer
+
+- **llama-server `/metrics`** (only with `--metrics`), reached through llama-swap at
+  `/upstream/<model>/metrics`.
+  - Counters: `llamacpp:prompt_tokens_total` (read, *excluding* cached), `prompt_tokens_cached_total`,
+    `prompt_seconds_total`, `tokens_predicted_total`, `tokens_predicted_seconds_total`, `n_decode_total`,
+    `n_tokens_max`, `spec_decode_*`.
+  - Gauges: `prompt_tokens_seconds`, `predicted_tokens_seconds` (both *since the previous scrape*: llama-server
+    resets them each time, so they are 0 when idle), `requests_processing`, `requests_deferred`,
+    `n_busy_slots_per_decode`.
+  - Current builds have no `kv_cache_usage_ratio` / `kv_cache_tokens`; Logos passes them on when an older build
+    sends them.
+  - Source: llama.cpp `tools/server/README.md` and `server-task.cpp` (`to_metrics`).
+- **llama-swap `/running`**: each model's `state` and `cmd`. The window (`-c`), `--parallel`, `--n-cpu-moe`,
+  `-ctk` and `-fa` are read from the command line.
+- **llama-swap `/metrics`** (its own, v212 and later; nvidia-smi on Windows from v217):
+  `llamaswap_gpu_memory_used_bytes`, `_memory_total_bytes`, `_util_percent`, `_memory_util_percent`,
+  `_temperature_celsius`, `_power_draw_watts`, `_fan_speed_percent` (labels `id`, `name`), plus CPU, RAM and
+  network. Source: `internal/perf/prometheus.go`, route `GET /metrics` in `internal/server/server.go`. The same
+  data as JSON at `/api/performance`.
+- **Not used**: `/api/metrics/activity` and `/api/metrics/stats` (per-request history of llama-swap's Activity
+  page), `/api/events` (a server-sent event stream with model state changes, which would give load and swap
+  timings but needs a connection kept open), `/api/hardware`. Load timings are not exported; the guard's log
+  shows a request that waited for a load.
+
+### Turning on llama-server's numbers
+
+- **A linked model PC** needs nothing: its watcher writes `--metrics` into every model's command
+  ([model-pc.md](model-pc.md)).
+- **A `config.yaml` written by hand**: add `--metrics` to the model's `cmd`, for example after `--jinja`, then
+  restart the model ([llama-swap.md](llama-swap.md#by-hand-without-linking-a-pc)).
+- Until it is there, the Models page's speed tile says "no --metrics" and Live lists "No speed figures."
+  (`gateway/ui/models-live.js`). The GPU numbers need nothing: they are llama-swap's own.
+
+### What Logos exports (`logos_model_…`)
+
+Labels `server` (host:port of the model PC) and `model`:
+
+| Metric | Meaning |
+|---|---|
+| `logos_model_server_up{server}` | 1 when the model server answered Logos's last look |
+| `logos_model_loaded`, `logos_model_info{…,state,kv_cache_type,n_cpu_moe,flash_attention}` | ready (1) or starting; the settings as labels |
+| `logos_model_load_window_tokens`, `logos_model_parallel_slots`, `logos_model_n_cpu_moe_layers` | window, slots, experts on the CPU (-1: all) |
+| `logos_model_metrics_up` | 1 when llama-server answers `/metrics` (needs `--metrics`) |
+| `logos_model_prompt_tokens_per_second`, `logos_model_generation_tokens_per_second` | llama-server's speed gauges (since its previous scrape) |
+| `logos_model_server_requests_processing`, `..._deferred` | requests on the PC now, and waiting for a slot |
+| `logos_model_prompt_tokens_processed_total`, `..._cached_total`, `logos_model_prompt_seconds_total` | prompt tokens read, reused from cache, and seconds reading |
+| `logos_model_generated_tokens_total`, `logos_model_generation_seconds_total` | tokens written and seconds writing |
+| `logos_model_decode_calls_total`, `logos_model_busy_slots_per_decode`, `logos_model_context_high_watermark_tokens` | decode calls, slots per call, largest request seen |
+| `logos_model_spec_draft_tokens_total`, `..._accepted_tokens_total` | speculative decoding (0 when off) |
+| `logos_model_kv_cache_usage_ratio`, `logos_model_kv_cache_tokens` | only from older llama.cpp builds |
+| `logos_model_gpu_memory_used_bytes`, `..._total_bytes`, `logos_model_gpu_utilization_percent`, `logos_model_gpu_memory_utilization_percent`, `logos_model_gpu_temperature_celsius`, `logos_model_gpu_power_watts` `{server,gpu,name}` | from llama-swap |
+
+From the model guard's log (`{"event": "chat"}` lines, counted since the dashboard started;
+[model-guard.md](model-guard.md#the-log)), label `who` (`person`, `speaker`, `scheduled`):
+
+| Metric | Meaning |
+|---|---|
+| `logos_model_request_seconds` (histogram) | a request's time from its turn to its last token |
+| `logos_model_request_wait_seconds` (histogram) | its wait in the guard's queue |
+| `logos_model_requests_total{who,outcome}` | `ok`, `loop_cut`, `model_off`, `dropped`, `error` |
+| `logos_model_loop_cuts_total`, `logos_model_prompt_tokens_total`, `logos_model_completion_tokens_total` | loop cuts and tokens reported |
+| `logos_model_guard_log_up` | 1 when Logos could read the guard's log |
+
+Two useful expressions:
+
+- Speed while working, without the idle time: `rate(logos_model_generated_tokens_total[5m]) /
+  rate(logos_model_generation_seconds_total[5m])`.
+- Prompt cache hit rate: `rate(…_prompt_tokens_cached_total) / (rate(…_cached_total) +
+  rate(…_processed_total))`.
+
+### The Grafana dashboard
+
+Import `docs/grafana/logos-model.json` (Dashboards › New › Import) and pick the Prometheus that scrapes Logos.
+
+- **Panels:** model server on/loaded and its settings, GPU memory, temperature and use, tokens per second
+  (reading and writing), prompt cache hit rate, context and KV cache in use, the queue (on the PC and in the
+  guard), request seconds p50/p95 by who, the guard's wait p95, the house speaker's seconds per question
+  (`logos_voice_turn_seconds`, and the nightly check), tokens and loop cuts per hour.
+- **Below them, *Local vs cloud*:** cost per day (electricity, and each Claude model in dollars), GPU energy per
+  hour (answering, kept loaded) and tokens per hour (prompt, cached, written). Where those figures come from:
+  [models-page.md](models-page.md#cost-local-vs-cloud).
 
 ## Where the numbers come from
 

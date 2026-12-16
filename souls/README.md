@@ -27,7 +27,7 @@ agent. They are not editable from the dashboard.
 `judgement.md` holds the standing rule on typos and mishearings (7 Dec): every message may be
 misspelt, misheard or cut off; do the clearly most likely, easy-to-undo reading and say what was
 done; ask one short question first when it could mean two things or is hard to undo. Per-message
-notes for speech (the speaker, voice notes) come from Logos, not from here (docs/voice.md).
+notes for speech (the speaker, voice notes) come from Logos, not from here (docs/speaker.md, docs/voice-notes.md).
 
 ## Changing a soul
 

@@ -10,7 +10,7 @@ the CAM++ voice model and the reference voices. It has two doors:
       STT_PORT=10300           # switches Logos speech-to-text on (Wyoming's usual port)
       STT_TRIM=0               # optional: keep what follows a request (a TV); dropped by default (gateway/stt.py)
       STT_END=1                # optional: a whole request Logos does itself ends the listening (off by default;
-                               # needs the Logos integration's speech to text in Home Assistant, docs/voice.md)
+                               # needs the Logos integration's speech to text in Home Assistant, docs/speaker.md)
       STT_LISTEN_MAX_S=10      # optional: stop listening after this many seconds (3 to 14; off by default)
 
   No ``STT_PORT``: off, and Home Assistant keeps its own Whisper.

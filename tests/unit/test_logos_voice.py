@@ -1,4 +1,4 @@
-"""The logos-voice plugin: the agent turns voice-note transcripts on and off (docs/voice.md)."""
+"""The logos-voice plugin: the agent turns voice-note transcripts on and off (docs/voice-notes.md)."""
 import importlib.util
 import json
 import sys

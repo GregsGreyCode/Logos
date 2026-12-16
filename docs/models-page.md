@@ -30,7 +30,7 @@ the request brought back, and which of them said they failed: a JSON result with
 `ok: false`, or text that starts as an error), `m` (the model). A request refused at once because the model is known
 to be off is logged as `chat_off`, a name of its own so nothing that adds up `chat` lines counts it as a reply.
 A request refused to be done later (the model held for a model test, or its line too long;
-docs/model-downtime.md) is logged as `chat_busy` in the same way, and counted among the week's failures as "the
+[model-guard.md](model-guard.md#refused-to-be-done-later-model_busy)) is logged as `chat_busy` in the same way, and counted among the week's failures as "the
 model was busy or being tested", apart from "the model was off".
 
 Kept in `~/.logos/model-stats.json` (owner-only): a row per request for 31 days (the
@@ -53,7 +53,7 @@ conversation start. The Models page panel **Fixed prompt size** on Manage (`gate
 A personal agent's first request of a day can be about 49,000 tokens with no conversation in it at all: almost all
 of it is fixed prompt, not chat.
 
-**How it is measured.** The model guard (`gateway/model_guard.py` `prompt_shape`) adds a `shape` to the log line of every
+**How it is measured.** The model guard ([model-guard.md](model-guard.md), `gateway/model_guard.py` `prompt_shape`) adds a `shape` to the log line of every
 named agent's chat request (not the model test's): the size, in characters, of the personality, rules, memory, skills,
 other context files, the tool descriptions and the conversation; the number of messages, pictures and tools; the tool
 descriptions' size per tool server; and the eight largest tools by name. Sizes and tool names only, never a word of the
@@ -93,5 +93,68 @@ If `COMPRESS_AT` is raised or lowered, the figures follow (both constants, one t
 **Where it shows.** The block (tiles for the least and comfortable window, per-agent rows with the parts, the usual
 conversation, the room before summarising, the largest tool descriptions, a table); Settings › Model › Context window
 (the fixed prompt, and a line under each size that is too small or summarises early; picking a size under the minimum
-has to be agreed to); the agent's Activity "This agent" figures; and the model PC (`docs/model-pc.md`, "The window these
-agents need").
+has to be agreed to); the agent's Activity "This agent" figures; and the model PC
+([model-pc-internals.md](model-pc-internals.md#the-window-the-agents-need)).
+
+## Cost: local vs cloud
+
+Models › Manage › **Local vs cloud** (for whoever manages Logos) shows what the agents' model costs to run at
+home against what the same work would cost on Claude: today, this month (with a projected month, from the last
+7 days' rate) and since tracking began. Code: `gateway/local_cost.py`, prices in `gateway/cloud_prices.py`,
+`GET` and `PUT /api/v2/models/local-cost`, `gateway/ui/models-cost.js`.
+
+**The ledger.** `~/.logos/local-usage.json` (owner-only), one entry per day (Europe/London). The dashboard adds
+to it every 15 s, whether or not anyone has the page open or Prometheus is on. It is written at most once a
+minute and when the dashboard stops; deleting it starts the count again.
+
+- **Tokens and requests** come from the model guard's log: each `{"event": "chat"}` line's `prompt_tokens`,
+  `completion_tokens` and `seconds`, by `who` (person, speaker, scheduled).
+  - The file keeps the timestamp of the last line it counted, so each line is counted once even when the
+    dashboard restarts. Lines the guard wrote while the dashboard was down are read on its return, as long as
+    the guard container was not re-created meanwhile.
+  - Tracking starts when the ledger is first made: older log lines are not counted.
+  - The guard's warm-ups for the speaker are not counted as tokens (only their electricity is).
+- **By agent.** The ledger is not split by agent (the model gateway calls the guard with one shared key), so
+  "By agent this month" comes from the model gateway's own records (Bifrost's `logs.db`).
+- **Cached tokens.** llama-server counts the prompt tokens it read and those it reused from its cache
+  (`prompt_tokens_total` and `prompt_tokens_cached_total`, needs `--metrics`). Their increase over the day gives
+  the day's cached share, which is applied to the day's prompt tokens. Without those numbers nothing is counted
+  as cached and the card says so (so the cloud price is, if anything, too high).
+- **Energy.** The GPU's power draw from llama-swap's `/metrics` (nvidia-smi), averaged between two looks at most
+  90 s apart.
+  - *Answering*: a request was running at either look (llama-server's `requests_processing`, or the guard's
+    queue), or llama-server's token counters moved in between (so a short request between two looks counts).
+  - *Kept loaded*: a model was ready, nothing running.
+  - No model loaded, the PC off, or a longer gap: nothing is counted or guessed.
+  - Only the GPU is measured: not the CPU, the rest of the PC or the screen.
+- **Idle baseline.** The GPU draws some power just being on. Logos keeps the median of what it draws with no
+  model loaded and subtracts it (per second) from both phases, so the figure is what the model adds. Set your own
+  in the card (0 counts every watt).
+
+**The comparison.** Anthropic's list prices in US dollars per million tokens, with their date (`AS_OF`), are in
+`gateway/cloud_prices.py`:
+
+| Model | Input | Output | Cache read |
+|---|---|---|---|
+| Claude Haiku 5.5 | $0.10 | $0.50 | $0.01 (**assumed**: 10 % of input, not published) |
+| Claude Haiku 5.5, a request whose prompt is over 100K tokens | $0.50 | $2.50 | $0.05 (assumed) |
+| Claude Sonnet 5.5 | $2 | $10 | $0.10 |
+| Claude Opus 5.5 | $4 | $20 | $0.20 |
+
+- The long-prompt tier is decided per request from the guard's log.
+- Cached prompt tokens are priced at the cache-read rate. The cache-write premium is left out.
+- Dollars are turned into your currency at the rate set in the card (default 0.79 GBP per USD), and the
+  electricity at your price per kWh (default £0.25).
+- "Saves" is the cloud price less the electricity. When the cloud would have cost less (a quiet day with the
+  model kept loaded, against Haiku) the card says "cheaper on …" instead.
+- Only electricity is counted: not the PC, the GPU or their wear.
+
+**Prometheus** (with Metrics on, [metrics.md](metrics.md)), totals since tracking began, recomputed at the
+current settings (changing the price or baseline moves them):
+
+| Metric | Meaning |
+|---|---|
+| `logos_local_energy_kwh_total{phase="answering"\|"loaded"}` | GPU energy less the idle baseline |
+| `logos_local_cost_total{currency}` | that energy at the price per kWh |
+| `logos_cloud_equivalent_cost_usd_total{model}` | the same tokens on `haiku-5.5`, `sonnet-5.5`, `opus-5.5` |
+| `logos_tokens_total{kind="prompt"\|"cached"\|"completion"}` | tokens from the guard's log (cached is part of prompt) |

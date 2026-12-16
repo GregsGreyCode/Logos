@@ -43,7 +43,7 @@ DISPLAY_NAME_MAX = 40
 #: The only keys settings.yaml may set. Anything else in the file is ignored, so an edit there can
 #: never reach owners, policy, providers, budgets or anything secret.
 #: ``subagents`` (9 Dec): only whoever manages Logos may set it (gateway/agent_settings_api.py), and only true or false.
-#: ``web_confirm`` (10 Dec; docs/web-reader.md "After reading the web"): true or false, by anyone the agent belongs to.
+#: ``web_confirm`` (10 Dec; docs/web-confirm.md): true or false, by anyone the agent belongs to.
 ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake", "speaker_think", "subagents", "web_confirm")
 #: Read by Logos on every turn, not by the agent's sandbox: changing them needs no restart.
 LIVE_KEYS = ("speaker_think",)

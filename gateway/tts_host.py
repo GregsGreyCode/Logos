@@ -7,7 +7,7 @@ another machine. Wyoming has no login, so the address is chosen here and nowhere
 
     TTS_BIND=192.0.2.20      # this machine's LAN address (0.0.0.0 for every address)
     TTS_PORT=10200           # optional; Wyoming's usual port
-    TTS_STREAMING=1          # optional; read an answer as it comes (docs/voice.md, "Speaking sooner")
+    TTS_STREAMING=1          # optional; read an answer as it comes (docs/speaker.md, "Speaking sooner")
 
 Without the file the speaker voices are off and Home Assistant keeps its own Piper.
 
@@ -86,7 +86,7 @@ def settings(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]
         raise TtsError(f"{path}: TTS_PORT must be a port number")
     out: Dict[str, Any] = {"bind": bind, "port": port}
     if values.get("TTS_STREAMING", "").strip().lower() in ("1", "on", "true", "yes"):
-        out["streaming"] = True             # answers read as they come (gateway/tts.py; docs/voice.md "Speaking sooner")
+        out["streaming"] = True             # answers read as they come (gateway/tts.py; docs/speaker.md "Speaking sooner")
     return out
 
 

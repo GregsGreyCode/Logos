@@ -15,7 +15,7 @@
     "llama.cpp",
     "llama-swap"
   ],
-  "description": "The agents' model on llama-swap / llama-server, from Logos's /metrics (docs/llama-swap.md).",
+  "description": "The agents' model on llama-swap / llama-server, from Logos's /metrics (docs/metrics.md).",
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,

@@ -49,7 +49,7 @@ LOGOS_PASSKEY_ORIGINS=https://logos.example.org
 
 - **Read once, at start, from these settings only.** Never from the address a request claims to be for.
 - **Wrong or half set:** the log says `passkeys: OFF, the password still works: <why>`, and passkeys stay off.
-- **Two addresses, one passkey.** If the Calendar app has its own address ([calendar.md](calendar.md)), choose
+- **Two addresses, one passkey.** If the Calendar app has its own address ([calendar-app.md](calendar-app.md)), choose
   the part both share as the name and list both addresses:
 
   ```

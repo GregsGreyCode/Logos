@@ -1,16 +1,19 @@
 # When the model server is offline, held or busy
 
 All agents think with the local model server (llama-swap) on the model PC. The model server is
-sometimes off while the PC is in other use, and two large
-requests at once can fill its shared context. The brain stays local, so there is no cloud
+sometimes off while the PC is in other use. The brain stays local, so there is no cloud
 fallback: agents wait, and nothing is lost. People see this as "the AI computer is off"
 (docs/messages.md).
+
+What decides that a request is refused (the queue, the hold, the bounds) is the model guard's:
+[model-guard.md](model-guard.md). This page is what people and agents experience, and what parks the work and
+sends it again.
 
 The same holds when the model is there but **not free** for an agent: held for a model test for
 hours, its line too long, or simply too slow to answer in time. See "Busy, tested, or too slow" below: work that
 could not get the model is parked and done later, whatever the reason.
 
-An agent made before its plugins could park or report this work waits in the guard's line instead, and Logos
+An agent whose plugins cannot park or report this work waits in the guard's line instead, and Logos
 reads its files itself (`gateway/waiting_work.py`): run `scripts/logos-agent up <name>` again.
 
 ## What happens
@@ -24,7 +27,7 @@ reads its files itself (`gateway/waiting_work.py`): run `scripts/logos-agent up 
 | A message waited over 12 hours | A short note instead of an answer: ask again if you still need it. |
 | Scheduled jobs | The weekly digest runs again the same day; the nightly brain tidy before 09:00. The morning briefing has already sent its plain version at 07:15. |
 | Noticeboard requests | Checked again every half hour until the agent has read them. |
-| A request at the house speaker | Logos tries it itself first (timers, quick commands, lists, routines work without the model). What it cannot do would go to the agent: it looks whether the model can answer (`gateway/model_ready.py`: the guard's state and the AI computer's watcher). If not, **the speaker says nothing** and stops listening; its reply carries `"ring": "cannot"`: the ring flashes red once. While the model stays off the speakers' ring breathes faintly in red (after a minute off, never for a short reload; `gateway/speaker_ring.py`, docs/voice.md "The LED ring"); it needs integration 0.5.0 and the Logos firmware. The request is noted in the agent's chat as not done, with the reason; it is **not** kept and **not** answered later (docs/voice.md, "What handled a request") |
+| A request at the house speaker | Logos tries it itself first (timers, quick commands, lists, routines work without the model). What it cannot do would go to the agent: it looks whether the model can answer (`gateway/model_ready.py`: the guard's state and the AI computer's watcher). If not, **the speaker says nothing** and stops listening; its reply carries `"ring": "cannot"`: the ring flashes red once. While the model stays off the speakers' ring breathes faintly in red (after a minute off, never for a short reload; `gateway/speaker_ring.py`, [speaker.md](speaker.md#the-led-ring)); it needs integration 0.5.0 and the Logos firmware. The request is noted in the agent's chat as not done, with the reason; it is **not** kept and **not** answered later ([speaker.md](speaker.md#what-handled-a-request-and-how-long-it-took)) |
 | Web chat (dashboard) | The message waits on the page (keep it open) and is sent by itself when the model server is back. The Logos logo shows it on every screen: grey while the AI computer is off. |
 
 ## Busy, tested, or too slow
@@ -32,25 +35,15 @@ reads its files itself (`gateway/waiting_work.py`): run `scripts/logos-agent up 
 | Why the model could not be had | What the guard does | A chat message | A scheduled job |
 | --- | --- | --- | --- |
 | The AI computer is off | 503 `model_server_off` after a minute | "I can't answer right now: the AI computer is off. I'll reply here as soon as it's back on." Parked, sent again when it is back. | Queued, run again the same day (the rules above). |
-| The model is held for a model test ("Test now, on its own", docs/model-testing-ground.md) | 503 `model_busy`, reason `testing`, **at once**, with until when | "I can't answer right now: the model is being tested until 14:00. I'll answer when it's done." Parked, sent again when the test is done. | "⏸️ 'daily-question' is queued: the model is being tested. It will run as soon as the test is done today; nothing to do." Run again by the same rules. |
+| The model is held for a model test ([model-testing-ground.md](model-testing-ground.md#test-now-on-its-own)) | 503 `model_busy`, reason `testing`, **at once**, with until when | "I can't answer right now: the model is being tested until 14:00. I'll answer when it's done." Parked, sent again when the test is done. | "⏸️ 'daily-question' is queued: the model is being tested. It will run as soon as the test is done today; nothing to do." Run again by the same rules. |
 | The line is too long: it has waited 10 minutes for its turn | 503 `model_busy`, reason `line` | "I can't answer right now: the model is busy. I'll answer when it's free." Parked, sent again when the line is short. | "... is queued: the model is busy. It will run as soon as it's free today ..." Run again by the same rules. |
 | It gave up waiting, or the model did not answer (the caller gave up first; the model hung) | nothing: no refusal reached anyone | hermes's own "Your request was not processed", then one line from the agent: "That took too long, so you got no answer. No need to send it again: I'll try once more when the model is free." Sent again **once**. | "... is queued: the model took too long. ..." Run again by the same rules, **once a day**. |
 | The conversation was too long for the model, or the model got stuck repeating itself | (the guard cuts a loop; hermes shortens a conversation) | Never sent again by itself: it would fail again. The agent is told at its next turn. | Not run again (nor a job Logos stopped for going round in circles or running out of steps). |
 
-- **The guard's second refusal** (`gateway/model_guard.py`, `BUSY_CODE`): `{"error": {"code": "model_busy", "type":
-  "model_busy_testing" | "model_busy_line", "reason": "testing" | "line", "until": <epoch or null>, "says": "14:00",
-  "message": <the plain line>}}`, logged as `chat_busy` (a name of its own, as `chat_off` is).
-  - During a hold a household request is refused **at once** instead of waiting in the line for hours; one that
-    was already waiting when the hold began is refused then. A reply already being written finishes.
-  - Outside a hold, a person's message or a scheduled job that has waited `LINE_BOUND` (10 minutes,
-    `GUARD_LINE_BOUND`; time held is not counted) is refused rather than left to time out. Ten minutes because
-    the model gateway gives a silent request 15: the refusal always arrives while the caller is still there,
-    with five minutes to spare, and an ordinary wait behind one long reply
-    is never refused.
-  - `/guard/health` says when the model is free for parked work again: `busy` is `null`, or `{"reason":
-    "testing", "until", "says"}` while a hold lasts, or `{"reason": "line", "waited_s"}` while something of the
-    household's has waited 2 minutes or more (`LINE_FREE`). The waiting list and the rerun script send again only
-    when the model server answers **and** `busy` is `null`.
+- **The guard's refusal** is a 503 `model_busy` with reason `testing` (a hold: at once) or `line` (10 minutes
+  in the line, `LINE_BOUND`). Its body, the bounds and `/guard/health`'s `busy` field:
+  [model-guard.md](model-guard.md#refused-to-be-done-later-model_busy). The waiting list and the rerun script send
+  again only when the model server answers **and** `busy` is `null`.
 - **Who is refused, and who still waits in the line.** Only an agent that can park: one whose instructions carry
   the mark `<!-- logos:parks -->`, which `scripts/logos-agent up` writes at the end of SOUL.md at the same moment
   it copies the plugin that understands the refusal (`agent_runtime.PARKS_MARK`; nothing else writes it). These
@@ -119,30 +112,15 @@ reads its files itself (`gateway/waiting_work.py`): run `scripts/logos-agent up 
 
 ## The parts
 
-- **Model guard** (`gateway/model_guard.py`, container `logos-model-guard`, port 8094): sits in
-  front of the model server.
-  - It waits up to a minute for a model request (`GUARD_WAIT`), and resends on the server's
-    "Context size has been exceeded".
-  - After one full minute in vain, it answers "off" at once for the next 2 minutes, so hermes'
-    own retries do not each wait another minute.
-  - It watches each reply's thinking as it streams. Thinking that goes round in circles
-    compresses far better than real thinking, so when the newest 12,000 characters compress 8 times
-    or more (`GUARD_LOOP_RATIO`; real replies stay under 5, loops score 27 or more) it drops the
-    connection. hermes takes that as a dropped stream and asks again by itself, and the guard sends
-    that same request on with a little more temperature (+0.3) so it does not loop the same way.
-    Answers are not watched: hermes's own check covers them. Each chat log line has `loop_ratio`,
-    and a cut logs `"status": "loop_cut"`.
-  - Tool-call arguments are watched the same way, per tool call. Arguments are alike by nature, so the bar is higher: a cut
-    needs a score of 50 or more over the newest 12,000 characters, or those characters being one
-    piece repeated word for word at least 3 times. Files, emails and docs score 2 to 4, tables 5,
-    JSON lists 9 to 11, objects identical but for an id about 35; one line written over and over
-    scores over 100. Same retry, a little warmer; the log line adds `"loop_in": "tool_args"`.
-  - `/guard/health` lists the replies streaming now (`live`: seconds, thinking and answer
-    characters, loop score; numbers only). The chat's "is thinking" line reads it through
-    `GET /api/v2/models/progress`: after a minute it shows the time since your message and how far
-    the reply has got.
-  - `GET /guard/health` tests the connection to the model server (for at most a second, so it answers
-    inside the dashboard's 3 s limit) and says since when it is off.
+- **Model guard** (`gateway/model_guard.py`, container `logos-model-guard`, port 8094): sits in front of the
+  model server. It waits up to a minute for the server, then answers "off" (and at once for the next 2 minutes);
+  it cuts a reply that loops; and `GET /guard/health` says whether the server is off, held or busy. All of it:
+  [model-guard.md](model-guard.md).
+- **hermes** (`agent.auto_recovery_cycles: 0`, written by `scripts/logos-agent up`): after its normal three
+  attempts the agent tells the person the model is unavailable, with the guard's words, instead of retrying in
+  the background. This is what a Matrix message gets, within about 20 s.
+- **Web chat** checks the model server before handing a message to the agent (3 s). If it is off, the chat says
+  so and shows "AI computer off" in the header; the message waits on the page (the table above).
 - **`logos-waitlist`** (`infra/agent-plugins/logos-waitlist/`): a hermes plugin that `logos-agent
   up` copies into every agent's home and enables.
   - It tells hermes the guard's "off" is final for that turn (and its "busy").

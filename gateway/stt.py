@@ -57,7 +57,7 @@ two containers have: :class:`Fills`). The last :data:`FILL_TAKE_S` before Home A
 cross-correlation, :func:`fill_prefix`) go in front of it, the words are made from the two together, name and all,
 and everything up to the name is dropped from the words (:func:`after_name`, by Parakeet's own token times). Cutting
 the audio at the name's end instead left pieces of it ("Next a turn on the balcony", "Lexaturn …"): measured, below
-and docs/voice.md. In memory only, used once, gone after :data:`FILL_KEEP_S`.
+and docs/speaker.md. In memory only, used once, gone after :data:`FILL_KEEP_S`.
 
 Never logged or kept: the words and the audio. The log line has the length, the speech found and
 the time taken. Runs in the ``logos-stt`` container (infra/stt/Dockerfile; gateway/stt_host.py).
@@ -125,7 +125,7 @@ MAX_AUDIO_HELD = 10
 # commands need the whole sentence and nothing more, so what follows the request is dropped here before the words
 # are made: after a pause, when the rest is clearly not the person going on. Wrongly cutting a person off is worse
 # than keeping TV words, so every value below leans towards keeping. They were set on read speech made to sound like
-# the speaker (the image's reference voices, :func:`speaker_like`; figures in docs/voice.md, "When a TV keeps the
+# the speaker (the image's reference voices, :func:`speaker_like`; figures in docs/speaker.md, "When a TV keeps the
 # speaker listening"), NOT on the real speaker, which levels its sound and so narrows the very difference in
 # loudness this looks for. ``STT_TRIM=0`` switches it off.
 TRIM_FRAME_S = 0.02            # levels are measured per 20 ms, as gateway/voiceprint.py does
@@ -138,7 +138,7 @@ TRIM_PAUSE_DROP_DB = 20.0      # and this far under the request's loud level (it
 TRIM_MIN_SPEECH_S = 0.5        # the request must have this much sound near its loud level before a pause counts:
                                # a click or a cough is not a request to compare the rest with
 TRIM_SPEECH_FLOOR_DB = -40.0   # and that loud level must be above this (dBFS). The levelled speaker sends speech at
-                               # about -10 and the room at -45 to -51 (docs/voice.md); quieter than -40 the measure
+                               # about -10 and the room at -45 to -51 (docs/speaker.md); quieter than -40 the measure
                                # is not trusted and nothing is dropped
 TRIM_QUIETER_DB = 15.0         # "clearly quieter": the loudest 0.2 s of everything after the pause stays 15 dB
                                # under the request's loud level. One loud moment anywhere in the rest keeps it all.
@@ -211,7 +211,7 @@ TAIL_EVENT = "logos-tail"      # here -> client (speaker test tv_end): {"samples
 END_PAUSE_S = 0.4              # a pause is this long here: the gaps inside a sentence are mostly under 0.3 s
 END_TRIES = 3                  # the words so far are made at most this many times a turn. Each costs 0.11 to
                                # 0.16 s for 1 to 3 s of audio and 0.39 s for 8 s (measured 7 Dec in the image, 4
-                               # threads; docs/voice.md), so a TV full of pauses cannot keep the processor busy
+                               # threads; docs/speaker.md), so a TV full of pauses cannot keep the processor busy
 END_MIN_LIMIT_S, END_MAX_LIMIT_S = 3.0, 14.0     # STT_LISTEN_MAX_S outside these is off: under 3 s cuts requests
                                                  # short, and Home Assistant's own limit comes at about 15 s
 
@@ -312,7 +312,7 @@ class Ears:
         self._lock = threading.Lock()
         # Settings › Household words, from the dashboard (POST /words). Parakeet's own hotwords (sherpa-onnx
         # modified_beam_search with a hotwords file) are not used: in tests on 28 Nov they turned clean
-        # transcripts into dots and digits (docs/voice.md). The words are put right afterwards instead, and
+        # transcripts into dots and digits (docs/voice-notes.md). The words are put right afterwards instead, and
         # near misses of the names Logos knows automatically (4 Dec; in memory only, never logged).
         self.household: List[Dict[str, Any]] = []
         self.names: List[str] = []

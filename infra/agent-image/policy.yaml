@@ -250,7 +250,7 @@ network_policies:
     binaries:
       - path: /opt/hermes/tools/python-*/bin/python3*
 
-  voice:                           # voice notes become text at the shared voice service (docs/voice.md).
+  voice:                           # voice notes become text at the shared voice service (docs/voice-notes.md).
                                    # One request only: send a recording, get its words back.
     endpoints:
       - host: 192.0.2.1

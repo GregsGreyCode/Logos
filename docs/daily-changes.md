@@ -3,11 +3,12 @@
 What changed in the homelab and in Logos, posted by the household agent in the household
 group chat.
 
-The repositories it reads are fixed in `gateway/web_host.py` (`REPOS`).
+The two repositories it reads are fixed in `gateway/web_host.py` (`REPOS`: the keys `logos` and `homelab`, each
+with its GitHub repository, such as `example/homelab`, and branch).
 
 | Job (household agent) | When | What |
 | --- | --- | --- |
-| `changes-daily` | 16:00 daily | one post: Logos commits and PRs merged into `v2` (each marked live or not yet; direct commits included) and homelab-infra commits + merged (Renovate) PRs, last 24 hours |
+| `changes-daily` | 16:00 daily | one post: Logos commits and merged PRs on its branch (each marked live or not yet; direct commits included) and the homelab repository's commits + merged (Renovate) PRs, last 24 hours |
 | `changes-week` | 16:10 Sunday | the week's roll-up of both, as one post |
 | `changes-check` | 16:20 daily | no model: the plain list for any post above that did not go out |
 
@@ -17,16 +18,36 @@ The repositories it reads are fixed in `gateway/web_host.py` (`REPOS`).
   `{"wakeAgent": false}`, so the model is not woken and nothing is sent.
 - **The model writes** one message: a bold heading ("What changed today"), then exactly two sections,
   "Logos" and "Homelab", with short bullets grouped by theme, in plain words (no repository names,
-  PR numbers or "Renovate"; app updates are gathered into one bullet). See `docs/messages.md`. The household agent's history stays on the Logos machine and the local model server.
+  PR numbers or "Renovate"; app updates are gathered into one bullet). See [messages.md](messages.md). The household agent's history stays on the Logos machine and the local model server.
 - **Model server off:** the job fails, and `changes-check` posts the plain list at 16:20, with the titles cleaned up
   (`clean_title`: "chore(deps): update jellyfin docker tag to v10.10.4" -> "Jellyfin updated to 10.10.4").
   A run missed while the machine was off is skipped, never sent late.
-- **Access:** see `docs/web-reader.md` (the `/changes`-only token, the read-only GitHub token).
 - **Settings** (`changes:` in `agents/household.yaml`): `enabled`, and optionally `daily`,
   `week`, `check` (cron times) and `weekly: false`. The daily time and on/off are also set on
   **Routines › What changed** (kept in `~/.logos/routines.json`, which wins over the definition); a
   change there moves `week` (+10 minutes, Sundays) and `check` (+20 minutes) with it, so the daily time
   is 23:39 at the latest.
+
+## Access
+
+The lists come from the web reader ([web-reader.md](web-reader.md)), which holds the GitHub token; no sandbox does.
+
+- **`GET /changes/<repo>/<days>`** on the reader's REST port 8097, `repo` = `logos` or `homelab`, `days` = 1 to 14.
+  Logos: the merged PRs and direct commits on its branch, each marked `live`
+  (true, false, or null when unknown). The reader reads the commit this machine runs from the
+  checkout's `.git` (mounted read-only) and asks GitHub which commits of the branch are not in it.
+  Homelab: the commits on its branch plus merged PRs (Renovate), without listing a PR twice. One
+  day carries each PR description (cut to 600 characters); longer periods carry titles only.
+  Answers are cached for ten minutes.
+- **Who.** Only agents with `changes: {enabled: true}` (the household agent) get it, with their own
+  token (`LOGOS_CHANGES_TOKEN`) that opens `/changes` and `POST /changelog` (below), and never search or page
+  reading (at the reader's MCP port it may only ask the weather, file requests, read the changes and read the
+  docs: `mcp_agent` in `gateway/web_service.py`). Their
+  `changes` sandbox rule allows only `GET /changes/**` and `POST /changelog`. Web tokens do not open `/changes`.
+- **GitHub token:** `~/.config/logos/github-changes-token` on the machine (mode 0600), a
+  fine-grained token with read access to Contents and Pull requests of the repositories in `REPOS` only.
+  `up` copies it into the reader's volume; it never enters a sandbox.
+  Without it `/changes` answers 503 and the rest of the reader works.
 
 ## On demand
 
@@ -49,10 +70,11 @@ out, else the plain list `changes-check` sent instead, never both. Weekly roll-u
   finds the day. Written in the sandbox by `changes_check.py` at 16:20.
 - **Docmost:** the page "Changelog" (the last 120 days) and, under it, one page a month for older
   days ("Changelog 2026-07"), listed at the bottom of the main page. Written by the web reader,
-  which holds the Docmost login: `changes-check` hands it the day with `POST /changelog` (its
-  changes token; the sandbox never has the Docmost login). Set `DOCMOST_CHANGELOG_PAGE` in
+  which holds the Docmost login (its own Docmost user, `Logos`): `changes-check` hands it the day with
+  `POST /changelog` on the REST port (the household agent's changes token only, sandbox rule `changes`; the
+  sandbox never has the Docmost login). Set `DOCMOST_CHANGELOG_PAGE` in
   `~/.config/logos/docmost` to choose the page; without it the reader finds or makes "Changelog"
-  next to `DOCMOST_BACKLOG_PAGE` (else next to the requests page) and remembers its id in its own
+  next to `DOCMOST_BACKLOG_PAGE` (else next to the requests page) and remembers its id in its names
   volume. The reader also adds the page to the docs the agents can read (`search_docs`,
   `read_doc`), so every agent, not only the household one, can look a change up there.
 - **A day missed** (the machine was off at 16:20): the next run fills in any day of the last week
@@ -60,7 +82,7 @@ out, else the plain list `changes-check` sent instead, never both. Weekly roll-u
   the reader could not take is handed to it again the next day.
 - Code: `infra/agent-jobs/changelog_book.py` (the sections, the month files, the Docmost pages).
 
-### Filling it from history (once)
+### Filling it from history
 
 ```
 scripts/logos-changelog backfill --dry-run     # look first
@@ -69,7 +91,7 @@ scripts/logos-changelog backfill --days 60     # or only the last 60 days
 ```
 
 Run on the Logos machine, after `up`.
-It walks Logos `v2` (its first-parent history, back to the first commit) and homelab-infra `main`
+It walks each repository's branch (Logos: its first-parent history, back to the first commit)
 with the read-only GitHub token, one line per change in the plain wording (`clean_title`), a
 merged pull request as one line, other merge commits left out, a day's app updates as one line
 ("App updates: Jellyfin 10.10.4, Immich 2.3.1"), "(not live yet)" only where the machine can tell.

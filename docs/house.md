@@ -244,7 +244,7 @@ Assistant's own scene the one room of what it sets), and, given a speaker's `ass
 (`speaker_room`), so "turn on Relax" with Relax in two rooms is the speaker's room, else "Which room: …?". A light, room
 or the household's word of that name wins over a scene. Logos activates it with `activate_scene` (its id, `quick:
 true`: the answer then also says what each light it sets was, its state, brightness and white or colour), so "undo"
-puts each back (`set_lights` with `rgb` for a colour; quick undo only). See [voice.md](voice.md#scenes-and-lists-at-once-3-dec).
+puts each back (`set_lights` with `rgb` for a colour; quick undo only). See [speaker.md](speaker.md#scenes-and-lists-at-once).
 
 A command made by hand (`#/settings/quick/new`) may set a scene: **What it does › Does: A scene**, then which one (the
 house's scenes, by room). **The offer to remember** works for scenes too: the agent's one `activate_scene` that worked
@@ -252,7 +252,6 @@ for a short request is offered ("Want me to remember “bedtime mood” to set R
 rules as a light call. The agents' plugin sends the call with its `tool` (`activate_scene`, `add_items`,
 `remove_items`; a call without one is a `set_lights`).
 
-<a id="lists-at-once-3-dec"></a>
 ### Lists at once
 
 `gateway/quick_lists.py`: "add milk to the shopping list", "remove eggs from the list", "what's on the list?" (and

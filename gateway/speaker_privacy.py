@@ -1,6 +1,6 @@
 """Which tools make a speaker answer private (Voice decision D2, enforced by Logos since 3 Dec).
 
-D2 (gateway/presence.py, docs/voice.md): private details are said out loud at the house speaker only while their
+D2 (gateway/presence.py, docs/speaker.md): private details are said out loud at the house speaker only while their
 person's phone is home. Until 3 Dec that was only an instruction to the model (presence.rule); a model that ignored
 it read the details out. Now Logos watches the tools the agent calls during the speaker turn (hermes's
 ``tool.started`` events, gateway/hermes_client.py): when one of them reads or writes someone's private things and

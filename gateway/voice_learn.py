@@ -20,7 +20,7 @@ it off offers to delete what is kept.
 **Mistakes, marked by themselves** ("likely misheard"): the same person (or the same speaker) says nearly
 the same again within :data:`REPEAT_S` s, or "no, I said …"; the agent's answer asks "did you mean …" or
 says it did not catch it; a quick command was undone or put right ("undo", "no, the lounge"). The person can
-write what they actually said: that is the gold label for retraining (docs/voice.md, "Next: retraining").
+write what they actually said: that is the gold label for retraining (docs/voice-prints.md, "The speaker learns": not built).
 
 **Household words, learned.** A word the person's corrections show was misheard the same way at least
 :data:`PROPOSE_AFTER` times is added to Settings › Household words (as what speech-to-text writes for it),

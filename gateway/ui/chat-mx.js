@@ -1137,7 +1137,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       return h('div', { class: 'mx-voice-tip' }, 'Tap a word to fix how it is written');
     } catch { return null; }
   };
-  // ── A question the agent's own Logos plugin asks (logos-web-confirm, docs/web-reader.md "After reading the web"):
+  // ── A question the agent's own Logos plugin asks (logos-web-confirm, docs/web-confirm.md):
   // an action it holds back until you allow it. It is a message from the agent with org.logos.confirm: { ask: { id,
   // what } } beside its words, which only the plugin can send (a model writes a message's words, never its fields).
   // Allow and Don't send a message of yours with org.logos.confirm: { id, allow }: the id and nothing else, so what a

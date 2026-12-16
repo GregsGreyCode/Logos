@@ -1,4 +1,4 @@
-"""Voice notes as training data for the voice prints, measured on public recordings (docs/voice.md).
+"""Voice notes as training data for the voice prints, measured on public recordings (docs/voice-prints.md).
 
 Two questions (5 Dec): can a print made from phone audio (the recording in Settings and the voice notes people
 send their agents) recognise that person at the house speaker, and how well does it recognise them in voice

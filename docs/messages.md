@@ -76,26 +76,5 @@ told. In the household group chat a reaction counts as addressing the agent, as 
 | Lights | `souls/_shared/house.md` |
 | Weather line | `gateway/web_service.py` `weather_line` (says rain once) |
 
-hermes' own "Cronjob Response: ... (job_id: ...)" wrapper is switched off for every agent
-(`cron.wrap_response: false` in `gateway/agent_runtime.py`), so scheduled messages arrive exactly as
-written. `cron.mirror_delivery: true` also writes each delivered message into the chat's session,
-so the agent can see what its own jobs sent when the person replies (without it, a daily question
-arrives in the chat but the agent has no record of having asked it). hermes needs to know whose
-conversation that is: a job Logos creates is delivered to `matrix` (the home room) and has no origin,
-and without one the copy is dropped ("Mirror: no session found"). So after the jobs are created,
-`carry_monitor_state.py origin` gives every job that speaks in a person's own chat that chat as its
-origin (the room, the one person, a direct chat). An agent with several people in its home room (the
-household agent) is left as it is.
-
-**A job that speaks in one conversation.** A person can ask their agent, from inside a
-conversation, to send a job's message there (their daily question in its own conversation, not the
-main chat). The agent updates the job with `deliver: "origin"`. hermes alone does not do it, twice
-over: it records an origin only when a job is created, and with flat scheduled messages it drops the
-conversation of every origin. The agent plugin `infra/agent-plugins/logos-job-where` does both: an
-update to `origin` made in a conversation makes that conversation the job's origin, and at send
-time a target that names a conversation keeps it (the copy goes to that conversation's own record).
-It also adds `delivers_to` to every job the cron tool shows ("the main chat with your person", "this
-conversation (not the main chat)", "another conversation … it began: …", "nowhere: …"), worked
-out as hermes does at send time, so the agent can say where a job speaks and not guess from the
-word `origin`. A job set to `origin` with none is given the main chat by `carry_monitor_state.py
-origin`, where hermes sent it anyway.
+Scheduled messages arrive exactly as written (hermes' own "Cronjob Response" wrapper is switched off), and the
+agent has a record of what its own jobs said: see [agent-jobs.md](agent-jobs.md), "Where a job speaks".

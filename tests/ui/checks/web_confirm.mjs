@@ -1,4 +1,4 @@
-// After reading the web, an action waits for a yes (docs/web-reader.md "After reading the web"; the agent's
+// After reading the web, an action waits for a yes (docs/web-confirm.md; the agent's
 // logos-web-confirm plugin). The plugin posts its question as a message of the agent's with org.logos.confirm:
 // { ask: { id, what } } beside the words; the chat draws Allow and Don't under it. A press sends a message of yours
 // with org.logos.confirm: { id, allow } and nothing else of the question. Answered (your press, or the plugin's

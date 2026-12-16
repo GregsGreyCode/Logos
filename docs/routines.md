@@ -264,7 +264,7 @@ wordings (each with Remove), **Add a way to say it**, and the sentences it under
 
 - A row has its phrases, what it does, whose ("Household" or the household's name), "used 4×", and "learned" when
   the agent taught it, or "learned from a retry" when one of its wordings is a request said again at the speaker
-  (docs/voice.md, How Logos understands other wordings).
+  (docs/speaker.md, How Logos understands other wordings).
 - They show under "Mine and household", Everyone, and for one of your own agents.
 - A row opens the command's own page (`#/settings/quick/<id>`; a new one is `#/settings/quick/new`), which lists
   a retry's wording as "Learnt from a retry", with Remove, and goes back to `#/agents?section=said`.

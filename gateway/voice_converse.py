@@ -713,7 +713,7 @@ def handed_over(words: Any) -> bool:
 # ``await self._cancel_running_pipeline()``), so a filler sent that way would cut the real answer. Instead the
 # integration may ask for the answer as it comes (``"stream": true``; LOGOS_VOICE_STREAM=1 here): a line of JSON per
 # piece (application/x-ndjson), which it hands to Home Assistant's chat log as deltas, and Home Assistant streams them
-# to the text to speech (docs/voice.md, "Speaking sooner"):
+# to the text to speech (docs/speaker.md, "Speaking sooner"):
 #
 #   {"type": "speech", "speech": "<words>", "filler": true}    nothing yet after FILLER_S: "One moment."
 #   {"type": "speech", "speech": "<words>"}                    the first sentence, as soon as it is complete

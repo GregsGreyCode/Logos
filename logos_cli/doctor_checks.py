@@ -730,7 +730,7 @@ def check_voice(ctx: Context) -> List[Result]:
         try:
             conf = mod.settings(ctx.env)
         except Exception as exc:
-            out.append((FAIL, label, f"settings: {exc}", "fix ~/.config/logos/speaker (docs/voice.md)"))
+            out.append((FAIL, label, f"settings: {exc}", "fix ~/.config/logos/speaker (docs/speaker.md)"))
             continue
         if conf is None:
             # The house speaker only (12 Dec: "voice is off" read as voice notes, which logos-voice was running).
@@ -739,7 +739,7 @@ def check_voice(ctx: Context) -> List[Result]:
         bind = str(conf["bind"])
         address = ("127.0.0.1" if bind in ("0.0.0.0", "::") else bind, int(conf["port"]))
         if mod.CONTAINER not in ctx.containers():
-            out.append((FAIL, label, "switched on, but there is no container", "up the household agent (docs/voice.md)"))
+            out.append((FAIL, label, "switched on, but there is no container", "up the household agent (docs/speaker.md)"))
         elif _tcp(address):
             out.append((OK, label, f"answering on port {address[1]}", ""))
         else:

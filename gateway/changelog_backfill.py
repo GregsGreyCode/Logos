@@ -308,7 +308,7 @@ def main(argv: Optional[List[str]] = None, rt: Any = None, gh: Optional[GitHub] 
     if gh is None:
         token_file = wh.config_dir(rt.env) / wh.GITHUB_TOKEN_FILE
         if not token_file.exists():
-            say(f"no {token_file}: the GitHub token is needed (see docs/web-reader.md)")
+            say(f"no {token_file}: the GitHub token is needed (see docs/daily-changes.md)")
             return 2
         cache = Path(rt.env.get("XDG_CACHE_HOME") or Path(rt.env.get("HOME") or os.path.expanduser("~")) / ".cache") \
             / "logos" / "changelog-backfill" / today.isoformat()

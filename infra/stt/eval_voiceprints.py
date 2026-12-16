@@ -1,4 +1,4 @@
-"""How well the voice prints work at the house speaker, measured on public recordings (docs/voice.md, VO.3).
+"""How well the voice prints work at the house speaker, measured on public recordings (docs/voice-prints.md, VO.3).
 
 Not part of the image and never run by Logos. It needs ffmpeg, numpy, LibriSpeech test-clean (its 40 speakers
 are not among the reference voices, which come from dev-clean) and a throwaway ``logos-stt`` container whose

@@ -33,7 +33,7 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
 - **House speaker** is one card ("Talk to your agent out loud"), in place of Your voice and Speaker. It opens the guide at Settings › Speaker › Guide
   (`gateway/ui/speaker-guide.js`): what to buy, the steps to put it together, then the way on to Your voice and
   Speaker. Settings › Speaker links to the same guide while the speaker voices are off. The steps in full are in
-  [voice.md](voice.md).
+  [speaker.md](speaker.md).
 
 ## When it shows
 

@@ -332,77 +332,16 @@ It is in the side menu on a desktop and a tab on a phone (the bar is each person
   - `GET /api/v2/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD` covers both days, at most 62. It returns `events`, `busy`, `calendars` (`key`, `name`), `today`, `agent` and `can_change`.
   - `POST /api/v2/calendar/add|update|cancel` makes a change.
   - The dashboard keeps each answer for a minute, and the page keeps it for five, so moving between months costs one call per new range. A change clears both.
+- **Calendar settings:** a gear beside Add (on a phone, at the end of the calendars' row) opens **Calendar settings**, so nobody has to go through Settings for the everyday choices: the energy budget's bar and rules ([energy.md](energy.md), "In Calendar settings"), **Event types and colours** (the types dialog; the chip that opens it from the calendars' row has a pencil, so there is one gear), **History** (above) and "Senders added without asking" (Draft events, above).
+- **The round + on a phone:** held for a moment, the round Add button comes loose and is dragged anywhere. Calendar, Routines and Lists share it: by default one place for every page, and Settings › Layout has **Put back** and **A place on each page** (each page's + moved on its own, each moved page with its own **Put back**, the first row then **Put all back**). A computer's Add stays in the header and does not move. Code: `gateway/ui/add-move.js`.
 - Code: `gateway/home.py` (`calendar_range`, `calendar_change`), `gateway/ui/calendar.js`, `gateway/ui/calendar.css`. Screen checks: `tests/ui/checks/calendar*.mjs`.
 
 ## Energy budget
 
-Space in the calendar is not the same as energy for what fills it. Each person may set their own limits; the calendar and the agents then say when a plan goes over
-them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
-
-- **What counts** (social energy). Each event says what kind of plan it is, in the event itself
-  (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `date` (the couple on their
-  own: a dinner, an exhibition; light by default), `call` (a planned call),
-  `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
-  Each person sets what each kind costs them (Settings › Calendar › What each plan costs you: nothing, light ½, an
-  outing 1, big); the defaults: errands nothing, big days big, the rest an outing. Time with friends of 4 hours or
-  more (the "long" rule, its own number) counts as big, out or at home. The older tags `home` (0), `light` (½),
-  `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
-  normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in `list_events`); all-day, free,
-  yearly, birthday and anniversary entries without a tag count for nothing.
-- **Filled in for you.** An event saved without a kind (in the form, or on a phone) gets one from its
-  agent, from the title and location: the `plan-kinds` job looks every quarter of an hour (`plan_kinds_state.py`
-  asks `untagged_events` with `peek`; the model runs only when a new one appears) and calls `set_kind`. A person's
-  agent fills in their own calendar, the household agent Household; Other is left alone. `set_kind` writes only
-  `X-LOGOS-ENERGY`, on a repeating event too, and never over a kind already there. An event it cannot tell stays a
-  guess.
-- **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
-  household; an Other event for no one (there is no "who goes"; an `X-LOGOS-ENERGY-WHO` on an event is ignored).
-  An event over several days is a day out each day but one outing (its weight once a week it touches).
-- **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,
-  Monday to Sunday (3); at most n days out in a row (2); at least n weekday evenings free, from 17:00 (2); at least n
-  days of each weekend free (1); at least n quiet weekends a month, nothing out on the Saturday or Sunday (1); what a
-  big event counts (2); n quiet days after a big event (off; asked when switched on). Days kept free (`rest`) are
-  always protected.
-- **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
-  right, what is needed after a big day). The rules then show with one choice list each (Off or a number), a weekly check-in switch
-  (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
-  "Keep free", beside Event and Reminder, while the budget is on).
-- **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
-  row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.
-  Only the person's own editor key changes them (`set_energy`, from Settings); agents can only `suggest_energy_rules`.
-- **The service** (`gateway/calendar_service.py`, the "energy" section):
-  - `add_event`, `update_event` (and `accept_draft`) save, then add `energy_warning` ("3 days out in a row, Thu–Sat;
-    4 this week (7–13 Dec), your budget is 3") and `energy_note` when the change goes over a rule of anyone it counts
-    for. Only rules about the event's own days are said. Someone else's warning starts with their name.
-  - `find_free_time` (with `energy`, default normal) gives `free` times inside the budget of the person it plans for
-    (a person's agent: its person; the household agent: each of its people), then `also_possible` with what each
-    would break.
-  - `energy_check` says the same as a save would, saving nothing (the form uses it before saving).
-  - `energy_load` (week or month): each week's outings against the budget, days out, free evenings, guesses, rest
-    days, each month's free and kept weekends with one to keep, and what is over. Titles (`counted`) only for the
-    agent's own person; for anyone else only the shared Household calendar counts (`counts: "shared
-    plans only"`): their own calendar is never counted, shown, or the cause of "over", it is for their own agent.
-    The same goes for the warning on `add_event`/`update_event`: it warns another person only if the Household
-    events alone take them over. Who may be seen follows the calendars an agent has:
-    the household agent sees its people's counts, never what they do (and, for the household agent too, only Household plans); another household sees nothing.
-  - `protect_rest` adds an all-day "Rest day(s)" entry (free, `rest`) to the person's own calendar.
-  - `energy_settings` and `set_energy` are not agent tools (not in `TOOLS`, not let through the sandbox).
-  - The service learns whose calendars count for whom from `people` in its config (`calendar_host.energy_people`).
-- **Agents** (`souls/_shared/calendar.md`): tag what they add; pass a warning on in plain words with another date;
-  never hide it or decide; plan with `find_free_time`; others' load is the Household plans only, counts only. The morning briefing
-  (`infra/agent-jobs/briefing_today.py`) adds: this week over; from Friday, next week full ("Next week is full (3 of
-  3)"); on Mondays and the 1st, a month without a quiet weekend kept free, with the first free one to offer; and on
-  Mondays, when the person switched the check-in on, "how did last week feel?".
-- **The Calendar screen:** with the budget on, each week of the month has a strip along its bottom (amber when over;
-  "3/3" on a desktop), the day's list and the phone's day pop-up say "This week: 3 of 3 outings", days kept free are striped. The form
-  asks "What kind of plan?" (Friends out, Friends at ours, A date, A call, Work, Errand, Big day); who goes is the
-  calendar it is on (no "Who goes" question); it shows the warning before saving, and again after. An event that is a guess says so, with
-  one tap to say what it is.
-- **API:** `GET /api/v2/calendar/energy?month=YYYY-MM`, `POST /api/v2/calendar/energy/check`,
-  `POST /api/v2/calendar/energy/rest`, `GET|PUT /api/v2/me/energy` (`{settings}` or `{suggestion: use|dismiss}`); `add`
-  and `update` take `energy` (a `who` is accepted but ignored). All with the person's own keys.
-- Code: `gateway/calendar_service.py`, `gateway/home.py` (`energy_*`), `gateway/ui/energy.js`, `gateway/ui/calendar.js`.
-  Tests: `tests/unit/test_calendar_energy.py`, `tests/ui/checks/calendar_energy.mjs`.
+Each person may set limits on how much they plan (outings a week, days out in a row, free evenings and weekends);
+the Calendar screen and the agents then say when a plan goes over them, and nothing is ever refused. Off by
+default. All of it is in [energy.md](energy.md): what counts, the rules, the service's tools, the week's bar on
+the month and its settings.
 
 ## Event alerts and reminders
 
@@ -427,121 +366,11 @@ CalDAV, so a CalDAV app can also sync it into the phone's own calendar app, if y
 
 ## The Calendar as its own app
 
-The Calendar can be installed on a phone as an app of its own, beside Logos: its own name ("Logos Calendar", shown as "Calendar" under the icon), its own
-icon, and it opens straight on the Calendar. It is not a second app: `/calendar` serves the one dashboard page
-(`gateway/calendar_app.py` changes only the manifest link, the touch icon and where it starts), with the same
-sign-in and the same service worker, so every other screen is a tap away and nothing is kept twice.
-
-| | Logos | Calendar |
-|---|---|---|
-| Address | `/` | `/calendar` |
-| Manifest | `/static/manifest.webmanifest` | `/static/calendar.webmanifest` |
-| `id` | (none: its start address) | `/calendar` |
-| `start_url` | `/#/chat` | `/calendar` (the page then shows `#/calendar`) |
-| `scope` | `/` | `/calendar` |
-| Icons | `icon-192.png`, `icon-512.png`, `logo.svg` | `calendar-192.png`, `calendar-512.png`, `calendar.svg` |
-
-- **Why that scope keeps the rest of Logos in the app.** Every screen is behind the `#` of the page's address
-  (`/calendar#/home`, `/calendar#/chat/…`), so moving about never leaves `/calendar` and the installed app never shows
-  a browser bar. Signing in again is inside it too: an expired session at `/calendar` goes to `/calendar/login`
-  (the same sign-in page), which returns to `/calendar`.
-- **Two apps on one address.** They are told apart by `id`, and a page offers the app whose manifest it links, so
-  `/` installs Logos and `/calendar` installs the Calendar. The Calendar's scope lies inside Logos's (web.dev advises
-  separate paths where possible; Logos lives at `/`, so it cannot be avoided without moving Logos). The one effect:
-  a link to `/calendar…` opened from elsewhere may open in either installed app.
-- **Installing it.** On the phone, in Chrome (not inside the Logos app), open `https://<your Logos address>/calendar`.
-  The Calendar screen shows "Calendar as its own app" with an Install button when Chrome offers one, and otherwise
-  the way: Chrome's menu › Add to Home screen › Install. "Not now" puts the offer away on that device.
-- **App drawer or only a shortcut.** Chrome on Android makes a real app (a WebAPK: in the app drawer, in Settings ›
-  Apps) when the page is on HTTPS with a valid certificate and its manifest has a name, a start address, a
-  standalone display and 192 and 512 px PNG icons; both manifests have all of that. Chrome has its own Google
-  service build the app, and if that fails it quietly adds a plain home screen shortcut instead (a Chrome badge on
-  the icon, nothing in the app drawer). A Chromium developer has said that service cannot build an app for an
-  address the internet cannot reach, which a Tailscale-only address is. If "Install" gives only a shortcut on such
-  an address, that is the reason, and nothing in Logos can change it; the address would have to be reachable from
-  the internet (for its manifest and icons at least) at the moment of installing.
-- **Notifications**: a tapped one comes forward in whichever Logos window is open, else opens Logos.
-
-### On an address of its own (optional)
-
-On a phone that already has Logos installed, Chrome on Android may not offer to install `/calendar` at all: the
-address is inside the installed Logos app's scope (`/`), so Chrome's menu says "Open Logos" where "Install" would be.
-The way round it is to give the Calendar app a host name of its own, because apps on different hosts never overlap.
-Nothing is copied: the name leads to the same dashboard.
-
-For whoever runs the machine (the names are examples):
-
-1. **DNS:** a name beside the one Logos has, e.g. `calendar.example.org` next to `logos.example.org`, pointing at the
-   same reverse proxy, with a valid certificate (the wildcard or a new one).
-2. **Reverse proxy:** send that name to the same dashboard port as Logos, passing the `Host` header through
-   unchanged (Caddy and Traefik do; nginx needs `proxy_set_header Host $host;`). Logos reads the host from `Host`
-   alone, never from `X-Forwarded-Host`.
-3. **Logos:** add `LOGOS_CALENDAR_HOST=calendar.example.org` to `~/.logos/.env` and restart the dashboard
-   (`systemctl --user restart logos-gateway`). Unset, nothing changes anywhere.
-4. **Phone:** in Chrome open `https://calendar.example.org`, sign in, and install it from the offer on the Calendar
-   screen or Chrome's menu.
-
-If fingerprint sign-in is on ([passkeys.md](passkeys.md)), add this address to `LOGOS_PASSKEY_ORIGINS` too, and
-use the part both addresses share as `LOGOS_PASSKEY_RP_ID`; otherwise the Calendar app's sign-in page offers the
-password only.
-
-What that host serves (`gateway/calendar_app.py`):
-
-- `/` is the Calendar app: the one dashboard page, opening on the Calendar, with
-  `/static/calendar-host.webmanifest` (the same name and icons; `id`, `start_url` and `scope` are `/`). `/login` and
-  `/calendar` there link the same manifest. Every other screen and every `/api` path is the same, on that host.
-- **Its own sign-in.** The sign-in cookies name no domain and are `SameSite=Strict`, so the browser keeps them per
-  host: one more sign-in per device, once. (Sharing one sign-in across both names would mean widening the cookies to
-  the parent domain; Logos has no setting for that.)
-- **Chat is not connected there until you connect it.** The chat's keys are kept by the browser per address, so in
-  that app Chat asks for the chat password and recovery key like a new device would. The Calendar, Lists, Home and
-  Settings need none of that. Leaving chat unconnected there is fine: use Logos itself for chat.
-- **Phone alerts** are also per address and are only ever turned on by the person, so the Calendar app sends none
-  unless they are turned on in it too (then both apps would alert: leave it off there).
-- The main address is untouched: Logos at `/`, and `/calendar` there still works as above.
-- The main app's manifest also has a **Calendar shortcut** (long-press the Logos icon).
+The Calendar can be installed on a phone as an app of its own, beside Logos, at `/calendar` or on a host name of
+its own (`LOGOS_CALENDAR_HOST`): see [calendar-app.md](calendar-app.md).
 
 ## Moving events in from Google
 
 1. Export each Google calendar from Google Calendar on the web: Settings → Import & export → Export. This gives one `.ics` file per calendar.
 2. Import the file into the matching calendar: upload it with `curl -u <name> -X PUT`, one request per event.
 3. Hide the Google calendars in the phone's calendar app once everything has arrived.
-
-## The calendar's own settings
-
-A gear beside Add (on a phone, at the end of the calendars' row) opens **Calendar settings**, so nobody has to go
-through Settings for the everyday choices:
-
-- **Energy bar**: each week's line on the month, *below the week* (the default), *above the week*, or *hidden*.
-  Each person's own (`energy_bar` in their preferences); the day's card and the warnings say the load either way.
-- **Outings a week**, **Days out in a row**, **Quiet days after a big event**, and the **weekly check-in**: the
-  same values as Settings › Calendar, saved the same way.
-- **All energy settings** leads to Settings › Calendar; **Event types and colours** opens the types dialog (the
-  chip that opens it from the calendars' row has a pencil, so there is one gear).
-
-## The round + on a phone
-
-Calendar, Routines and Lists each have a round + over the bottom corner on a phone. Held for a moment it comes
-loose and is dragged anywhere; by default that is one place for every page. Settings › Layout has **Put back**, and
-under it **A place on each page**: turned on, each page's + is moved on its own (they start from where the one
-place was), each page that was moved gets its own **Put back**, and the first row becomes **Put all back**.
-A computer's Add stays in the header and does not move.
-
-### More in Calendar settings
-
-- **The bar counts**: *Outings* against the week's budget (the default), or *Free evenings*: weekday evenings still
-  free out of five, amber when fewer than you keep (`energy_bar_shows`).
-- **Every rule** of the energy budget is in the sheet.
-- **Days not counted**: time off the budget (a holiday, visitors), as first and last day. What happens on those
-  days counts for nothing: no rule is broken by it, adding an event there gives no warning, and a week wholly off
-  is drawn hatched and says "time off, not counted". Kept in the person's energy settings as `off: [{from, to}]`
-  (at most 24, each at most a year); only the person changes it.
-
-### Fewer outings during an event type
-
-Calendar settings › **Fewer outings during**: each event type of your own (for example one that tracks a period,
-or a busy spell at work) can lower the budget while it is on: *Usual budget*, *No outings*, or *At most 1–5*.
-The days of that type's events, run together, are one stretch; more outings than that inside it is a warning
-when adding an event, shows in the week's line and turns the bar amber. The type's name is said to that person
-(and their own agent) only: anyone else who sees the load is told the days and the number, never the name.
-Kept as `during: {type key: n}` in the person's energy settings.

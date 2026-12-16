@@ -181,7 +181,7 @@ from the Logos chat instead:
 What is said to an agent through the house speaker, and its answer, are posted in the agent's main room
 by the agent itself (`logos-speaker-chat`): a notice with the words heard quoted, or a normal message
 when the answer came too late for the speaker. The Logos chat shows it as a speaker exchange
-(`org.logos.speaker`). Details in docs/voice.md, "The house speaker".
+(`org.logos.speaker`). Details in docs/speaker.md, "In the chat".
 
 ## Voice notes, images and files
 

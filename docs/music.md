@@ -139,7 +139,7 @@ nobody connected: a line and a link to Settings › Spotify. It is not put on an
 
 1. **The one named**: "… on Béla's Spotify". Someone of this household who has connected; the name as the speech
    to text spelt it is matched by how close it is.
-2. **Else the one who spoke**, told from their voice (the voice print, [voice.md](voice.md)).
+2. **Else the one who spoke**, told from their voice (the voice print, [voice-prints.md](voice-prints.md)).
 3. **Else**, the voice not recognised: the only account connected in the household; with several, Logos asks
    **"Whose Spotify: Gary's or Béla's?"** and listens for the answer ("never mind" drops it).
 

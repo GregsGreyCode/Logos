@@ -9,7 +9,7 @@ and every speech-to-text path uses it:
   (gateway/stt.py) and the agents' voice notes and dictation (gateway/voice.py).
 - **Listened for** (:func:`hotwords`): Whisper (the voice notes' fallback since 4 Dec) is told the
   words before it starts, so it spells them as written. Parakeet (the speaker, and the voice notes
-  since 4 Dec) is not: its hotwords made transcripts worse in tests (docs/voice.md).
+  since 4 Dec) is not: its hotwords made transcripts worse in tests (docs/voice-notes.md).
 - **Told to the agents** (:func:`agent_note`): one line on each turn, "Names here: Zoé (speech-to-text
   may write Zoey), …".
 

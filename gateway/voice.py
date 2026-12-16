@@ -308,7 +308,7 @@ class Transcriber:
 
     def _whisper(self, audio, language: Optional[str], words, names=()) -> Tuple[str, str]:
         # hotwords: Whisper is told the names before it listens (28 Nov: it then spelled every
-        # test name right; docs/voice.md). What it still gets wrong is put right afterwards.
+        # test name right; docs/voice-notes.md). What it still gets wrong is put right afterwards.
         hot = hw.hotwords(words, names=names) if (hw and (words or names)) else ""
         segments, info = self._model.transcribe(audio, language=language or None, vad_filter=True,
                                                 **({"hotwords": hot} if hot else {}))

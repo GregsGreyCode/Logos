@@ -9,7 +9,7 @@ added, and the way back in with a new or lost phone.
 
 - ``LOGOS_PASSKEY_RP_ID``: the name the passkeys are tied to. The host people open Logos on (``logos.example.org``),
   or a parent of it (``example.org``) so one passkey works on every Logos host under it (the Calendar app's own
-  address, docs/calendar.md). Changing it later orphans every passkey: everyone adds theirs again.
+  address, docs/calendar-app.md). Changing it later orphans every passkey: everyone adds theirs again.
 - ``LOGOS_PASSKEY_ORIGINS``: the https addresses people open Logos on, comma separated
   (``https://logos.example.org,https://calendar.example.org``). Each must be https and on the name above or under it.
 - ``LOGOS_PASSKEY_RP_NAME`` (optional): what the phone shows beside the passkey. "Logos" when unset.

@@ -555,7 +555,7 @@ takes a few seconds, and no agent is restarted.
   Read at No access the `mail` MCP server is left out (`permission_table.shape`; the table under Restart flow). Its
   instructions (souls/_shared/mail.md, the briefing's email line) are not rewritten.
 - **Not editable.** Send (Suggest, fixed: only the person sends, from their own mail app; sending from Logos is
-  switched off for every mailbox, `SEND_FROM_LOGOS = False` in `gateway/mail_service.py`; docs/mail.md, "The person sends"), and Delete or move (the mail service has no tool for it; saving a changed draft removes only the agent's own earlier draft, and only if it hasn't been changed since). Which
+  switched off for every mailbox, `SEND_FROM_LOGOS = False` in `gateway/mail_service.py`; docs/mail.md, "Sending from Logos: switched off"), and Delete or move (the mail service has no tool for it; saving a changed draft removes only the agent's own earlier draft, and only if it hasn't been changed since). Which
   mailboxes, and which senders are never copied: the person's own, in Settings › Email. With "Suggestions
   from email" on and its own calendar at Suggest, its drafts always wait (Calendars, below).
 

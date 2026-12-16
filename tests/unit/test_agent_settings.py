@@ -724,7 +724,7 @@ def test_sub_agents_are_switched_on_by_whoever_manages_logos_only(client, env):
 
 
 def test_asking_after_reading_the_web_is_on_and_the_agents_own_person_may_switch_it_off(client, repo, env):
-    """10 Dec (docs/web-reader.md "After reading the web"): on for an agent with the web tools; anyone the agent
+    """10 Dec (docs/web-confirm.md): on for an agent with the web tools; anyone the agent
     belongs to may switch it off, and the choice reaches its config at the next restart (the plugin is left out)."""
     import yaml as _yaml
     from gateway import agent_runtime as ar

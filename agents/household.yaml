@@ -14,9 +14,9 @@ providers: []                   # OpenShell providers to attach. None: everythin
                                 # so nothing can spend money. Add `anthropic` only once a spend cap exists.
 timezone: Europe/London
 noticeboard: true               # may exchange messages with the other agents (docs/noticeboard.md)
-voice: true                     # voice notes are turned into text by the voice service (docs/voice.md)
+voice: true                     # voice notes are turned into text by the voice service (docs/voice-notes.md)
 speaker_voice: en_GB-northern_english_male-medium   # its voice on the house speaker; Settings can change it
-speaker_name: Home               # the house speaker wakes to "Hey Home" (docs/voice.md)
+speaker_name: Home               # the house speaker wakes to "Hey Home" (docs/speaker.md)
 speaker_wake: [Hey Home]         # not the bare name: "home" is too common a word
 calendar:                       # Household calendar in full; each person's busy times only (docs/calendar.md)
   enabled: true
@@ -36,7 +36,7 @@ homelab:                        # F27: the homelab gate, a fixed menu the Househ
 
 model:
   provider: lmstudio
-  base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/household.local.yaml
+  base_url: http://192.0.2.117:8080/v1   # placeholder; put the real address in agents/household.local.yaml
   default: qwen/qwen3.6-35b-a3b   # provisional; S3.4 benchmark decides
   context_length: 65536           # used only until Logos has seen the model server: set from its loaded window when the agent starts (local_models.auto_context)
   load_context_length: 96512      # LM Studio only (20 Nov): its window, shared by its parallel slots,

@@ -15,16 +15,16 @@ providers: []                   # OpenShell providers to attach. None: everythin
                                 # so nothing can spend money. Add `anthropic` only once a spend cap exists.
 timezone: Europe/London
 noticeboard: true               # may exchange messages with the other agents (docs/noticeboard.md)
-voice: true                     # voice notes are turned into text by the voice service (docs/voice.md)
+voice: true                     # voice notes are turned into text by the voice service (docs/voice-notes.md)
 speaker_voice: en_GB-alan-medium     # its voice on the house speaker; Settings can change it
-speaker_name: Zephyr             # the house speaker wakes to "Hey Zephyr" (docs/voice.md)
+speaker_name: Zephyr             # the house speaker wakes to "Hey Zephyr" (docs/speaker.md)
 speaker_wake: [Hey Zephyr]       # not the bare name: a short name can wake on everyday words
 busy_input_mode: steer           # a follow-up sent while this agent is answering joins the run after its next step (default: queue, it waits its turn)
 calendar: {enabled: true, person: sam}   # the person's own calendar + Household (docs/calendar.md)
 
 model:
   provider: lmstudio
-  base_url: http://192.0.2.117:1234/v1   # placeholder; put the real address in agents/sam.local.yaml
+  base_url: http://192.0.2.117:8080/v1   # placeholder; put the real address in agents/sam.local.yaml
   default: qwen/qwen3.6-35b-a3b
   context_length: 65536           # used only until Logos has seen the model server: set from its loaded window when the agent starts (local_models.auto_context)
   load_context_length: 96512      # LM Studio only: its window, shared by its parallel slots,

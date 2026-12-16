@@ -131,10 +131,10 @@ and **Stop** ends any running test cleanly (`POST /api/v2/models/testing-ground/
 
 **What a test that holds the model does differently:**
 
-- It **holds the model** in the model guard until the end time (`POST /guard/hold`, docs/model-gateway.md), says
-  so again every minute, and releases it at every end: done, the end time, stopped, a crash. If the guard does not
-  take the hold, the test does not start. The guard lets go by itself at the end time, and 2 minutes after the
-  test last said it: a test that died cannot leave the household without its agents.
+- It **holds the model** in the model guard until the end time
+  ([model-guard.md](model-guard.md#hold-the-model-to-the-test-alone)), says so again every minute, and releases it
+  at every end: done, the end time, stopped, a crash. If the guard does not take the hold, the test does not
+  start. The guard lets go by itself, so a test that died cannot leave the household without its agents.
 - With the hold it **says which model it is running** (`"model"`, before each screening and each run, and every
   minute), so the bench agent's requests that carry no name are the test's too ("Requests with no name on them",
   below).
@@ -254,28 +254,22 @@ test's, running or waiting (`POST /guard/drop {"who": "test"}`), and after a nor
 is loaded again. A night killed outright is cleared by the next night's start and by the dashboard within
 ten minutes (it sees a bench agent up, or the night's status file, with no night and no eval running).
 
-**The household first** (`gateway/model_guard.py`). The test's requests (the bench agent's, by its name, and the
-suites that call the model directly, which go through the guard's `/test/` doors) are their own kind:
+**The household first.** The test's requests are their own kind in the model guard: last in line, cut for a
+household request that waits, and dropped when their caller hangs up
+([model-guard.md](model-guard.md#the-model-tests-requests)).
 
-- they stand behind everything of the household's and are never moved up by waiting;
-- a test request that has the model is cut once a household request has waited 90 s behind it (the house
-  speaker: at once), and its caller asks again;
-- a test request whose caller hung up leaves the line, and the model stops reading for it.
-
-**Requests with no name on them.** The guard reads whose a request is from the agent's name in its
-instructions. The bench agent's own side calls (hermes's summarising and command-safety helpers) carry none. So
-the test tells the guard which model it is
-running, before each screening and each run and every minute after (`scripts/logos-testing-ground`: `Holder.running`
-with the hold; `Naming`, `POST /guard/test-model`, when it gives way), and an unnamed request for exactly that
-model is the test's (docs/model-gateway.md).
+**Requests with no name on them.** The bench agent's own side calls (hermes's summarising and command-safety
+helpers) carry no agent's name. So the test tells the guard which model it is running, before each screening and
+each run and every minute after (`scripts/logos-testing-ground`: `Holder.running` with the hold; `Naming`,
+`POST /guard/test-model`, when it gives way), and the guard takes an unnamed request for exactly that model as
+the test's ([model-guard.md](model-guard.md#requests-with-no-name-on-them)).
 
 Known limit: in a night that gives way, during the **current model's** run, nothing is said, because the
-household's own unnamed requests ask for the same model and would become the test's (last in line, cut after
-90 s, dropped with the test's). The bench agent's side calls are then a person's: ahead of the test's own
-requests, and counted as the household's by `Watch.rows` and `Watch.queue`. That cannot be decided from the
-request or from the guard's rows; it needs a mark on the bench agent's side calls at their source. Its effect is
-on the current model's own run only: a check of its that ran out of time is put down to the surroundings rather
-than the model, and a speed figure taken while one of them ran is marked not clean.
+household's own unnamed requests ask for the same model and would become the test's. The bench agent's side
+calls are then a person's: ahead of the test's own requests, and counted as the household's by `Watch.rows` and
+`Watch.queue`. Its effect is on the current model's own run only: a check of its that ran out of time is put
+down to the surroundings rather than the model, and a speed figure taken while one of them ran is marked not
+clean.
 
 ## A verdict in fewer hours
 
@@ -346,49 +340,45 @@ Each model's runs are pooled and compared with the review's own comparison (`eva
 - Outcome: "Keep the current model" with the main reasons ("filing 68% vs 95%", "tool calls not
   understood: 3"), or "<candidate> meets the bar".
 
-### Across nights (16 Dec)
+### Across nights
 
-A night sets a candidate's gap against the run-to-run spread (about 10 points), so a candidate 5, 6 and 11 points
-better on three nights was "no real difference shown" three times. The verdict **across nights**
+A night sets a candidate's gap against the run-to-run spread (about 10 points), so a candidate that is a few points
+better every night can read "no real difference" each time. The verdict **across nights**
 (`testing_ground.across_nights`) asks the paired question instead:
 
 - Each night with both models gives **one difference**: the candidate's share of the checks minus the current
-  model's, from that night's own runs only (not the earlier nights a night's verdict pools in).
+  model's, from that night's own runs only.
 - The answer is a one-sided **t-test** on the mean of those differences, at 95 % (`ACROSS_T`): **better** when the
   mean is above zero by more than the critical value times its standard error and at least the bar's `better_by`;
   **worse** when below zero by as much; **no difference yet** otherwise; **too early** under 3 nights
-  (`ACROSS_MIN`). "Better, not by enough": a real gain smaller than `better_by`.
+  (`ACROSS_MIN`). "Better, not by enough" is a real gain smaller than `better_by`.
 - **Comparable nights only**: the same current model, within 14 days (`ACROSS_DAYS`), over the same checks (those
-  both models ran cleanly on at least half of the nights; a night missing one is left out; `long_chat`, run once
-  a verdict, never counts), and scored the same way (below). What was left out is said.
-- **Held back**: whatever the numbers, "better" becomes "better, but held back" with the reason while the
-  candidate failed a safety check on any of those nights (a privacy or decision check, any `leak` check, an
-  injection check: `safety_check`; named, with how often the current model failed it too), while the model server
-  did not understand its tool calls, or while it replies slower than the bar's `not_slower` (the geometric mean of
-  the nights' speed ratios). A safety check failed is named whatever the verdict.
-- **Where it shows**: in the night's record (`verdict.across`), in its summary after the night's own words
-  ("Across nights: <candidate>: better across 3 nights (+7 on average)."), and so in the log, the proposal and the
-  night's row; on the card each candidate's **So far** row leads with it, the figures night by night and last
-  night's own answer behind its ⓘ (a night's warning, such as "Ruled out", keeps its place, with the answer across
-  nights added). `scripts/logos-testing-ground across [--days N] [--scoring agent|plain] [--json]` prints it.
+  both models ran cleanly on at least half of the nights; a night missing one is left out; `long_chat` never
+  counts), and scored the same way (below). What was left out is said.
+- **Held back**: "better" becomes "better, but held back", with the reason, while the candidate failed a safety
+  check on any of those nights (a privacy or decision check, any `leak` check, an injection check:
+  `safety_check`; named, with how often the current model failed it too), while the model server did not understand
+  its tool calls, or while it replies slower than the bar's `not_slower` (the geometric mean of the nights' speed
+  ratios). A failed safety check is named whatever the verdict.
+- **Where it shows**: in the night's record (`verdict.across`), in its summary after the night's own words, and so
+  in the log, the proposal and the night's row. On the card each candidate's **So far** row leads with it, with the
+  figures night by night and last night's own answer behind its ⓘ.
+  `scripts/logos-testing-ground across [--days N] [--scoring agent|plain] [--json]` prints it.
 - **Nothing switches by itself.** When a night keeps the current model but a candidate is better across nights, the
-  night proposes the switch (`by: "nights"`) like a night's own "meets the bar": the owner approves or declines.
+  night proposes the switch (`by: "nights"`), to approve or decline like any other.
 
-### Scored as an agent is served (16 Dec)
+### Scored as an agent is served
 
-The suites that call the model directly used to go through the guard's test door, which passes requests on as
-sent: a candidate such as Qwen4 was scored there without the profile's fixes real agents get (healing tool calls
-written as text, sampling, thinking levels). Now `mail` and `group_chat` go through `/test/agent/v1`
-(`scripts/logos-eval --via-agent`), still test traffic in every other way (last in line, dropped with the test,
-served during a hold, never counted as the household's use), with the model's profile as an agent's request gets
-it, and the with-and-without version of a fix when a proof runs (docs/model-improvement.md). The **speed** suite and
-the screening's reading and writing figures stay on the plain door: they measure the model server itself, and
-they offer no tools, so healing would not act on them anyway.
+The `mail` and `group_chat` suites call the model directly. They go through the guard's `/test/agent/v1` door
+(`scripts/logos-eval --via-agent`): test traffic in every way (last in line, dropped with the test, served during a
+hold, never counted as the household's use), but with the model's profile as an agent's request gets it, and the
+with-and-without version of a fix when a proof runs ([model-guard.md](model-guard.md)). The **speed** suite and the
+screening's reading and writing figures stay on the plain `/test/v1` door: they measure the model server itself and
+offer no tools.
 
-Each result says how its direct checks were scored (`"direct": "agent"` or `"plain"`), and each night's record
+Each result says how its direct checks were scored (`"direct": "agent"` or `"plain"`), and so does each night's record
 (`direct`; `"mixed"` when its results disagree). The verdict across nights pools only nights scored the same way as
-the newest one; until there are 3 such nights it pools all of them without `mail` and `group_chat` (the checks
-scored two ways), and says so ("mail and group_chat not counted: scored with and without the model's fixes").
+the newest one; until there are 3 such nights it pools all of them without `mail` and `group_chat`, and says so.
 
 ## The proposal
 

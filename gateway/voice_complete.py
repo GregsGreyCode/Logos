@@ -1,7 +1,7 @@
 """Is what the house speaker has heard so far a whole request Logos does itself? (7 Dec)
 
 Home Assistant decides when the person at the speaker has finished, and a TV keeps it listening for up to about 15
-seconds (docs/voice.md, "When a TV keeps the speaker listening"). With ``STT_END=1`` in ``~/.config/logos/speaker``
+seconds (docs/speaker.md, "When a TV keeps the speaker listening"). With ``STT_END=1`` in ``~/.config/logos/speaker``
 Logos's speech to text sends the words so far at each pause (gateway/stt.py), and the Logos integration in Home
 Assistant asks here whether to stop listening::
 

@@ -3,6 +3,9 @@
 Every agent runs a set of scheduled jobs that Logos installs for it (hermes cron jobs, put back on every
 `up` by `ensure_jobs` in `gateway/agent_runtime.py`). Some only run a script; some wake the model.
 
+Also here: [where a job speaks](#where-a-job-speaks), and what Logos shows when
+[an agent is down or restarting](#an-agent-that-is-down-planned-or-not-and-its-history).
+
 The model answers **one request at a time** (llama-server `--parallel 1`; see `docs/llama-swap.md`), so
 model jobs that fire at the same minute queue behind each other, and behind people's chats. So each agent
 has its own **time slot** (`gateway/agent_slots.py`), and its model jobs run at that slot's own minutes.
@@ -92,6 +95,28 @@ of its own:
 It holds over a restart: `up` makes Logos's own jobs again, so `carry_monitor_state.py save` keeps each job's
 conversation by name (`cron/.job_places.json` in the agent's home) and `origin` puts it back.
 
+**The plumbing in hermes cron.**
+
+- **As written.** hermes' own "Cronjob Response: ... (job_id: ...)" wrapper is switched off for every agent
+  (`cron.wrap_response: false` in `gateway/agent_runtime.py`), so scheduled messages arrive exactly as written.
+- **The agent knows what its jobs said.** `cron.mirror_delivery: true` also writes each delivered message into the
+  chat's session, so the agent can see what its own jobs sent when the person replies (without it, a daily question
+  arrives in the chat but the agent has no record of having asked it).
+- **Whose conversation.** hermes needs an origin to know which session that is: a job Logos creates is delivered to
+  `matrix` (the home room) and has none, and without one the copy is dropped ("Mirror: no session found"). So after
+  the jobs are created, `carry_monitor_state.py origin` gives every job that speaks in a person's own chat that chat
+  as its origin (the room, the one person, a direct chat). A job set to `origin` with none is given the main chat
+  too, where hermes sends it anyway. An agent with several people in its home room (the household agent) is left
+  as it is.
+- **`deliver: "origin"` set later, and in a conversation.** hermes alone does not do it, twice over: it records an
+  origin only when a job is created, and with flat scheduled messages it drops the conversation of every origin.
+  The agent plugin `infra/agent-plugins/logos-job-where` does both: an update to `origin` made in a conversation
+  makes that conversation the job's origin, and at send time a target that names a conversation keeps it (the copy
+  goes to that conversation's own record).
+- **`delivers_to`.** The plugin adds it to every job the cron tool shows ("the main chat with your person", "this
+  conversation (not the main chat)", "another conversation … it began: …", "nowhere: …"), worked out as hermes
+  does at send time, so the agent can say where a job speaks and not guess from the word `origin`.
+
 **Logos's own jobs keep speaking.** An agent cannot change the `deliver` of a Logos job that speaks to its person
 (the digest, the briefings, calendar events from email, the noticeboard checks) to `local` or anything but the
 chat: the call is refused with words that name `job_conversation`. A job the agent made for its person is theirs to move.
@@ -138,3 +163,29 @@ for one person's chat too), and renaming a conversation.
 
 Tests: `tests/unit/test_job_place.py` (the routes run the real script on a folder; a new conversation goes through
 the real plugin with only the post into the chat stood in), `tests/ui/checks/routines_posts_in.mjs`.
+
+## An agent that is down: planned or not, and its history
+
+An agent being recreated (a deploy takes about a minute for each) is not a problem and does not alert the phone;
+every outage leaves a line of history.
+
+- **The marker.** `gateway/agent_outages.py` keeps `agent-outages.json` beside `routines.json`. `AgentRuntime.up`
+  sets `{agent: {reason, since}}` as it starts to recreate a sandbox and clears it when it ends, so every path that
+  recreates an agent is covered: the deploy (`scripts/logos-deploy` calls `up` with `update`), Apply on the
+  agent's settings (`settings`), Settings › Permissions restart (`permissions`), the testing ground's model switch
+  (`model`), the revive after a reboot (`reboot`), Start of a stopped agent (`start`), and `household` and `rename`
+  (`REASONS`); anything else is `restart`. An `up` given no reason reads it from the `LOGOS_RESTART_REASON`
+  environment variable (the dashboard's own runs of `scripts/logos-agent up` set it). A marker expires after 10 minutes: an
+  agent still down then is a problem again, and alerts, so a crashed deploy cannot hide a real outage.
+- **In Notifications.** While the marker holds: "Alex's agent is restarting for an update" (`agent_restarting`,
+  type `update`, id `restarting:<agent>`): not a problem, not under Needs you, no phone alert (the watch alerts only
+  for type `problem`). Otherwise: "is not running", `agent_down`, a problem, alerted.
+- **History.** When a restart Logos made works, `up` writes the line itself (start = marker time, end = Ready).
+  An outage nobody explained is written by the gateway when it sees the agent back. Notifications then shows one
+  `update` item, id `outage:<agent>:<start>`, linking to the agent's settings: "Alex's agent was not running
+  18:13-18:14 (update)", or "(stopped unexpectedly)". Kept 30 days, at most 100 lines, in the same file, so a
+  gateway restart keeps them.
+- **Resolution.** An unexplained outage is timed by looks (the feed when it is open, the phone-alert watch every two
+  minutes): its start and end are good to about two minutes. A planned one has the runtime's own times.
+- Agents stopped on purpose and test-role agents produce nothing. Muting: all three kinds follow
+  "Agent problems" in Settings › Notifications. How an alert reaches a phone: [push.md](push.md).

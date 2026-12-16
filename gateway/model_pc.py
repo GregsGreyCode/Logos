@@ -91,7 +91,7 @@ _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML c
 #   as       (in ``mmproj``) the name the picture part is kept under on the PC, when the project's own name for it
 #            ("mmproj-BF16.gguf") is one every project uses. Watchers from 8 / linux.2 keep it under that name.
 # Every project, file name and size here was read from huggingface.co (api/models/<project>?blobs=true) on 11 Dec
-# 2026; docs/model-pc.md, "The shelf", says how to add one.
+# 2026; docs/model-pc-internals.md, "The shelf", says how to add one.
 TIERS = (0, 8, 12, 16, 24)
 # The catalogue's splits of a mixture of experts (n_cpu_moe) were worked out on a 16 GB card. On a smaller one that
 # split would overflow the card, so all the experts are kept in memory there (11 Dec; slower, but it loads).

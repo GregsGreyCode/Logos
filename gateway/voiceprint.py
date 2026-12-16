@@ -12,7 +12,7 @@ A voice print is a set of speaker embeddings (192 numbers each, from the CAM++ m
   image): ``threshold`` for Settings' recordings, against the clips as recorded; ``speaker_threshold``
   for the speaker, against the same voices made to sound like the speaker and cut to command length,
   and against the other people of the house as the speaker heard them.
-  Never looser than 0.5 (measured: docs/voice.md).
+  Never looser than 0.5 (measured: docs/voice-prints.md).
 - **LEARNING, then ACTIVE (VO.3, 28 Nov).** A print starts LEARNING: nothing is enforced, and
   commands its person's agent was woken for ("Hey Juno" -> Alex) are collected as labelled speaker
   samples, unless the voice is clearly unlike the print (:meth:`Profile.admission`: held back, so a
@@ -27,7 +27,7 @@ A voice print is a set of speaker embeddings (192 numbers each, from the CAM++ m
   the recording in Settings, and are a set of their own: the score of a note is taken against the recording and
   the notes (:data:`NOTE`), with a strictness (``note_threshold``), a self-test (``note_trials``) and a state
   (``note_state``: "recognised in voice notes") of their own. At the speaker they are used only when the
-  person's own labelled speaker commands say they help (:meth:`Profile.weigh_notes`; measured: docs/voice.md),
+  person's own labelled speaker commands say they help (:meth:`Profile.weigh_notes`; measured: docs/voice-prints.md),
   and they never count towards the speaker's switching on, which stays a matter of commands heard there.
 
 Stdlib only: the gateway decides with it (prints stay in the dashboard's database) and the
@@ -44,7 +44,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 RATE = 16000
 FLOOR = 0.5                 # never looser than this (Settings' recordings)
-SPEAKER_FLOOR = 0.5         # nor at the speaker (docs/voice.md: the numbers for keeping it)
+SPEAKER_FLOOR = 0.5         # nor at the speaker (docs/voice-prints.md: the numbers for keeping it)
 SPEAKER_MARGIN = 0.06       # the speaker strictness: this far above the closest speaker-like reference voice
 HOUSE_MARGIN = 0.05         # and this far above the closest other person of the house, as heard at the speaker
 CEILING = 0.85
@@ -303,7 +303,7 @@ class Profile:
         """The average of the likeness to the centre of the samples and to the three closest, over every sample
         (enrolment and speaker). Measured 28 Nov: scoring a speaker command against the speaker samples alone
         recognised you a little more often but let far more other voices through, because the room and the
-        microphone are in those samples too (docs/voice.md). ``channel`` picks the strictness, and for
+        microphone are in those samples too (docs/voice-prints.md). ``channel`` picks the strictness, and for
         :data:`NOTE` (a voice note) the samples: the recording in Settings and the notes, phone audio like it."""
         if channel == NOTE:
             return self._score(self.phone_samples, e)

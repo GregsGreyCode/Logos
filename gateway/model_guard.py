@@ -1403,7 +1403,7 @@ def usage(tail: bytes) -> dict:
 
 
 # ── keeping the house speaker's instructions warm ───────────────────────────
-# Measured 27 Nov on qwen3.6-35b-a3b (docs/voice.md, "Why the first question was slow"): the Household
+# Measured 27 Nov on qwen3.6-35b-a3b (docs/speaker.md, "Keeping the prompt warm"): the Household
 # agent's speaker requests start with ~24,000 tokens of tools and instructions. Read afresh that takes
 # ~35 s; already held by LM Studio, 0.1 s, and ~1 s when only the end of the instructions changed (a new
 # day's date, the hourly brain index). The model only reuses a prefix it computed itself, so the

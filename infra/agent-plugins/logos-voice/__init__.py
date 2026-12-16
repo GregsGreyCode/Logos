@@ -1,4 +1,4 @@
-"""logos-voice: the agent can turn voice-note transcripts on and off itself (docs/voice.md).
+"""logos-voice: the agent can turn voice-note transcripts on and off itself (docs/voice-notes.md).
 
 hermes posts the text of a voice note before the answer when ``stt.echo_transcripts`` is on.
 It reads that setting only once, when the gateway starts, and Logos writes it from the agent's

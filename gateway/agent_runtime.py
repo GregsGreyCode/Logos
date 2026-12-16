@@ -96,8 +96,8 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
                  "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel",
                  "logos-buy-cards")
-# After reading the web, an action with outside effect waits for the person's yes (10 Dec; docs/web-reader.md "After
-# reading the web"). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
+# After reading the web, an action with outside effect waits for the person's yes (10 Dec;
+# docs/web-confirm.md). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
 # with the web tools whose definition or Settings page does not say ``web_confirm: false`` (:func:`web_confirm`).
 WEB_CONFIRM_PLUGIN = "logos-web-confirm"
 # 13 Dec: side panels (gateway/agent_panels.py, docs/panels.md): also always in the agent's home, enabled only for an agent in a
@@ -1179,7 +1179,7 @@ class AgentRuntime:
                 "headers": {"Authorization": f"Bearer {changes_token}"}}
         vh = _sibling("voice_host")
         if vh.uses_voice(agent) and voice_token:
-            # Voice notes are turned into text by the shared voice service (docs/voice.md).
+            # Voice notes are turned into text by the shared voice service (docs/voice-notes.md).
             # hermes calls it as an OpenAI-style transcription endpoint.
             # echo_transcripts: post what was heard before the answer, so the person can check it was
             # understood. Off unless the agent's yaml or its Settings page ("Show what it heard") says `voice_echo: true`;
@@ -2648,11 +2648,11 @@ class AgentRuntime:
                 print(f"warning: embedder: {e}; the vault is searched by words only until it runs", file=sys.stderr)
         th = _sibling("tts_host")
         if th.uses_speaker(agent):
-            # The house speaker reads this agent's answers in its own voice (docs/voice.md).
+            # The house speaker reads this agent's answers in its own voice (docs/speaker.md).
             try:
                 started = th.TtsHost(self).up()
                 if started is None:
-                    print("speaker voices: off (no ~/.config/logos/speaker, see docs/voice.md)")
+                    print("speaker voices: off (no ~/.config/logos/speaker, see docs/speaker.md)")
                 elif started:
                     print("speaker voices: started")
             except (th.TtsError, TimeoutError) as e:
@@ -2666,7 +2666,7 @@ class AgentRuntime:
                 raise AgentRuntimeError(f"speech to text: {e}")
         wk = _sibling("wake_host")
         if th.uses_speaker(agent) or wk.uses_wake(agent):
-            # The house speaker wakes to the agents' names (docs/voice.md); names.json follows the yaml.
+            # The house speaker wakes to the agents' names (docs/speaker.md); names.json follows the yaml.
             try:
                 started = wk.WakeHost(self).up()
                 if started:

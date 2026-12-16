@@ -417,7 +417,7 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         **({"subagents": {"value": agent.get("subagents") is True, "default": plain.get("subagents") is True,
                           "locked": lock.get("subagents")}} if manager else {}),
         **({"day": day_view(runtime, name, agent, plain, lock)} if manager else {}),
-        # After reading the web (10 Dec; docs/web-reader.md): only for an agent that has the web tools at all.
+        # After reading the web (10 Dec; docs/web-confirm.md): only for an agent that has the web tools at all.
         **({"web_confirm": {"value": ar.web_confirm(agent), "default": ar.web_confirm(plain),
                             "locked": lock.get("web_confirm")}} if _reads_web(plain) else {}),
         "mail_calendar": mail_calendar_view(runtime, name),

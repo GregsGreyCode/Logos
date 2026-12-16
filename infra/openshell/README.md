@@ -56,25 +56,13 @@ openshell sandbox list
 
 ## Providers (credentials the sandbox never sees)
 
-A new 0.1.x gateway has no provider profiles; import the ones Logos uses, then store the secret:
+The gateway keeps each credential and swaps it into the request; the sandbox holds only a placeholder.
 
-```shell
-openshell provider profile lint   -f infra/openshell/providers/anthropic.yaml
-openshell provider profile import -f infra/openshell/providers/anthropic.yaml --global
-ANTHROPIC_API_KEY=sk-ant-... openshell provider create \
-  --name anthropic --type anthropic --credential ANTHROPIC_API_KEY
-```
-
-No agent attaches it today: the brain stays local (`gateway/model_gateway.py` `BRAIN_STAYS_LOCAL`),
-so `scripts/logos-agent up` refuses `providers: [anthropic]`, and `boundary.yaml` has no rule for
-`api.anthropic.com`. How it worked when it was attached: inside the sandbox
-`ANTHROPIC_API_KEY` is a placeholder (`openshell:resolve:env:...`); the gateway swaps in the real
-key only in the `x-api-key` header of requests to `api.anthropic.com`, and only for the hermes
-Python interpreter. Verified: the API answers 200 with the placeholder, and the same placeholder
-sent to another host is refused (`credential_endpoint_mismatch`).
+`infra/openshell/providers/anthropic.yaml` is a provider profile no agent attaches: the brain stays local
+(`gateway/model_gateway.py` `BRAIN_STAYS_LOCAL`), so `scripts/logos-agent up` refuses `providers: [anthropic]`,
+and `boundary.yaml` has no rule for `api.anthropic.com`.
 
 | Service | How its credential is handled |
 | --- | --- |
-| Anthropic | OpenShell provider `anthropic` (header placement). The sandbox holds a placeholder. |
 | The local model | Through the model gateway, with the agent's own key (the `model` secret, `LOGOS_MODEL_KEY`, on by default). The model server itself (llama-swap) is not reachable from the sandbox. |
-| Logos services, the model gateway, Matrix (per agent) | OpenShell providers `logos-<agent>-<secret>`, made by `scripts/logos-agent up` (story E7, `docs/secrets.md`): bearer placement, stable placeholder, bound to the agent's own sandbox rules for that service. Real values on the host only (`~/.config/logos/agent-secrets/`). |
+| Logos services, the model gateway, Matrix (per agent) | OpenShell providers `logos-<agent>-<secret>`, made by `scripts/logos-agent up` (`docs/secrets.md`): bearer placement, stable placeholder, bound to the agent's own sandbox rules for that service. Real values on the host only (`~/.config/logos/agent-secrets/`). |

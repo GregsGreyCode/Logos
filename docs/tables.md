@@ -61,7 +61,7 @@ Nothing is put in the calendar before OpenTable's confirmation email. The calend
 - **Settings › Permissions › Websites › Restaurant booking links:** No access or Suggest (the default). No access, or
   No access to Search and read the web, takes `find_table` away (`web.tables`; the reader's config says `"tables": "none"`).
 - A link is not an action, so it asks for no approval. In a turn that read the web, adding to Household or saving an
-  email draft still waits for Allow (docs/web-reader.md, "After reading the web"); `find_table` counts as reading the web.
+  email draft still waits for Allow (docs/web-confirm.md); `find_table` counts as reading the web.
 - OpenTable is listed in Settings › Sites as not needed: an agent never reaches it directly.
 
 ## Not built

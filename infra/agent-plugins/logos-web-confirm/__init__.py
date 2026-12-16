@@ -41,7 +41,7 @@ Off for an agent whose definition or Settings page says ``web_confirm: false``: 
 plugin at all (gateway/agent_runtime.py). The log keeps tool names only. What is held is kept in the agent's own
 home (``web-confirm.json``: the short line shown to the person, never a message's text), so a restart keeps it.
 
-Not closed by this (docs/web-reader.md "After reading the web"): what a page said stays in the conversation, so a
+Not closed by this (docs/web-confirm.md, "Limits. Read these."): what a page said stays in the conversation, so a
 later turn that reads nothing can be steered by it into an action that was never held; notes and memory written in
 a web-touched turn are not held back; other outside text (email, a document) sets no mark.
 """
