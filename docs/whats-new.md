@@ -74,13 +74,13 @@ each device they use:
 
 | How the new version arrived | What happens |
 | --- | --- |
-| **Reload** on "Logos has been updated" | The page starts over on Settings › What's new, with **New since your last update** at the top, highlighted: everything since the version this device ran before. Nothing worth a line: "Small fixes and improvements." **Done** (and the back arrow on a phone) goes back to the screen they were on. |
+| **Reload** on "Logos has been updated" | The page starts over on Settings › What's new, with **New since your last update** under the calendar (above the After updates switch), highlighted: everything since the version this device ran before. Nothing worth a line: "Small fixes and improvements." **Done** (and the back arrow on a phone) goes back to the screen they were on. |
 | **Update now** in Settings › Updates | The same, once the new version runs; Done goes back to Updates. |
 | By itself: coming back after a minute away, the "reload by itself" choice, the app opened again later | No page: a small card **Logos was updated · See what's new** in the page's message corner for 30 seconds, which opens the same page. |
 
 Opening it marks that version seen for the person (`POST /api/v2/whats-new/seen`), so the morning pop-up
 does not repeat it. The page asks `GET /api/v2/whats-new/history?since=<version before>`, which adds
-`fresh` (what is new since then, not capped) and `since_known`; the calendar sits under it with no day
+`fresh` (what is new since then, not capped) and `since_known`; the calendar sits above it with no day
 picked yet.
 
 In the browser: `gateway/ui/whats-new.js` (`noteUpdate` before each reload for a newer version,

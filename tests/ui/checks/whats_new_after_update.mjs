@@ -56,13 +56,13 @@ for (const [tag, viewport, phone] of [['phone', { width: 412, height: 915 }, tru
   ok(s.sinces.includes('abc1234'), `${tag}: asking for what is new since it`);
   const fresh = page.locator('.wn-fresh');
   ok(await fresh.isVisible() && (await fresh.innerText()).includes('New since your last update') && (await fresh.innerText()).includes('Drafts folder'),
-    `${tag}: "New since your last update" first, with the changes`);
+    `${tag}: "New since your last update", with the changes`);
   const bg = await fresh.evaluate((el) => getComputedStyle(el).backgroundColor);
   ok(bg !== 'rgba(0, 0, 0, 0)', `${tag}: highlighted (${bg})`);
   const fb = await fresh.boundingBox();
   ok(fb && fb.y < viewport.height * 0.6, `${tag}: in view without scrolling (${fb && Math.round(fb.y)})`);
-  ok(await page.locator('.wn-fresh + .wn-page .wn-cal').isVisible() && await page.locator('.wn-cell[aria-pressed="true"]').count() === 0
-    && !(await page.locator('.wn-day-view').isVisible()), `${tag}: the calendar below, no day picked yet`);
+  ok(await page.locator('.wn-page + .wn-fresh').count() === 1 && await page.locator('.wn-fresh + .wn-switch').count() === 1 && await page.locator('.wn-page .wn-cal').isVisible() && await page.locator('.wn-cell[aria-pressed="true"]').count() === 0
+    && !(await page.locator('.wn-day-view').isVisible()), `${tag}: under the calendar and above After updates; no day picked yet`);
   await page.locator('.wn-cell[data-day="2026-12-03"]').click(); await page.waitForTimeout(500);
   ok((await page.locator('.wn-day-view').innerText()).includes('who added it'), `${tag}: picking an earlier day shows its changes`);
   ok(s.seen.some((x) => x.commit === 'def5678'), `${tag}: the version is marked seen (no morning pop-up for it again)`);
@@ -117,11 +117,11 @@ for (const width of [1720, 2400]) {
   const { ctx, page, errs } = await setup({ width, height: 1100 }, false);
   await page.goto(`${BASE}/#/settings/whatsnew?since=0000abc`); await page.waitForTimeout(2200);
   await page.locator('.wn-cell[data-day="2026-12-03"]').click(); await page.waitForTimeout(500);
-  const r = await page.evaluate(() => ['.wn-fresh', '.wn-cal', '.wn-day-view', '.wn-switch'].map((q) => { const b = document.querySelector(`.settings-body ${q}`).getBoundingClientRect();
+  const r = await page.evaluate(() => ['.wn-cal', '.wn-day-view', '.wn-fresh', '.wn-switch'].map((q) => { const b = document.querySelector(`.settings-body ${q}`).getBoundingClientRect();
     return [Math.round(b.left), Math.round(b.top), Math.round(b.bottom), Math.round(b.width)]; }));
-  ok(r.every((b, i) => i === 0 || b[1] >= r[i - 1][2]), `${width} wide: what is new, the calendar, the day, the switch: each under the one before (${r.map((b) => b[1]).join(' ')})`);
+  ok(r.every((b, i) => i === 0 || b[1] >= r[i - 1][2]), `${width} wide: the calendar, the day, what is new, the switch: each under the one before (${r.map((b) => b[1]).join(' ')})`);
   if (width > 2000) ok(r[3][3] <= 560, `${width} wide: the switch no wider than a column of settings (${r[3][3]})`);
-  ok(r.every((b) => Math.abs(b[0] - r[1][0]) <= 14 && b[3] <= 1140), `${width} wide: from the same left edge (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
+  ok(r.every((b) => Math.abs(b[0] - r[0][0]) <= 14 && b[3] <= 1140), `${width} wide: from the same left edge (${r.map((b) => `${b[0]}+${b[3]}`).join(' ')})`);
   await page.screenshot({ path: `${OUT}/wide/whats-new-after-update-${width}.png` });
   // the page by itself: the calendar is as wide as the settings under it (After updates, Tips), not narrower (15 Dec)
   await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1800);
