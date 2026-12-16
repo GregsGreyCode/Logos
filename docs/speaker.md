@@ -929,7 +929,7 @@ unless a person switches on "Help the speaker learn my voice" ([voice-prints.md]
 
   Not known: when the person stopped talking, and how long the text to speech and playback took afterwards (Home
   Assistant does not pass its pipeline's timings on). `stt_s` and `speech_s` are only there when someone has a voice
-  print. Where to see it: Settings › Speaker › House speaker speed (whoever manages Logos), each turn's `voice timing:`
+  print. Where to see it: Settings › Speaker › Tests › House speaker speed (whoever manages Logos), each turn's `voice timing:`
   line in the gateway log, `/metrics` (`logos_voice_e2e_seconds{path,stage,thinking}`, a histogram of the last 7 days)
   and `GET /api/v2/voice/timings?days=7`.
 

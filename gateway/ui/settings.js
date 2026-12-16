@@ -389,73 +389,6 @@ function metricsPage() {
   return [...box.nodes];           // (House speaker speed moved to Settings › Speaker, 16 Dec: it is about the speaker)
 }
 
-// How fast the house speaker answers (3 Dec; gateway/voice_timing.py): the last 7 days, per kind of answer,
-// typical (half the turns were faster) and slow (9 in 10 were faster). Numbers only. Also in /metrics as
-// logos_voice_e2e_seconds.
-const SPEED_PATHS = [
-  ['model_quick', 'Answered by the model, no thinking'], ['model_thinking', 'Answered by the model, thinking first'],
-  ['quick', 'Quick commands'], ['timer', 'Timers'], ['basic', 'Time, date, volume'],
-];
-const secs = (x) => (x == null ? '–' : `${x < 10 ? x.toFixed(1) : Math.round(x)} s`);
-export function speedRows(d) {
-  const rows = [];
-  for (const [key, title] of SPEED_PATHS) {
-    const p = (d.paths || {})[key];
-    if (!p || !p.turns) continue;
-    const a = p.answer_s || {}, f = p.first_s || {};
-    const first = f.p50 != null && a.p50 != null && f.p50 < a.p50 - 0.05 ? ` · first words ${secs(f.p50)}` : '';
-    rows.push(setRow({ title, short: `Typical ${secs(a.p50)} · slow ${secs(a.p90)}${first} · ${p.turns} turn${p.turns === 1 ? '' : 's'}`,
-      cls: `speed-row speed-${key}`, attrs: { 'data-path': key } }));
-  }
-  const m = (d.paths || {}).model;
-  if (m && m.wake_s) {
-    rows.push(setRow({ title: 'From the wake word to Logos', short: `Typical ${secs(m.wake_s.p50)} · slow ${secs(m.wake_s.p90)}`, cls: 'speed-row speed-wake',
-      more: 'The rest of the name, the question, the pause at its end, speech to text and the hop to Logos. Home Assistant does not say when the question ended, so this is one number.' }));
-  }
-  return rows;
-}
-function speedChart(daily) {
-  const NS = 'http://www.w3.org/2000/svg';
-  const el = (tag, attrs = {}, ...kids) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids); return n; };
-  const W = 520, H = 160, L = 34, R = 8, T = 8, B = 22;
-  const top = Math.max(2, ...daily.map((x) => x.answer_p50 || 0));
-  const step = top <= 4 ? 1 : top <= 10 ? 2 : top <= 20 ? 5 : 10, max = Math.ceil(top / step) * step;
-  const y = (v) => T + (H - T - B) * (1 - v / max);
-  const label = `Typical time per day: first words and the whole answer, in seconds, for the last ${daily.length} days`;
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label, class: 'chart speed-chart' }, el('title', {}, label));
-  for (let t = 0; t <= max; t += step) {
-    svg.append(el('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: t === 0 ? 'axis' : 'grid' }),
-      el('text', { x: L - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, String(t)));
-  }
-  const per = (W - L - R) / Math.max(1, daily.length), bar = Math.min(18, per / 3);
-  daily.forEach((x, i) => {
-    const cx = L + per * (i + 0.5);
-    [['first_p50', 's1', -1], ['answer_p50', 's2', 0]].forEach(([k, cls, off]) => {
-      if (x[k] == null) return;
-      svg.append(el('rect', { x: cx + off * bar, y: y(x[k]), width: bar - 1, height: Math.max(1, y(0) - y(x[k])), rx: 2, class: `mark ${cls}` },
-        el('title', {}, `${x.day}: ${k === 'first_p50' ? 'first words' : 'whole answer'} ${secs(x[k])} (${x.turns} turns)`)));
-    });
-    svg.append(el('text', { x: cx, y: H - 6, 'text-anchor': 'middle', class: 'tick' }, x.day.slice(5)));
-  });
-  return h('div', { class: 'chart-box' }, h('div', { class: 'legend' },
-    h('span', {}, h('span', { class: 'swatch s1' }), 'First words'), h('span', {}, h('span', { class: 'swatch s2' }), 'Whole answer')),
-  h('div', { class: 'chart-wrap' }, svg));
-}
-function speakerSpeed() {
-  const s = slot();
-  getJSON('/api/v2/voice/timings?days=7').then((d) => {
-    const rows = speedRows(d);
-    const note = 'Last 7 days. Typical: half were faster. Slow: 9 in 10 were.';
-    if (!rows.length) {
-      s.fill(group('House speaker speed', { cls: 'speaker-speed', note }, setRow({ title: 'No turns yet', short: 'Ask the speaker something and it shows here.' })));
-      return;
-    }
-    const daily = (d.daily || []).filter((x) => x.answer_p50 != null);
-    s.fill(group('House speaker speed', { cls: 'speaker-speed', note, after: daily.length > 1 ? speedChart(daily) : null }, ...rows));
-  }).catch(() => s.fill());
-  return s;
-}
-
 // The shortest password Logos takes (gateway/auth/password.py MIN_PASSWORD_LENGTH; tests/unit/test_password_rules.py).
 const MIN_PASSWORD = 10;
 
@@ -1642,9 +1575,7 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerUsingLink(), speakerTestsLink(), msg,
-    // How fast it answers (16 Dec: it stood in Settings › Metrics, which is about Prometheus): whoever manages Logos only.
-    ...speakerSpeed().nodes));
+    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerUsingLink(), speakerTestsLink(), msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);
@@ -1686,6 +1617,7 @@ function speaker(body) {
   }
   // One language's sheet (3 Dec: rows of one shape): whether the agent speaks it (a switch; the last one on stays on),
   // then every voice, grouped by language, each with its sample.
+  const openAgents = new Set();
   function picker(a, first, redraw) {
     const note = h('p', { class: 'when appearance-note', role: 'status' });
     const lang = (data.installed || []).find((l) => l.code === first) || { code: first, name: LANG_NAMES[first] || first };
@@ -1731,35 +1663,44 @@ function speaker(body) {
     ] });
   }
   // An agent: a group of its own, one row a language (its voice, or that it is off), More languages last.
-  function agentCard(a) {
-    const card = group(a.display_name, { cls: 'speaker-agent', label: `${a.display_name}'s voice` });
+  // The voices, one group: each agent is one line until opened (16 Dec: "collapse the voice settings under each
+  // available agent"): its name, the voices it has, and ›; opened, the rows to change them follow it. Which are open
+  // is kept while the page stands; a household with one agent has it open.
+  function voicesGroup(agents) {
+    const sec = group('Voices', { cls: 'speaker-voices', label: 'Voices' });
     const note = h('p', { class: 'when appearance-note', role: 'status' });
-    function draw() {
+    sec.append(note);
+    if (agents.length === 1) openAgents.add(agents[0].name);
+    function agentRows(a) {
       const on = a.languages || ['en'];
+      const open = openAgents.has(a.name);
+      const voice = (code) => (data.voices || []).find((x) => x.id === a[keyOf(code)[0]]) || { id: a[keyOf(code)[0]], name: a[keyOf(code)[0]], accent: '', who: '' };
       const status = [a.speaks ? 'Answers the speaker' : 'Not on the speaker yet: this is how it will sound',
         a.shared ? 'shared' : '', a.last_used ? `last answered ${when(a.last_used).toLowerCase()}` : ''].filter(Boolean).join(' · ');
+      const head = openRow({ title: a.display_name, short: status, value: (data.installed || []).filter((l) => on.includes(l.code)).map((l) => voice(l.code).name).filter(Boolean).join(' · '),
+        cls: `speaker-agent${open ? ' open' : ''}`, attrs: { 'data-agent': a.name }, label: `${a.display_name}'s voice`,
+        onOpen: () => { if (open) openAgents.delete(a.name); else openAgents.add(a.name); draw(); } });
+      const btn = head.querySelector('.st-open');
+      btn.removeAttribute('aria-haspopup'); btn.setAttribute('aria-expanded', String(open));
+      head.querySelector('.st-short').classList.add('speaker-status');
+      if (!open) return [head];
       const main = on[0];
-      const rows = (data.installed || []).map((l) => {
-        const [key] = keyOf(l.code);
-        const v = (data.voices || []).find((x) => x.id === a[key]) || { id: a[key], name: a[key], accent: '', who: '' };
+      const attrs = (extra = {}) => ({ 'data-agent': a.name, ...extra });
+      return [head, ...(data.installed || []).map((l) => {
+        const v = voice(l.code);
         const isOn = on.includes(l.code);
         return setRow({ title: l.name, short: isOn ? `${v.accent || ''} ${v.who || ''}`.trim() || 'Its voice' : `Off: answered in ${LANG_NAMES[main] || main} instead`,
-          cls: `speaker-lang${isOn ? '' : ' off'}`, attrs: { 'data-lang': l.code },
+          cls: `speaker-lang speaker-sub${isOn ? '' : ' off'}`, attrs: attrs({ 'data-lang': l.code }),
           control: valueButton({ value: isOn ? v.name : 'Off', label: `${a.display_name}'s ${l.name} voice`, cls: 'voice-change', onOpen: () => picker(a, l.code, draw) }) });
-      });
-      const hnote = h('p', { class: 'when st-hnote speaker-status' }, status);
-      const head = card.querySelector('.st-h');
-      for (const old of card.querySelectorAll('.speaker-status')) old.remove();
-      head.after(hnote);
-      card.list.replaceChildren(...rows, ...(a.shared ? [setRow({ title: 'Shared', short: 'Either of you can change it.', cls: 'speaker-shared' })] : []),
-        openRow({ title: 'More languages', short: 'Those Logos has no voice for yet', cls: 'speaker-add', onOpen: () => addLanguage(a) }));
-      if (!note.isConnected) card.append(note);
+      }),                                   // "shared" is in the agent's own line: no row that only says so
+      openRow({ title: 'More languages', short: 'Those Logos has no voice for yet', cls: 'speaker-add speaker-sub', attrs: attrs(), onOpen: () => addLanguage(a) })];
     }
+    function draw() { sec.list.replaceChildren(...agents.flatMap(agentRows)); }
     draw();
-    return card;
+    return sec;
   }
   function serviceLine(d) {
-    if (d.on) return group('House speaker', setRow({ title: 'Speaker voices', short: 'On', cls: 'speaker-service' }));
+    if (d.on) return null;              // working: nothing to say (a status nobody can change is not a setting)
     return block('speaker-off', emptyState({ icon: 'speaker', heading: d.problem ? 'The speaker voices are not working' : 'The speaker voices are off',
       text: d.problem || 'Home Assistant’s own voice answers until then. Your choices are kept.',
       action: { label: 'How to set it up', href: '#/settings/speaker/guide' } }));
@@ -1770,7 +1711,7 @@ function speaker(body) {
     const agents = d.agents || [];
     top.fill(serviceLine(data));
     if (!agents.length) { box.fill(emptyState({ icon: 'agents', heading: 'You have no agents yet', action: { admin: true, ask: 'for one', label: 'Household', href: '#/people' } })); return; }
-    box.fill(...agents.map((a) => agentCard({ languages: ['en', 'fr'], ...a })));
+    box.fill(voicesGroup(agents.map((a) => ({ languages: ['en', 'fr'], ...a }))));
   }).catch(() => box.fill(h('p', { class: 'none' }, 'The voices could not be loaded just now.')));
   return () => { alive = false; stop(); Object.values(urls).forEach((u) => URL.revokeObjectURL(u)); };
 }
@@ -1961,12 +1902,12 @@ function attentionCard(problems) {
 }
 
 // The Agents group: one row per agent you may use, in the words the Agents screen uses for its state.
+// The list is drawn again at each page opened, so what it last showed is drawn at once and then brought up to date
+// (16 Dec: the rows arriving late pushed the groups under them down the screen at every click).
+let agentsSeen = null;
 function agentsGroup(agentsP, sitesP, id = null) {
   const sec = h('section', { class: 'set-group', 'aria-label': 'Agents' }, h('h2', { class: 'set-group-title' }, 'Agents'), loading('rows', 2));
-  Promise.all([agentsP, sitesP.catch(() => null)]).then(async ([d, sites]) => {
-    const agents = (d && d.agents) || [];
-    if (!agents.length && !sites) { sec.remove(); return; }
-    const mood = await moods(agents).catch(() => ({}));
+  const paint = ({ agents, sites, mood }) => {
     // About me (issue #99): your own agent's about-me.md, how you like to be answered, opened in the brain editor.
     const own = agents.find((a) => !a.shared);
     sec.replaceChildren(sec.firstChild, ...agents.map((a) => row({ href: `#/agents/${encodeURIComponent(a.name)}/settings`, name: a.display_name,
@@ -1978,7 +1919,15 @@ function agentsGroup(agentsP, sitesP, id = null) {
     ...(agents.length ? [row({ href: '#/settings/permissions', name: 'Permissions', glyph: 'lock', value: permissionsSummary().catch(() => ''), cls: ' set-permissions', current: id === 'permissions' })] : []));
     const nav = sec.closest('.set-index');
     if (nav) { nav.searchAgents = agents; filterIndex(nav); }
-  }).catch(() => sec.remove());
+  };
+  if (agentsSeen) paint(agentsSeen);
+  Promise.all([agentsP, sitesP.catch(() => null)]).then(async ([d, sites]) => {
+    const agents = (d && d.agents) || [];
+    if (!agents.length && !sites) { agentsSeen = null; sec.remove(); return; }
+    const mood = await moods(agents).catch(() => ({}));
+    agentsSeen = { agents, sites, mood };
+    paint(agentsSeen);
+  }).catch(() => { if (!agentsSeen) sec.remove(); });
   return sec;
 }
 
@@ -2106,6 +2055,10 @@ export async function settingsView(root, [section, sub], state) {
     const attention = attentionCard(g.problems);
     return { status: g.status, attention, agents: agentsGroup(g.agentsP, g.sitesP, id) };
   };
+  // A desktop, on one of the Speaker page's own pages: "Speaker" in the crumbs is the way back to it.
+  const SPEAKER_SUBS = { tests: 'Tests', guide: 'Guide', using: 'Using' };
+  const speakerCrumb = (i, sb) => (i === 'speaker' && SPEAKER_SUBS[sb]
+    ? [h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-sub' }, SPEAKER_SUBS[sb])] : []);
   if (!wide && id) {
     // One header (28 Nov, as Home Assistant's sub-pages): the back arrow and the page's name in the top bar.
     // A quick command's own page goes back to Routines › When you say, where the commands are listed (7 Dec).
@@ -2124,7 +2077,8 @@ export async function settingsView(root, [section, sub], state) {
   } else {
     // A desktop: Settings › the page, over the list and the page beside it.
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
-      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : id === 'speaker' && sub === 'tests' ? 'Speaker › Tests' : id === 'speaker' && sub === 'guide' ? 'Speaker › Guide' : id === 'speaker' && sub === 'using' ? 'Speaker › Using' : sec.name))),
+      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub)
+        : speakerCrumb(id, sub).length ? h('a', { href: '#/settings/speaker', class: 'set-crumb-back' }, sec.name) : sec.name), ...speakerCrumb(id, sub))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
     // Not on Who can see what (4 Dec): its table takes the width, and opens its sentences in place.

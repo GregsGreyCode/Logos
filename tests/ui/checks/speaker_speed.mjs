@@ -1,5 +1,5 @@
-// The house speaker, sooner (3 Dec): Settings › Speaker shows how fast it answered over the last 7 days (typical
-// and slow per kind of answer, with and without thinking, and a small chart); an agent's settings have "Think before
+// The house speaker, sooner (3 Dec): Settings › Speaker › Tests shows how fast it answered over the last 7 days (typical
+// and slow per kind of answer, with and without thinking; numbers only, no chart, and not on the Speaker page itself); an agent's settings have "Think before
 // answering at the speaker", saved at once and used from the next question, without a restart.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -20,8 +20,14 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.goto(`${BASE}/#/settings/metrics`); await page.waitForTimeout(2000);
   ok(await page.locator('section.speaker-speed').count() === 0 && await page.locator('#metrics-on, .settings-body .st-intro').count() >= 1, `${n}: Settings › Metrics no longer has the speaker's speed`);
   await page.goto(`${BASE}/#/settings/speaker`); await page.waitForTimeout(2000);
+  ok(await page.locator('section.speaker-speed').count() === 0, `${n}: Settings › Speaker has no speed block: it is a page of settings`);
+  await page.goto(`${BASE}/#/settings/speaker/tests`); await page.waitForTimeout(2000);
   const speed = page.locator('section.speaker-speed');
-  ok(await speed.count() === 1 && /House speaker speed/i.test(await speed.innerText()), `${n}: Settings › Speaker has "House speaker speed"`);
+  ok(await speed.count() === 1 && /House speaker speed/i.test(await speed.innerText()), `${n}: Settings › Speaker › Tests has "House speaker speed"`);
+  if (!mob) {
+    const crumb = page.locator('.set-crumbs a.set-crumb-back');
+    ok(await crumb.count() === 1 && /Speaker/.test(await crumb.innerText()), `${n}: "Speaker" in the crumbs is a link`);
+  }
   const rows = await speed.locator('.speed-row .st-title, .speed-row .st-text > :first-child').allInnerTexts();
   const text = await speed.innerText();
   ok(/Answered by the model, no thinking/.test(text) && /Answered by the model, thinking first/.test(text) && /Quick commands/.test(text) && /Timers/.test(text),
@@ -29,7 +35,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Typical 4\.6 s · slow 8\.9 s · first words 1\.8 s · 26 turns/.test(text), `${n}: typical, slow and first words for the model without thinking`);
   ok(/Typical 0\.1 s · slow 0\.3 s · 12 turns/.test(text) && !/Typical 0\.1 s · slow 0\.3 s · first words/.test(text), `${n}: a quick command: no separate "first words"`);
   ok(/From the wake word to Logos/.test(text) && /Typical 4\.2 s · slow 6\.0 s/.test(text), `${n}: the wake word to Logos, as one number`);
-  ok(await speed.locator('svg.speed-chart rect.mark').count() === 14 && /First words/.test(await speed.locator('.legend').innerText()), `${n}: a small chart: two bars a day for 7 days`);
+  ok(await speed.locator('svg, .legend').count() === 0, `${n}: no chart`);
   const box = await speed.boundingBox();
   ok(box && box.width <= w, `${n}: it fits the screen (${box && Math.round(box.width)})`);
   await speed.scrollIntoViewIfNeeded();

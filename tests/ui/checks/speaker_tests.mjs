@@ -25,9 +25,9 @@ for (const phone of [true, false]) {
   await link.scrollIntoViewIfNeeded(); await tap(link.locator('a')); await page.waitForTimeout(1500);
   ok(/#\/settings\/speaker\/tests$/.test(page.url()), `${n}: it opens Speaker › Tests (${page.url()})`);
   const heads = await page.locator('.speaker-tests-page .st-group > h2').allTextContents();
-  ok(JSON.stringify(heads) === JSON.stringify(['Results', 'Waking', 'Hearing', 'Understanding', 'Answering', 'Listening tests']), `${n}: Results, then the four groups (${heads})`);
+  ok(JSON.stringify(heads) === JSON.stringify(['Listening tests', 'Results', 'Waking', 'Hearing', 'Understanding', 'Answering', 'House speaker speed']), `${n}: test mode first, Results, the four groups, then the speed (${heads})`);
   ok(phone ? (await page.locator('.subpage-title, header h1').first().textContent()).includes('Speaker tests')
-    : (await page.locator('.set-crumb-page').textContent()) === 'Speaker › Tests', `${n}: its title says where it is`);
+    : /Speaker\s*›\s*Tests/.test(await page.locator('.set-crumbs h1').textContent()), `${n}: its title says where it is`);
   const wake = page.locator('[data-test="wake_at_once"]');
   ok((await wake.locator('.st-short').textContent()) === 'On 31 (77%) · Off 9 (56%)', `${n}: a row says on and off, with the share that worked first time (${await wake.locator('.st-short').textContent()})`);
   ok(await page.locator('[data-test="time_and_date"] .st-short').textContent() === 'No requests yet', `${n}: a row with no requests says so`);

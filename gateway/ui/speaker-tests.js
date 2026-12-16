@@ -4,6 +4,7 @@
 // how many requests of the last 7 days were made with it on and off, and the share that worked first time.
 import { h, api, getJSON, can, loading, sheet, ask } from './util.js';
 import { setRow, group, blocks, slot, toggle, openRow, actionRow, button } from './setting.js';
+import { speakerSpeed } from './speaker-speed.js';
 
 const URL = '/api/v2/speaker/tests';
 const FIRST_TIME = 'Worked first time: done or answered, and not asked again from the same speaker within 30 seconds. '
@@ -80,7 +81,8 @@ export function speakerTestsPage(body) {
   let alive = true, data = null;
   const note = h('p', { class: 'when appearance-note', role: 'status' });
   const box = slot(loading('rows', 6));
-  body.replaceChildren(blocks({ cls: 'speaker-tests-page' }, ...box.nodes, note));
+  // Last: how fast it answered (speaker-speed.js), numbers beside the switches they are judged with.
+  body.replaceChildren(blocks({ cls: 'speaker-tests-page' }, ...box.nodes, note, ...speakerSpeed().nodes));
 
   async function send(path, init, what) {
     note.textContent = '';
@@ -156,7 +158,7 @@ export function speakerTestsPage(body) {
           if (!await ask({ title: 'Delete every kept recording?', yes: 'Delete', danger: true })) return;
           if (await send(`${URL}/clips/delete`, { method: 'POST' }, 'Deleted.')) { kept = { clips: [], problem: '' }; drawListen(); }
         } }));
-    } else rows.push(setRow({ title: 'Kept recordings', short: 'None', cls: 'speaker-test-clips-none' }));
+    }                                   // none kept: no row (a status nobody can change is not a setting)
     if (kept && kept.problem) rows.push(setRow({ title: kept.problem, cls: 'st-warn st-kept-problem' }));
     rows.push(...clips.map((c) => openRow({ title: c.t ? clockS(c.t) : c.id, short: clipShort(c), cls: 'st-kept', attrs: { 'data-id': c.id, 'data-key': c.id },
       label: `${c.t ? clockS(c.t) : ''}: ${c.heard || 'no words'}`, onOpen: () => clipSheet(c) })));
@@ -226,7 +228,7 @@ export function speakerTestsPage(body) {
       cls: 'speaker-tests-summary' }));
     const groups = (data.groups || []).map((g) => group(g.name, { cls: `speaker-tests-${g.id}`, label: g.name },
       ...data.switches.filter((s) => s.group === g.id).flatMap(row)));
-    box.fill(summary, ...groups, listenGroup());
+    box.fill(listenGroup(), summary, ...groups);      // test mode first: it is the one thing here that is started
   }
 
   getJSON(URL).then((d) => { if (!alive) return; if (d && d.switches) { data = d; draw(); loadListen(); } else throw new Error('no'); })

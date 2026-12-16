@@ -28,10 +28,10 @@ for (const phone of [true, false]) {
   };
   const shot = async (name) => { await area.scrollIntoViewIfNeeded(); await page.waitForTimeout(150); await (phone ? page.screenshot({ path: `${OUT}/${name}-${n}.png` }) : area.screenshot({ path: `${OUT}/${name}-${n}.png` })); };
 
-  // off: the switches first, then one area: test mode, then the kept recordings
+  // off: test mode first (16 Dec), over the results and the switches
   await scene('off'); await open();
   const heads = await page.locator('.speaker-tests-page .st-group > h2').allTextContents();
-  ok(heads[heads.length - 1] === 'Listening tests' && heads.indexOf('Answering') === heads.length - 2, `${n}: the switches, then Listening tests (${heads})`);
+  ok(heads[0] === 'Listening tests' && heads[1] === 'Results', `${n}: Listening tests first, then the results and switches (${heads})`);
   ok(await mode.locator('.st-short').textContent() === 'Off' && await mode.locator('.st-info').count() === 1, `${n}: test mode off, with an ⓘ`);
   ok(await mode.locator('button.st-listen-switch').textContent() === 'Start', `${n}: a Start button`);
   const order = await area.evaluate((el) => [...el.querySelectorAll('.st-row')].map((r) => r.classList.contains('st-listen-mode') ? 'mode' : r.classList.contains('speaker-test-clips') ? 'kept' : r.classList.contains('st-kept') ? 'clip' : 'other'));

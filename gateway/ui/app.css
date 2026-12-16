@@ -3840,6 +3840,8 @@ a.w-agent:focus-visible { outline: 2px solid var(--accent-text); outline-offset:
 .settings .set-crumbs h1 { gap: 0; }
 .set-crumb-sep { color: var(--muted); margin: 0 10px; font-weight: 400; }
 .set-crumb-root { color: var(--muted); font-weight: 500; }
+.set-crumb-back { color: var(--muted); font-weight: 500; text-decoration: none; }
+.set-crumb-back:hover, .set-crumb-back:focus-visible { color: inherit; text-decoration: underline; }
 
 /* Empty and blocked states: an icon, what is going on, one way on. */
 .empty-state { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 20px; border: 1px dashed var(--line);
@@ -4701,6 +4703,12 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 .speaker-guide-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 0; }
 .speaker-guide-n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: var(--t-sm); }
 .speaker-guide-text { display: grid; gap: 2px; min-width: 0; }
+
+/* Settings › Speaker: an agent's voices, one line until opened; opened, its rows stand in from the edge. */
+.speaker-agent .st-caret { transition: transform .15s; }
+.speaker-agent.open .st-caret { transform: rotate(90deg); }
+.speaker-voices .st-list > .st-row.speaker-sub { padding-left: 20px; }
+@media (prefers-reduced-motion: reduce) { .speaker-agent .st-caret { transition: none; } }
 
 /* Settings › Speaker › Using: a still ring picture before each state's words. */
 .speaker-using-ring { flex: none; width: 40px; height: 40px; }

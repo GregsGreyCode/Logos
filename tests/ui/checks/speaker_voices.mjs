@@ -23,16 +23,23 @@ for (const phone of [true, false]) {
   ok(page.url().endsWith('#/settings/speaker'), `${n}: it opens its own page`);
   if (phone) ok((await page.locator('#screen-name').textContent()) === 'Speaker', `${n}: titled as the row is named`);
   else ok((await page.locator('.set-crumb-page').textContent()) === 'Speaker', `${n}: Settings › Speaker over the page`);
-  ok(/Speaker voices\s*On/.test(await page.locator('.speaker-service').textContent()), `${n}: how the speaker is doing is one small line`);
+  ok(await page.locator('.speaker-service, .speaker-off').count() === 0, `${n}: working speaker voices take no row`);
 
   // 3 Dec (rows of one shape): each agent a group, a row a language with its voice and ›, opening the voices.
-  const home = page.locator('section[aria-label="Household agent\'s voice"]');
+  // 16 Dec: one group, an agent one line until opened, with its voices in the line.
+  const of = (agent) => ({ locator: (sel) => page.locator(sel.replace(/^(\.[\w-]+)/, `$1[data-agent="${agent}"]`)) });
+  const home = of('household');
+  const fold = home.locator('.speaker-agent').locator('.st-open');
+  ok(await page.locator('.speaker-voices .speaker-agent').count() === 2 && await home.locator('.speaker-lang').count() === 0, `${n}: each agent is one line at first`);
+  ok(await fold.getAttribute('aria-expanded') === 'false' && /Northern English/.test(await fold.textContent()), `${n}: the line says its voices`);
+  await tap(fold); await page.waitForTimeout(200);
+  ok(await home.locator('.speaker-agent').locator('.st-open').getAttribute('aria-expanded') === 'true', `${n}: opened`);
   ok(await home.locator('.speaker-lang').count() === 2, `${n}: Household: English and French, each a line`);
   ok(await home.locator('.speaker-lang.off').count() === 0, `${n}: both on`);
   ok(/Northern English/.test(await home.locator('.speaker-lang[data-lang="en"]').textContent())
     && /Tom/.test(await home.locator('.speaker-lang[data-lang="fr"]').textContent()), `${n}: with the voice for each`);
-  ok(/either of you/i.test(await home.textContent()) && /last answered/.test(await home.locator('.speaker-status').textContent()), `${n}: shared, and when it last answered, under its name`);
-  ok(/Not on the speaker yet/.test(await page.locator('section[aria-label="Gary\'s agent\'s voice"]').textContent()), `${n}: an agent not on the speaker says so`);
+  ok(await page.locator('.speaker-shared').count() === 0 && /shared/.test(await home.locator('.speaker-agent').locator('.speaker-status').textContent()) && /last answered/.test(await home.locator('.speaker-agent').locator('.speaker-status').textContent()), `${n}: shared, and when it last answered, under its name`);
+  ok(/Not on the speaker yet/.test(await page.locator('.speaker-agent:not([data-agent="household"])').first().textContent()), `${n}: an agent not on the speaker says so`);
   const fits = await page.$$eval('.speaker-lang', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
   ok(fits, `${n}: every line fits the screen`);
   if (phone) await page.screenshot({ path: `${OUT}/speaker-${n}.png`, fullPage: true });
