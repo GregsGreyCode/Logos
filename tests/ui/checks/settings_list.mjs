@@ -55,7 +55,12 @@ ok(await page.locator('.settings-layout .set-row[aria-current="page"]', { hasTex
 ok(await page.locator('.settings-body section[aria-label="Look"]').count() === 1, 'with its page beside the list');
 ok(!(await page.locator('.settings-layout .set-row', { hasText: 'Models' }).isVisible()), 'People and Models only in the sidebar');
 await page.locator('.set-row', { hasText: "What's new" }).click(); await page.waitForTimeout(1000);
-ok(await page.getByRole('button', { name: 'Show the tips again' }).count() === 1 && await page.locator('.setup-again').count() === 1, "What's new holds the tips and Set up again");
+ok(await page.getByRole('button', { name: 'Show the tips again' }).count() === 0 && await page.locator('.setup-again').count() === 0 && await page.locator('.settings-body h2', { hasText: 'After updates' }).count() === 0, "What's new is the changes and its one switch: no tips, no heading over the switch");
+await page.evaluate(() => { location.hash = '#/settings/account'; }); await page.waitForTimeout(1000);
+ok(await page.getByRole('button', { name: 'Show the tips again' }).count() === 1 && await page.locator('.setup-again').count() === 1, 'Your account holds the tips and Set up again');
+await page.evaluate(() => { location.hash = '#/settings/tips'; }); await page.waitForTimeout(1000);
+ok(await page.locator('.setup-again').count() === 1, 'the old Tips address lands there');
+await page.evaluate(() => { location.hash = '#/settings/whatsnew'; }); await page.waitForTimeout(1000);
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/chat`); await page.waitForTimeout(1500);
 ok(await page.locator('.settings-body section[aria-label="Look"]').count() === 1, 'an old link (#/settings/chat) still lands on Appearance');
 await page.screenshot({ path: `${OUT}/settings-desktop.png` });

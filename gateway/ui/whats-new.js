@@ -286,12 +286,11 @@ function history(d, { picked = null } = {}) {
   const got = new Map((d.groups || []).map((g) => [g.day, g]));
   let now = '';
   const name = h('h2', { class: 'wn-day-title' });
-  const sum = h('span', { class: 'when wn-day-sum' });
   const step = (by) => { const i = cal.days.indexOf(now) + by; if (now && cal.days[i]) pick(cal.days[i]); };
   const arrow = (by, label, sign) => h('button', { type: 'button', class: 'btn quiet small wn-step', 'aria-label': label, onclick: () => step(by) }, sign);
   const older = arrow(-1, 'The day with changes before this one', '‹'), newer = arrow(1, 'The day with changes after this one', '›');
   const out = h('div', { class: 'wn-body wn-day-lines' });
-  const view = h('section', { class: 'wn-day-view', 'aria-live': 'polite', hidden: true }, h('div', { class: 'wn-day-head' }, name, sum, h('div', { class: 'wn-steps' }, older, newer)), out);
+  const view = h('section', { class: 'wn-day-view', 'aria-live': 'polite', hidden: true }, h('div', { class: 'wn-day-head' }, name, h('div', { class: 'wn-steps' }, older, newer)), out);
   const show = (iso, g) => {
     if (now !== iso) return;
     name.textContent = (g && g.label) || fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -310,8 +309,6 @@ function history(d, { picked = null } = {}) {
     const i = cal.days.indexOf(iso);
     older.disabled = i <= 0;
     newer.disabled = i < 0 || i >= cal.days.length - 1;
-    const n = counts.get(iso) || 0;
-    sum.textContent = n ? `${n} change${n === 1 ? '' : 's'}` : '';
     if (got.has(iso)) { show(iso, got.get(iso)); return; }
     name.textContent = fmt(iso, { weekday: 'long', day: 'numeric', month: 'long' });
     out.replaceChildren(loading('rows', 3));
@@ -334,15 +331,14 @@ function history(d, { picked = null } = {}) {
 // After an update (#/settings/whatsnew?since=<the version before>): the calendar, no day chosen yet, then "New since
 // your last update", highlighted, with "Small fixes and improvements" when nothing there is worth a line, and Done back
 // to where the person was.
-export function whatsNewPage(body, extra = null) {
+export function whatsNewPage(body) {
   let alive = true;
   const since = sinceOf();
   const back = since ? returnRoute() : '';
   const top = () => (since ? null : intro({ title: "What's new", short: 'Pick a day to see what changed.' }));
   const done = () => { try { sessionStorage.removeItem(BACK_KEY); } catch (e) { /* none */ } location.hash = back || '#/home'; };
   const sw = showSwitch();
-  // The tips and the set-up, once more (11 Dec: they had a page of their own, for two rows); not after an update.
-  const more = !since && extra ? extra() : [];
+  const more = [];
   body.replaceChildren(blocks({ cls: 'wn-blocks' }, top(), loading('rows', 4), sw, ...more));
   getJSON(withZone('/api/v2/whats-new/history', since ? { since } : {})).then((d) => {
     if (!alive) return;
@@ -368,7 +364,7 @@ export function whatsNewPage(body, extra = null) {
 
 // Settings › Notifications (and the top of Settings › What's new): the pop-up after updates, on or off. A group of
 // its own, under its heading.
-export function showSwitch({ title = 'After updates' } = {}) {
+export function showSwitch({ title = '' } = {}) {
   const note = h('p', { class: 'when appearance-note', role: 'status' });
   return group(title, { label: "What's new", cls: 'wn-switch', after: note },
     setRow({ title: "Show what's new after updates", short: 'Once a day, the first time you open Logos after an update.', labelFor: 'wn-on',

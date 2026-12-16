@@ -141,7 +141,8 @@ _CAPS = (
     Capability("homelab_approve", LOGOS, "Answer the household agents' homelab requests (as one of their approvers) "
                "and see the week's answers. See the home connectors (Jellyseerr, Docmost spaces) in Settings and take "
                "a Docmost space away from an agent.",
-               ("GET /api/v2/homelab/connectors", "DELETE /api/v2/homelab/spaces/{agent}/{space}")),
+               ("GET /api/v2/homelab/connectors", "PUT /api/v2/homelab/connectors/{name}",
+                "POST /api/v2/homelab/connectors/{name}/test", "DELETE /api/v2/homelab/spaces/{agent}/{space}")),
     Capability("health", LOGOS, "See Logos's health checks (backups, model server, disk, agents) in Settings › Health "
                "and run them again, and the nightly backup in Settings › Backups (start it; set its folder, its time and the "
                "nights kept), with what of each agent it has.",

@@ -512,11 +512,13 @@ def test_the_view_for_settings_calls_nothing(env, jelly, docmost):
     assert (len(jelly), len(docmost[0])) == calls
     assert v["jellyseerr"]["set_up"] and v["jellyseerr"]["per_day"] == hc.REQUESTS_PER_DAY
     assert [(r["title"], r["who"], r["asked_by"]) for r in v["jellyseerr"]["recent"]] == [("The Made-up Film (2021)", "Household agent", "Bela")]
-    assert v["docmost"] == {"set_up": True, "problem": "", "offered": ["Home", "plans"]}
+    assert {k: v["docmost"][k] for k in ("set_up", "problem", "offered")} == {"set_up": True, "problem": "", "offered": ["Home", "plans"]}
+    assert {f["id"]: f.get("saved", f.get("value")) for f in v["jellyseerr"]["setup"]}["key"] is True      # saved, never sent
     (a,) = v["agents"]
     assert a["name"] == "house" and a["requests_today"] == 1 and a["waiting"] == ["Holiday Plans"]
     assert [(s["id"], s["name"], s["by"]) for s in a["spaces"]] == [("s-home", "Home", "gary")]
-    assert API_KEY not in json.dumps(v) and "127.0.0.1" not in json.dumps(v) and "made-up-password" not in json.dumps(v)
+    # The address is whoever manages Logos' own to see and change; a key or a password is never sent.
+    assert API_KEY not in json.dumps(v) and "made-up-password" not in json.dumps(v)
     # An agent that no longer uses the gate keeps its row, so its space can still be taken away.
     assert [x["name"] for x in hc.view(env, {})["agents"]] == ["house"]
 
@@ -831,3 +833,45 @@ def test_the_plugin_of_a_persons_agent_offers_no_menu_tools(monkeypatch, tmp_pat
     on = sorted(n for n, t in tools.items() if t["check_fn"]())
     assert on == sorted(p.CONNECTOR_TOOLS) and "homelab_run" not in on and "homelab_actions" not in on
     assert p.ONLY_ENV == hg.CONNECTORS_ONLY_ENV and p.CONNECTORS_ENV == hg.CONNECTORS_ENV
+
+
+def test_a_connector_is_set_up_from_the_page(env, jelly, docmost):
+    base = dict(l.split("=", 1) for l in (hg.config_dir(env) / js.CONFIG_FILE).read_text().splitlines() if "=" in l)["JELLYSEERR_URL"]
+    (hg.config_dir(env) / js.CONFIG_FILE).unlink()
+    assert hc.test_setup(env, "jellyseerr") == {"ok": False, "words": "Not set up yet."}
+    hc.save_setup(env, "jellyseerr", {"url": base, "key": "wrong-key"})
+    path = hg.config_dir(env) / js.CONFIG_FILE
+    assert oct(path.stat().st_mode & 0o777) == "0o600" and js.status(env)["set_up"]
+    assert hc.test_setup(env, "jellyseerr") == {"ok": False, "words": "It refused the API key."}
+    hc.save_setup(env, "jellyseerr", {"key": API_KEY})
+    assert hc.test_setup(env, "jellyseerr") == {"ok": True, "words": "Connected."}
+    hc.save_setup(env, "jellyseerr", {"url": base + "/", "key": ""})            # an empty secret keeps the one saved
+    assert js.config(env)["key"] == API_KEY and hc.test_setup(env, "jellyseerr")["ok"]
+    view = {f["id"]: f for f in hc.setup_view(env, "jellyseerr")}
+    assert view["url"]["value"] == base.rstrip("/") and view["key"] == {"id": "key", "label": "API key", "kind": "secret", "saved": True}
+    hc.save_setup(env, "jellyseerr", {"url": "http://192.0.2.1:9"})
+    assert hc.test_setup(env, "jellyseerr")["words"] == "It did not answer at that address."
+    for bad in ({}, {"url": "ftp://192.0.2.1"}, {"url": "http://u:p@192.0.2.1"}, {"url": "http://192.0.2.1\nX=1"}, {"key": 3}, {"other": "x"}, None):
+        with pytest.raises(hc.BadArgs):
+            hc.save_setup(env, "jellyseerr", bad)
+    with pytest.raises(hc.BadArgs):
+        hc.save_setup(env, "nothing", {"url": base})
+
+    # Docmost: the other lines of its file stay (the web reader's own settings are in it too)
+    path = hg.config_dir(env) / hc.DOCMOST_FILE
+    before = path.read_text()
+    assert hc.test_setup(env, "docmost") == {"ok": True, "words": "Connected. 2 spaces found."}
+    hc.save_setup(env, "docmost", {"spaces": " Home ,  Nowhere, Home "})
+    after = path.read_text()
+    assert "DOCMOST_SPACES=Home, Nowhere" in after and all(l in after for l in before.splitlines() if not l.startswith("DOCMOST_SPACES"))
+    assert hc.test_setup(env, "docmost") == {"ok": False, "words": "Connected, but it has no space named Nowhere."}
+    fields = {f["id"]: f for f in hc.setup_view(env, "docmost")}
+    assert fields["password"] == {"id": "password", "label": "Password", "kind": "secret", "saved": True} and fields["spaces"]["value"] == "Home, Nowhere"
+    assert "made-up-password" not in json.dumps(hc.setup_view(env, "docmost"))
+
+
+def test_a_config_problem_is_said_without_setting_names():
+    assert hc.plain_problem("DOCMOST_EMAIL and DOCMOST_PASSWORD are needed") == "The email and password are missing."
+    assert hc.plain_problem("JELLYSEERR_API_KEY is missing") == "The API key is missing."
+    assert "http://" in hc.plain_problem("JELLYSEERR_URL must be http:// or https:// with a host and no login")
+    assert hc.plain_problem("") == ""

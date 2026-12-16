@@ -165,7 +165,7 @@ const calendarFirst = (page) => page.evaluate(() => {
   // A busy day stays short: its first lines, Details at the end of each line (not a row of its own), the lines one under the other.
   await cell(page, '2026-11-19').click(); await page.waitForTimeout(500);
   const rows = () => page.locator('.wn-day-lines .wn-items > li');
-  ok(await rows().count() === 10 && (await shown(page)).includes('30 changes'), `a busy day opens on its first lines (${await rows().count()} of 30)`);
+  ok(await rows().count() === 10 && await page.locator('.wn-all-day', { hasText: 'Show all 30' }).count() === 1 && !/30 changes/.test(await shown(page)), `a busy day opens on its first lines (${await rows().count()} of 30)`);
   const tight = await page.evaluate(() => { const lis = [...document.querySelectorAll('.wn-day-lines .wn-items > li')];
     const r = lis.map((l) => l.getBoundingClientRect()), b = lis[0].querySelector('.wn-details').getBoundingClientRect();
     return [Math.max(...r.map((x) => x.height)), new Set(r.map((x) => Math.round(x.left))).size, b.top >= r[0].top - 3 && b.bottom <= r[0].bottom + 3,

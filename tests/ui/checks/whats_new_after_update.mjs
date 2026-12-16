@@ -128,7 +128,7 @@ for (const width of [1720, 2400]) {
   const e = await page.evaluate(() => { const b = (q) => document.querySelector(`.settings-body ${q}`).getBoundingClientRect();
     const g = [...document.querySelectorAll('.settings-body .st-blocks > .st-group')].map((x) => x.getBoundingClientRect());
     return [Math.round(b('.wn-cal').left), Math.round(b('.wn-cal').right), Math.round(Math.min(...g.map((x) => x.left))), Math.round(Math.max(...g.map((x) => x.right)))]; });
-  ok(Math.abs(e[0] - e[2]) <= 2 && Math.abs(e[1] - e[3]) <= 2, `${width} wide: the calendar and the settings under it share their edges (${e})`);
+  ok(Math.abs(e[0] - e[2]) <= 2 && e[3] <= e[1] + 2, `${width} wide: the switch under the calendar starts at its left edge and is no wider (${e})`);
   await page.screenshot({ path: `${OUT}/wide/whats-new-page-${width}.png` });
   ok(errs.length === 0, `${width} wide: no page errors ${errs.join('|')}`);
   await ctx.close();

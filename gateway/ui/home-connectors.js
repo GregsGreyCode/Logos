@@ -1,10 +1,12 @@
 // Settings › Home connectors (7 Dec; gateway/home_connectors.py, docs/home-connectors.md): for whoever manages Logos.
 // Whether Jellyseerr and the Docmost spaces are set up on the server, what the agents requested lately, which Docmost
-// spaces each agent may read, and Take away for one. Setting a connector up is done in a file on the server (it holds
-// an address and a key), so this page only says where; a new space is given by answering the agent's question in
-// Notifications. Nothing here calls the home network: "Set up" means the file is there and reads well.
+// spaces each agent may read, and Take away for one. A connector is set up here: the fields it needs come from the
+// server (home_connectors.SETUP), each saved as it is changed; a key or a password is written and never shown again.
+// Test calls the service once with what is saved. A new space is given by answering the agent's question in
+// Notifications.
 import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
 import { intro, group, setRow, actionRow, blocks, slot } from './setting.js';
+import { holdPlace } from './models.js';
 
 const PATH = '/api/v2/homelab/connectors';
 
@@ -20,15 +22,18 @@ export function homeConnectorsSummary() {
   });
 }
 
-const state = (c, on) => (c.set_up ? on : c.problem ? `Not working: ${c.problem}.` : 'Not set up.');
+const state = (c, on) => (c.set_up ? on : c.problem ? c.problem : '');
+const HINT = { url: 'http://…', list: 'Names, with commas between' };
 
 export function homeConnectorsPage(body) {
   let alive = true;
   const msg = h('p', { class: 'when hc-msg', role: 'status' });
   const list = slot(loading('rows', 4));
 
+  let last = null;
   function draw(d) {
     if (!alive) return;
+    last = d;
     const j = d.jellyseerr || {}, dm = d.docmost || {}, agents = d.agents || [];
     const recent = (j.recent || []).map((r) => setRow({ title: r.title, cls: 'hc-request',
       // Who it was for: a person's own agent has one person (known); the household agent can only say who asked.
@@ -43,19 +48,50 @@ export function homeConnectorsPage(body) {
       : [setRow({ title: 'No spaces', short: 'It asks when someone wants one read.', cls: 'hc-none' })])));
     list.fill(
       group('Jellyseerr', { label: 'Jellyseerr', cls: 'hc-jellyseerr' },
-        setRow({ title: 'Jellyseerr', cls: 'hc-status', attrs: { 'data-set-up': String(!!j.set_up) },
-          short: state(j, 'Set up. Agents can search, and request films and series.'),
-          keep: j.set_up ? [`Requests need no approval. At most ${j.per_day} a day for each agent.`]
-            : ['Set up on the server: see the Home connectors guide in the docs.'] }),
+        setRow({ title: j.set_up ? 'Set up' : j.problem ? 'Not working' : 'Not set up', cls: `hc-status${j.problem && !j.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!j.set_up) },
+          short: state(j, 'Agents can search, and request films and series.'),
+          keep: j.set_up ? [`Requests need no approval. At most ${j.per_day} a day for each agent.`] : [] }),
+        ...setup('jellyseerr', j),
         ...agents.map((a) => setRow({ title: `${a.display_name} today`, short: `${a.requests_today} of ${j.per_day} requests`, cls: 'hc-today' }))),
       j.set_up || recent.length ? group('Latest requests', { label: 'Latest requests', cls: 'hc-recent' },
         ...(recent.length ? recent : [setRow({ title: 'None yet', short: 'What the agents request shows here.', cls: 'hc-none' })])) : null,
       group('Docmost spaces', { label: 'Docmost spaces', cls: 'hc-docmost' },
-        setRow({ title: 'Docmost spaces', cls: 'hc-status', attrs: { 'data-set-up': String(!!dm.set_up) },
+        setRow({ title: dm.set_up ? 'Set up' : dm.problem ? 'Not working' : 'Not set up', cls: `hc-status${dm.problem && !dm.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!dm.set_up) },
           short: state(dm, `On offer: ${(dm.offered || []).join(', ')}.`),
-          keep: dm.set_up ? ['Agents see these names only, until you approve a space for one. Read only.']
-            : ['Set up on the server: see the Home connectors guide in the docs.'] })),
+          keep: dm.set_up ? ['Agents see these names only, until you approve a space for one. Read only.'] : [] }),
+        ...setup('docmost', dm)),
       ...(dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []));
+  }
+  // A connector's own fields, each saved when it is changed, and Test (once something is saved).
+  const tested = {};
+  function setup(name, c) {
+    const fields = c.setup || [];
+    const rows = fields.map((f) => {
+      const secret = f.kind === 'secret';
+      const input = h('input', { type: secret ? 'password' : f.kind === 'url' ? 'url' : 'text', class: `st-input hc-field hc-${f.id}`, 'aria-label': f.label,
+        autocomplete: 'off', spellcheck: 'false', value: secret ? '' : (f.value || ''),
+        placeholder: secret ? (f.saved ? 'Saved: paste to replace' : '') : (HINT[f.kind] || '') });
+      input.addEventListener('change', async () => {
+        const v = input.value.trim();
+        if (secret && !v) return;
+        const r = await api(`${PATH}/${name}`, { method: 'PUT', body: { [f.id]: v } }).catch(() => null);
+        const out = r ? await r.json().catch(() => ({})) : {};
+        if (!r || !r.ok) { msg.textContent = out.error || 'That did not save just now.'; return; }
+        msg.textContent = ''; delete tested[name];
+        holdPlace(body, () => draw(out));
+      });
+      return setRow({ title: f.label, short: secret && !f.saved ? 'Missing' : '', control: input, cls: `hc-setup hc-setup-${f.id}`, attrs: { 'data-connector': name } });
+    });
+    if (!fields.some((f) => (f.kind === 'secret' ? f.saved : f.value))) return rows;
+    const t = tested[name];
+    rows.push(actionRow({ title: 'Connection', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
+      attrs: { 'data-connector': name }, btnAttrs: { 'aria-label': `Test ${name === 'docmost' ? 'Docmost' : 'Jellyseerr'}` },
+      onClick: async () => {
+        const r = await api(`${PATH}/${name}/test`, { method: 'POST' }).catch(() => null);
+        tested[name] = r && r.ok ? await r.json().catch(() => ({ ok: false, words: 'That could not be tested just now.' })) : { ok: false, words: 'That could not be tested just now.' };
+        if (last) holdPlace(body, () => draw(last));
+      } }));
+    return rows;
   }
   async function takeAway(a, s) {
     if (!await ask({ title: `Take ${s.name} away?`, text: `${a.display_name} can no longer read the Docmost space ${s.name}, at once. It can ask again.`, yes: 'Take away', danger: true })) return;

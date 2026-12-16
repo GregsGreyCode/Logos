@@ -529,7 +529,9 @@ function account(state) {
     exportRow(state),
     importRow(state),         // 10 Dec: and a file made that way on another Logos, into your agent here
     copiesRow(state),         // and the copies kept of your agent as it was before one (hidden while there is none)
-    whoSeesWhatLink())];
+    whoSeesWhatLink()),
+    // The first-visit tips and the set-up, once more: a person's own start with Logos (they stood on What's new).
+    ...tips()];
 }
 
 // The size of the words in a conversation: yours, and the agents'.
@@ -2094,7 +2096,7 @@ export async function settingsView(root, [section, sub], state) {
   const wide = matchMedia(WIDE).matches;
   // A phone opens on the list; a wider screen opens on Appearance beside it. Old links still land
   // (#/settings/chat went under Appearance on 22 Nov).
-  const id = known.some((s) => s.id === section) ? section : (section === 'chat' ? 'appearance' : section === 'tips' ? 'whatsnew' : (wide ? 'appearance' : null));
+  const id = known.some((s) => s.id === section) ? section : (section === 'chat' ? 'appearance' : section === 'tips' ? 'account' : (wide ? 'appearance' : null));
   const page = h('div', { class: `page settings${id ? '' : ' at-index'}` });
   const body = h('div', { class: 'settings-body' });
   let done = null;
@@ -2166,7 +2168,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'connectors') done = homeConnectorsPage(body);
   else if (id === 'shopify') body.replaceChildren(blocks(...shopifyPage()));
   else if (id === 'calendar') done = energyPage(body);
-  else if (id === 'whatsnew') done = whatsNewPage(body, tips);     // 11 Dec: Tips' two rows live here; #/settings/tips still lands
+  else if (id === 'whatsnew') done = whatsNewPage(body);     // the tips are on Your account; #/settings/tips lands there
   else if (id === 'permissions') done = permissionsPage(body);
   else if (id === 'privacy') done = whoSeesWhatPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);

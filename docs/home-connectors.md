@@ -66,7 +66,8 @@ connector is on as soon as its file is there.
 
 ### Set it up
 
-On the Logos machine, as the user Logos runs as:
+In Settings › Home connectors: the **Address** and the **API key**, then **Test**. The page writes the file
+below; writing it by hand on the Logos machine, as the user Logos runs as, does the same:
 
 ```sh
 cat > ~/.config/logos/jellyseerr <<'EOF'
@@ -147,7 +148,9 @@ approved for the agent. A setup with no `DOCMOST_SPACES` line behaves exactly as
 
 ### Set it up
 
-Add one line to `~/.config/logos/docmost` (it already holds `DOCMOST_URL`, `DOCMOST_EMAIL` and
+In Settings › Home connectors: the **Address**, **Email**, **Password** and **Spaces on offer**, then **Test**
+(it says when a named space is not found). The page writes `~/.config/logos/docmost` and leaves its other
+lines alone; by hand, add one line to that file (it already holds `DOCMOST_URL`, `DOCMOST_EMAIL` and
 `DOCMOST_PASSWORD` if the web reader uses Docmost; if not, add those too, and `chmod 600` the file):
 
 ```
@@ -218,15 +221,16 @@ both.
 
 For whoever manages Logos (`homelab_approve`):
 
-- Jellyseerr and Docmost spaces: set up, not set up, or what is wrong with the file. "Set up" means
-  the file is there and reads well; the page calls nothing on the home network.
+- Jellyseerr and Docmost spaces: set up, not set up, or what is wrong, in plain words. "Set up" means what is
+  saved reads well; only **Test** calls the service, once, and says whether it connects.
+- Each connector's own fields (`home_connectors.SETUP` declares them, and the page draws its form from that),
+  each saved as it is changed (`PUT /api/v2/homelab/connectors/{name}`, `POST …/{name}/test`). The address is
+  shown; a key or a password is written and never sent back. A change is in force at the next call. The web
+  reader shares Docmost's login and reads it when it starts.
 - Every agent that has the connectors, the household agent and each person's own: the requests it
   made today against the limit, its Docmost spaces, who approved each and when, what it has asked
   for, **Take away**, and whether it was lowered in Settings › Permissions.
 - The ten latest requests, each with its agent and who it was for.
-
-Setting a connector up is not done on the page: it is a file on the server, because it holds an
-address and a key.
 
 ## Not checked against the real services
 

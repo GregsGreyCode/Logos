@@ -40,11 +40,13 @@ See docs/home-connectors.md.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 import time
 import urllib.error
 import urllib.parse
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from gateway import homelab_gate as hg
@@ -694,6 +696,10 @@ def revoke(env: Mapping[str, str], agent: str, space_id: str, by: str, now: Opti
     return line
 
 
+def _plain_status(st: Dict[str, Any]) -> Dict[str, Any]:
+    return {**st, "problem": plain_problem(st.get("problem") or "")}
+
+
 def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float] = None,
          off: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """For Settings › Home connectors. ``agents``: {name: display name} of the agents that have the connectors;
@@ -708,17 +714,190 @@ def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float]
     waiting = [r for r in data["requests"].values() if r.get("kind") == "space" and now - float(r.get("ts") or 0) < hg.ASK_KEEP_S]
     names = {**{a: a for a in data["grants"]}, **agents}        # an agent that no longer uses the gate keeps its row
     return {
-        "jellyseerr": {**js.status(env), "per_day": REQUESTS_PER_DAY,
+        "jellyseerr": {**_plain_status(js.status(env)), "setup": setup_view(env, "jellyseerr"), "per_day": REQUESTS_PER_DAY,
                        "recent": [{"ts": l["ts"], "agent": l["agent"], "who": names.get(l["agent"], l["agent"]),
                                    "title": str(l.get("label") or "").replace("Request in Jellyseerr: ", ""),
                                    "asked_by": l.get("for", ""), "known": bool(l.get("for_known"))} for l in sorted(made, key=lambda l: -float(l["ts"]))[:10]]},
-        "docmost": docmost_status(env),
+        "docmost": {**_plain_status(docmost_status(env)), "setup": setup_view(env, "docmost")},
         "agents": [{"name": a, "display_name": shown, "requests_today": tries.get(a, 0), "lowered": (off or {}).get(a, ""),
                     "spaces": sorted(({"id": sid, "name": g.get("name") or sid, "by": g.get("by", ""), "ts": g.get("ts", 0)}
                                       for sid, g in (data["grants"].get(a) or {}).items()), key=lambda s: s["name"]),
                     "waiting": [r.get("space_name", "") for r in waiting if r.get("agent") == a]}
                    for a, shown in sorted(names.items())],
     }
+
+
+# ── setting a connector up from the page ────────────────────────────────────────────────────
+# Each connector says what it needs (``SETUP``): the page draws its form from this, and a new connector adds a row
+# here. A secret is written and never sent back: the page learns only that one is saved. The files are the ones the
+# connectors read at each call, so a change is in force at once.
+
+def _jelly_file() -> str:
+    return js.CONFIG_FILE
+
+
+SETUP: Dict[str, Dict[str, Any]] = {
+    "jellyseerr": {"file": _jelly_file, "fields": [
+        {"id": "url", "key": "JELLYSEERR_URL", "label": "Address", "kind": "url"},
+        {"id": "key", "key": "JELLYSEERR_API_KEY", "label": "API key", "kind": "secret"}]},
+    "docmost": {"file": lambda: DOCMOST_FILE, "fields": [
+        {"id": "url", "key": "DOCMOST_URL", "label": "Address", "kind": "url"},
+        {"id": "email", "key": "DOCMOST_EMAIL", "label": "Email", "kind": "text"},
+        {"id": "password", "key": "DOCMOST_PASSWORD", "label": "Password", "kind": "secret"},
+        {"id": "spaces", "key": "DOCMOST_SPACES", "label": "Spaces on offer", "kind": "list"}]},
+}
+_PLAIN = (("must be http", "The address must start with http:// or https://, with no login in it."),
+          ("JELLYSEERR_API_KEY", "The API key is missing."),
+          ("DOCMOST_EMAIL", "The email and password are missing."),
+          ("chmod 600", "Its file on the server can be read by others."),
+          ("could not be read", "Its file on the server could not be read."))
+
+
+def plain_problem(problem: str) -> str:
+    """A config problem as the page says it: no setting names."""
+    return next((words for mark, words in _PLAIN if mark in problem), problem)
+
+
+def _setup_path(env: Mapping[str, str], name: str) -> Path:
+    return hg.config_dir(env) / SETUP[name]["file"]()
+
+
+def _env_lines(path: Path) -> List[str]:
+    try:
+        return path.read_text().splitlines()
+    except OSError:
+        return []
+
+
+def _env_pairs(lines: List[str]) -> Dict[str, str]:
+    return dict(l.strip().split("=", 1) for l in lines if "=" in l and not l.strip().startswith("#"))
+
+
+def setup_view(env: Mapping[str, str], name: str) -> List[Dict[str, Any]]:
+    """The connector's fields for the page: each with its value, or for a secret only whether one is saved."""
+    got = _env_pairs(_env_lines(_setup_path(env, name)))
+    out = []
+    for f in SETUP[name]["fields"]:
+        value = got.get(f["key"], "").strip()
+        row = {"id": f["id"], "label": f["label"], "kind": f["kind"]}
+        out.append({**row, "saved": bool(value)} if f["kind"] == "secret" else {**row, "value": value})
+    return out
+
+
+def clean_setup(name: str, body: Any) -> Dict[str, str]:
+    """{file key: value} for the fields a change names, or BadArgs with words for it. An empty secret is no change."""
+    if name not in SETUP or not isinstance(body, dict):
+        raise BadArgs("Say what to change.")
+    out: Dict[str, str] = {}
+    for f in SETUP[name]["fields"]:
+        if f["id"] not in body:
+            continue
+        v = body[f["id"]]
+        if not isinstance(v, str) or len(v) > 500 or any(ord(c) < 32 for c in v):
+            raise BadArgs(f"{f['label']}: one line of text.")
+        v = v.strip()
+        if f["kind"] == "secret":
+            if not v:
+                continue
+        elif f["kind"] == "url":
+            v = v.rstrip("/")
+            parts = urllib.parse.urlsplit(v)
+            if v and (parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password
+                      or parts.query or parts.fragment):
+                raise BadArgs("The address starts with http:// or https://, with no login in it.")
+        elif f["kind"] == "list":
+            v = ", ".join(dict.fromkeys(" ".join(x.split()) for x in v.split(",") if x.strip()))
+        if "#" in v[:1]:
+            raise BadArgs(f"{f['label']}: it cannot start with #.")
+        out[f["key"]] = v
+    if not out:
+        raise BadArgs("Say what to change.")
+    return out
+
+
+def save_setup(env: Mapping[str, str], name: str, body: Any) -> None:
+    """Write the change into the connector's file (owner-only), every other line as it was."""
+    new = clean_setup(name, body)
+    path = _setup_path(env, name)
+    keep = [l for l in _env_lines(path) if l.strip().startswith("#") or l.split("=", 1)[0].strip() not in new]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write("\n".join(keep + [f"{k}={v}" for k, v in new.items() if v]) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def test_setup(env: Mapping[str, str], name: str, now: Optional[float] = None) -> Dict[str, Any]:
+    """Call the service once with what is saved: {"ok", "words"}. The only place Settings calls the home network."""
+    if name == "jellyseerr":
+        try:
+            conf = js.config(env)
+        except js.NotSetUp as e:
+            return {"ok": False, "words": plain_problem(str(e)) if "no jellyseerr file" not in str(e) else "Not set up yet."}
+        try:
+            js._call(conf, "GET", "/api/v1/request", {"take": 1, "skip": 0})      # needs the key: a wrong one is refused
+        except js.Failed as e:
+            return {"ok": False, "words": "It did not answer at that address." if not e.status
+                    else "It refused the API key." if e.status in (401, 403) else f"It answered with an error ({e.status})."}
+        return {"ok": True, "words": "Connected."}
+    if name == "docmost":
+        got = _env_pairs(_env_lines(_setup_path(env, name)))
+        if not (got.get("DOCMOST_URL") and got.get("DOCMOST_EMAIL") and got.get("DOCMOST_PASSWORD")):
+            return {"ok": False, "words": "The address, email and password are needed first."}
+        try:
+            conf = docmost_conf(env)
+        except NotSetUp as e:
+            return {"ok": False, "words": plain_problem(str(e)) or "Name at least one space to offer."}
+        import urllib.error
+        try:
+            found = _book(conf).spaces(conf["folded"], time.time() if now is None else now)
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "words": "It refused the email or password." if e.code in (400, 401, 403) else f"It answered with an error ({e.code})."}
+        except Exception:
+            return {"ok": False, "words": "It did not answer at that address."}
+        names = {_fold(s["name"]) for s in found} | {_fold(s["slug"]) for s in found}
+        missing = [s for s in conf["offered"] if _fold(s) not in names]
+        if missing:
+            return {"ok": False, "words": f"Connected, but it has no space named {', '.join(missing)}."}
+        return {"ok": True, "words": f"Connected. {len(found)} space{'' if len(found) == 1 else 's'} found."}
+    return {"ok": False, "words": "There is no such connector."}
+
+
+@rbac.require_admin("homelab_approve")
+async def handle_setup(request: Any) -> Any:
+    """PUT /api/v2/homelab/connectors/{name} {field: value}: save it. POST …/{name}/test: try it."""
+    import asyncio
+    from aiohttp import web
+    runtime = hg._runtime(request.app)
+    name = request.match_info["name"]
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    if name not in SETUP:
+        return web.json_response({"error": "not_found"}, status=404)
+    if request.method == "POST":
+        return web.json_response(await asyncio.to_thread(test_setup, runtime.env, name))
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    try:
+        await asyncio.to_thread(save_setup, runtime.env, name, body)
+    except BadArgs as e:
+        return web.json_response({"error": str(e)}, status=400)
+    with _MEMORY:
+        _BOOKS.clear()                                 # a changed login: the old session goes
+    from gateway.dashboard_api import _user
+    hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_setup", "action": name})
+    return await handle_view(request)
 
 
 @rbac.require_admin("homelab_approve")
@@ -770,4 +949,6 @@ async def handle_revoke(request: Any) -> Any:
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/homelab/connectors", handle_view)
+    app.router.add_put("/api/v2/homelab/connectors/{name}", require_csrf(handle_setup))
+    app.router.add_post("/api/v2/homelab/connectors/{name}/test", require_csrf(handle_setup))
     app.router.add_delete("/api/v2/homelab/spaces/{agent}/{space}", require_csrf(handle_revoke))

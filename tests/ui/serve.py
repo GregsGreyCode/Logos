@@ -1299,12 +1299,48 @@ BACKUPS_AGENTS = _backups_agents()
 IMPORT_COPIES = {'bela': [{'id': 'cccccccccccccccc', 'made': _NOW - 3600, 'delete_after': _NOW + 30 * 86400 - 3600, 'bytes': 52428800, 'why': 'import'}]}
 BACKUPS_NEXT = ['done']        # how a Back up now ends: ?set=failnext makes the next one fail
 # Settings › Home connectors (7 Dec): as gateway/home_connectors.py view() answers, with made-up titles and spaces.
+def _hc_fields(name, on):
+    # as home_connectors.setup_view: a secret says only whether one is saved
+    if name == 'jellyseerr':
+        return [{'id': 'url', 'label': 'Address', 'kind': 'url', 'value': 'http://films.example' if on else ''},
+                {'id': 'key', 'label': 'API key', 'kind': 'secret', 'saved': on}]
+    return [{'id': 'url', 'label': 'Address', 'kind': 'url', 'value': 'http://notes.example' if on else ''},
+            {'id': 'email', 'label': 'Email', 'kind': 'text', 'value': 'logos@notes.example' if on else ''},
+            {'id': 'password', 'label': 'Password', 'kind': 'secret', 'saved': False},
+            {'id': 'spaces', 'label': 'Spaces on offer', 'kind': 'list', 'value': 'House notes, Holiday plans, Recipes' if on else ''}] if not on else [
+            {'id': 'url', 'label': 'Address', 'kind': 'url', 'value': 'http://notes.example'},
+            {'id': 'email', 'label': 'Email', 'kind': 'text', 'value': 'logos@notes.example'},
+            {'id': 'password', 'label': 'Password', 'kind': 'secret', 'saved': True},
+            {'id': 'spaces', 'label': 'Spaces on offer', 'kind': 'list', 'value': 'House notes, Holiday plans, Recipes'}]
+HC_ASKED = []
+def connectors_setup(method, name, body, test):
+    if name not in ('jellyseerr', 'docmost'): return 404, {'error': 'not_found'}
+    c = CONNECTORS[name]
+    if test:
+        HC_ASKED.append(['test', name])
+        f = {x['id']: x for x in c['setup']}
+        if not f['url'].get('value'): return 200, {'ok': False, 'words': 'Not set up yet.'}
+        if 'down' in f['url']['value']: return 200, {'ok': False, 'words': 'It did not answer at that address.'}
+        return 200, {'ok': True, 'words': 'Connected.' if name == 'jellyseerr' else 'Connected. 3 spaces found.'}
+    HC_ASKED.append(['put', name, body])
+    for f in c['setup']:
+        if f['id'] in body:
+            v = str(body[f['id']]).strip()
+            if f['kind'] == 'url' and v and not v.startswith(('http://', 'https://')):
+                return 400, {'error': 'The address starts with http:// or https://, with no login in it.'}
+            if f['kind'] == 'secret': f['saved'] = f['saved'] or bool(v)
+            else: f['value'] = v
+    f = {x['id']: x for x in c['setup']}
+    done = all(x.get('saved') if x['kind'] == 'secret' else x.get('value') for x in c['setup'])
+    c.update(set_up=done, problem='')
+    if name == 'docmost': c['offered'] = [s.strip() for s in f['spaces']['value'].split(',') if s.strip()] if done else []
+    return 200, CONNECTORS
 def _connectors():
-    return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'recent': [
+    return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'setup': _hc_fields('jellyseerr', True), 'recent': [
               {'ts': _NOW - 1800, 'agent': 'household', 'who': 'Household agent', 'title': 'The Made-up Film (2021)', 'asked_by': 'Bela', 'known': False},
               {'ts': _NOW - 4000, 'agent': 'bela', 'who': "Béla's agent", 'title': 'Another Made-up Film (2024)', 'asked_by': 'bela', 'known': True},
               {'ts': _NOW - 90000, 'agent': 'household', 'who': 'Household agent', 'title': 'A Made-up Series (2019)', 'asked_by': '', 'known': False}]},
-            'docmost': {'set_up': True, 'problem': '', 'offered': ['House notes', 'Holiday plans', 'Recipes']},
+            'docmost': {'set_up': True, 'problem': '', 'offered': ['House notes', 'Holiday plans', 'Recipes'], 'setup': _hc_fields('docmost', True)},
             'agents': [{'name': 'bela', 'display_name': "Béla's agent", 'requests_today': 1, 'waiting': [], 'lowered': '',
                         'spaces': [{'id': 's-recipes', 'name': 'Recipes', 'by': 'bela', 'ts': _NOW - 3600}]},
                        {'name': 'gary', 'display_name': "Gary's agent", 'requests_today': 0, 'waiting': [], 'lowered': 'read', 'spaces': []},
@@ -2111,8 +2147,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/homelab/connectors':
             if 'reset=1' in self.path: CONNECTORS.clear(); CONNECTORS.update(_connectors())
             if 'unset=1' in self.path:
-                CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': []}, agents=[],
-                                  docmost={'set_up': False, 'problem': 'DOCMOST_EMAIL and DOCMOST_PASSWORD are needed', 'offered': []})
+                CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': [], 'setup': _hc_fields('jellyseerr', False)}, agents=[],
+                                  docmost={'set_up': False, 'problem': 'The email and password are missing.', 'offered': [], 'setup': _hc_fields('docmost', False)})
+            if 'asked=1' in self.path: return self.send(200, json.dumps(HC_ASKED).encode(), 'application/json')
             return self.send(200, json.dumps(CONNECTORS).encode(), 'application/json')
         if p == '/api/v2/backups/agents':
             m = re.search(r'[?&]set=(\w+)', self.path)
@@ -2205,6 +2242,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, open(f, 'rb').read(), ct)
         self.send(404, b'', 'text/plain')
     def do_POST(self):
+        _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)(/test)?', self.path.split('?')[0])
+        if _m:      # Settings › Home connectors: save a connector's set-up, or test it
+            _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = connectors_setup('POST', _m.group(1), _b, bool(_m.group(2))); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.split('?')[0] == '/api/v2/households/household/room-levels/applied':
             n = int(self.headers.get('Content-Length') or 0); ROOM_LEVELS['applied'].append(json.loads(self.rfile.read(n) or b'{}'))
             return self.send(200, b'{"ok": true}', 'application/json')
@@ -2419,6 +2460,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(code, json.dumps(out).encode(), 'application/json')
         return self._pk_change('DELETE')
     def do_PUT(self):
+        _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)(/test)?', self.path.split('?')[0])
+        if _m:      # Settings › Home connectors: save a connector's set-up, or test it
+            _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            code, out = connectors_setup('PUT', _m.group(1), _b, bool(_m.group(2))); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.split('?')[0] == '/api/v2/backups/settings':     # 16 Dec: the time, the nights kept, the folder
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             BACKUPS.setdefault('puts', []).append(body)
