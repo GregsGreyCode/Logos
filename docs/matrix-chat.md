@@ -38,7 +38,7 @@ They are served gzipped with the right types (`application/wasm`), and no reques
 ## Connecting and verifying a browser
 
 - **Chat is only in the Matrix room.** A browser that is not connected sees "Connect this browser to chat
-  here". For someone with a chat account its button, "Connect this device", opens the set-up's "Chats on this device" step alone and returns to the chat once connected ([onboarding.md](onboarding.md)); otherwise it goes to Settings › Chats & devices. Below it are the old web chats of the last 30 days, read only. Agents without
+  here". For someone who already uses Logos and has a chat account its button, "Connect this device", opens the set-up's "Chats on this device" step alone and returns to the chat once connected ([onboarding.md](onboarding.md)); otherwise it goes to Settings › Chats & devices. Below it are the old web chats of the last 30 days, read only. Agents without
   Matrix keep the web chat.
 - **The agents answer verified devices only** (`matrix.verified_only: true` on each person's agent and household;
   plugin `infra/agent-plugins/logos-verified-only`). A message from a device below "cross-signed by its

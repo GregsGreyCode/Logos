@@ -209,6 +209,9 @@ async function waiting({ prefs = {}, mxNew = false, agents = null } = {}) {
   ok(await until(() => /#\/chat$/.test(page.url())), `connected: back where they were (${page.url()})`);
   await page.waitForTimeout(2500);
   ok(await card.count() === 1 && (await card.innerText()).includes('Your agents'), 'and the Agents tips show now');
+  // The same link opened on a device that is connected already: straight back, never a run from Welcome
+  await go('#/setup/chats?back=%23%2Fcalendar', 800);
+  ok(await until(() => /#\/calendar/.test(page.url())) && await page.locator('.setup').count() === 0, `already connected: back at once (${page.url()})`);
   ok(errs.length === 0, `no page errors ${errs.join('|')}`);
   await ctx.close();
 }

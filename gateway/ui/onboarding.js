@@ -215,6 +215,8 @@ export async function setupView(root, [wanted], state) {
   // Chats on this device, opened from where it was needed by someone who already uses Logos: this one step, then back
   // to that place (nothing of the set-up is begun or written).
   const lone = !!returnTo && !firstRun && !tour.running() && !!me.matrix_id && !d.connected;
+  // The same link on a device that is connected already (an old tab): straight back, never a whole run from Welcome.
+  if (returnTo && !firstRun && !tour.running() && d.connected) { location.replace(returnTo); return null; }
   if (lone) tour.begin(['chats'], 'chats');
   else if (!tour.running() || (wanted === 'welcome' && !firstRun)) {
     const ids = stepsFor(d, me);

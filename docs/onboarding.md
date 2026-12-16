@@ -63,12 +63,13 @@ account is first used, and never from the page. `tests/ui/checks/onboarding.mjs`
 ## Chats on this device, for someone who already uses Logos
 
 Where a device is not connected to the chats, the places that need it lead to the same step instead of the bare form:
-the connect card on Agents ("Connect this device") and Settings › Notifications › This phone open
+the connect card on an agent's chat ("Connect this device") and Settings › Notifications › This phone open
 `#/setup/chats?back=<address>`. That is the one step alone, with no count, and no other step of the set-up begins; it
-returns to the address it was opened from once the device is connected, or with Later or Close. It writes nothing, and
+returns to the address it was opened from once the device is connected, or with Later or Close; on a device that is
+connected already it returns at once. It writes nothing, and
 `onboarded` keeps its meaning: the set-up never opens by itself for someone who already uses Logos. A person with no chat
-account, or a run already going in the tab, gets the usual behaviour. On plain http to another address, where connecting
-is impossible, the page says "Chat encryption needs HTTPS or localhost" as before.
+account, a new person whose set-up is `"todo"`, or a run already going in the tab, gets the usual behaviour. On plain http to another address, where connecting
+is impossible, the page says "Chat encryption needs HTTPS or localhost".
 
 ## With the first-visit tips
 
@@ -80,8 +81,9 @@ Tips wait for what they describe, and waiting never marks a set as seen, so they
 - **The set-up.** None while `onboarded` is `"todo"`, whether or not the bar is put away.
 - **An agent.** None while `/api/v2/agents` lists no agent for the person. A household's agent counts.
 - **This device's chat.** The sets about talking to an agent (`chat: true` in `SETS`: Home's own set, the Agents list, an
-  agent's chat, a group) wait while the person has a chat account and `mx.saved()` is false, the same condition under
-  which the chat shows its connect card. The other screens' tips are not held.
+  agent's chat, a group) wait while the person has a chat account and `mx.saved()` is false (what the chat's connect
+  card also goes by; on plain http the chat shows its HTTPS notice and the tips wait all the same). While a screen's own
+  set waits, that screen's other sets wait with it. Screens with no such set (Calendar, Lists) show theirs.
 
 ## How it is built
 
