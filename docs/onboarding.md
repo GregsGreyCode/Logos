@@ -1,8 +1,7 @@
 # Set-up
 
-One walk through what a person chooses for themselves in Logos (9-10 Dec 2026). A new person gets it as their first
-screen; anyone can go through it again from Settings. It began as two things made the same day, a full-screen first run
-and a walkthrough of the Settings pages with a bar; they are one thing now, with one list of steps.
+One walk through what a person chooses for themselves in Logos. A new person gets it as their first
+screen; anyone can go through it again from Settings. It has one list of steps.
 
 Code: `gateway/ui/setup-tour.js` (the steps, where someone is, the bar), `gateway/ui/onboarding.js` and
 `onboarding.css` (the set-up's own full-screen pages), `gateway/ui/app.js` (when it opens),
@@ -18,15 +17,14 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
 |---|---|---|
 | Welcome | Your name; your agent's name and colour, its mark following both | never |
 | Chats on this device | The chat password, then the recovery key: the form of Settings › Chats & devices | no chat account, or this device is already connected |
-| The AI computer | For whoever manages Logos, on a first run, while no model answers (11 Dec): the one line to paste into PowerShell on the PC, the PC appearing, the model's download, then one real question asked of the model with its answer and its speed (`gateway/ui/setup-model.js`, `POST /api/v2/models/pc/try`) | not whoever manages Logos; a model already answers; the set-up is run again |
-| Welcome: Have an agent already? | First run only: bringing an agent in, before the agent's own rows. Taking one out is Settings › Your account, never the set-up (11 Dec) | this Logos does not allow it, or the set-up is run again |
+| The AI computer | For whoever manages Logos, on a first run, while no model answers: the one line to paste into PowerShell on the PC, the PC appearing, the model's download, then one real question asked of the model with its answer and its speed (`gateway/ui/setup-model.js`, `POST /api/v2/models/pc/try`) | not whoever manages Logos; a model already answers; the set-up is run again |
+| Welcome: Have an agent already? | First run only: bringing an agent in, before the agent's own rows. Taking one out is Settings › Your account, never the set-up | this Logos does not allow it, or the set-up is run again |
 | Make it yours | The look and this phone's notifications, chosen in place; the house speaker as a card; the other Settings pages behind "More to set up" | the person can open none of them |
 | You're set | Where Settings is, the chat with your agent, Open Home | never |
 
 - Every step is a page of its own (`#/setup/<id>`): the whole screen, no top bar, menu or bottom bar
   (`html.in-setup`). Back and Next at the foot; "Skip for now" at the top. Its rows are the Settings pages' own.
-- **Make it yours** (10 Dec). Until then the walk stopped at each of nine Settings pages in turn, some thirty settings
-  on a first visit. Now it is one step with three things: two choices made in place with one tap each (the look, and
+- **Make it yours** is one step with three things: two choices made in place with one tap each (the look, and
   this phone's notifications: the controls of Settings › Appearance and › Notifications themselves), the house speaker
   as a card, and "More to set up", folded, with the other pages (`CHOICES` in `setup-tour.js`: Appearance, Layout,
   Notifications, Sign-in, Email, Spotify, Calendar). Next goes on whether or not anything was touched. A row opens the
@@ -36,7 +34,6 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
   (`gateway/ui/speaker-guide.js`): what to buy, the steps to put it together, then the way on to Your voice and
   Speaker. Settings › Speaker links to the same guide while the speaker voices are off. The steps in full are in
   [voice.md](voice.md).
-- Someone who had left off at one of the old Settings stops resumes at the list.
 
 ## When it shows
 
@@ -51,8 +48,7 @@ One count for all of them ("Step 3 of 5"). A step this person has no use for is 
   day, opens the same step. In one tab the place is also kept in `sessionStorage`, so a reload stays put.
 - **It ends** at "You're set" (`onboarded: "done"`) or with Skip for now (`"skipped"`).
 
-One pref says where someone is: `onboarded` with `onboard_step`. The walkthrough's earlier `setup_tour` pref is no
-longer read or written.
+One pref says where someone is: `onboarded` with `onboard_step`.
 
 ## Set up again
 

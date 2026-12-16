@@ -1,7 +1,8 @@
-# Homelab widgets on Home (F42, 23 Nov 2026)
+# Homelab widgets on Home
 
-The design covers adding a widget, the widgets (sixteen kinds now, Timers, Music and Bookmarks among them) on a
-phone, the states they share and desktop Home. Server: `gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
+Home has sixteen kinds of widget that can be added (Timers, Music and Bookmarks among them). This page covers
+adding and setting them up, the states they share, and arranging Home on a phone and on a desktop. Server:
+`gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
 
 ## Using them
 
@@ -16,7 +17,7 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 | **Proxmox** (VMs and containers) | whoever manages Logos | Nothing more: it uses the Servers setup. |
 | **Backups** | whoever manages Logos | Nothing: Logos's own nightly export always; Proxmox's backup runs once Servers is set up. Failed, or late (Logos over 26 h, Proxmox over 8 days), needs you. Looked at every hour even when nobody opens Home, so a failed or late backup still alerts. |
 | **Ad blocking** | everyone at home | Pi-hole (6+, an app password) or AdGuard Home (its admin login), and the address. |
-| **Jellyfin and Plex** ("Now playing" until 8 Dec) | everyone at home | What is playing there now. Jellyfin (an API key) or Plex (an X-Plex-Token), and the address. |
+| **Jellyfin and Plex** | everyone at home | What is playing there now. Jellyfin (an API key) or Plex (an X-Plex-Token), and the address. |
 | **Downloads** | everyone at home | Sonarr and/or Radarr: address and API key (Settings › General). A stalled download needs you. |
 | **Timers** | everyone at home | Nothing: Logos's own. The household's timers and alarms, each with a big countdown (it runs in the browser; Logos is asked every 5 s while one runs, every 30 s when none does), Pause or Resume, +1 min and ✕; a ringing one flashes, with Stop. Quick ones under them: 1, 3, 5, 10, 15 min and Custom (a length, "7" being minutes, and a name). See [voice.md › Timers and alarms](voice.md#timers-and-alarms-2-dec). |
 | **Music** | everyone at home | Nothing here: each person connects their own Spotify in Settings › Spotify ([music.md](music.md)). What a Spotify account of your household plays now, the artist, where ("on Echo Studio") and whose Spotify when more than one is connected, with previous, play or pause and next: the same music as "pause" and "next" at the speaker. Music started from an account not connected here is not seen. Not put on anyone's Home by itself: add it from Home › Edit › Add. Spotify is asked at most every 8 s for the whole household. |
@@ -55,8 +56,6 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 2. In `gateway/ui/widgets.js`: a `DRAW[id](data)` that returns its elements.
 3. Tests: the fetch against a stand-in (tests/unit/test_widgets.py), and a screen check.
 
-All the widgets in the design are built.
-
 A kind may share another's setup (`uses="servers"`: Proxmox reads and edits the Servers token), read
 another's alongside its own (`extra={"with": "servers"}`: Backups), or need none (no fields).
 
@@ -70,16 +69,17 @@ a personal list of yours through your own agent, as on the Lists screen: `POST /
 household agent keeps (refreshed every 15 minutes) shows instead, to read only. `GET /api/v2/home/lists`,
 `POST /api/v2/home/lists/tick {list, item, done?}`.
 
-**Which lists, in which order (4 Dec).** Each person chooses on the **Lists** screen: the pin on a list's card keeps
+**Which lists, in which order.** Each person chooses on the **Lists** screen: the pin on a list's card keeps
 it on that person's Home ("On Home") or takes it off ("Not on Home"), and the order of the cards there is the order
 here (swipe order on a phone, reading order on a desktop). Someone who never chose has every household list and none
 of their own. A list only one person sees can be pinned too: it shows on that person's Home alone, read through
 their own agent's access to the lists (never the household agent's copy), and only when that agent may work the
 lists (Settings › Permissions). With nothing pinned the widget says "Choose lists for Home on the Lists screen".
-Kept with the login as `lists_home` ({"<personal|shared>/<name>": true|false}) and `lists_order`; the older
-`home_list_first` is accepted but no longer read.
+Kept with the login as `lists_home` ({"<personal|shared>/<name>": true|false}) and `lists_order`;
+`home_list_first` is accepted but not read.
 
-## Lights: colour (4 Dec)
+
+## Lights: colour
 
 A room whose lights can take a colour or a warm-to-cool white has a small round button at the right end of its pill,
 filled with the colour it shows now (a rainbow ring for a colour room that is off, a warm-to-cool one for a white room).
@@ -91,9 +91,9 @@ another. A colour reaches only the room's colour lights, a white its colour and 
 they are. With more than one such light the sheet also lists them, to change one alone (the whole room is chosen at
 first). There is no Undo for lights on Home (switching has none either).
 
-A room's saved scenes (6 Dec) are in the same sheet, above the colours: one tap sets the scene, and the sheet stays
+A room's saved scenes are in the same sheet, above the colours: one tap sets the scene, and the sheet stays
 open. A room with scenes and no colour has the button too (three dots), and its sheet has the scenes alone. The scenes
-are the house's own, by room (`list_scenes`); a room with neither scenes nor colour has no button, as before.
+are the house's own, by room (`list_scenes`); a room with neither scenes nor colour has no button.
 
 A room with more than six scenes leads with the ones set lately there (up to six, newest first, whoever set them: this
 sheet, an agent or a quick command), and keeps the rest behind **All N scenes**, which adds them below. Until a scene
@@ -110,16 +110,15 @@ anything else is refused (400) before the house service is asked. The house serv
 ## Starting and ending Edit
 
 **Edit** (a pencil and the word) is at the right of Home's title band, where the other screens keep their actions and
-where Home Assistant has *Edit dashboard* (28 Nov: the pencil used to sit at the end of Home on a phone, out of
-sight until you scrolled down). On a phone (under 600 px, since 29 Nov) the band's Edit is hidden: an **Edit Home** button sits centred at the
+where Home Assistant has *Edit dashboard*. On a phone (under 600 px) the band's Edit is hidden: an **Edit Home** button sits centred at the
 foot of Home instead, and a long press on any widget also starts Edit. While arranging,
 **Done** takes Edit's place; on a desktop **Tidy up** and **Reset layout** sit beside it, and the band stays at the top
 as you scroll.
 
-**Settings › Layout › Arrange Home** (5 Dec) opens Home already in Edit (`#/home?edit=1`; the address is plain `#/home`
+**Settings › Layout › Arrange Home** opens Home already in Edit (`#/home?edit=1`; the address is plain `#/home`
 again once it opens). It sits under *Your phone* on a phone and under *Your computer* on a wider screen, since Edit
 arranges the Home of the screen you are on. The Layout page also has Phone layout, the phone's Bottom bar and the
-computer's Sidebar; it was called Settings › Home until 5 Dec, and old `#/settings/home` links open it.
+computer's Sidebar; `#/settings/home` links open it too.
 
 ## Moving a widget
 
@@ -128,14 +127,14 @@ While arranging, the whole widget is what you pick up, not only its ⠿ handle: 
 the accent colour, solid under the mouse, and the pointer is a hand. A mouse picks it up once it moves a few pixels, so
 a plain click moves nothing; a finger picks it up after a short press without moving (about 0.4 s), so swiping over Home
 still scrolls. A click on a control never starts a drag, and the end of a drag never presses anything. The keyboard
-still works on the handle: arrows move it (on a desktop, with Alt they resize it).
+works on the handle: arrows move it (on a desktop, with Alt they resize it).
 
 ## Arranging Home on a phone
 
-While you arrange Home on a phone, **Done** is in the title band, which stays at the top under the top bar. (Ask is a
-widget now, not a fixed bar, since 2 Dec.)
+While you arrange Home on a phone, **Done** is in the title band, which stays at the top under the top bar. Ask is a
+widget, not a fixed bar.
 
-## Arranging Home on a desktop (F49)
+## Arranging Home on a desktop
 
 On a wide screen (1100 px and up) Home is a 12-column grid. In Edit: drag a widget (from anywhere on it) to anywhere,
 resize it by its corner (double-click the corner: as tall as its content again), and the others make room and pack upward.
@@ -143,13 +142,13 @@ The layout is each person's own (`widget_grid`). With Settings › Layout › Ph
 order follows it, reading down then across, in a single column. The default is **Separate**: the phone keeps a separate
 order that the desktop never moves.
 
-- **Compact or Full, every widget** (24 Nov): each widget's bar in Edit has **Compact / Full**, each person's own
-  (`widget_sizes`, `{widget: "compact" | "full"}`), on a phone too. A widget nobody chose for looks as it always did: Lists
+- **Compact or Full, every widget**: each widget's bar in Edit has **Compact / Full**, each person's own
+  (`widget_sizes`, `{widget: "compact" | "full"}`), on a phone too. A widget nobody chose for is Lists
   Compact, every other one Full. What Compact leaves out:
 
   | Widget | Compact |
   |---|---|
-  | Next | one line: the calendar's colour dot, the time and title (cut with …), "40 min" at the end; when today has nothing more, tomorrow's first event ("Tomorrow 09:00 Standup") or "Nothing more today" instead of disappearing (28 Nov: it used to say "null") |
+  | Next | one line: the calendar's colour dot, the time and title (cut with …), "40 min" at the end; when today has nothing more, tomorrow's first event ("Tomorrow 09:00 Standup") or "Nothing more today" |
   | Weather | a line a place: now, the town, tomorrow's high |
   | Calendar | today only, what is still to come, without whose and where |
   | Messages | who and when, not the message's first words |
@@ -181,9 +180,9 @@ order that the desktop never moves.
   widget no longer fits its own minimum; `MEASURE=1 node tests/ui/checks/widget_minimums.mjs out` (with `serve.py`
   running) prints a new table. A widget is never smaller than its minimum: not by its corner, not by Alt+arrows, and a
   place saved before (or a Compact widget turned Full) grows to it.
-- **Weather in more than one place** (24 Nov): Edit › **Places** lists your places in order, each with ↑ ↓ ✕, and finds
+- **Weather in more than one place**: Edit › **Places** lists your places in order, each with ↑ ↓ ✕, and finds
   another by name (up to 8; `weather_places`, a list of `{name, lat, lon}`). Weather shows a row a place, each with its
-  own now, today and tomorrow, in that order. Someone who chose one town before keeps it, as the first. `GET
+  own now, today and tomorrow, in that order. A single saved town (`weather_place`) counts as the first. `GET
   /api/v2/weather` answers `{"places": [...]}` in your order (one that cannot be read says so; the others still show),
   with the first place's numbers at the top as well. Only each town's position, rounded to about a kilometre, goes to
   Open-Meteo, and each place is kept 20 minutes whoever asks.
@@ -195,7 +194,7 @@ order that the desktop never moves.
   free spot that still comes after the one before it. Heights you set are kept.
 - **Agents today**: each agent opens its chat (`#/chat/<agent>`), by tap, click or Enter; not while arranging.
 
-## The Models page (13 Dec: three pages; the board of 8 Dec is gone)
+## The Models page
 
 The Models page is three pages, a segmented control in a tool row under the title band (which holds only "Models" and Beta; there is
 no health chip: what is down shows as one short row on every tab, "X is down · See Live", only while something is): **Overview**

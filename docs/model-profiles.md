@@ -1,6 +1,6 @@
 # Model profiles and fixes
 
-Model-specific fixes of the harness, kept apart from the code so they can follow the models (15 Dec 2026).
+Model-specific fixes of the harness, kept apart from the code so they can follow the models.
 Code: `gateway/model_profiles.py` (reading, switches, the page's API, the guard's file), `gateway/model_guard.py`
 (`Profiles`, the fixes themselves), `gateway/ui/model-fixes.js` (the page), `infra/model-profiles/*.yaml` (the profiles).
 
@@ -51,10 +51,10 @@ cannot be read fails its unit test (`tests/unit/test_model_profiles.py`) rather 
 What the guard does for a model, from its profile, in the order it happens to a request: the PC's thinking level wins
 over the agent's ask (always, not a fix); a thinking level the model does not take becomes the nearest one it does
 (`reasoning_levels`); the sampling, then the presence penalty, are added where the request sets none; a picture counts
-`image_tokens` in the queue (with that fix off its base64 text counts, as before 27 Nov); the reply's thinking and
+`image_tokens` in the queue (with that fix off its base64 text counts); the reply's thinking and
 tool-call arguments are watched for loops (`loop_watch`, with its ratio, window and the warmer retry); a tool call
-written as text is made a real one (`heal_tool_calls`, below). `default.yaml` keeps what the guard did for every model
-before profiles: the presence penalty, the loop watch, the level mapping and the picture figure.
+written as text is made a real one (`heal_tool_calls`, below). `default.yaml` has, for every model no other profile names, the presence penalty, the loop watch, the level
+mapping and the picture figure.
 
 ## Switches
 
@@ -75,9 +75,8 @@ effect within seconds, without a restart**. The guard logs `{"event": "profiles"
 
 ## Healing tool calls written as text
 
-Qwen models sometimes write a tool call into the answer instead of making it. Seen in the testing ground's group
-chat checks (13-15 Dec, Qwen4 and its copies; never on Qwen3.6): Qwen3-Coder's XML form, which llama-server's parser
-missed,
+Qwen models sometimes write a tool call into the answer instead of making it, in Qwen3-Coder's XML form, which
+llama-server's parser misses (seen with Qwen4 and its copies in the testing ground's group chat checks):
 
 ```
 <tool_call>
@@ -89,7 +88,7 @@ import subprocess; print(subprocess.run(['date'], capture_output=True, text=True
 </tool_call>
 ```
 
-With a profile's `heal_tool_calls` on (Qwen4: on; Qwen3.6: off until its results show it), the guard turns into
+With a profile's `heal_tool_calls` on (Qwen4: on; Qwen3.6: off), the guard turns into
 OpenAI `tool_calls`: `<tool_call>` blocks holding `<function=…><parameter=…>` or JSON (`{"name", "arguments"}`), bare
 `<function=…>` elements, and an answer that is only JSON (an object or a list of them, or a fenced block). Only tools
 the request offered count; arguments must parse (an object; an XML value typed by the tool's schema, JSON for anything
@@ -111,7 +110,7 @@ Each healed reply's log line says `"healed": n` and has the fix in `"fixes"`; th
 A model is tested with what its own card asks for, not with what the current model needed. Before a new model is
 added to the candidates, read its card and give it a profile (or a line in one): its sampling figures above all.
 
-## Fixes a review proposes (15 Dec)
+## Fixes a review proposes
 
 With Model improvement on ([model-improvement.md](model-improvement.md)), a reviewer reads each test night and proposes
 profile fixes: a new guard fix (a `does` type) or new settings for one a profile has. A proposed fix has no effect; an
@@ -120,5 +119,5 @@ approved or proven one is added to its profile (`model_profiles.load_in_force`, 
 row saying which proposal made it. A `sampling` fix may carry its own figures (`settings: {"thinking": {...},
 "no_thinking": {...}}`), used over the profile's.
 
-For the with-and-without proof the guard takes a version of one fix for the bench agent's own named requests only
-(`/guard/test-fixes`, `Profiles.over`): never the agents', and never a request that names no agent.
+How a fix is proven with and without it (`/guard/test-fixes`, `Profiles.over`) is in
+[model-improvement.md](model-improvement.md).

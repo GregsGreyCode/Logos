@@ -1,7 +1,7 @@
-# Fingerprint or face sign-in (passkeys), 5 Dec 2026
+# Fingerprint or face sign-in (passkeys)
 
 Sign in to Logos with the phone's fingerprint or face instead of typing the password: one touch, nothing to type.
-It is off until two settings are made (below). With them unset, Logos behaves exactly as before.
+It is off until two settings are made (below). With them unset, there is only the password.
 
 ## What it is
 
@@ -27,14 +27,10 @@ signature. Nothing secret is stored on the server and nothing travels that could
 - **On a device you added, the login page asks by itself** as it opens: the phone's fingerprint prompt comes
   up with nothing to tap first, and one touch signs you in. Closing the prompt leaves the password form. It does
   not ask in the half minute after you chose Sign out (or "Use password instead" at the app lock).
-- **The app lock** ([app-lock.md](app-lock.md)): Logos can ask for the fingerprint each time it is opened on that device.
+- **The app lock** ([app-lock.md](app-lock.md)): Logos can ask for the fingerprint (or a PIN code) each time it is opened on that
+  device. It is optional, off unless turned on, and a screen lock rather than a second factor.
 - **Settings › Sign-in** lists your devices (name, when added, when last used). A line opens it: rename, or
   remove. A removed device stops working at its next try; the login page tells it so.
-
-## The app lock
-
-Logos can also lock itself on a device and ask for the fingerprint (or a PIN code) when it is opened: see
-[app-lock.md](app-lock.md). It is optional, off unless turned on, and a screen lock rather than a second factor.
 
 ## Setting it up (whoever manages Logos)
 

@@ -1,7 +1,7 @@
 # logos doctor
 
 `logos doctor` checks the host and the running Logos, and says what to do about anything wrong. It
-only reads: it is safe to run on production while the agents are busy.
+only reads: it is safe to run while the agents are busy.
 
 ```shell
 logos doctor               # everything, for people
@@ -64,11 +64,11 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
 | --- | --- | --- | --- |
 | Host | Python, Docker, OpenShell CLI version, LOGOS_HOME, auth DB | missing or broken | OpenShell is not 0.1.8 |
 | OpenShell (F17) | `openshell-prover` on the PATH | missing | |
-| | Each agent set up here (it has a `logos-home-<agent>` volume and is not stopped on purpose): its sandbox is Ready, and its **live** policy (`openshell policy get --base`) proves within `infra/agent-image/boundary.yaml`, with the same prover and Logos-side checks `up` uses (F13) | not Ready, or not proven | |
+| | Each agent set up here (it has a `logos-home-<agent>` volume and is not stopped on purpose): its sandbox is Ready, and its **live** policy (`openshell policy get --base`) proves within `infra/agent-image/boundary.yaml`, with the same prover and Logos-side checks `up` uses | not Ready, or not proven | |
 | | `~/.config/logos/network-approvals.json` readable | unreadable or not JSON | not 0600 |
 | Secrets (S7.3) | Each running agent's home `.env`: every secret Logos manages (matrix, model, noticeboard, voice, calendar, web, changes, house, mail, advisor, homelab_alerts, alert, speaker_say) is a placeholder, has its `logos-<agent>-<secret>` provider and its real value in the host store | a secret switched to a placeholder still has a real value, or a placeholder has no provider or host value | a literal token in its config.yaml while every secret is a placeholder. A secret whose placeholder is off (by choice, or by default for those not yet proven) is a note under PASS, not a warning |
 | | Host secret files ([inventory](secrets.md#host-side-secrets)) are owner-only and owned by this user; `agent-secrets/` is 0700 | any group or other bits, or another owner | |
-| Fresh start (F16) | For agents with `session_reset`: the reset (through logos-thread-memory since 8 Dec) is in their `config.yaml`; chat messages a person sent since the last 03:00 (the agent's timezone), outside threads, went to a conversation started after it; the brain tidy (`consolidate`) job exists and its last run | the reset is not configured | a message after 03:00 went to an older conversation; the tidy failed or its job is missing |
+| Fresh start (F16) | For agents with `session_reset`: the reset (through logos-thread-memory) is in their `config.yaml`; chat messages a person sent since its last reset hour (`session_reset.at_hour`, 03:00 by default, in the agent's timezone), outside threads, went to a conversation started after it; the brain tidy (`consolidate`) job exists and its last run | the reset is not configured | a message after the reset hour went to an older conversation; the tidy failed or its job is missing |
 | Services | Model guard (`/guard/health`), embedder (`logos-embed`), and where voice is on: speaker voices, speech to text, wake words | not answering | the model server is off |
 | Deploy and backups | `~/.logos/deploy-status.json` | the last deploy failed | finished with problems, or still running (none yet, on a new install, is fine) |
 | | Free disk on `/`, LOGOS_HOME and Docker's disk | under 5% or 2 GB | under 15% |
@@ -91,8 +91,8 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
 
 ## Limits
 
-- It cannot tell whether a secret was **rotated** after the rollout ([secrets.md](secrets.md#rollout-once-per-machine),
-  step 3); only where each one is kept.
+- It cannot tell whether a secret was **rotated** ([secrets.md](secrets.md#rotation-runbook)); only where each one is
+  kept.
 - Only messages a person sent count for the fresh start. A scheduled message's delivery and a speaker
   exchange are also written into the room's conversation, but nobody sent them: they do not pass the
   reset plugin, so they stay in the old conversation until a person next writes there. They are told apart
@@ -103,6 +103,6 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
   are made again), and hermes keeps only its newest job runs. Until the tidy is next due the line then
   says "not due since the agent was last set up", not that it never ran. The tidy calls the model only
   when the brain's inbox changed; an unchanged night is a completed run with no model call.
-- The daily fresh start is seen only once someone has written in the chat since 03:00; before that
+- The daily fresh start is seen only once someone has written in the chat since the reset hour; before that
   the line says when the last conversation started. hermes's latest writes may sit in its SQLite
   write-ahead log, which an immutable read does not see, so the newest minutes can be missing.

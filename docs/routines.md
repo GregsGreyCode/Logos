@@ -1,42 +1,44 @@
 # Routines
 
 A routine is **what starts it, then steps**, each step done by Logos or by the agent. Every agent's routines
-are on one page, **Agents › (agent) › Routines**, grouped by how they start:
+are on one top-level page, **Routines** (`#/routines`, which the address bar shows as `#/agents`), grouped by how
+they start:
 
 | Group on the page | Starts | Steps | Kept and run by |
 |---|---|---|---|
-| **At a time** | by the clock (a schedule) | one: the agent is asked to do something (the morning briefing, the digest, what you asked it to do every day) | hermes cron jobs in the agent's sandbox, as before: [agent-jobs.md](agent-jobs.md), [briefing.md](briefing.md) |
-| **When you say** | a phrase said to the agent at the house speaker, or written in its chat | several, in order, done by Logos at once; the last may ask the agent | Logos itself (6 Dec): this page |
+| **At a time** | by the clock (a schedule) | one: the agent is asked to do something (the morning briefing, the digest, what you asked it to do every day) | hermes cron jobs in the agent's sandbox: [agent-jobs.md](agent-jobs.md), [briefing.md](briefing.md) |
+| **When I say** | a phrase said to the agent at the house speaker, or written in its chat | several, in order, done by Logos at once; the last may ask the agent | Logos itself: this page |
 
-A third group, **Ready-made** (7 Dec; called Built in until then), between the two, is what the agent does at once by
-itself and the household's own wordings of it: [Ready-made](#ready-made) below. The household's quick commands are
-rows of **When you say**, whose "Household".
+**Ready-made**, a tab of its own, is what the agent does at once by itself and the household's own wordings of it:
+[Ready-made](#ready-made) below. The household's quick commands are rows of **When I say**, whose "Household".
 
-**14 Dec, phase A (the review of that day; `gateway/ui/routines-home.js`, `routines.css`)**, decided with the owner:
+## The page
 
-- **No banner for failures.** The **History** tab carries an amber count; tapping it opens History on *Only problems*. The count
-  and the filter read the same list (`historyEvents`), so they agree. The count is of what that filter shows (kept runs and
-  timed jobs that failed), not of routines, and ignores the search. A failing row keeps its own short word ("1 of 3 failed",
-  "Failed 22:26"). Only "<agent> is stopped, so its routines do not run" stays a banner, since nothing runs then.
-- **No folds for When I say and At a time.** Side by side as two cards on a computer (once the page is 720 px wide),
-  stacked on a phone, each heading with its count, every row shown (no "Show all"); the remembered fold is gone. Only
-  **Logos's own jobs** folds; its label shows "· N failed" and it opens by itself when one did.
-- **Tabs, search and Whose share one row** on a computer; on a phone search and Whose share one row under the tabs.
-- **New routine is Lists' New list**: a `btn small` at the end of the page band (the round + on a phone, movable), and it goes
-  straight to the builder, whose When I say / At a time choice replaces the sheet that asked the same question.
-- **One word for failure: "failed"** ("Failed 22:26", "1 of 3 failed", "2 failed" on the fold, History "failed"). History says
-  "at a time" and "in chat", not "timed" and "chat".
+Code: `gateway/ui/routines-home.js`, `routines.css`.
+
+- **Tabs:** **Routines / Ready-made / History** (`?tab=ready-made`, `?tab=history`). On a computer the tabs, the
+  search and Whose share one row; on a phone search and Whose share one row under the tabs.
+- **Whose:** one select: "Mine and household", each of your agents, and for a manager "Everyone (admin view)"
+  (`?agent=<name>`, `?agent=all`). Not drawn on Ready-made, or when there is nothing to choose.
+  `#/agents/<agent>/routines` opens the page filtered to that agent.
+- **Routines tab:** **When I say** and **At a time**, two cards side by side on a computer (once the page is 720 px
+  wide), stacked on a phone, each heading with its count, every row shown. Only **Logos's own jobs** folds, at the
+  end of At a time; its label shows "· N failed" and it opens by itself when one did.
+- **A row:** each routine, of either start, is one sentence-shaped row: what starts it (a chip), each step (chips),
+  the agent's step last ("Ask Alex's agent: ..."), then its state, worked out from its last three runs ("Done today
+  07:03", "1 of 2 failed", "Waits for the model"), and **Test** (**Run now** for a timed one).
+- **History tab:** every kept run of every routine, newest first, with an **Only problems** switch. The tab carries
+  an amber count of what that switch shows (kept runs and timed jobs that failed; it ignores the search); tapping
+  it opens History on Only problems. The count and the filter read the same list (`historyEvents`).
+- **No banner for failures** above the list. A failing row keeps its own short word ("1 of 3 failed", "Failed
+  22:26"). The one banner is "<agent> is stopped, so its routines do not run".
+- **New routine:** a `btn small` at the end of the page band (the round + on a phone, which moves where you hold
+  and drag it, as the Calendar's: `gateway/ui/add-move.js`). It opens the builder directly; the builder's
+  When I say / At a time choice is at its top.
+- **Words:** the one word for failure is "failed". History says "at a time" and "in chat". The page does not say
+  "quick command" (the household's are "household phrases") or "Upkeep".
 - **A routine's own page has one Test**: the header's on a computer, the one at the foot on a phone.
 
-**The page (13 Dec)**: **Routines / Ready-made / History** tabs, and one **Whose** select (mine and the household's, each
-of your agents, and for a manager Everyone). Each routine, of either start, is one sentence-shaped row: what starts it
-(a chip), each step (chips), the agent's step last ("Ask Gary's agent: ..."), then its state, worked out from its last
-three runs ("Done today 07:03", "1 of 2 failed", "Waits for the model"), and **Test** (**Run now** for a timed one).
-A failure that a later good run hides stays in the **alert row** above the list (up to three, "See run" opens the routine
-at that run). **History** lists every kept run of every routine, newest first, with an Only problems switch.
-**Ready-made** is its own tab. The page does not say "quick command" (the household's are "household phrases"), "Upkeep"
-(Logos's own jobs fold away at the end of At a time) or name Logos as the one answering. On a phone its round + moves where you hold and
-drag it, as the Calendar's (`gateway/ui/add-move.js`); "+" offers **When I say** or **At a time**.
 A routine you asked the agent for opens in a sheet that changes
 its name, when (every day, weekdays, weekends, a day of the week, or once, at a time) and what it does (the agent's
 own instruction), with Run now, Pause and Delete:
@@ -53,19 +55,18 @@ them, read only (no switch, and a sheet saying who may change them). The server 
 remove and cancel. Someone who is not an admin can still ask the household agent in its chat to set one up: the
 agent does that itself.
 
-A later "When something happens" (a calendar event, someone coming home) would be a third group. Nothing about how
-the "At a time" routines are stored or run changed; one way of keeping both is for later. **A time of day that
-starts steps Logos does itself is not built yet; when it is, it will use the scheduling that exists (the agent's
-cron jobs and time slots), not a second scheduler.**
 
-The rest of this page is about the routines that start when you say something. The first one the household asked
-for:
+A "When something happens" start (a calendar event, someone coming home) is not built. Not built either: a time
+of day that starts steps Logos does itself; it would use the scheduling that exists (the agent's cron jobs and
+time slots), not a second scheduler.
+
+The rest of this page is about the routines that start when you say something. An example:
 
 > "Alexa, it's tea time" → a 3 minute tea timer starts → three minutes later the speaker says "Your teas are
 > ready".
 
 They are not quick commands (one light, scene or list change per phrase, per household, learnt as you go; listed as
-rows of Routines › When you say, whose "Household", see [Ready-made](#ready-made) below). A routine belongs to one agent, has several steps, and is made on purpose.
+rows of Routines › When I say, whose "Household", see [Ready-made](#ready-made) below). A routine belongs to one agent, has several steps, and is made on purpose.
 
 ## What exists today
 
@@ -107,9 +108,9 @@ nothing to stop. A timer that is the last step is an ordinary timer and rings li
 5. **`ask_agent`**, the last step. At the speaker the turn simply goes on to the agent with the step's request in
    place of the phrase, through the same code as any spoken request: who may hear private things, the short
    prompt, the check of what the agent claims it did, a model that is off ("the AI computer is off", and the
-   request put in its chat) all work as they always do. What Logos already did is said first. In the chat the
+   request put in its chat) all work as for any spoken request. What Logos already did is said first. In the chat the
    message goes on to the agent with a note saying which routine this is and what to do.
-   **Unless the model is not free** (11 Dec; `gateway/routine_waits.py`): held for a model test, busy with a long
+   **Unless the model is not free** (`gateway/routine_waits.py`): held for a model test, busy with a long
    line, or the AI computer off or on a game. Logos looks first, for both paths, and when it is not free the step is
    **parked**: Logos's own steps are done at once, the answer says "Movie time does the last step when the model
    test is done, and puts the answer in the chat", and the message does not go
@@ -120,7 +121,7 @@ nothing to stop. A timer that is the last step is an ordinary timer and rings li
    skipped), at most 20 wait in all, none longer than 12 hours. **At most once**: the step is marked as being done
    before the agent is called, so if Logos restarts in the middle it is not done again, and the chat and the page
    say so; an agent that called a tool and then failed is not asked again either. A model that is not known to be
-   free or not (nothing to ask) is handed over as ever.
+   free or not (nothing to ask) is handed over at once.
 
 **Checked twice.** When a step is made, and again every time it runs:
 
@@ -163,16 +164,15 @@ The shape is meant to grow into a wider record of "what handled this request, an
 routine is refused, 409). Its steps run as they would; the agent's step is handed to the agent (`routine_waits.run_one`), and
 a "say" step's line is posted to the chat. The run is kept with where `test`; the answer is `{reply, run, asked}`.
 
-- **On the page**: Agents › (agent) › Routines › When you say. Each is one row that reads as a sentence, with a
+- **On the page**: Routines › When I say. Each is one row that reads as a sentence, with a
   switch. Its own page renames it, adds and removes phrases, adds, changes, moves up or down and removes steps
   (scenes, rooms and lights, and lists are picked from what the house has), shows its History, **Test**s it (below), and deletes it.
-  "New routine" there makes one by hand. ("+ New routine" at the top of the page still asks the agent for one at a
-  time, as before.)
+  "New routine" opens the builder to make one by hand; its "At a time" choice opens a sheet where you say or type
+  what and when, and the agent sets it up.
 - **By asking the agent**: "when I say movie time, set the cinema scene and turn off the kitchen lights". The
   agent has `list_routines`, `routine_options` (the scenes, rooms, lights and lists it may name, by name),
   `create_routine`, `change_routine` and `delete_routine` (the `logos-fast-home` plugin). Its rules
-  (`souls/_shared/routines.md`) make the split plain: a routine that starts at a time is a scheduled job, set up as
-  before; one that starts with a phrase is set up with these tools; "what routines do we have?" is answered from
+  (`souls/_shared/routines.md`) make the split plain: a routine that starts at a time is a scheduled job; one that starts with a phrase is set up with these tools; "what routines do we have?" is answered from
   both, never from memory. It never says one exists unless the tool answered that it does, points to the Routines
   page, and when asked for something no step covers it says so and notes it under Skills › Wanted
   (`skills_library_want`, [skills.md](skills.md)), so the household admin sees what people asked for.
@@ -189,12 +189,12 @@ kept as the house has it, "kitchen_ceiling" or "Lamp #2" too: only tags are refu
     PUT    /api/v2/agents/{name}/routines/spoken/{id}      {name?, enabled?, trigger?, steps?}
     DELETE /api/v2/agents/{name}/routines/spoken/{id}
 
-(`/api/v2/agents/{name}/routines` itself is the "At a time" group's own route, unchanged.)
+(`/api/v2/agents/{name}/routines` itself is the "At a time" group's own route.)
 
 ## Where they are kept
 
 `~/.config/logos/agents/<agent>/routines.json`, readable by the Logos account only, beside the agent's other
-settings and outside git (the "At a time" choices stay where they were, `~/.logos/routines.json` and the agent's
+settings and outside git (the "At a time" choices are in `~/.logos/routines.json` and the agent's
 cron jobs):
 
     {"version": 1, "routines": [
@@ -238,33 +238,39 @@ Code: `gateway/routines.py` (the model, the runs), `gateway/routines_api.py` (ru
 
 ## Ready-made
 
-7 Dec: "an easy way for users to see what the automatically understood commands that Logos can achieve are and
-where they can find them ... user modifiable". The Routines page has a group **Ready-made** (it said Built in until
-later that day), between "When you say" and "At a time": what the agent does at once by itself, without the model. Code: `gateway/understood.py` (the
+The Routines page has a tab **Ready-made**: what the agent does at once by itself, without the model. Code: `gateway/understood.py` (the
 catalogue, the wordings, the checks; pure), `gateway/understood_api.py` (the routes and the rewrite at each
 entry), `gateway/ui/built-in.js` (the section and its sheets). Tests: `tests/unit/test_understood.py`,
 `tests/ui/checks/routines_built_in.mjs`.
 
 **What it shows.** One row per kind, in this order: Timers and alarms, Time, date and volume (the speaker only),
 Lists, Lights, Scenes, Undo, Robot vacuum. Each says where it works (Speaker, or Speaker and chat), an example or
-two, and how many of the household's wordings it has ("1 wording"). A row opens a sheet: examples, the household's wordings
-(each with Remove), **Add a way to say it**, and the sentences it understands, with their blanks
-(`set a timer for {time}`). The household's quick commands (`gateway/fast_home.py`'s library) are rows of When you
-say instead (its phrases, what it does, whose "Household" or the household's name, "used 4×", and "learned" when the
-agent taught it, "learned from a retry" when one of its wordings is a request said again at the speaker, 7 Dec:
-docs/voice.md, How Logos understands other wordings; its page lists that wording as "Learnt from a retry", with Remove), and open their own page, as before (`#/settings/quick/<id>`, which goes back to
-`#/agents?section=said`). They show under All and for one of your own agents. New routine offers "Lights, a scene or
-a list" for a new one. Settings › Quick commands is no longer a page (7 Dec): Settings keeps one row, "Commands and
-wordings · In Routines", that comes here, and `#/settings/quick` redirects here too. Ready-made ends with two muted
-lines, each only when it has something: **Not understood (N)** (what a speaker heard that sounded like a light
-command and was not one; a sheet with Add to…, ✕ and Clear) and **Left to your agent (N)** (phrases undone twice; a
-sheet with Remove). Both work on the household picked above Ready-made, and so do a command's own page and a new one (the household in
-their address, `?household=<id>`, for someone who manages several; back to Routines with it still picked). The last quick commands done, with Undo, are
-on your own agent's Activity page ("Just done"). There is no household switch: the agent's Quick commands cell in
-Settings › Permissions turns them off. `#/agents?section=ready-made` (and the older `section=built-in`) opens Ready-made. The search
-covers all of it, examples and wordings included. The agent filter leaves Ready-made as it is: it is the
-household's. English only; the French
-light commands work as before, and are not listed.
+two, and how many of the household's wordings it has ("1 wording"). A row opens a sheet: examples, the household's
+wordings (each with Remove), **Add a way to say it**, and the sentences it understands, with their blanks
+(`set a timer for {time}`).
+
+- **At the end**, two muted lines, each only when it has something: **Not understood (N)** (what a speaker heard
+  that sounded like a light command and was not one; a sheet with Add to…, ✕ and Clear) and **Left to your agent
+  (N)** (phrases undone twice; a sheet with Remove).
+- **Which household:** for someone who manages several, a pick above Ready-made. The two lines, a command's own
+  page and a new command follow it (the household in their address, `?household=<id>`; back to Routines with it
+  still picked).
+- **Whose and search:** the Whose select does not apply to Ready-made: it is the household's. The search covers
+  all of it, examples and wordings included.
+- **Address:** `#/agents?section=ready-made` (and the older `section=built-in`) opens Ready-made.
+- **Language:** English only. The French light commands work and are not listed.
+
+**The household's quick commands** (`gateway/fast_home.py`'s library) are rows of When I say, not of Ready-made.
+
+- A row has its phrases, what it does, whose ("Household" or the household's name), "used 4×", and "learned" when
+  the agent taught it, or "learned from a retry" when one of its wordings is a request said again at the speaker
+  (docs/voice.md, How Logos understands other wordings).
+- They show under "Mine and household", Everyone, and for one of your own agents.
+- A row opens the command's own page (`#/settings/quick/<id>`; a new one is `#/settings/quick/new`), which lists
+  a retry's wording as "Learnt from a retry", with Remove, and goes back to `#/agents?section=said`.
+- `#/settings/quick` alone redirects to `#/agents?section=said`. Settings has no list of them.
+- The last quick commands done, with Undo, are on your own agent's Activity page ("Just done").
+- There is no household switch: the agent's Quick commands cell in Settings › Permissions turns them off.
 
 **Wordings.** A wording is the household's own sentence for one of the sentences above: "countdown {time}" means
 "set a timer for {time}". Anyone in the household may add or remove one; it works at every speaker and in every

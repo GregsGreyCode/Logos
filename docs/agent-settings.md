@@ -1,29 +1,32 @@
-# Agent settings (story E6)
+# Agent settings
 
 The people an agent belongs to can change a few things about it in the dashboard, without
 editing files or running commands: open the agent, then **Settings** in its menu (Chat · Brain ·
 Routines · Settings) or the **Settings** button on its Routines page. The address is
 `#/agents/<name>/settings`.
 
-| Section | What can be changed | Checked on the server |
+The page's groups (`gateway/ui/agent-settings.js`):
+
+| Group | What it holds | Checked on the server |
 | --- | --- | --- |
-| Personality | The agent's own soul text (who it is, how it talks), with a preview of what changes, earlier versions to compare and restore, and Reset to default | At most 8,000 characters; with the shared rules no more than hermes takes whole (`SOUL_MAX_CHARS`); no control characters; refused if it looks like it holds a password or key |
-| Model | The model on the local model server (llama-swap) and its context window | The model must be on that server (its list is read, nothing is loaded); the window one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory). The window is fixed by llama-swap's own config and Logos sends none. Notes a small window and a model that cannot see photos (`model.vision` is kept with the choice); the brain-stays-local rule still applies |
-| Chat | Its name; "show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>"); "Think before answering at the speaker" (`speaker_think`, used at once, no restart) | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › Speaker (linked). A new name is used at once (see "Agents renaming themselves") |
+| Personality | The agent's own soul text (who it is, how it talks), with a preview of what changes, **Earlier versions** to compare and restore, and **Back to the default** (Reset) | At most 8,000 characters; with the shared rules no more than hermes takes whole (`SOUL_MAX_CHARS`); no control characters; refused if it looks like it holds a password or key |
+| Model | The model on the local model server (llama-swap). For whoever manages Logos only: its **Context window**, and **Sub-agents** (`subagents`, off by default; see [subagents.md](subagents.md)) | The model must be on that server (its list is read, nothing is loaded); the window Automatic or one of 16k, 32k, 64k, 94k, 128k and within what the model takes; asks first when the model is not loaded (a second model in graphics memory). The window is fixed by llama-swap's own config and Logos sends none. Notes a small window and a model that cannot see photos (`model.vision` is kept with the choice); the brain-stays-local rule still applies |
+| Day and night | For whoever manages Logos only: Timezone, New conversation each day, Nightly tidy-up ([below](#day-and-night)) | A line for any of them in a `.local.yaml` comes first |
+| Changes | Read only: the last saves and stops or starts ([below](#changes)) | |
+| Running | **Stop** or **Start** the agent ([below](#running)) | Who may: see Running |
+| Chat | Its name; "Show what it heard" (the text of each voice note before the answer, `voice_echo`); its name at the house speaker (`speaker_name`, waking to "Hey <name>"); "Think before answering at the speaker" (`speaker_think`, used at once, no restart); for an agent that reads the web, "Ask after reading the web" (`web_confirm`, on by default; anyone the agent belongs to may switch it; see [web-reader.md](web-reader.md), "After reading the web") | Name: 1-40 ordinary characters, not what another agent or a person is called. Speaker name: one or two words of letters, not a wake word another agent has nor a person's name. Its speaker voice stays in Settings › Speaker (linked). A new name is used at once (see "Agents renaming themselves") |
+| Chat look | How your own messages look, in this agent's chat only | Kept with the person's own preferences (`chat_mine_for`), not with the agent |
 
-Under Model, whoever manages Logos (and no one else) also has **Sub-agents** (`subagents`, off by default; see
-[subagents.md](subagents.md)).
+When "Answers at the speaker" is off for the agent in Settings › Permissions, its name wakes nothing. The speaker
+name row and "Think before answering at the speaker" cannot be changed then, and the row says why.
 
-Under Chat, an agent that reads the web has **Ask after reading the web** (`web_confirm`, on by default; anyone the
-agent belongs to may switch it; see [web-reader.md](web-reader.md), "After reading the web").
-
-One more lives on another page: **Calendar events from email** (C6, `mail: {calendar: true}`), in
+One more lives on another page: **Calendar events from email** (`mail: {calendar: true}`), in
 Settings › Email, for an agent that reads its person's mail and has their calendar. Only that person, whoever
 manages Logos, or an admin of the agent's household may change it (not another owner of a shared agent). Flipping the
 switch saves it here and starts the same restart as **Restart now** (it waits for any reply, one agent at a time, about a minute); the page says so
 and follows it. The agent's definition stays the default; a `mail: {calendar: …}` in a `.local.yaml` wins and the
 switch shows it as fixed. The `mail-calendar` job is put in or taken out when the agent is recreated
-(`ensure_jobs`), so `gateway/agent_runtime.py` needs no change for it.
+(`ensure_jobs`).
 
 The shared rules every agent follows (`souls/_shared/`) are not editable here, and nothing secret
 (tokens, keys, owners, policy, providers, budgets) can be set from this page.
@@ -42,7 +45,8 @@ On the machine, outside the repo, so nothing personal reaches the public repo an
 
 ```
 ~/.config/logos/agents/<name>/      ($XDG_CONFIG_HOME, or $LOGOS_AGENT_SETTINGS instead of the whole path)
-    settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, speaker_think, model (default, context_length, vision), mail: {calendar}
+    settings.yaml      the chosen values: display_name, voice_echo, speaker_name/speaker_wake, speaker_think, subagents, web_confirm,
+                       model (default, context_length, vision), mail: {calendar}, timezone, session_reset, consolidation
     soul.md            the agent's own soul, used instead of the file its definition names
     history/           the last 20 saved versions of soul.md (history.json: when, who, how long)
     changes.json       the last 50 saves and stops/starts: when, who, which kinds of setting (never the words)
@@ -64,14 +68,13 @@ setting as fixed, with the file's name. `scripts/logos-models local use <model>`
 another model for a while) writes `all.local.yaml`, so it wins over a model chosen here too.
 
 `soul_text` takes `soul.md` from that folder when there is one, else the `soul:` file of the
-definition, then adds the shared rules as before.
+definition, then adds the shared rules.
 
 ## Saving, and "Restart now"
 
-Every change is saved the moment it is made, as on every other Settings page (3 Dec): a switch or a
+Every change is saved the moment it is made, as on every other Settings page: a switch or a
 choice (model, context window) at once; typed words (the personality, the names) with the Save of
-their form sheet. The row says "Saved." for a moment; a refusal stays on the row, in red. There is no
-Save button at the bottom of the page any more.
+their form sheet. The row says "Saved." for a moment; a refusal stays on the row, in red.
 
 A new name is used at once (see "Agents renaming themselves"). Everything else only reaches the running
 agent when its sandbox is recreated: the server says so in `pending` (what is saved differs from what
@@ -97,8 +100,7 @@ the reason and **Try again**.
   and waits, up to three minutes, for that to finish. Still busy then: it is not restarted, and the
   page says so (the settings stay saved).
 - **One at a time:** `up` also refreshes the shared services (model gateway and guard, noticeboard,
-  wake words), so a second restart waits until the first is done. Two presses at the same moment start one
-  (7 Dec: the look for a restart under way is made again just before the place is taken).
+  wake words), so a second restart waits until the first is done. Two presses at the same moment start one.
 - **A restart asked for in Settings › Permissions** is the same job: its progress shows here too. While it only
   waits for the agent to be idle (`queued`) the banner says "Waiting for <agent> to be idle to restart, asked from
   Settings › Permissions" with **Cancel** (`POST /api/v2/permissions/restart/cancel`, for whoever may change the
@@ -126,10 +128,6 @@ POST /api/v2/agents/{name}/start                     start it again
 POST /api/v2/agent-rename/ask                        from an agent's plugin: {agent, token, name, wake_name?}
 POST /api/v2/agent-rename/{id}/{confirm|dismiss}     one of the agent's own people
 ```
-
-Stop and start (F12): whoever manages Logos may stop or start any agent, a household admin any agent of
-their household (`agents_all`), anyone else only an agent whose `owners` name them; an agent with no
-owner list is for admins only.
 
 A PUT checks every change before keeping any. A model change that needs agreeing to answers 409
 `{"error": "confirm", "warnings": [...]}` and keeps nothing; the page asks, then sends it again with
@@ -167,8 +165,7 @@ confirms it in Logos. Nothing is renamed before that.
      old one stops; the person is told so ("Say "Hey Juno"; "Hey Logos" no longer wakes it");
    - the dashboard's caches (Home, activity, models) and the agents table;
    - the name section of the running agent's `SOUL.md` (between `<!-- logos:name -->` markers; used
-     from its next conversation; an agent last restarted before this feature has no markers and gets
-     it on its next restart);
+     from its next conversation; a `SOUL.md` without the markers gets it at the agent's next restart);
    - a note in its home (`/opt/data/logos-name.json`) that the plugin adds to its next turns for three
      days ("your name is now Juno (it was Logos); "Hey Logos" no longer works"), so the conversation it
      is in knows too. **Not now** leaves a note for a day: it keeps its name and does not ask again
@@ -195,29 +192,29 @@ Code: `gateway/agent_rename.py` (asking, confirming, applying), `infra/agent-plu
 (the tool and the note), `gateway/ui/noticeboard.js` (`renameCard`). Tests: `tests/unit/test_agent_rename.py`,
 `tests/ui/checks/agent_rename.mjs`.
 
-**Its people are told when someone else changes it** (4 Dec). Every save and every stop or start is kept in
-`changes.json` and listed on the page under Changes (who, when, what kind: "Instructions", "Model", "Stopped").
-Each other person the agent belongs to (its owners; for one open to everyone, its household's members) gets a
-notification and, at Alert, a phone alert: "Sam changed your agent Juno's instructions", or "… stopped your agent
-Juno". It names the kind of change, never the new instructions. Whoever made the change is not told. Kind
-"Changes to your agents" in Settings › Notifications (`permission_notices.agent_change`, `tell_people`).
+## Model and context window
 
-Code: `gateway/agent_settings.py` (the folder, checks, history), `gateway/agent_settings_api.py`
-(the endpoints and the restart), `gateway/ui/agent-settings.js` (the page). Tests:
-`tests/unit/test_agent_settings.py`, `tests/ui/checks/agent_settings.mjs`.
+The Context window row is shown to whoever manages Logos only. It offers **Automatic** first: no size is kept, and the
+agent's context is worked out from the window the model server has loaded its model with each time the agent starts
+(`agent_runtime.context_for`). The row says what the agent runs with. A size picked from the list is kept as picked,
+also when it equals the number in the agent's definition: `model.context_length` in `agents/<name>.yaml` is only the
+fallback for a model server that was never seen. A definition with `model.context_auto: false` fixes its own number
+and is not offered Automatic. The page sends `"context_length": "auto"` for Automatic.
 
-## The context window follows the model (10 Dec 2026)
+The row says the agent's fixed prompt (its rules, memory, skills and tool descriptions: measured from its own
+requests, else estimated from its files) in its short line and its ⓘ, and the least context it needs. In the list of
+sizes, one under that least says "Too small for this agent" and one under the comfortable size "Older messages
+summarised early" (on a phone's sheet; a computer's list shows it as the option's tooltip). Nothing is switched off:
+picking a size under the least has to be agreed to, with a warning that names the figure (`agent_settings.check_model`,
+`floor`). `GET /api/v2/agents/{name}/settings` gives it as `model.floor`.
 
-The Context window row offers **Automatic** first: no size is kept, and the agent's context is worked out from the
-window the model server has loaded its model with each time the agent starts (`agent_runtime.context_for`). The row
-says what the agent runs with now. A size picked from the list is kept as picked, also when it equals the number in
-the agent's definition: `model.context_length` in `agents/<name>.yaml` is only the fallback for a model server that
-was never seen. A definition with `model.context_auto: false` fixes its own number and is not offered Automatic.
-The page sends `"context_length": "auto"` for Automatic.
+Every agent's hermes config (`config.yaml`, written by `agent_runtime.config_text`) holds `compression: {threshold: 0.8}`
+(`agent_runtime.COMPRESS_AT`): a conversation is summarised when a request passes 80 % of its context, and never under
+64,000 tokens. hermes's own default is 0.5; see `docs/models-page.md`, "Fixed prompt size".
 
-## Day and night (16 Dec 2026)
+## Day and night
 
-Whoever manages Logos sees a **Day and night** group: three things that were lines in the agent's files.
+Whoever manages Logos sees a **Day and night** group:
 
 | Row | What it sets | In the definition |
 | --- | --- | --- |
@@ -226,30 +223,32 @@ Whoever manages Logos sees a **Day and night** group: three things that were lin
 | Nightly tidy-up | On or off, and the time the agent files the day into its brain | `consolidation: {enabled, schedule}` |
 
 They are kept with the agent's other choices (`settings.yaml`), used at its next restart (the banner says so), and a
-line for any of them in `agents/<name>.local.yaml` or `agents/all.local.yaml` still comes first: the row is then
+line for any of them in `agents/<name>.local.yaml` or `agents/all.local.yaml` comes first: the row is then
 switched off and says which file. The agent's people who do not manage Logos neither see nor set them (the tidy-up
 uses the one shared model at night, and a wrong clock moves every job the agent has). The weekly digest and the
-"what changed" post are switched and timed in Routines, as before.
+"what changed" post are switched and timed in Routines.
 
-The **Definition** group that stood here (10 Dec: the agent's definition as yaml, to read) is gone: a page of file
-contents was no setting, and what mattered of it now has a control. The files are still on the server
-(`agents/<name>.yaml` and its `.local.yaml`) for whoever needs them; the model server's address, the image and the
-sandbox policy stay there on purpose, since a wrong value stops the agent from starting.
+The rest of the definition has no control on the page. The files are on the server (`agents/<name>.yaml` and its
+`.local.yaml`); the model server's address, the image and the sandbox policy stay there on purpose, since a wrong
+value stops the agent from starting.
 
-## The speaker name while the speaker is off for the agent
+## Changes
 
-When "Answers at the speaker" is off for the agent in Settings › Permissions, its name wakes nothing. The name row
-and "Think before answering at the speaker" cannot be changed then, and the row says why.
+Every save and every stop or start is kept in `changes.json` and listed on the page under Changes (who, when, what
+kind: "Instructions", "Model", "Stopped"). Each other person the agent belongs to (its owners; for one open to
+everyone, its household's members) gets a notification and, at Alert, a phone alert: "Sam changed your agent Juno's
+instructions", or "… stopped your agent Juno". It names the kind of change, never the new instructions. Whoever made
+the change is not told. Kind "Changes to your agents" in Settings › Notifications
+(`permission_notices.agent_change`, `tell_people`).
 
-## The window and the fixed prompt (11 Dec 2026)
+## Running
 
-The Context window row says the agent's fixed prompt (its rules, memory, skills and tool descriptions: measured from its
-own requests, else estimated from its files) in its short line and its ⓘ, and the least context it needs. In the list
-of sizes, one under that least says "Too small for this agent" and one under the comfortable size "Older messages
-summarised early" (on a phone's sheet; a computer's list shows it as the option's tooltip). Nothing is switched off:
-picking a size under the least has to be agreed to, with a warning that names the figure (`agent_settings.check_model`,
-`floor`). `GET /api/v2/agents/{name}/settings` gives it as `model.floor`.
+Whoever manages Logos may stop or start any agent, a household admin any agent of their household (`agents_all`),
+anyone else only an agent whose `owners` name them; an agent with no owner list is for admins only. A stopped agent
+stays stopped, through restarts and updates, until someone starts it. Nothing is deleted.
 
-Every agent's hermes config (`config.yaml`, written by `agent_runtime.config_text`) holds `compression: {threshold: 0.8}`
-(`agent_runtime.COMPRESS_AT`): a conversation is summarised when a request passes 80 % of its context, and never under
-64,000 tokens. hermes's own default is 0.5; see `docs/models-page.md`, "Fixed prompt size".
+## Code
+
+`gateway/agent_settings.py` (the folder, checks, history), `gateway/agent_settings_api.py`
+(the endpoints and the restart), `gateway/ui/agent-settings.js` (the page). Tests:
+`tests/unit/test_agent_settings.py`, `tests/ui/checks/agent_settings.mjs`.

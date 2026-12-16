@@ -1,4 +1,4 @@
-# Prometheus metrics, and what "Agents today" counts (F42, 23 Nov 2026)
+# Prometheus metrics, and what "Agents today" counts
 
 For people who run Prometheus or Grafana at home. Off by default. Numbers only.
 
@@ -35,7 +35,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_agent_messages_today{agent}` | messages the agent sent today |
 | `logos_agent_messages_total{agent}` | the same, ever (a counter; survives restarts) |
 | `logos_agent_last_message_timestamp_seconds{agent}` | when it last sent one (0: never) |
-| `logos_vault_files{agent}` | photos and documents kept in the agent's vault (F47) |
+| `logos_vault_files{agent}` | photos and documents kept in the agent's vault |
 | `logos_vault_bytes{agent}` | disk the vault uses |
 | `logos_vault_files_by_state{agent,state}` | files by what has been done: `new` (waiting for a note), `retry`, `done`, `failed` |
 | `logos_vault_oldest_file_timestamp_seconds{agent}`, `..._newest_...` | when the oldest and newest file was kept (0: none) |
@@ -49,7 +49,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_job_last_run_failed{agent,job}` | 1 when the latest run failed or was missed |
 | `logos_job_runs_24h{agent,job}`, `logos_job_failures_24h{agent,job}` | runs in the last day, and those that failed (a script job exits cleanly when the model is off, so those show as successful) |
 | `logos_brain_pages{agent}`, `logos_brain_bytes{agent}` | pages in the brain and the disk it uses (with history) |
-| `logos_routines{agent,kind,state}` | the agent's routines, counted: `kind` built_in (briefing, digest, what changed), timed (asked for, at a time) or spoken (when you say); `state` on or off. Never a name (7 Dec) |
+| `logos_routines{agent,kind,state}` | the agent's routines, counted: `kind` built_in (briefing, digest, what changed), timed (asked for, at a time) or spoken (when you say); `state` on or off. Never a name |
 | `logos_brain_last_commit_timestamp_seconds{agent}` | when the brain was last saved to its history |
 | `logos_brain_sync_conflicts{agent}` | conflict copies waiting to be sorted out, left from when brains were synced to phones |
 | `logos_noticeboard_open_requests{agent}` | requests waiting on the agent's person |
@@ -89,17 +89,14 @@ one when it recognised no one. Prometheus and the Activity page keep the househo
 ## "Agents today" on Home
 
 The numbers for the agents you may use, counting only the chats you are in (your own chat with an agent, and
-any group you are in), so a shared agent's count is yours, not the whole household's (5 Dec 2026). Messages
+any group you are in), so a shared agent's count is yours, not the whole household's. Messages
 sent today and when the last went, "Quiet today",
 or "Not running", and whether the AI computer is on. It needs no setup, and answers from Logos itself
 (never cached: it is only counters).
 
-Not counted yet: scheduled jobs that run without sending a message (the briefing counts, since it sends
-one), and messages from people. Both could be added to the counter later.
-
 ## Pushing status to an OpenTelemetry collector
 
-A second, older way out, for a house that collects with OpenTelemetry: once a minute Logos pushes whether the model
+A second way out, for a house that collects with OpenTelemetry: once a minute Logos pushes whether the model
 server, each Logos service and each agent is up (`gateway/model_metrics.py`). Logos pushes; it opens no port for this.
 
 Add the collector's OTLP/HTTP address to the gateway's environment (`~/.logos/.env`) and restart the gateway:

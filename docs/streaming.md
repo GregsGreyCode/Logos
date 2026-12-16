@@ -2,7 +2,7 @@
 
 Without this, an agent's answer arrives as one message when the agent has finished. With it, the first words appear
 as soon as the model writes them and the message grows until the answer is whole. The local model thinks first and
-then writes, so a long answer that used to appear all at once now starts
+then writes, so a long answer starts
 after the thinking and fills in as it is written.
 
 Off for every agent unless switched on.
@@ -17,13 +17,14 @@ streaming: true
 
 It is in use after the agent restarts (`scripts/logos-agent up <name> --no-model-load`). It must be `true` or
 `false`; anything else is refused when the agent is started. Without the line, or for an agent with no Matrix chat,
-the config Logos writes is exactly what it was. There is no switch on the Settings page yet.
+the config Logos writes has no streaming block. There is no switch on the Settings page.
 
 ## How the agent software does it (hermes 0.23.1)
 
-Read in the `logos-agent:0.23.1` image (`gateway/config.py` `StreamingConfig`, `gateway/stream_consumer.py`,
-`gateway/run_turn.py`, `plugins/platforms/matrix/adapter.py`), and the timing measured by running its stream consumer
-against a stand-in chat with words fed at 13 a second (no agent started, no model asked).
+The code is hermes's own, inside the `logos-agent:0.23.1` image, not in this repository: `gateway/config.py`
+`StreamingConfig`, `gateway/stream_consumer.py`, `gateway/run_turn.py`, `plugins/platforms/matrix/adapter.py`.
+The timings below were measured by running its stream consumer against a stand-in chat with words fed at 13 a
+second.
 
 - The switch is the top-level `streaming:` block of hermes's config: `enabled`, `transport`, `edit_interval`,
   `buffer_threshold`, `cursor`. (`display.streaming` is for hermes's terminal only.
@@ -40,7 +41,7 @@ against a stand-in chat with words fed at 13 a second (no agent started, no mode
   (`interim_assistant_messages: false`); with streaming they are, as a message of their own.
 - **A very long answer** (past about 14,900 bytes, the Matrix adapter's limit less a margin) is closed where it
   stands and goes on in a new message.
-- **Scheduled messages** (briefings, the daily question) are not streamed: they arrive whole, as before.
+- **Scheduled messages** (briefings, the daily question) are not streamed: they arrive whole.
 - A reply that a Logos plugin changes after the model has finished is put right by one more edit.
 
 ## The settings Logos writes, and why
@@ -57,7 +58,7 @@ against a stand-in chat with words fed at 13 a second (no agent started, no mode
 
 Also written: `display.platforms.matrix.show_reasoning: false` (no thinking text in the chat, said outright) and
 `display.platforms.api_server.streaming: false` (hermes's switch is for every platform; its HTTP API is the house
-speaker's path, which stays as it was).
+speaker's path, which is not streamed).
 
 **`buffer_threshold` is not what its name says.** hermes edits when `edit_interval` has passed **or** when the
 answer so far is at least `buffer_threshold` characters long. The second test looks at the whole answer, not at what
@@ -79,17 +80,16 @@ In Logos's own chat (`gateway/ui/chat-mx.js`):
   shows as lines of `|` bars. A code block still open shows as code.
 - **No read receipt per edit**; one goes out when the answer is finished.
 - **Counted once.** The chats list, the conversation dots and Notifications count the answer as one message
-  whatever the number of edits, and show what it says now, not its first words. (Before, Notifications listed
-  every edit of a message as an unread message of its own.)
+  whatever the number of edits, and show what it says now, not its first words.
 - **A phone alert is never sent for an edit** (`gateway/push.py` `is_edit`), should the chat server pass one on.
 
-The look is unchanged: an answer is laid out as a page as before (`gateway/ui/chat-page.css`).
+An answer is laid out as a page, streamed or not (`gateway/ui/chat-page.css`).
 
 ## The words between two edits
 
 An edit comes about every 1.5 s. A model that writes 60 to 130 tokens a second puts 100 to 200 words into each one,
-so the answer used to arrive in blocks. The page now shows an edit's new words a few at a time (10 Dec). Nothing the
-agent sends is changed, and the edit interval stays where it is (see [Costs and limits](#costs-and-limits)).
+which would arrive in blocks. The page shows an edit's new words a few at a time. Nothing the
+agent sends is changed, and the edit interval stays at 1.5 s (see [Costs and limits](#costs-and-limits)).
 
 - **The pace** is set so that the new words are all on the page when the next edit is expected: the time between
   the last edits as measured (the average of the last measure and the one before it, between 0.25 s and 2.5 s), and
@@ -107,10 +107,10 @@ agent sends is changed, and the edit interval stays where it is (see [Costs and 
   closed, so their marks never show as text first. Inside a code block the words simply come. After that the same
   holding back as for an edit applies (a table needs its header rule).
 - **The chat follows at the end** a line at a time; scrolled up, nothing moves.
-- **Finished, it is the same** as the answer arriving whole: the last step draws the edit exactly as it was drawn
-  before this, so nothing shifts when the words are all there.
+- **Finished, it is the same** as the answer arriving whole: the last step draws the edit as an unpaced edit is
+  drawn, so nothing shifts when the words are all there.
 
-Each edit shows at once, as before, when:
+Each edit shows at once when:
 
 - Settings › Animations is off, or the device asks for reduced motion;
 - the tab or the app is not on screen (what was on its way is whole when you come back);
@@ -120,8 +120,7 @@ Each edit shows at once, as before, when:
   block for the time being.
 
 While a finger or the mouse is down on the message, words in it are selected, or its row of reactions is open, the
-steps wait, so a tap is not lost and Reply and Copy act on what is shown. The next edit still draws the message, as
-it always did. The rest comes when the hand is off it.
+steps wait, so a tap is not lost and Reply and Copy act on what is shown. The next edit still draws the message. The rest comes when the hand is off it.
 
 Not smooth: a table grows by a row at a time, and a long link or bold run appears in one piece. No fade on the
 newest words and no cursor: the message is drawn again whole at each step, so a fade would need the words followed
@@ -140,12 +139,12 @@ is `tests/ui/checks/stream_smooth.mjs`.
   replaced after 100 messages, and each replacement is sent to every device of everyone in the room. A streamed
   answer uses 20 to 80 of those, so keys change every answer or two instead of every 100 messages.
 - **Each browser and phone decrypts every edit**, also the ones it missed when it next opens the chat.
-- **The phone alert comes when the answer is written**, not at its first word (15 Dec; docs/push.md, "An answer still
+- **The phone alert comes when the answer is written**, not at its first word (docs/push.md, "An answer still
   being written"): up to a minute or so later for a long answer.
-- **More messages per answer** when the agent writes something before using a tool: that text is now a message of its
+- **More messages per answer** when the agent writes something before using a tool: that text is a message of its
   own (see above). It gets no alert once the answer has followed it.
 - **The speaker is not affected**: requests from the house speaker go through hermes's HTTP API, which is told not
-  to stream, and what was said there is posted in the chat as one message as before.
+  to stream, and what was said there is posted in the chat as one message.
 - **Stopped part way** (Stop, or the agent restarted), the part already written stays in the chat.
 - **Other Matrix apps** show the answer as an edited message, with their own "edited" mark.
 - The agent's record of what it sent (for reactions, `logos-reactions`) is rewritten at each edit: a small file

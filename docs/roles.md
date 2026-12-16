@@ -63,7 +63,7 @@ Each capability is tagged with where it applies:
 - Sam cannot change the speaker's button nor reset its wake words: the speaker belongs to the first household
   (by default; see docs/households.md › The speaker's household). Were it given to The Rivers, he could do both.
 - Sam opens the People screen and sees The Rivers' people and agents only, and their pages (not Ann's: "forbidden").
-  A plain member such as Tom does not open People at all (4 Dec).
+  A plain member such as Tom does not open People at all.
 - Sam can make Tom a household admin of The Rivers from Tom's page in People (`household_admins`), or stop being one
   himself; not Ann (the first household). He cannot invite or remove anyone, create a household, make anyone a Logos
   admin or reset a password: those are logos capabilities (`people`, `households`, `roles`, `password_reset`). Inviting and removing people in one's own household is a possible
@@ -80,7 +80,7 @@ Each capability is tagged with where it applies:
 | `speaker_button` | `speaker_button.py` | The household the speaker belongs to (`speaker_button.speaker_household`: `LOGOS_SPEAKER_HOUSEHOLD` or `"speaker"` in the households file, else its agent's: the first). Another household's people and admins are refused. |
 | `house_switches` | `house_switches_api.py` | The signed-in person's own household, which must have Home Assistant (whoever manages Logos and is in none: the first). The list itself is one for the machine's Home Assistant. |
 | `voice_tuning` | `voice_learn.py`, `voice_id.py` | Wake word tuning and its reset: the household the speaker belongs to (as `speaker_button`). Each person's voice-print progress: that person's household (whoever manages Logos sees everyone, with each one's household named). |
-| `skills_unshare_any` | `skills_library.py` | The household the skill was shared in (each household has its own library); for one shared before 4 Dec, its sharer's. |
+| `skills_unshare_any` | `skills_library.py` | The household the skill was shared in (each household has its own library); for one with no household recorded, its sharer's. |
 | `skills_wanted` | `skills_wanted.py` | The household of the agent that said what it was missing. |
 | `skills_store_add` | `skills_store.py` | The household of the person adding: the skill goes into that household's library. |
 | `agents_all` | `agent_settings_api.py`, `dashboard_api.py` (timeline, what failed and why, can_power), `http_api.py` (chat), `skills_library.py` | The agent's household: a household agent's own; a person's agent's owners' when they are all in one household; none otherwise. |
@@ -100,17 +100,17 @@ The household admins are stored with each household in `households.json` (`"admi
 household admin check is false for everyone but whoever manages Logos, who keeps every capability. Only a
 member of a household can be made its admin; moving them out of the household (or to no household) ends it.
 
-## Yourself, or whoever manages Logos (7 Dec)
+## Yourself, or whoever manages Logos
 
-Exporting an agent, and bringing an exported one into it (10 Dec) ([agent-export.md](agent-export.md)), are what a
+Exporting an agent, and bringing an exported one into it ([agent-export.md](agent-export.md)), are what a
 person may do for themselves and whoever manages Logos (`people`) for anyone: `/api/v2/people/{username}/exports…` and
 `/api/v2/people/{username}/imports…`. Those routes are not behind `require_admin`, so they are not in the table below
 (it lists routes that always refuse a member); the check is `_allowed` in `gateway/agent_export_api.py`, tested in
 `tests/gateway/test_agent_export_api.py` and `tests/gateway/test_agent_import_api.py` (a household admin is refused).
 
-Spotify (8 Dec, [music.md](music.md)): everyone connects and disconnects only their own account, and anyone of a
+Spotify ([music.md](music.md)): everyone connects and disconnects only their own account, and anyone of a
 household who has connected chooses its music speaker (`/api/v2/spotify…`). Anyone signed in sets the app's Client ID
-while none is set (10 Dec); only whoever manages Logos (`people`) puts in a different one, as that ends everyone's
+while none is set; only whoever manages Logos (`people`) puts in a different one, as that ends everyone's
 connection (`PUT /api/v2/spotify/app`); the check is in `gateway/spotify_api.py`, tested in
 `tests/gateway/test_spotify_api.py`.
 

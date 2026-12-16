@@ -1,12 +1,11 @@
 # Exporting an agent, and bringing one in
 
-Someone's agent as one file they can take to another Logos (7 Dec): what it knows, what was sent to it, and what is
+Someone's agent as one file they can take to another Logos: what it knows, what was sent to it, and what is
 the person's own. For someone who moves out, or who is in two households and wants their agent in the other. Removing
 someone ([people.md](people.md)) is different: it keeps a copy only this Logos can put back, for 30 days, with the
 agent's secrets in it.
 
-Three steps. **Made: the export (7 Dec) and bringing a file in (10 Dec, [below](#bringing-one-in)).** Not yet:
-"export and remove" in one step.
+Two parts: the export, and bringing a file in ([below](#bringing-one-in)). Not built: "export and remove" in one step.
 
 Code: `gateway/agent_export.py` (the file, the copy, the reader), `gateway/agent_export_api.py` (the endpoints),
 `gateway/ui/agent-export.js` (the sheet); `gateway/agent_import.py`, `gateway/agent_import_api.py`,
@@ -159,11 +158,10 @@ with no `..`, under what the part may hold, none of the names that never travel.
 
 ## Bringing one in
 
-**Off unless switched on** (10 Dec, a trial): the gateway's environment needs `LOGOS_AGENT_IMPORT=1`. Without it the
-routes answer 503 and the row is not shown. It has been tried once end to end, on a development machine with two
-made-up people ([below](#checked-against-a-running-agent-10-dec)); not yet in a real household.
+**Off unless switched on**: the gateway's environment needs `LOGOS_AGENT_IMPORT=1`. Without it the routes answer 503
+and the row is not shown. What has not been checked is under [Known gaps](#known-gaps).
 
-A file made with Export on another Logos, put into **a person's own agent here** (10 Dec). For someone who joins a
+A file made with Export on another Logos, put into **a person's own agent here**. For someone who joins a
 household and had an agent elsewhere: they are added as anyone is ([people.md](people.md)), their new agent starts,
 and then the file is brought into it. It never makes an account or an agent, and never touches another agent.
 
@@ -253,7 +251,7 @@ go the first hour it is on again), and are neither listed, put back nor deleted 
   agent's has its room, thread and person taken out, with the conversation's key and origin, which name them too. A
   newer room's id names no server (`!` and letters): it counts as this server's only when the person who spoke in it
   is. What was said stays. hermes's other tables (its routing and what it still owed a room) are brought in as they
-  are: not looked at with a real conversation yet.
+  are.
 - The details of a photo or document (`vault/meta`) still say who sent it and in which room, as ids of the other
   chat server; nothing here acts on them. The definition's names, ids and rooms were never exported.
 - **What arrives is new to the agent's own jobs.** After the start they see it as they see anything new: a coming
@@ -303,40 +301,20 @@ Only the brain, without the copy: it is still in its own history. In the brain's
 What was added to their calendars, lists and mailboxes is not taken out by either: nothing there was written over,
 and each is removed where it is shown (the Calendar, Lists and Email screens).
 
-### Checked against a running agent (10 Dec)
+### Known gaps
 
-One trial on a development machine: two made-up people added as People › Add a person adds them, the first one's
-agent given a brain with history, memories, a skill, two vault files, two events, two lists, two scheduled jobs and
-a few conversations (written into its files, not said to it), exported, and brought into the second one's agent.
-The unit tests still run the helper containers' scripts on folders that stand in for the volumes
+Not checked against a running agent:
+
+- a mailbox and a voice profile brought in;
+- an imported calendar on a phone;
+- the agent's name coming in;
+- conversations hermes itself recorded from a real chat, and hermes's other tables that go with them;
+- a scheduled job whose time passed while the file travelled (hermes may run it at the start);
+- an agent of many GB.
+
+What comes in is owner-only (0600, folders 0700) where the agent's own files are 0644 and 0755; the agent reads and
+writes them all the same. The unit tests run the helper containers' scripts on folders that stand in for the volumes
 (`tests/unit/test_agent_import.py`).
 
-Seen to work:
-
-- every part arrives, owned as the agent's own files are (the brain, memories, skills and vault by the agent's user,
-  the events and lists by their services' user). What comes in is owner-only (0600, folders 0700) where the agent's
-  own files are 0644 and 0755; the agent reads and writes them all the same;
-- the agent starts with the `state.db` and the `cron/jobs.json` it was given, connects to its chat and stays up; a
-  job that spoke in a chat of the other Logos speaks in this agent's home room after the start;
-- the calendar server shows the events at once, to the agent's calendar tools too: nothing is reloaded;
-- a second import is refused without `replace`, conversations are refused into an agent that has some, and what was
-  not yet committed in the brain is in the `before-import-…` branch;
-- a part that fails puts everything back: the two volumes file for file (but what the agent itself writes at each
-  start: its logs, its jobs file, its `.env`), the event that had been added taken out again;
-- the copy put back later gives the agent it was, file for file in the same way;
-- a wrong passphrase, a file cut short, a file with one bit changed (found on opening, or, in a large file, while
-  the parts are read: the agent is started again and nothing was copied or changed).
-
-Not looked at yet: a mailbox and a voice profile brought in; an imported calendar on a phone; the name of the agent
-(the trial's two agents were on one Logos, so the name was taken); conversations hermes itself recorded from a real
-chat (the trial's rows were written by hand in its schema), and hermes's other tables that go with them; a scheduled
-job whose time passed while the file travelled (hermes may run it at the start); an agent of many GB.
-
-## Possible later
-
-- Export-and-remove.
-- Bringing in for someone else from their page in People (the endpoints allow it; only Settings has the row).
-- The copies kept, for someone else, from their page in People (`copiesRow(state, { username, name })` is ready
-  for it; only Settings has the row).
-- argon2id in place of scrypt (a new `kdf` value; the format has room).
-- Choosing parts when exporting (today: when importing).
+Only Settings has the Import and Kept copies rows. The endpoints, and `copiesRow(state, { username, name })`, also
+allow them for someone else. Parts are chosen when importing, not when exporting.

@@ -38,7 +38,7 @@ Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `
    - if they joined the household agent and it runs on this machine, it is restarted so it answers them and sees their busy
      times. If it does not run here, it knows them from its next start.
 
-Their page (People › their name; 4 Dec: a header card with their role, household and last sign-in, then a table per section: set up, their agents, what their agent can reach, who can see what is theirs, the admin actions about them, and at the bottom their role, password and removing) shows each step. A failed step can be run again with **Run the setup again**; what is done
+Their page (People › their name: a header card with their role, household and last sign-in, then a table per section: set up, their agents, what their agent can reach, who can see what is theirs, the admin actions about them, and at the bottom their role, password and removing) shows each step. A failed step can be run again with **Run the setup again**; what is done
 is kept. A restart of Logos in the middle marks the step as interrupted.
 
 Changing their dashboard password later does not change their chat or calendar password.
@@ -47,13 +47,12 @@ Changing their dashboard password later does not change their chat or calendar p
 an admin setting one). A new password signs that person out of their other devices at once; the device they changed it
 on stays signed in (when whoever manages Logos resets it, every device of theirs is signed out: below). Ten wrong passwords in a row from one
 address lock that address out of the account for 15 minutes; when the lock runs out the count starts again. The person
-themselves, signing in from another address, is not held (7 Dec: before, anyone who could reach the sign-in page could
-keep any account locked). A hundred wrong passwords within an hour, from wherever, lock the account for everyone for 15
+themselves, signing in from another address, is not held. A hundred wrong passwords within an hour, from wherever, lock the account for everyone for 15
 minutes; a passkey still signs in. A locked sign-in is answered exactly as a wrong password is, so nothing says which
 accounts exist. Usernames are always lowercase: one typed with capitals is stored without them, and a name that differs
 from an existing one only in its case is refused.
 
-**Fingerprint or face sign-in** (passkeys, 5 Dec) is beside the password, not instead of it, and is off until two
+**Fingerprint or face sign-in** (passkeys) is beside the password, not instead of it, and is off until two
 settings are made: [passkeys.md](passkeys.md). Removing someone stops their passkeys at once; restoring them within
 the 30 days brings them back. A password reset keeps them.
 
@@ -61,12 +60,12 @@ the 30 days brings them back. A password reset keeps them.
 
 The new agent is like the example person's agent (`agents/examples/person.yaml`): the general soul, the noticeboard, voice notes, web
 search, the nightly tidy-up, the weekly digest, the morning briefing (with chat and a calendar), owners `[<username>]` and
-chat only with them. The model, image and timezone are copied from the household agent. The Claude advisor starts **off**
-(5 Dec): the definition has `advisor: {enabled: false, person: <username>}`, so turning it on later is setting
+chat only with them. The model, image and timezone are copied from the household agent. The Claude advisor starts **off**:
+the definition has `advisor: {enabled: false, person: <username>}`, so turning it on later is setting
 `enabled: true` and running `scripts/logos-agent up <username>` (docs/advisor.md). Once on, nothing is sent or spent unless
 they approve each question, within the default monthly budget, and Settings › Permissions can turn "Ask Claude" off again.
 They are never the budget admin (`admin: true`). Not included: the house speaker and the lights; add them to the definition
-by hand if wanted. People added before 5 Dec have no advisor until `advisor:` is added to their definition and
+by hand if wanted. A definition with no `advisor:` block has no advisor until one is added and
 `scripts/logos-agent up <username>` is run.
 
 ### Where it is kept
@@ -86,7 +85,7 @@ block, so it does not join the household agent by itself: put its person in `own
 untracked `agents/household.local.yaml`. The repo ships no person's agent; `agents/` holds only the household, dev and
 bench agents.
 
-## Their role and their password (4 Dec)
+## Their role and their password
 
 On a person's page, under **Role and sign-in**:
 
@@ -113,7 +112,7 @@ they are signed out: only what happened and who did it ("Your password was reset
 Every change is in the admin actions (`person_role_set`, `household_admin_set` / `household_admin_unset`,
 `password_reset_link`, `password_reset_done`), and on the person's page its own few.
 
-## Taking an agent elsewhere (7 Dec)
+## Taking an agent elsewhere
 
 Someone's agent as one encrypted file for another Logos, made from their page (Export agent) or by themselves in
 Settings › Your account: [agent-export.md](agent-export.md). Nothing changes here when it is made.
@@ -155,8 +154,8 @@ theirs: their agent's chats and brain (only them; admins get no exception), thei
 agents and phones read only, the household agent busy times only), their email (their agent only, read only).
 Whoever manages Logos opens the People screen and every page; a household admin opens it for their own households
 (`people_view`: those households' people and agents, and those people's pages; never the sign-in email, the setup
-steps, invitations or removals). A plain member does not open it at all, not even their own page (4 Dec:
-`GET /api/v2/people` and `GET /api/v2/people/{username}` refuse them). Each person sees what is theirs in Settings ›
+steps, invitations or removals). A plain member does not open it at all, not even their own page
+(`GET /api/v2/people` and `GET /api/v2/people/{username}` refuse them). Each person sees what is theirs in Settings ›
 Who can see what; the
 names other screens need (chat invites, the Advisor, notifications) come from `GET /api/v2/me/people`: the people of
 your own household (everyone, for whoever manages Logos or when there are no households), name and sign-in name only.
@@ -169,9 +168,6 @@ All, People, Roles & passwords, Removals. Each row opens its detail: the exact t
 changed (the role now, the household, what was set up with an invitation, until when its link works). Who it was about
 is named from their account, never by email. No secret is ever written there or in the logs: the invitation's secret
 exists only in the admin's browser and the link; Logos keeps its SHA-256.
-
-There is no "remove all accounts and start again" button any more (removed 4 Dec: nobody should be one press from
-signing the whole household out). Rows it left in the log still read "reset all accounts".
 
 ## Security, in short
 
@@ -189,4 +185,4 @@ signing the whole household out). Rows it left in the log still read "reset all 
 
 ## Backups
 
-The nightly export (`scripts/logos-backup-export`) has their brains and memories like everyone's (it finds agents by their volumes) and the definitions as `people-agents.tar.gz`. Since 13 Dec it also has the graveyard: each removed person's 30-day copy as `kept-removed-<name>.tar`, checked against its recorded checksums first, so a removal can still be undone after losing the machine ([backups.md](backups.md#a-kept-copy)). Settings › Backups › Agents shows, per person, whether last night's backup has it.
+The nightly export (`scripts/logos-backup-export`) has their brains and memories like everyone's (it finds agents by their volumes) and the definitions as `people-agents.tar.gz`. It also has the graveyard: each removed person's 30-day copy as `kept-removed-<name>.tar`, checked against its recorded checksums first, so a removal can still be undone after losing the machine ([backups.md](backups.md#a-kept-copy)). Settings › Backups › Agents shows, per person, whether last night's backup has it.

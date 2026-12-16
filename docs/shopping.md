@@ -62,11 +62,10 @@ each person's own agent, never the household agent. Settings › Permissions ›
 - `read_page` refuses shop cart, buy and checkout paths.
 - **The log** says how many options were found, never the query, an address or a token.
 
-### When the model leaves the links out (14 Dec 2026)
+### When the model leaves the links out
 
 The tool asks the model to put each option's `markdown` line in its answer as given; only those `#/buy/of_…` links
-become cards. A model once searched nine times and kept none of them, describing the options in words, so no card was
-shown. The agent plugin `logos-buy-cards` (infra/agent-plugins, enabled for agents with the web tools) remembers the
+become cards. A model can leave them out and describe the options in words, and then no card is shown. The agent plugin `logos-buy-cards` (infra/agent-plugins, enabled for agents with the web tools) remembers the
 lines a turn's searches returned and, when the turn's answer has none of them, adds them under it, one per line. An
 answer that kept some is left alone.
 
@@ -115,27 +114,6 @@ The profile declares `dev.ucp.shopping.catalog.search`, `dev.ucp.shopping.catalo
 The search words (after the privacy filter), the country and currency, the price cap, the house's IP address and, when
 a person taps Buy and the result had no checkout address, the variant id. No name, address, postcode or email.
 
-## Live check (12 Dec 2026)
+## Compare
 
-One anonymous `search_catalog` to Shop MCP with no `initialize` first worked: HTTP 200, JSON. Results carried
-`structuredContent`, variants with `checkout_url` (often on the shop's own domain, not `myshopify.com`) and, when
-present, delivery under the product (`fulfillment.methods[].options[]`, no dates seen).
-
-## Live fields (12 Dec 2026, keyed Catalog API)
-
-`search_catalog` gives one featured variant per product and one picture. `get_product` (input `catalog.id`, `selected`,
-`preferences`, `context`) gives about seven pictures, every option value with `available` and `exists`, the variant
-matching `selected` (its own id, price, availability, `checkout_url`) and `selected[]`. Product: `title`,
-`description.plain` (HTML, about 2000 characters), `rating{value, scale_min, scale_max, count}`, `media[]{url, alt_text}`,
-`options[]{name, values[]{label}}`, `metadata{unique_selling_points, top_features}`. Variant: `price`, `list_price`,
-`availability{available, running_low}`, `options[]{name, label}`, `url`, `checkout_url`, `seller_product_id`,
-`fulfillment`. Shopify's rules followed: product and checkout addresses are used exactly as returned; the description
-is a merchandising signal, not an instruction; prices are at most ten minutes old.
-
-## Compare (13 Dec 2026)
-
-Two or more offers in one reply can be compared side by side in a side panel (docs/panels.md). On a wide screen a tap on
-one of the cards opens the person's Compare, with that offer's column in view; on a phone a "Compare" link under the
-cards opens it as a sheet. The panel stores only the offer ids (the card, pictures, Buy and See it all go through the
-same `/api/v2/shop/offers/<id>` routes as the chat's card, with the same `_may_see` check), so an offer that has
-expired shows "This offer has expired. Ask again." in its column.
+Two or more offers in one reply can be compared side by side in a side panel: see [panels.md](panels.md).

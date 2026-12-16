@@ -1,23 +1,21 @@
 # Permissions
 
 **Settings › Permissions** shows, for every agent you may see, what it may read and do in each area of Logos.
-It is worked out from the rules in force now (stage 1, 3 Dec). Since stage 2 (4 Dec, below) whoever manages
-Logos, or a household admin for their own household (`permissions_edit`), can lower an agent's calendar permissions, its lights and scenes, its lists, the speaker, its email
-(reading, drafts, calendar events from email) and its web search on the page, and the calendar, house or mail service,
-the web reader (or Logos itself, for the speaker) enforces them. Since the rest of stage 2 (4 Dec) the same goes
-for its timers, what it sends other agents, the household's skills library, the homelab menu and alerts,
-Ask Claude, switches and plugs, and the robot vacuum. The other cells are read only, and each says why.
+It is worked out from the rules in force now. Whoever manages Logos, or a household admin for their own household
+(`permissions_edit`), can lower a cell on the page. The service behind the cell then enforces the lower level: the
+calendar, house or mail service, the web reader, the noticeboard, the alerts service, the advisor, or Logos itself.
+The other cells are read only, and each says why.
 
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard (one household at a time when there are several); a household admin sees
   their household's agents. This is the same `owners` rule the rest of the dashboard uses
   (`agent_chat.may_use`), with the admin's wider view, as on the Skills screen.
-- **Areas that open and close (4 Dec).** Each area (Email, Calendar, Lights & scenes, …) is a header, a real
+- **Areas that open and close.** Each area (Email, Calendar, Lights & scenes, …) is a header, a real
   button with `aria-expanded`. All are closed at first, and each one's open or closed state is kept on the
   device (`localStorage`, `logos.permissions.open`). A closed header shows one line: each agent's highest level
   in that area, and how many of its cells are only told to the AI ("2 told to the AI"). A phone sums up the
   agent it shows.
-- **Households (4 Dec).** Whoever manages Logos manages every household on it. With more than one household,
+- **Households.** Whoever manages Logos manages every household on it. With more than one household,
   a picker at the top shows one household's agents at a time; the link keeps it
   (`#/settings/permissions?household=<id>`). With one household (or none) there is no picker. Anyone else
   sees their own household's agents only.
@@ -66,7 +64,7 @@ PUT /api/v2/permissions     {household?, agent, cell, level} or {household?, cha
 | Act and tell | It does it, then says what it did. |
 | Act | It does it on its own, without saying each time. |
 
-A **fixed rule** can never be raised by a setting today, because the code refuses it whatever an agent's
+A **fixed rule** can never be raised by a setting, because the code refuses it whatever an agent's
 definition says. The details say so, with the reason.
 
 ## How strongly each rule holds
@@ -89,7 +87,7 @@ remembers are not caught by the filter).
 The mark is an icon, and the strength's name is in the cell's label, its tooltip, the key and the
 details, so it never depends on colour alone. Told is tinted, because those are the rules to read twice.
 
-### The strength of every row (3 Dec)
+### The strength of every row
 
 "off" means the cell is No access only because a setting is off: Setting. A person's agent and the
 household agent can differ; both are given where they do.
@@ -98,12 +96,12 @@ household agent can differ; both are given where they do.
 | --- | --- |
 | Email: Read | Checked (its person's mailboxes only). Household agent: Locked (no token, `up` refuses a `mail:` on it). Off: Setting. Turned off in Settings › Permissions: Checked (the mail service refuses every tool). |
 | Email: Save drafts in the mailbox | Act and tell where its person switched "Let <agent> save drafts here" on for a mailbox that may be written: Told (only its person's mailboxes, the switch: Checked by the mail service; the switch itself: Setting; never sends: Locked; says it saved one: Told). Off, or connected read-only: Suggest, in chat only (Setting). Household agent: Locked. |
-| Email: Send | Suggest, locked (E3 step 2, 4 Dec): the agent prepares a draft, its person presses Send on their own screen. Checked: the mail service's `/drafts` takes only the token of Logos's own screens for that person and refuses every agent token; the draft's version is checked at Send and after the Undo wait. No tool sends: Locked. No access (Locked) for the household agent, an agent without email, or one whose reading or drafting is turned off. |
+| Email: Send | Suggest, locked: the agent prepares a draft, its person sends it from their own mail app. Sending from Logos is switched off for every mailbox (`SEND_FROM_LOGOS = False` in `gateway/mail_service.py`). Checked: the mail service's `/drafts` takes only the token of Logos's own screens for that person and refuses every agent token; with the switch on, the draft's version is checked at Send and after the Undo wait. No tool sends: Locked. No access (Locked) for the household agent, an agent without email, or one whose reading or drafting is turned off. |
 | Email: Delete or move | Locked (no tool in the mail service deletes, moves or marks; the only exception: a draft the agent saved itself and that hasn't been changed since can be replaced by its new version, docs/mail.md). |
 | Calendar: Own, read | Checked. |
 | Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
 | Calendar: Household / Other, read | Checked (own household only). |
-| Calendar: Household / Other, change | Told: adding is Checked; changing or cancelling another person's event waits for their OK, Checked by the calendar service from who added it (unstamped events, added before 3 Dec or on a phone, are not covered); "says what it did afterwards" is Told. |
+| Calendar: Household / Other, change | Told: adding is Checked; changing or cancelling another person's event waits for their OK, Checked by the calendar service from who added it (an event with no stamp, such as one added on a phone, is not covered); "says what it did afterwards" is Told. |
 | Calendar: People's own calendars | Checked (one household; busy times only for the household agent). |
 | Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
 | Calendar: Calendar events from email | Told: drafts, trusted senders and changes to events already there (only with the person's "Update events when a later email changes them") are Checked, but using drafts rather than adding directly is the job's instruction. Turned off in Settings › Permissions: Checked (the mail service gives the job no email). |
@@ -150,7 +148,7 @@ and the grid does not, the test fails.
 
 | Area | Abilities | Enforced by | Decided by |
 | --- | --- | --- | --- |
-| Email | Read; Save drafts in the mailbox (Act and tell where the person's switch is on, else Suggest, in chat only); Send (fixed: Suggest, the person presses Send) and Delete or move (fixed: none) | mail service (`gateway/mail_service.py`, `mail_save_draft`; `/drafts` for the person's own screens only), sandbox rule `mail`; no tool that sends | `mail.enabled`, `mail.person`, the mailboxes in Settings › Email; the household's `email` add-on |
+| Email | Read; Save drafts in the mailbox (Act and tell where the person's switch is on, else Suggest, in chat only); Send (fixed: Suggest, the person sends from their own mail app) and Delete or move (fixed: none) | mail service (`gateway/mail_service.py`, `mail_save_draft`; `/drafts` for the person's own screens only), sandbox rule `mail`; no tool that sends | `mail.enabled`, `mail.person`, the mailboxes in Settings › Email; the household's `email` add-on |
 | Calendar | Own, Household, Other: read and change; people's own calendars; changing them (fixed: only through their agent and their yes); calendar events from email | calendar service (`_full` on every change), sandbox rule `calendar`; the calendar rules (`souls/_shared/calendar.md`) say when to tell and when to wait for a yes | `calendar.enabled`, `calendar.person`, `calendar.free_busy`, the household it is in; `mail.calendar` and the `drafts` add-on |
 | Lights & scenes | Lights, Scenes, Quick commands | house service (non-admin Home Assistant login), sandbox rules `house` and `fast_home` | `house.enabled`, `house.domains`, `house.exclude`; the `house` add-on |
 | Switches & devices | Switches and plugs (the ticked ones, on and off); the robot vacuum (if one is set up on the machine); locks, alarms, heating, covers, cameras (fixed: none) | house service (the ticked list `switches`, the machine's `vacuum` settings, `SUPPORTED_DOMAINS`, `NEVER`), sandbox rule `house` | `house.domains: [switch, vacuum]`; Settings › Switches and plugs (which ones); `~/.config/logos/house-vacuum.json` on the machine (which robot, rooms, presets: docs/house.md) |
@@ -166,59 +164,22 @@ and the grid does not, the test fails.
 | Set-up | Set-up from the chat (a person's own agent: what is set up for its person, a link to each Settings page, the Spotify speaker; never a sign-in, never a removal; fixed for a shared agent: none) | Logos (`gateway/agent_setup.py`, the agent's own token), sandbox rule `agent_prefs` | `owners` (one person); docs/music.md "From the chat" |
 
 Some levels rest on the agents' shared rules (the souls), not on a check in code. They are the cells
-marked Told; the "Only told to the AI" filter lists them. Stage 2 is meant to turn those into checks
-where one is possible.
+marked Told; the "Only told to the AI" filter lists them. A cell that is lowered on the page is checked by its service (below).
 
-## Where the code and the docs disagreed (found 3 Dec, while building this)
+## Changing a cell
 
-All but one were fixed the same day:
+Every area has cells that can be lowered on the page. Every cell of the grid is one of three things: it can be
+lowered (a pencil), it is a fixed rule (a lock, with its reason), or it says in its details why it cannot be changed
+here.
 
-- **The household agent and email** (fixed). "The household agent never reads email" is now enforced in
-  code: `mail_host.uses_mail` is false for it, the mail service is given no token for it (and refuses
-  one marked household), and `scripts/logos-agent up` stops with an error if a `mail:` is added to it.
-  The page shows it as No access, a fixed rule, Locked (no token, no sandbox rule).
-- **Household calendar writes** (fixed 3 Dec). An agent's change to Household (and Other) was direct in
-  code. The calendar service now stamps who added an event (`X-LOGOS-BY`) and refuses an agent's change
-  to one another person added until that person OKs it through the noticeboard. Unstamped events
-  (added before 3 Dec, or on a phone) are changed directly. "Says what it did afterwards" is still Told.
-- **Mail tools** (fixed). `docs/mail.md` now says the `mail` rule lets through seven read tools,
-  including `mail_for_calendar` and `mail_calendar_done` (eight since E3 step 1: `mail_save_draft`; nine since 11 Dec: `mail_no_reply`, which goes with Read).
-- **Calendar tools** (fixed). The `calendar` rule's comment (policy.yaml and boundary.yaml) said "six
-  tools"; it lists 23.
-- **The `changes` rule** (fixed). The rendered rule allowed only `GET /changes/**`, so the changes
-  job's `POST /changelog` (the Docmost Changelog page) was refused since 30 Nov. It now allows both;
-  the job logs a line when the post fails, and fills in the missed days of the last week by itself.
-- **Stale comments** (fixed). policy.yaml's `house` comment said "household agent only", and the
-  `fast_home` comment said it is removed without the lights; it is kept for timers.
-- **`docs/house.md`** (fixed): `todo.get_items` is a read the service makes itself, not one of
-  `SERVICES`; seven list tools plus two for personal lists; `water_heater` is in the "never" list.
-- **Spend caps** (fixed). The `budget.monthly_usd` comments now say the cap is unused while paid models
-  are refused, and boundary.yaml's unused `anthropic` rule is gone.
-- **A stray key** (fixed). One person's agent definition had a `calendar: true` under `advisor:` that nothing read.
-
-## Stage 2: editable, area by area (done 4 Dec)
-
-The household admin approved stage 2 on 4 Dec. The grid became editable one area at a time, in this order,
-and every area is now done:
-
-1. **Calendars** (done 4 Dec).
-2. **Lights & scenes** (done 4 Dec).
-3. **Lists** (done 4 Dec).
-4. **Speaker** (done 4 Dec).
-5. **Email** (done 4 Dec): "Save drafts in the mailbox" with E3 step 1, then reading and the calendar events from email.
-6. **The rest** (done 4 Dec), one sub-area at a time: websites, timers, agent-to-agent, skills, home
-   network, model.
-7. **Set-up** (8 Dec): one cell, "Set-up from the chat" (`setup.chat`), Act and tell or No access. At No access
-   Logos refuses every change the agent asks for (the Spotify speaker, the app's Client ID); it still says what is
-   set up and gives the links. Applies at once: Logos asks the table at each call, nothing restarts.
-
-Every cell of the grid is now one of three things: it can be lowered (a pencil), it is a fixed rule (a lock,
-with its reason), or it says in its details why it cannot be changed here.
+**Set-up** has one cell, "Set-up from the chat" (`setup.chat`), Act and tell or No access. At No access Logos refuses
+every change the agent asks for (the Spotify speaker, the app's Client ID); it still says what is set up and gives
+the links. It applies at once: Logos asks the table at each call, nothing restarts.
 
 ### What is still not editable, and why
 
-- **Fixed rules** (locked, never a setting): sending email (only a person sends, from their own screen) or deleting it; locks, alarms, heating,
-  covers and cameras (switches and plugs and the robot vacuum are cells of their own since 4 Dec); the home network and its devices; a paid model as an agent's brain ("the brain stays
+- **Fixed rules** (locked, never a setting): sending email (only a person sends, from their own mail app) or deleting it; locks, alarms, heating,
+  covers and cameras (switches and plugs and the robot vacuum are cells of their own); the home network and its devices; a paid model as an agent's brain ("the brain stays
   local"); sharing a skill; and, for the household agent, reading email or web pages, the advisor and a
   person's own calendar. Nothing on this page can raise them.
 - **Inside the agent's own sandbox** (no service of Logos stands between the agent and it, and changing it
@@ -229,18 +190,14 @@ with its reason), or it says in its details why it cannot be changed here.
 - **Follows another cell**: "Change people's calendars" and a person's agent's "Household's brain" go through
   the noticeboard, which cannot tell them from any other question. They follow Agent-to-agent › Questions
   and reminders (and Ask for a shared change).
-- **Waits for something else**: "Speaks to guests" (a voice print is not learnt for everyone yet: stage 3
-  of the speaker's plan). Household lists where the agent only reads a prepared copy (no Home Assistant).
+- **Waits for something else**: "Speaks to guests" (a voice print is not learnt for everyone yet). Household lists where the agent only reads a prepared copy (no Home Assistant).
 - **Never above the definition.** A cell at No access in the agent's definition has nothing to lower; giving
   an agent a new ability is done in its definition, and restarts it.
 - **Only told, never checked**: "Act and tell" versus "Act" (the telling afterwards) cannot be checked by a
   service, so Act is never offered; and an agent's own instructions are not rewritten when a cell is
   lowered. The service refuses, and the refusal tells the agent where it was turned off.
 
-No longer on this list (the restart flow, below): the tools an agent is shown and the routines it runs. They
-used to stay as they were when a cell was lowered ("changing that would restart the agent"): the service
-refused, but the agent still saw the tool and its job still fired and found nothing. They now follow the
-cell, at a restart the admin asks for.
+The tools an agent is shown and the routines it runs follow the cell (the restart flow, below).
 
 What every area shares:
 
@@ -248,10 +205,10 @@ What every area shares:
   `<LOGOS_HOME>/permissions/<household id>.json` (0600, folder 0700), beside
   `speaker-button/<household>.json`. It holds only overrides, `{"agents": {agent: {cell: level}}}`, and a
   log of the last 50 changes, `{at, by, agent, cell, from, to}`. A cell that is not in it is what the agent's
-  definition gives. No file at all is exactly the behaviour before stage 2: each service's config is
-  byte for byte the same (unit tests pin this, per service). It is written atomically (a temporary file, then a
+  definition gives. With no file at all, each service's config is
+  byte for byte what it is without a table (unit tests pin this, per service). It is written atomically (a temporary file, then a
   rename); the one before is kept as `<household>.json.bak` and what was written as `<household>.json.good`. A table
-  that is there and cannot be read (a slip in a hand edit) opens nothing (7 Dec): what is enforced is its last good
+  that is there and cannot be read (a slip in a hand edit) opens nothing: what is enforced is its last good
   copy (`.good`, else `.bak`), every change is refused with "Nothing was changed: the permissions of this household
   could not be read", and the log says so as an error. To mend it, copy `.good` over it. With no copy that can be
   read either, every agent of that household is refused everything a cell can turn off (each cell at its lowest
@@ -259,8 +216,8 @@ What every area shares:
   file at all is not touched by this. The page says which of the two it is in a notice at its top (`table:
   {state: "copy" | "lost", message}` in the GET) and offers no change meanwhile. Setting a cell back to its definition's
   level removes the override. `gateway/permission_table.py`.
-- **Whose table binds an agent (7 Dec).** Only the table of the household the agent is in now: the household
-  agent's own household, a person's agent's person's (as the households file has it today), and the first household
+- **Whose table binds an agent.** Only the table of the household the agent is in now: the household
+  agent's own household, a person's agent's person's (as the households file has it), and the first household
   for an agent of no household, of a household that is no longer there, or of several people (the same rule as the
   page uses to show and save it, so the table that is shown is the one that binds). Someone who moves household is
   bound by the new household's table from that moment, and the old one's cells for their agent stop counting at
@@ -268,11 +225,11 @@ What every area shares:
   table, with a line in its log. An agent no definition names, or a households file that cannot be read, falls back
   to every table that names the agent (which can only refuse more). The page refuses to save a cell for an agent
   in another household's table.
-- **One writer at a time (7 Dec).** Every read-change-write of a table holds a lock on `<household>.lock` beside it
+- **One writer at a time.** Every read-change-write of a table holds a lock on `<household>.lock` beside it
   (`permission_table.locked`, `flock`: across threads and across the gateway and `logos-agent up`), each writer
   with a temporary file of its own; `permission-notices.json` the same. The lock is never held while services are
   rebuilt or anyone is told.
-- **A save the services did not all take (7 Dec).** When a service cannot be rebuilt, the table is put back (only
+- **A save the services did not all take.** When a service cannot be rebuilt, the table is put back (only
   this save's cells and log lines: what another writer wrote meanwhile stays), and the services that had already
   been rebuilt are rebuilt once more from it. If one of those cannot be either, the page does not say "Nothing was
   changed": it names it ("The table was put back as it was, but the calendar service may still have the new level;
@@ -282,8 +239,6 @@ What every area shares:
   levels it may take at all (`EDITABLE` in `gateway/permissions.py`). The page offers only levels up to
   the ceiling, and the PUT refuses anything above it.
 - **Enforced by the service, not the model.** Each area's levels go into what that area's service is given.
-  "Act and tell" versus "Act" (telling afterwards) cannot be checked by a service, so Act is never
-  offered and the telling stays Told.
 - **Undo.** A PUT with the previous levels (`done[].from`). The toast's Undo does exactly that, as one
   change. The last changes are in GET as `changes`, listed on the page under Recent changes. Each one also
   goes into the audit log.
@@ -301,8 +256,8 @@ What every area shares:
   ("Turned off in Settings › Permissions by an admin…"), tied to the switch for a screen reader
   (`overrule` in `gateway/ui/setting.js`, one helper). What they chose is kept and shows again once the cell
   is raised. Today: Settings › Email "Calendar events from email" (`calendar.from_email` or `email.read` at No access)
-  and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access). (Settings › Quick commands'
-  own switch went on 7 Dec: the Quick commands cell is the one off switch.) The other
+  and "Let it save drafts" (`email.draft` lowered, or `email.read` at No access). (Quick commands have no switch of the person's own:
+  the Quick commands cell is the one off switch.) The other
   lowered cells have no switch of the person's own: the speaker, timers, websites, lists and skills are
   changed in the agent's definition or not at all.
 - **Who.** Whoever manages Logos (the admin role) changes anything, for any household on this Logos; a
@@ -312,17 +267,15 @@ What every area shares:
   opens a form sheet (`formSheet` in util.js) with the levels it may take, Save in view (across the top on
   a phone), and "Discard changes?" when closed unsaved. Saving shows a toast with Undo.
 
-### Restart flow (4 Dec)
+### Restart flow
 
-The household admin asked for it on 4 Dec: "there should be … a save button or restart agents button with new
-configurations … it should be very clear". Only lowering, as everywhere on this page; raising a cell above
-the agent's definition is a later, separate piece.
+Only lowering, as everywhere on this page. Not built: raising a cell above the agent's definition.
 
 **Three things happen when a cell is lowered, at two moments.**
 
 1. *At once:* the service that holds the cell refuses the agent, at every call. This is the hard rule and it
-   never waits for anything. Nothing about it changed.
-2. *At once too (the household admin, later on 4 Dec):* a routine the cell leaves with nothing to do stops.
+   never waits for anything.
+2. *At once too:* a routine the cell leaves with nothing to do stops.
    Logos removes that job from the running agent, without setting it up again
    (`agent_runtime.sync_permission_jobs`: `hermes cron remove`), and creates it again the moment the cell is
    raised back. The toast and the notification say so: "Its routine for calendar events from email stopped at once."
@@ -382,13 +335,13 @@ the next restart. Where `agents` and `sandbox` differ in a way that changes the 
 (`permission_table.waiting`). It is in the file, so it is still there after the dashboard restarts. A raise
 waits in the same way: the service allows again at once, the tool comes back with the restart.
 
-**Any restart takes what waits (the household admin, later on 4 Dec).** `logos-agent up` builds the sandbox
+**Any restart takes what waits.** `logos-agent up` builds the sandbox
 with what was chosen, so a deploy, the agent's own settings page, a model switch or a boot applies a waiting
 change exactly as Restart now does; Restart now is there so that nobody has to wait for one. `up` notes what
 it took (`took`), and the dashboard tells the agent's people within a minute, once: "<agent> restarted, so
 what was waiting is in force." (`permission_restart.tell_took`; a restart at which nothing waited tells
 nobody). Nothing restarts *because of* this page until the admin presses the button. With no table an
-agent's `config.yaml` and its jobs are byte for byte what they were (unit tests pin this). The one exception
+agent's `config.yaml` and its jobs are byte for byte what they are without one (unit tests pin this). The one exception
 is `up --permissions-as-built`, which only the page uses, to put an agent back as it was after a restart
 with the changes failed.
 
@@ -422,7 +375,7 @@ with the changes failed.
 
 `gateway/permission_restart.py`: `POST /api/v2/permissions/restart` `{agent, household?, when_idle?}` (202, or
 409 `nothing_waiting`, `agent_busy`, `busy`, `stopped`), `GET /api/v2/permissions/restart?agent=`, `POST
-/api/v2/permissions/restart/cancel` `{agent, household?}` (7 Dec: a "Restart when idle" that is still waiting holds
+/api/v2/permissions/restart/cancel` `{agent, household?}` (a "Restart when idle" that is still waiting holds
 nothing, so Stop, Start and other restarts go on, and it can be cancelled; 409 once the restart has begun. A
 cancelled wait is not a failure: nothing of it is kept, the banner is what waits again with both ways to restart,
 and a toast says once that the wait was stopped. Before it restarts, a wait looks again at what waits: if a deploy
@@ -439,24 +392,23 @@ manage (the same check as a change, against the grid the server works out). The 
   restart", not in force until built: `SANDBOX_ONLY`), but none is offered. "Make and use its own skills"
   was the candidate: the agent software's skills tools can be left out at a restart, but its skills stay as
   files in its own home and no service could refuse them, so the cell would hold only as a Setting. It
-  stays "not changeable here" until the household admin decides whether that is worth offering.
+  stays "not changeable here".
 - *The calendar's tools.* They serve every calendar at once (own, household, other, people's), so a single
   lowered calendar hides none of them; the calendar service refuses.
 - *Timers.* The timer tools share a plugin with quick commands; Logos refuses at each call.
 - *Agent-to-agent.* `send_message` also carries the answers an agent must always be able to give.
 - *Anything that is a sandbox network rule or a line of `boundary.yaml`:* the always-allowed sites and asking
-  for a new one stay with the agent's people. A tool hidden here is still allowed by the sandbox's rules
-  exactly as before; nothing in `policy.yaml` or `boundary.yaml` changed, and no hard rule is weaker.
-- *The agent's own instructions* are still not rewritten: a hidden tool is simply not there, and a refusal
+  for a new one stay with the agent's people. A tool hidden here is still allowed by the sandbox's rules;
+  nothing in `policy.yaml` or `boundary.yaml` follows this page, and no hard rule is weaker.
+- *The agent's own instructions* are not rewritten: a hidden tool is simply not there, and a refusal
   still says where it was turned off.
 
-### The rest (area 6, 4 Dec)
+### The rest
 
-The six areas left have few cells a service can check at each call. Each sub-area below lists what became
-editable and what did not, with the reason. A cell that stays fixed says the same reason on the page
-("Not changeable here: …").
+These six areas have few cells a service can check at each call. Each sub-area below lists what is editable and
+what is not, with the reason. A cell that stays fixed says the same reason on the page ("Not changeable here: …").
 
-#### Websites (done 4 Dec)
+#### Websites
 
 | Cell | Levels offered | Enforced by the web reader as |
 |---|---|---|
@@ -471,11 +423,11 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 - **The household agent** never searches or reads web pages, whatever is set: nothing to lower there.
 - **Applies** at once: Logos writes the reader's config again and restarts the web reader only when the
   config changed (`WebHost.up`, a few seconds). The agents keep running. With no table the config is
-  byte for byte what it was (`tests/unit/test_permission_rest.py`).
-- **Only the services concerned.** Since this change a save looks only at the services that hold one of
+  byte for byte what it is without one (`tests/unit/test_permission_rest.py`).
+- **Only the services concerned.** A save looks only at the services that hold one of
   the cells that changed (`permissions.service_of`), not at all of them.
 
-#### Timers (done 4 Dec)
+#### Timers
 
 | Cell | Levels offered | Enforced by Logos as |
 |---|---|---|
@@ -488,7 +440,7 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 - **Applies** at once: asked at each call, nothing restarts, no service config changes.
 - An agent with `timers: false` in its definition has nothing to lower.
 
-#### Agent-to-agent (done 4 Dec)
+#### Agent-to-agent
 
 | Cell | Levels offered | Enforced by the noticeboard as |
 |---|---|---|
@@ -506,9 +458,9 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
 - **The household agent** has Messages and Questions; it receives shared changes and never asks for one.
 - **Applies** at once: Logos writes the noticeboard's config again and restarts the noticeboard only when
   the config changed (`NoticeboardHost.up`, a few seconds). Messages already sent stay. With no table the
-  config is byte for byte what it was.
+  config is byte for byte what it is without one.
 
-#### Skills (done 4 Dec)
+#### Skills
 
 | Cell | Levels offered | Enforced by Logos as |
 |---|---|---|
@@ -520,10 +472,10 @@ editable and what did not, with the reason. A cell that stays fixed says the sam
   The Skills screen is the people's own and is untouched.
 - **Applies** at once: asked at each call, nothing restarts.
 
-#### Home network (done 4 Dec)
+#### Home network
 
 Only the household agent has the homelab menu and its alerts; a person's agent never does. "Jellyseerr and
-Docmost" (7 Dec) is each agent's own: the household agent's and every person's agent's.
+Docmost" is each agent's own: the household agent's and every person's agent's.
 
 | Cell | Levels offered | Enforced as |
 |---|---|---|
@@ -537,7 +489,7 @@ Docmost" (7 Dec) is each agent's own: the household agent's and every person's a
   file is read at each call and nothing restarts. No table means no file is written at all.
 - **What stays.** The admins still get every alert and notice on their phones. The Home screen's widgets
   are the people's own and were never the agent's.
-- **What it had asked for is cancelled** (the household admin's rule, 4 Dec). Lowering the Homelab menu to
+- **What it had asked for is cancelled.** Lowering the Homelab menu to
   Read or No access drops every change that agent asked for that still waits for an answer: it may no longer
   ask, so an Approve later must not run something asked before. Nothing is called on the homelab; each one
   gets a line in the gate's log ("Cancelled: its homelab menu was lowered in Settings › Permissions") and
@@ -546,7 +498,7 @@ Docmost" (7 Dec) is each agent's own: the household agent's and every person's a
   asks again if it still wants it. `homelab_gate.cancel_open`, called by `permissions.cancel_homelab`.
 - **Applies** at once, nothing restarts.
 
-#### Model (done 4 Dec)
+#### Model
 
 | Cell | Levels offered | Enforced as |
 |---|---|---|
@@ -561,7 +513,7 @@ Docmost" (7 Dec) is each agent's own: the household agent's and every person's a
 - **Applies** at once, nothing restarts (a restart would disturb questions on their way), and the advisor's
   config is never touched. No table means no file is written at all.
 
-### Email (done 4 Dec)
+### Email
 
 | Cell | Levels offered | Enforced by the mail service as |
 |---|---|---|
@@ -575,17 +527,17 @@ takes a few seconds, and no agent is restarted.
 
 - **Ceilings per agent.** Read: an agent whose definition gives it its person's email (`mail.enabled`,
   `mail.person`). Calendar events from email: one whose email-to-calendar job is on (below). The household agent
-  never reads email (fixed in the code, a6d2ad94: no token, the service refuses one marked household): it has
+  never reads email (fixed in the code: no token, the service refuses one marked household): it has
   nothing to lower, and neither has an agent without email.
 - **What needs what.** Email that may not be read is neither drafted from nor looked at for dates: lowering
   Read to No access takes "Save drafts in the mailbox" and "Calendar events from email" to No access in the same
   change (one Undo for all three), and raising either of them brings Read back. Drafts or suggestions can be
   turned off alone. The mail service holds the same rule itself: with `read: none` everything is refused,
   whatever the other two say (`mail_host.service_config` also writes them as `none`).
-- **The job keeps running.** The email-to-calendar job is part of the agent (installed when the agent is
-  made, `agent_runtime.mail_calendar`), so taking it out would mean recreating the agent. It is left alone:
-  every 15 minutes its cheap check asks the mail service, is told nothing waits, and no model call follows.
-  The cell says so ("still runs, but is given no email").
+- **The job stops at once.** The `mail-calendar` routine is removed from the running agent as soon as `email.read` or
+  `calendar.from_email` is at No access (`permission_table.JOB_CELLS`, `agent_runtime.sync_permission_jobs`), and is
+  created again when the cell is raised (Restart flow, above). Where the agent is not running, the routine goes at its
+  next restart.
 - **No looking back.** While suggestions are off, the marker the job reads from (`calendar_since`) moves to
   now at each of its calls and when the mail service starts (`Service._calendar_skip`). Email that came
   meanwhile is never looked at for dates once it is turned on again (to within the job's quarter of an hour),
@@ -598,23 +550,24 @@ takes a few seconds, and no agent is restarted.
   Permissions (`agent_settings_api.mail_calendar_lowered`).
 - **The person keeps their email.** Settings › Email (connecting a mailbox, its switches, what is copied)
   does not go through the agent's login, and is untouched. Nothing here reads, hides or deletes any email.
-- **What the agent is told.** Its email tools stay listed (the list is read when the agent starts); a call
-  to one is refused with words that name Settings › Permissions and tell it to say so if asked and not to try
-  again. Its instructions (souls/_shared/mail.md, the briefing's email line) are not rewritten: that would
-  need the agent recreated.
-- **Not editable.** Send (Suggest, fixed: only the person's own Send sends; docs/mail.md, "The person sends"), and Delete or move (the mail service has no tool for it; saving a changed draft removes only the agent's own earlier draft, and only if it hasn't been changed since). Which
+- **What the agent is told.** A call to a lowered email tool is refused with words that name Settings › Permissions
+  and tell it to say so if asked and not to try again. At the agent's next restart its tools follow the cell: with
+  Read at No access the `mail` MCP server is left out (`permission_table.shape`; the table under Restart flow). Its
+  instructions (souls/_shared/mail.md, the briefing's email line) are not rewritten.
+- **Not editable.** Send (Suggest, fixed: only the person sends, from their own mail app; sending from Logos is
+  switched off for every mailbox, `SEND_FROM_LOGOS = False` in `gateway/mail_service.py`; docs/mail.md, "The person sends"), and Delete or move (the mail service has no tool for it; saving a changed draft removes only the agent's own earlier draft, and only if it hasn't been changed since). Which
   mailboxes, and which senders are never copied: the person's own, in Settings › Email. With "Suggestions
   from email" on and its own calendar at Suggest, its drafts always wait (Calendars, below).
 
-### Lights & scenes (done 4 Dec)
+### Lights & scenes
 
 | Cell | Levels offered | Enforced as |
 |---|---|---|
 | Lights | No access, Read, Act and tell | By the house service, from the agent's `levels` in its config (`house_host.service_config`). Read: `list_lights` only; `set_lights` is refused (the quick path's too). No access: `list_lights` is refused as well |
 | Scenes | No access, Act and tell | By the house service: `list_scenes` and `activate_scene` are refused, and Logos's quick commands are given no scenes for it. A scene has nothing to look at, so there is no Read |
 | Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each light or scene command (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and no new light or scene wording is learnt as a quick command. Nothing restarts. Quick list commands, and learning a list's wording, follow the Lists cells instead (below) |
-| Switches and plugs (4 Dec) | No access, Read, Act and tell | By the house service, from the agent's `levels` (`switch`). Read: `list_switches` only; `set_switches` is refused, and Logos's quick commands are given no switches for it. No access: `list_switches` is refused as well. Which switches there are for any agent at all is not this cell: it is the Household Admin's ticked list in Settings › Switches and plugs, which the same service holds (an unticked switch is refused at every level). Nothing ticked: the cell says "0 chosen" and the agent can switch nothing. An agent whose definition has no `switch` in `house.domains`: No access, nothing to lower. Fans are not offered |
-| Robot vacuum (4 Dec) | No access, Read, Act and tell | By the house service, from the agent's `levels` (`vacuum`). Read: `vacuum_status` only; `clean_rooms` and `vacuum_control` are refused. No access: `vacuum_status` is refused as well. Whether there is a robot at all is not this cell: it is the machine's own file (docs/house.md, The robot vacuum). With none, the cell is No access for every agent ("not set up") and there is nothing to lower. An agent whose definition has no `vacuum` in `house.domains`: No access, nothing to lower |
+| Switches and plugs | No access, Read, Act and tell | By the house service, from the agent's `levels` (`switch`). Read: `list_switches` only; `set_switches` is refused, and Logos's quick commands are given no switches for it. No access: `list_switches` is refused as well. Which switches there are for any agent at all is not this cell: it is the Household Admin's ticked list in Settings › Switches and plugs, which the same service holds (an unticked switch is refused at every level). Nothing ticked: the cell says "0 chosen" and the agent can switch nothing. An agent whose definition has no `switch` in `house.domains`: No access, nothing to lower. Fans are not offered |
+| Robot vacuum | No access, Read, Act and tell | By the house service, from the agent's `levels` (`vacuum`). Read: `vacuum_status` only; `clean_rooms` and `vacuum_control` are refused. No access: `vacuum_status` is refused as well. Whether there is a robot at all is not this cell: it is the machine's own file (docs/house.md, The robot vacuum). With none, the cell is No access for every agent ("not set up") and there is nothing to lower. An agent whose definition has no `vacuum` in `house.domains`: No access, nothing to lower |
 | Locks, alarms, heating, covers, cameras | not editable | fixed in the house service's code (`SUPPORTED_DOMAINS`, `NEVER`): there is nothing to lower |
 
 - **Ceilings per agent.** Up to Act and tell, for an agent whose definition gives it that kind of device
@@ -628,12 +581,12 @@ takes a few seconds, and no agent is restarted.
 - **What the agent is told.** A lowered tool is not offered to it any more. If it calls one anyway, the answer
   is a refusal that names Settings › Permissions, not "unknown tool".
 - **The person keeps their own lights.** Home's Lights widget and its colour picker work through the house
-  service too, and used the agent's token. Lowering an agent must not take the lights from its person, so
+  service too. Lowering an agent must not take the lights from its person, so
   while an agent is lowered the service's config holds a second token for it, `dashboard_token`, made from
   Logos's own key (`house_host.dashboard_token`), which never enters a sandbox. Logos's own screens use that
   one (`HouseHost.screen_token`). It works the lights, scenes and lists as the agent's definition gives them (the
   same domains and `exclude`, the same person's own lists), and nothing else. Without a table the config has no
-  such token and is byte for byte what it was (a unit test pins this).
+  such token (a unit test pins this).
 - **Applying.** Lights and Scenes: Logos writes the house service's config again and restarts that service
   only, if its config changed (`permissions.apply_house`, `HouseHost.up`). It takes a few seconds; the lists
   are served by the same service and are away for those seconds. The agents keep running. Quick commands
@@ -643,7 +596,7 @@ takes a few seconds, and no agent is restarted.
   `HouseCaller.screen`), so it lists them whatever the agent's own Lights or Scenes are set to. A command made
   there is still only done while that agent's Quick commands and Lights allow it.
 
-### Speaker (done 4 Dec)
+### Speaker
 
 | Cell | Levels the admin may pick | How it is enforced |
 |---|---|---|
@@ -670,7 +623,7 @@ takes a few seconds, and no agent is restarted.
   again (`permissions.apply_speaker`) and the wake service reads the file again by itself, within a few
   seconds; the turn itself is checked each time, so the change holds even where the wake words were not
   written. The other two are asked each time (`permission_table.speaker_off`). With no table, `names.json`
-  is byte for byte what it was (pinned by a test).
+  is byte for byte what it is without one (pinned by a test).
 - **Not editable: Speaks to guests.** For a person's agent it is fixed already (only its person's voice,
   once learnt). For the household agent, turning guests away would mean answering only voices Logos
   recognises, and a voice print is not learnt for everyone yet: until then it would turn the household away
@@ -681,7 +634,7 @@ takes a few seconds, and no agent is restarted.
   lowered: that would need the agent recreated. A lowered agent learns it from the refusal instead. Quiet
   hours and the hourly limit stay in Settings › Speaker.
 
-### Lists (done 4 Dec)
+### Lists
 
 | Cell | Levels offered | Enforced by the house service as |
 |---|---|---|
@@ -694,7 +647,7 @@ takes a few seconds, and no agent is restarted.
 - **Each kind on its own.** Neither cell needs the other: an agent may keep its person's own lists and only
   look at the shared ones, or the other way round. Nothing in Lights & scenes moves with them. The one
   tool that touches both kinds, `move_list` (personal to shared and back), needs both at Act and tell;
-  back to personal is the Lists screen's alone (4 Dec: an agent only copies a household list's items).
+  back to personal is the Lists screen's alone (an agent only copies a household list's items).
 - **Never a shared list instead of a personal one.** With Personal lists at Read, a new list the agent makes
   without saying which kind is refused, not quietly made shared (a private item would land where everyone
   sees it). At No access the agent works as one that has the shared lists only, like the household agent:
@@ -709,14 +662,14 @@ takes a few seconds, and no agent is restarted.
   definition gives: that person's own lists, never anyone else's.
 - **Quick list commands follow these cells.** "Add milk to the shopping list" at the speaker or in the chat
   (`gateway/quick_lists.py`) and a remembered list command ("we're out of milk") call the house service as
-  the agent, so a lowered agent's are refused there and the words go to the agent, which says why. They no
-  longer follow the Quick commands cell: with Quick commands at No access a list command still works (and a
+  the agent, so a lowered agent's are refused there and the words go to the agent, which says why. They do
+  not follow the Quick commands cell: with Quick commands at No access a list command still works (and a
   list change can still be undone), while no light or scene command is done.
-- **Learning is split by what the words are about** (4 Dec). A new wording for a list command ("we're out of
+- **Learning is split by what the words are about.** A new wording for a list command ("we're out of
   milk") is offered to be remembered while the agent may change the household's shared lists (Household lists
   at Act and tell), whatever its Quick commands cell or its lights are set to; with Household lists at Read or
   No access none is offered (`FastHome.lists_off`, `permission_table.lists_off`). A new wording for a light or
-  a scene is learnt only while Quick commands are on. A person's own lists never had remembered wordings.
+  a scene is learnt only while Quick commands are on. A person's own lists have no remembered wordings.
 - **Applying.** As Lights: Logos writes the house service's config again and restarts that service only, if
   its config changed (`permissions.apply_house`). A few seconds; the agents keep running.
 - **Not yet.** The household agent's prepared lists (a household without Home Assistant: a read-only copy
@@ -724,12 +677,12 @@ takes a few seconds, and no agent is restarted.
   brain. The five-new-lists-a-day limit and "lists only" stay fixed in the house service. "Only when asked"
   and "says what it did" stay Told.
 
-### Calendars (done 4 Dec)
+### Calendars
 
 | Cell | Levels offered | Enforced by the calendar service as |
 |---|---|---|
 | Own calendar: read | No access, Read | No access: the person's own calendar (and their further private ones) is not given to the agent |
-| Own calendar: change | No access, Suggest, Act and tell | No access: in `read` (look only, `_full` refuses). Suggest: in `full` marked `suggest` (only `propose_event`; its own Accept and Undo are refused; a trusted sender's events wait too). Act and tell: as before |
+| Own calendar: change | No access, Suggest, Act and tell | No access: in `read` (look only, `_full` refuses). Suggest: in `full` marked `suggest` (only `propose_event`; its own Accept and Undo are refused; a trusted sender's events wait too). Act and tell: as its definition gives |
 | Household: read / change | as Own | the same, for `household` |
 | Other: read / change | as Own | the same, for `other` |
 | People's own calendars | No access, Read | No access: no other person's calendar and no busy times (`read` and `busy` emptied) |
@@ -750,29 +703,3 @@ takes a few seconds, and no agent is restarted.
   (`list_calendars` and the refusals say why). The agents' calendar rules (souls) still describe what
   their definition gives. A lowered calendar answers with a refusal that names Settings › Permissions.
 - **Not yet.** Birthdays and Anniversaries are not in the grid and stay as they are.
-
-## Stage 2 (as first planned, 3 Dec) and stage 3
-
-Stage 2 was built differently from this first plan (above): the table holds only what was lowered, and each
-service is given it, or asked, instead of every service reading one table. What follows is kept as the record
-of the plan, and for stage 3.
-
-- **Stage 2: one table every service checks.**
-  - Each area's levels move into one permissions table on the machine, next to the agents' settings.
-    It is seeded from what this page shows today, so nothing changes on the day it is switched on.
-  - Every service reads its answer from that one place, instead of from scattered definition keys:
-    mail, calendar, house, web reader, noticeboard, speaker, timers.
-  - The service functions this page calls today (`uses_mail`, `calendars_for`, …) become readers of the
-    table. The pin tests become "the service obeys the table".
-  - Fixed rules stay in code and cap the table: a level above the lock is refused, whatever the table says.
-  - The rules that live only in the souls today get a check in code where one is possible.
-- **Stage 3: editable here, per area.** A cell becomes a choice of the levels its ability allows, up to
-  its lock:
-  - A person changes their own agent's cells.
-  - The household agent's cells need both its people, or whoever manages Logos.
-  - Every change goes in the audit log and applies at the agent's next restart, as on its Settings page.
-- **The first new abilities: email drafts and sending (E3).**
-  - Email "Save drafts in the mailbox" is built (E3 step 1, 4 Dec, above and docs/mail.md). "Send:
-    Suggest (a person presses Send)" is step 2, built 4 Dec: the lock on Send moved for the first time,
-    and only to Suggest; it stays locked there (docs/mail.md, "The person sends").
-  - They are added as new rows of the table from the start, not as new definition keys.

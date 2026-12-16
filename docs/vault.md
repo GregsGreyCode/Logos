@@ -1,10 +1,9 @@
-# The vault: what people send an agent is kept (F47: phase 1, 23 Nov 2026; phase 2, search, 30 Nov; phase 3, the Vault screen)
+# The vault: what people send an agent is kept
 
-"I shouldn't have to reshare." The household agent had been sent the bin rota as images and
-could not answer "whose turn is it?" until it was sent again. hermes downloads every photo and document into a
-cache and **empties that cache after about a day**; the agent keeps only what it wrote down at the time.
+An agent should not have to ask for a file twice. hermes downloads every photo and document into a
+cache and **empties that cache after about a day**; without the vault the agent keeps only what it wrote down at the time.
 
-## What phase 1 does
+## Keeping a file and writing its note
 
 ```
 photo or document ──► Matrix ──► agent (hermes) ──► logos-vault plugin ─┬─► /opt/data/vault/files/…   the original
@@ -27,7 +26,7 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
      with every row) and says what it shows;
    - **a PDF with a text layer, a Word file, a text file:** its text, with a short summary above it when long;
    - **anything else, or a scan with no text layer:** its details only, saying it is not read yet (scans are
-     read in a later phase, when a page can be rendered to an image);
+     not read: see "What it does not do yet");
    - three files per run at most, only one of them needing the model; if the model server is off nothing is counted and the next run tries again; a
      file that fails three times gets a note saying so. The original is never touched.
 4. **The rule** (`souls/_shared/vault.md`, in every agent's persona): search `brain/files/` before ever asking
@@ -43,7 +42,7 @@ photo or document ──► Matrix ──► agent (hermes) ──► logos-vaul
 - Nothing leaves the household: the vision model is the local one, through the model gateway.
 - To switch it off for an agent: `vault: false` in `agents/<name>.yaml`.
 
-## Phase 2: search by words and by meaning (`vault_search`, 30 Nov 2026)
+## Search by words and by meaning (`vault_search`)
 
 ```
 agent: vault_search("whose turn for the bins?")
@@ -64,8 +63,7 @@ agent: vault_search("whose turn for the bins?")
   start ("bin" finds "bins"), accents folded ("resume" finds "Résumé"), and small words ("the", "what", "le")
   left out. The code is `infra/agent-plugins/logos-vault/vault_index.py`.
 - **Kept up to date** by the digest job, after its notes, every ten minutes: new and changed notes in, pieces
-  embedded, and a file that is gone (deleted, expired, its meta removed) out of the index. The first run after
-  this arrived is the **backfill** of every file kept before; nothing to run by hand. Each search also does a
+  embedded, and a file that is gone (deleted, expired, its meta removed) out of the index. A file kept before the index existed is indexed by the next run; nothing to run by hand. Each search also does a
   quick update by words first, so a photo sent a minute ago is found by its name and caption before its note
   exists. A run embeds 400 pieces at most and stops after two minutes; the rest waits for the next run.
 - **The embedder** (`logos-embed`, gateway/embed.py, image infra/embed/Dockerfile) turns text into vectors. It
@@ -90,7 +88,7 @@ agent: vault_search("whose turn for the bins?")
 - **Off or broken embedder:** the search is by words only and says so; nothing fails. `vault_search: words` in
   `agents/<name>.yaml` keeps an agent to words (no embedder rule in its policy); `vault: false` turns the vault off.
 
-## Phase 3: the Vault screen (called Files until 4 Dec), pinning, 90 days and a graveyard, backups
+## The Vault screen, pinning, 90 days and a graveyard, backups
 
 ```
 agent's view pill: Chat · Brain · Vault · Routines · Activity · Settings
@@ -108,7 +106,7 @@ every 10 minutes, in the agent: vault_digest.py ──► notes, then tidy (rete
   Deleted are its three lists. **Search** is the agent's own vault search (words and meaning, the same code as
   `vault_search`, on a read-only copy of its index), then names, words and senders, so a file sent a minute ago
   and the graveyard are found too.
-- **Overview by type** (4 Dec): All types, then Documents (pdf doc docx odt txt md rtf pages epub), Spreadsheets
+- **Overview by type**: All types, then Documents (pdf doc docx odt txt md rtf pages epub), Spreadsheets
   (xls xlsx csv ods tsv numbers), Presentations (ppt pptx odp key), Images (jpg jpeg png gif webp heic heif svg bmp
   tif tiff), Audio, Video, Archives (zip 7z tar gz tgz bz2 xz rar), Code and data (json yaml xml html js py css sh
   toml ini sql) and Other, each with how many files and their size, counted in the list you are on (Kept, Pinned,
@@ -116,7 +114,7 @@ every 10 minutes, in the agent: vault_digest.py ──► notes, then tidy (rete
   `type_of`). Picking a group shows only those, with a chip per extension (PDF 2 · DOCX 1); search works within it.
   Sort: newest, oldest, name, largest (best match while searching). A phone: the chips scroll sideways above the
   list; a wide screen: the groups are a list at the side and the files a table (name, type, size, sent).
-- **Why a result was found** (4 Dec): under each result, where the words were (Name, Sent with, From, In the note)
+- **Why a result was found**: under each result, where the words were (Name, Sent with, From, In the note)
   with them marked, or "Similar meaning" with the closest piece of the note, never more than the search's 160-
   character snippet; above the results, how it searched (by words and meaning, or by words only and why). What a
   file says is searched through its note, written within about ten minutes; until then only its name, the message
@@ -153,9 +151,9 @@ every 10 minutes, in the agent: vault_digest.py ──► notes, then tidy (rete
   Restore) is refused when the meta changed since it was read (the digest or a new sending wrote to it), and the
   digest in turn writes back only its own fields, so a Pin made while a photo was being read is kept. Every
   change is in the audit log (`vault_file_pin`, `_unpin`, `_delete`, `_restore`).
-- **Backups:** the nightly export (`scripts/logos-backup-export`, docs/backups.md) now has `vault-<agent>.tar`:
+- **Backups:** the nightly export (`scripts/logos-backup-export`, docs/backups.md) has `vault-<agent>.tar`:
   `vault/files` and `vault/meta`. Not the graveyard, the index or the thumbnails (the digest makes those again).
-- **Nothing new in the sandbox:** the agent gets no new tool or address (policy.yaml and boundary.yaml unchanged).
+- **The sandbox:** the Vault screen gives the agent no tool or address (nothing for it in policy.yaml or boundary.yaml).
 
 ## Kind to a computer that is sometimes off
 
@@ -181,10 +179,3 @@ The one Python the sandbox lets reach the model has no PDF, Word or image librar
 them but is not allowed on the network. Reading a file needs no network, so `vault_digest.py` runs a small
 subprocess with that Python to read PDFs and Word files and to shrink images (to 2000 pixels, so a table stays
 legible), and only the allowed Python talks to the model.
-
-## Voice messages are now told to the agent (`logos-voice-tag`)
-
-A message recorded in the Logos app is sent as a voice message (docs/voice.md). Agents now receive it as a
-plain quoted line, exactly as hermes presents a transcribed voice note from any Matrix app (`"Is the dentist on
-Thursday?"`), so their rules for voice notes apply: speech to text mistakes names and unusual words; carry on
-when the meaning is clear, ask when it is not. In a group, only the words after "Agent name: " are quoted.

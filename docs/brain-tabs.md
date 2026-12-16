@@ -1,7 +1,7 @@
-# Brain: tabs, two panes and delete (13 Dec 2026, phases 1 and 2)
+# Brain: tabs, two panes and delete
 
 On a desktop and a tablet (600 px and wider) the pages open in the Brain are tabs over the page column. A phone shows one
-page at a time, as before.
+page at a time.
 
 ## Tabs
 
@@ -42,7 +42,7 @@ page at a time, as before.
   `GET …/brain/deleted`, `POST …/brain/restore {path, rev}` (404 when `rev` is not a deletion of `path`, 409 `exists`).
 - The agent's page index is rebuilt a few seconds after a delete or a restore. The agent is not told otherwise.
 
-## Two panes side by side (phase 2)
+## Two panes side by side
 
 From 1100 px wide the page column can hold two panes, each with its own tab strip, each reading or editing on its own.
 
@@ -60,5 +60,5 @@ From 1100 px wide the page column can hold two panes, each with its own tab stri
   Dragging and Open beside are off there. A phone has no panes.
 - **Narrow pane editor:** a pane under 820 px wide (a container query on the pane) edits with Write | Preview, as a phone
   does; a wide one keeps the preview beside the text.
-- **Kept** in the same `brain_tabs` pref: `panes` of two lists, `active` and `focus`; nothing new in the backend.
+- **Kept** in the same `brain_tabs` pref: `panes` of two lists, `active` and `focus`.
 - Each pane scrolls on its own (side by side).

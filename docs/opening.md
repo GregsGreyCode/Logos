@@ -1,4 +1,4 @@
-# How the app opens quickly (5 Dec 2026)
+# How the app opens quickly
 
 Opening Logos on a phone means the browser getting the app itself (about a hundred small files: scripts, styles,
 fonts) and then the data for the first screen. Four things keep the first part short. All of it is in
@@ -20,18 +20,17 @@ the current name a file is sent with `Cache-Control: immutable`: the browser kee
 opening the app again asks the server for the page and the data, not for a hundred files.
 
 - **A new version is all new.** After an update the page names a new build, and every file is fetched under that
-  name. Old and new files cannot be mixed (on 21 Nov a phone did exactly that, when files were kept by guesswork).
+  name. Old and new files cannot be mixed.
 - **A page from before the update** that asks late for one more file under the old name gets today's file, marked
-  not to be kept. It is told about the update the usual way (docs/updates.md, "Logos has been updated").
-- **The plain addresses** (`/ui/app.js`) still work and are asked about every time, as before: the sign-in page
+  not to be kept. It is told about the update the usual way (docs/whats-new.md, "After an update").
+- **The plain addresses** (`/ui/app.js`) still work and are asked about every time: the sign-in page
   and the service worker use them.
 - **The service worker** (`gateway/ui/sw.js`) keeps its own copy of the app only for when the server is out of
   reach. When a new build's first script arrives it drops the copies of earlier builds.
 
-**Straight to the app.** A session lasts 15 minutes and is renewed for a week. Opening the app after the 15 minutes
-used to go to the sign-in page first, which renewed the session and came back: a whole extra page. Now, on a
-device that signed in within the week, the app's page is sent at once (it is code, no data) and the app renews the
-session with its first question. Signed out, or never signed in: the sign-in page, as before. No data is ever
+**Straight to the app.** A session lasts 15 minutes and is renewed for a week. On a device that signed in within
+the week, the app's page is sent at once (it is code, no data) and the app renews the session with its first
+question, with no detour through the sign-in page. Signed out, or never signed in: the sign-in page. No data is ever
 sent without a session.
 
 **Each screen when it is first opened.** Only Home and what it draws from (the Calendar's script, for Home's Today and
@@ -53,23 +52,11 @@ you are signed in. In the Calendar app (entered at /calendar, or its own host) b
 ## Measuring
 
 `tests/ui/measure/run.sh` opens the app in a real browser on a slowed connection, with this serving in front of
-the screen checks' stand-in server, and prints the times (`plain` as its argument: served as before 5 Dec).
+the screen checks' stand-in server, and prints the times (`plain` as its argument: nothing compressed, no list of scripts in the page, to compare).
 `tests/ui/measure/run.sh versions` checks that files are kept between openings, all replaced after a change, and
 never mixed. It needs Python with aiohttp (`PY=…`) as well as what the screen checks need.
 
-On 5 Dec, the middle of three runs, to Home drawn:
-
-| | before | after |
-|---|---|---|
-| First open, good phone connection (40 ms, 10 Mbit/s) | 2.2 s, 2,015 kB | 1.1 s, 714 kB |
-| Opened again, same | 1.1 s | 0.3 s |
-| First open, slower (150 ms, 4 Mbit/s) | 5.3 s | 3.3 s |
-| Opened again, same | 2.8 s | 0.5 s |
-
-Loading each screen when first opened (later on 5 Dec; `FILES=1` prints what a first open fetched): what a first
-open fetches before Home is drawn went from 686 kB to about 415 kB (scripts 514 → about 200 kB of it), 111 → 77
-files; to Home on the slower line 3.4 s → 2.4 s. What is left is mostly the style sheets (app.css 70 kB) and fonts
-(69 kB). The other screens then follow quietly.
+`FILES=1` prints what a first open fetched.
 
 The stand-in server answers the data at once, and the browser reaches it over HTTP/1.1; a real phone goes through
 the proxy over HTTP/2 and waits for real data, so its numbers differ. The proportions are what to read.

@@ -1,7 +1,7 @@
-# Secrets (story E7)
+# Secrets
 
 What Logos keeps secret, where each secret lives, who can read it, and how to rotate it. Most
-per-agent tokens now reach an agent only as an **OpenShell credential placeholder**: the agent
+per-agent tokens reach an agent only as an **OpenShell credential placeholder**: the agent
 never holds the real value, so it cannot read it out or pass it on.
 
 - Code: `gateway/agent_secrets.py` (placeholders, the host store), `gateway/secret_rotation.py` and
@@ -37,41 +37,42 @@ The sandbox proxy puts in the real value only when all three of these hold:
 - the request comes from the hermes interpreter,
 - the placeholder is in the `Authorization` header.
 
-This was checked on this machine with OpenShell 0.1.8, using the `openshell` CLI, `profile lint`
-and probe sandboxes against an echo server:
+What OpenShell 0.1.8 does with a placeholder:
 
-| What was sent | What OpenShell did |
-| --- | --- |
-| `Authorization: Bearer <placeholder>` to the bound endpoint, plain HTTP, `protocol: rest` or `mcp` | The real value reached the server |
-| The same placeholder to another allowed endpoint | `403 credential_endpoint_mismatch`; nothing was sent |
-| Placeholder of credential A to the endpoint of credential B | `403 credential_endpoint_mismatch` |
-| Placeholder as `?access_token=` (query) with a bearer-style credential | `403 credential_placement_mismatch` |
-| Placeholder in a request body | It is never resolved. A body sent to an unbound host goes out with the placeholder text as it is |
-| A placeholder that is not registered for this sandbox (wrong form) | `500 credential_unavailable`; nothing was sent |
-| `openshell provider update <p> --credential K --wait` | The running sandbox used the new value on its next request, with the same (stable) placeholder and no restart. Without `stable_placeholder` the placeholder changes with each provider revision (`v<rev>_NAME`), which would break a running agent |
-| Profile endpoint rules and sandbox policy rules for the same host:port | Combined (a union). The profile's endpoints are a copy of the agent's own rules, so they add no access |
+- `Authorization: Bearer <placeholder>` to the bound endpoint, over plain HTTP, `protocol: rest` or `mcp`: the real
+  value reaches the server.
+- The same placeholder to another allowed endpoint, or to another credential's endpoint:
+  `403 credential_endpoint_mismatch`; nothing is sent.
+- As `?access_token=` (query) with a bearer-style credential: `403 credential_placement_mismatch`.
+- In a request body: never resolved. A body sent to an unbound host goes out with the placeholder text as it is.
+- A placeholder that is not registered for this sandbox (wrong form): `500 credential_unavailable`; nothing is sent.
+- `openshell provider update <p> --credential K --wait`: the running sandbox uses the new value on its next request,
+  with the same (stable) placeholder and no restart. Without `stable_placeholder` the placeholder changes with each
+  provider revision (`v<rev>_NAME`), which would break a running agent.
+- Profile endpoint rules and sandbox policy rules for the same host:port are combined (a union). The profile's
+  endpoints are a copy of the agent's own rules, so they add no access.
 
 `auth_style` can be `header`, `bearer`, `query`, `path` or `basic`. `path` matches one exact
-`path_template` per credential, which is why the Telegram Bot API token never fitted (the token is
-in the path of every method).
+`path_template` per credential, so a token that is in the path of every method (the Telegram Bot API's) does
+not fit.
 
 ## Per-secret switch
 
 ```yaml
 # agents/<name>.yaml, agents/<name>.local.yaml or agents/all.local.yaml (all agents)
-credential_placeholders: false                      # all off: everything in .env as before E7
+credential_placeholders: false                      # all off: everything in .env
 credential_placeholders: {house: true, mail: true}  # change single secrets over the defaults
 credential_placeholders: {all: false, voice: true}  # only these
 ```
 
-These are on by default, proven end to end: `matrix`,
-`model`, `noticeboard`, `voice`, `calendar`, `web`, `alert` (the alert one needs the dashboard to
-run E7 code too: an older one reads the token only from the request body).
+These are on by default: `matrix`, `model`, `noticeboard`, `voice`, `calendar`, `web`, `alert`.
 
 `changes`, `house`, `mail`, `advisor`, `speaker_say` and `homelab_alerts` use exactly the same mechanism but
 are off by default: their services (the daily changes, Home Assistant, a real mailbox, the advisor, the
-speaker) are not on every install. Switch them on per agent after a check on the machine that
-runs them (see Rollout).
+speaker) are not on every install. Switch them on in `agents/<agent>.local.yaml` with
+`credential_placeholders: {changes: true, house: true, mail: true, advisor: true, speaker_say: true, homelab_alerts: true}`,
+then run `up` again. Check that the lists copy, the morning briefing, the daily changes and the speaker still work:
+these are the scripts that read those tokens from `.env`.
 
 A secret becomes a placeholder only when its switch is on *and* the agent's rendered policy has
 the rule to bind it to. Turning a switch off puts the value back in `.env` (the same value, so the
@@ -87,7 +88,7 @@ that has taken over its tools. "Host user" means the account that runs Logos.
 | Secret | Where it lives | Who can read it | How it is used | Rotate | Blast radius if leaked |
 | --- | --- | --- | --- | --- | --- |
 | `MATRIX_ACCESS_TOKEN` (the agent's chat login) | Host store; placeholder in the sandbox (off: `.env`) | Host user; the Matrix server | `Authorization` header to the household Matrix server | `logos-rotate <agent> matrix` (same device, live) | The agent's chat account: read and send in its rooms, including unencrypted history. Encrypted history also needs the device keys in the home volume |
-| `LOGOS_MATRIX_PASSWORD` | Host store only (before E7: the agent's `.env`) | Host user | Logos signs the agent in again (`relogin`) | Matrix admin reset-password, then `logos-rotate <agent> matrix` | New logins as the agent from anywhere the server is reachable; it outlives a token rotation |
+| `LOGOS_MATRIX_PASSWORD` | Host store only | Host user | Logos signs the agent in again (`relogin`) | Matrix admin reset-password, then `logos-rotate <agent> matrix` | New logins as the agent from anywhere the server is reachable; it outlives a token rotation |
 | `MATRIX_RECOVERY_KEY` | `.env` and `matrix-recovery-key` in the home volume (0600) | The agent; host user | The agent unlocks its cross-signing keys at each start | `logos-rotate <agent> recovery` (same identity, no re-verifying); `reset-identity` if its keys leaked | Lets someone verify devices as the agent; together with its login, read its encrypted history |
 | `API_SERVER_KEY` | `.env` in the home volume | The agent (it must: it checks requests to it); host user | The dashboard to the agent's API, through `openshell forward` | `logos-rotate <agent> api` (recreates the agent) | Only reachable through the forward on the host: talking to the agent as the dashboard |
 | `LOGOS_MODEL_KEY` (model gateway virtual key) | Host store; placeholder (off: `.env`); `logos-models` config (0600) | Host user | hermes `key_env`; vault digest | `logos-rotate <agent> model` (live; restarts the model gateway) | Spending that agent's monthly model budget, from inside the sandbox network only |
@@ -104,7 +105,7 @@ that has taken over its tools. "Host user" means the account that runs Logos.
 | `LOGOS_SPEAKER_SAY_TOKEN` | HMAC under the same key; `.env` (placeholder when switched on) | The agent; host user | Header to `POST /api/v2/speaker/say` | `logos-rotate alert-key` | Asking Logos to speak on the house speaker (Logos still applies quiet hours and private checks) |
 | `ANTHROPIC_API_KEY` (OpenShell provider `anthropic`) | OpenShell only; not attached to any agent (`BRAIN_STAYS_LOCAL`) | Host user through the gateway | (unused by agents) | Console, then `openshell provider update anthropic --credential ANTHROPIC_API_KEY --wait` | Paid API use |
 
-Since E7 the agent still holds three of these: `API_SERVER_KEY`, `MATRIX_RECOVERY_KEY` (and its
+The agent itself holds three of these: `API_SERVER_KEY`, `MATRIX_RECOVERY_KEY` (and its
 Matrix device keys in `platforms/matrix/store`), and whatever is switched off. The first two
 cannot move. The agent uses them itself, not in an outgoing request, so a proxy cannot put them in
 for it.
@@ -131,13 +132,18 @@ sandboxes cannot reach them.
 | Advisor Anthropic key | `advisor.env` (hand-made: `chmod 600`); `--env-file`, so visible in `docker inspect logos-advisor` | The advisor container | Anthropic console, then edit and `up` | Paid API use, within the advisor budget |
 | Home Assistant token | `home-assistant` (Logos refuses it unless 0600) | The dashboard; the house container config (0600) | Home Assistant profile › long-lived tokens; edit the file; `up` the household agent | Whatever that (non-admin) Home Assistant user may control |
 | Calendar passwords and read keys | `calendar-<person>-password`, `calendar-readers.json` (0600); bcrypt hashes in the calendar volume | Radicale; the calendar service | `scripts/logos-calendar … --reset`; delete `calendar-readers.json` and `up` | That person's calendars |
-| Mail sign-ins (Outlook refresh token, Gmail app password) | `mail/<person>/<id>.json` (0600, folder 0700); the mail service config | The mail service | Reconnect in Settings › Email (Outlook), or a new app password (Gmail) | Reading that mailbox (`Mail.Read`); saving reply drafts where the person allows it (`Mail.ReadWrite`, Outlook sign-ins from 4 Dec 2026); sending a saved draft when the person presses Send (`Mail.Send`, only for a mailbox reconnected "to allow sending") |
+| Mail sign-ins (Outlook refresh token, Gmail app password) | `mail/<person>/<id>.json` (0600, folder 0700); the mail service config | The mail service | Reconnect in Settings › Email (Outlook), or a new app password (Gmail) | Reading that mailbox (`Mail.Read`); saving reply drafts where the person allows it (`Mail.ReadWrite`); sending a saved draft when the person presses Send (`Mail.Send`, only for a mailbox reconnected "to allow sending") |
 | GitHub token (daily changes) | `github-changes-token` (hand-made: `chmod 600`) | The web reader volume (0600) | Make a new fine-grained read-only token, replace the file, `up` | Reading two repositories |
 | Docmost login | `docmost` (hand-made: `chmod 600`) | The web reader volume (0600) | Change it in Docmost and in the file, then `up` | The docs space |
 | SearXNG secret | `searxng-secret` | The SearXNG settings (0600) | Delete it and `up`; nothing else changes | Low (session signing in SearXNG) |
+| Homelab gate secrets | `homelab-secrets/<name>` (0600, one file per secret; [homelab-safety.md](homelab-safety.md)) | The dashboard (the homelab gate), which sends it as `Authorization: Bearer` | At the homelab service the action calls, then replace the file | Whatever that homelab hook or API allows |
+| Homelab gate menu | `homelab-actions.json` (0600; refused whole if others can read it) | The dashboard, on every call | Not a secret to rotate | It holds the homelab's real addresses |
+| Jellyseerr key | `jellyseerr` (0600, refused otherwise: `JELLYSEERR_URL`, `JELLYSEERR_API_KEY`; [home-connectors.md](home-connectors.md)) | The dashboard (the gate's Jellyseerr connector) | A new key in Jellyseerr, then edit the file | Jellyseerr's API |
+| Spotify sign-ins | `spotify/<username>.json` (0600, folder 0700): the refresh token and the last access token. `spotify/app.json` holds only the app's Client ID (PKCE, no client secret) | The dashboard | Disconnect and connect again in Settings › Spotify | That person's Spotify: playback, devices, playlists and liked songs |
+| Shopify key | `shopify` (0600: `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET`), copied into the web reader's volume | The web reader | A new key at Shopify, then Settings › Shopify | Product searches under the household's Shopify key |
 | Widget credentials | `widgets.json` (0600) | The dashboard | At each service, then Home › Edit › the widget's set-up | Each homelab service's API |
 | Model provider keys | `models.env` (hand-made) | Never passed while `BRAIN_STAYS_LOCAL` is on | At each provider | Paid API use |
-| Backups | `$LOGOS_BACKUP_DIR/latest` (files 0600 since E7) | restic, offsite | Not a secret to rotate; see "If a backup leaked" | The Matrix database (every account's sessions), dashboard password hashes, conversations |
+| Backups | `$LOGOS_BACKUP_DIR/latest` (files 0600) | Whatever copies it off-site (restic, for example) | Not a secret to rotate; see "If a backup leaked" | The Matrix database (every account's sessions), dashboard password hashes, conversations |
 
 ## Rotation runbook
 
@@ -195,7 +201,7 @@ scripts/logos-rotate alert-key
 
 This writes a new key (0600). The phone-alert and speaker tokens of each running Matrix agent are updated
 live where they are placeholders, so phone alerts say "New message" only for the few seconds in between. Then
-every running agent is recreated (7 Dec: with or without Matrix), because the tokens for quick commands and timers,
+every running agent is recreated (with or without Matrix), because the tokens for quick commands and timers,
 its morning settings, its rename, the skills library and the homelab gate are made from the same key and sit in its
 `.env`; and the house and mail services are brought up to date, for the tokens of Logos's own screens. It ends by
 saying what was recreated; an agent that did not come back is named, and the command exits with an error. Agents
@@ -272,24 +278,13 @@ The Matrix database in it holds every account's sessions. Rotate:
 
 `auth.db` holds password hashes: ask people to change their dashboard passwords.
 
-## Rollout (once per machine)
+## Turning placeholders off
 
-1. Deploy as usual. The dashboard and the CLI must run the same code. A Logos older than E7 reads
-   an agent's token from its `.env`, finds a placeholder there, and would configure the service
-   with that placeholder.
-2. Run `scripts/logos-agent up <agent> --no-model-load` for each agent. The first `up` moves the
-   agent's existing tokens to the host store **with the same values**, so no service restarts
-   for that. It creates the providers and recreates the sandbox. Check:
-   `logos doctor` (its Secrets lines, [doctor.md](doctor.md)), `scripts/logos-rotate status`,
-   `openshell provider list`, and a message to each agent.
-3. Recommended once, because the old values sat in readable files for weeks (and in VM backups):
-   `scripts/logos-rotate <agent> all` for each agent, then `scripts/logos-rotate alert-key`.
-4. On production, after the house, mail and advisor were checked: switch them on in
-   `agents/<agent>.local.yaml` with `credential_placeholders: {changes: true, house: true, mail: true, advisor: true, speaker_say: true, homelab_alerts: true}`,
-   then run `up` again. Check that the lists copy, the morning briefing, the daily changes and the
-   speaker still work. These are the scripts that read those tokens from `.env`.
-5. To undo: `credential_placeholders: false` in `agents/all.local.yaml`, then `up` each agent. The
-   values go back to `.env` unchanged and the providers are deleted.
+`credential_placeholders: false` in `agents/all.local.yaml`, then `scripts/logos-agent up <agent> --no-model-load` for
+each agent. The values go back to `.env` unchanged and the providers are deleted.
+
+To check either way: `logos doctor` (its Secrets lines, [doctor.md](doctor.md)), `scripts/logos-rotate status`,
+`openshell provider list`, and a message to each agent.
 
 ## Known limits
 
@@ -298,6 +293,5 @@ The Matrix database in it holds every account's sessions. Rotate:
   modes inside it do not separate anything.
 - The STT token and the Matrix registration token are passed to their containers as `docker run -e`,
   so they show in `docker inspect` on the host (host user only).
-- The host store is covered by the nightly VM backup, not by the offsite export (neither was the
-  `.env` before). If it is lost: `up` makes new service tokens on both sides by itself. For the
+- The host store is covered by a backup of the whole machine, not by the nightly export. If it is lost: `up` makes new service tokens on both sides by itself. For the
   Matrix login, reset the password in the admin room and rotate (above).

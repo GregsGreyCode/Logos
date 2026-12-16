@@ -1,26 +1,24 @@
-# Skills, and the household's shared skills library (30 Nov 2026)
+# Skills, and the household's shared skills library
 
 hermes lets an agent write its own **skills**: when it works out how to do something it will do again, it saves
 the steps with `skill_manage` as a `SKILL.md` (a few lines of front matter with `name` and `description`, then the
-instructions) in a folder under `/opt/data/skills` in its home volume (`logos-home-<agent>`). Until now each skill
-stayed with the agent that wrote it. Now:
+instructions) in a folder under `/opt/data/skills` in its home volume (`logos-home-<agent>`). On top of that, Logos adds:
 
 1. The **Skills** screen shows every skill each agent made.
 2. A person can **share** one of their agents' skills into the household's **shared skills library**, after a
    privacy check.
 3. Agents **look in the library before writing a new skill**, and can take a copy that is then their own.
-
-4. (5 Dec) An agent that has no tool and no skill for what it was asked, and finds nothing in the library, can
+4. An agent that has no tool and no skill for what it was asked, and finds nothing in the library, can
    say **what it was missing**; its people see that under **Wanted**.
 
 Everything stays in the house. There is no outside skill hub or marketplace (the brain stays local).
 
 ## The Skills screen
 
-Skills has a screen of its own (5 Dec; it was a page in Settings until then): `#/skills`, with a shopping-bag icon
+Skills has a screen of its own: `#/skills`, with a shopping-bag icon
 in the side menu on a computer, in the account panel (your initial) on a phone, and on offer for the phone's bottom
-bar (Settings › Layout › Bottom bar). It is there for whoever has agents, the rule Settings' Skills row had; that row
-is still in Settings' Agents group, with how many skills are shared, and opens the screen. Old links
+bar (Settings › Layout › Bottom bar). It is there for whoever has agents. Settings' Agents group has a Skills row too,
+with how many skills are shared, which opens the screen. Old links
 (`#/settings/skills/…`) land on it.
 
 Three parts, switched along the top, each with its own address:
@@ -39,14 +37,14 @@ the part it came from. What is on it:
   manages Logos, or an admin of the agent's household (`skills_unshare_any`) can **Unshare** it.
 - **One group per agent**: each skill it made (not the ones hermes ships, nor any from a hub, nor archived ones),
   its one line, and how many times it was loaded and when last ("loaded 3×, last Tuesday"). *Shared* and *From
-  the library* tags say where it went or came from. A skill's own page has three rows of facts (3 Dec: facts,
+  the library* tags say where it went or came from. A skill's own page has three rows of facts (facts,
   not judgements):
   - **Made**: by whom (the agent in a chat, the background curator, or by hand), when, and from how many
     conversations (the create and its changes);
   - **Loaded**: how many times, and when last;
   - **Changed**: how many times since it was made, and when last.
 
-- **Wanted** (5 Dec; its own part of the screen): what the agents said they had no skill for, one line each,
+- **Wanted** (its own part of the screen): what the agents said they had no skill for, one line each,
   with which agent, when, and how many times it came up. The agent's own people also see the agent's short reason.
   **Dismiss** sets one aside; **Done** closes one a skill or a tool now covers. See "Wanted" below.
 
@@ -87,7 +85,7 @@ A skill's text is read only when its own person opens it. The list is kept for a
    Claude Advisor use (`web_service.Filter`): the home-names list (`~/.config/logos/home-names.txt`), the agents'
    and people's names, who the brains know (their `people/` pages), email addresses, Matrix ids, phone numbers,
    card and account numbers, sort codes, IBANs, National Insurance numbers, postcodes, our own addresses, keys and
-   passwords, private network addresses; plus dates of birth (as the Advisor), and (4 Dec) a street address written
+   passwords, private network addresses; plus dates of birth (as the Advisor), and a street address written
    out ("10 Downing Street", "12 rue de la Paix") and a password or PIN written after its label ("password: …",
    "pw hunter2", "the PIN is 4821", "door code 1234"). Instructions about them pass ("ask them for their password",
    "password: <ask them>", "the PIN is in the safe", `password: str` in code). It runs line by line, so it can say
@@ -102,10 +100,10 @@ A skill's text is read only when its own person opens it. The list is kept for a
 Sharing the same agent's skill again adds a **version**; the newest is the one agents find. **Unshare** removes
 the skill from the library. Copies agents already took stay with them: they are theirs.
 
-### Logos suggests sharing (16 Dec)
+### Logos suggests sharing
 
-Nobody had to press Share for the library to fill, so Logos suggests it. In Notifications, one item per skill:
-"Gary's agent has used its skill "bin-day" 5 times", with **Share with the household** and **Not now**. It is an
+Logos suggests sharing a skill that is used often. In Notifications, one item per skill:
+"Alex's agent has used its skill "bin-day" 5 times", with **Share with the household** and **Not now**. It is an
 update: it never sends a phone alert, and it is not counted on the bell. Settings › Notifications › **Skills worth
 sharing** turns it off.
 
@@ -140,12 +138,12 @@ and skill it came from, who shared it and when, the household it was shared in, 
 when) and which agents took which version. Every share and unshare is in the audit log (`skill_shared`,
 `skill_unshared`).
 
-**One library per household** (4 Dec; docs/households.md). With several households on one Logos, a shared skill is
+**One library per household** (docs/households.md). With several households on one Logos, a shared skill is
 its household's: the sharer's (their agent's when they are in none). Only that household's people see, open and take
 it out, and only its agents find and take it; another household's is not there for them (404). Whoever manages Logos
-sees every one, each with its household's name; a household admin also those of the households they manage. Skills
-shared before were given their sharer's household the first time the library was used after the update (written once;
-with no households at all, nothing is written and everything stays everyone's, as before).
+sees every one, each with its household's name; a household admin also those of the households they manage. A shared
+skill with no household recorded is given its sharer's household the first time the library is used (written once;
+with no households at all, nothing is written and everything stays everyone's).
 
 ## The agents: look before making
 
@@ -170,7 +168,7 @@ signed with the agent's own token (`LOGOS_SKILLS_TOKEN`, worked out from its nam
 other agent endpoints; `LOGOS_SKILLS_URL` is where). An agent with `skills_library: false` in its definition, or
 one that belongs to nobody, has neither the tools, the token, the rule nor the soul line.
 
-## Wanted: what an agent was missing (5 Dec)
+## Wanted: what an agent was missing
 
 The third tool, `skills_library_want(what, why?)`. The soul line tells the agent to check, in order, a tool it
 has, its own skills, then the library; when nothing covers the request it says so to its person and notes the
@@ -199,7 +197,7 @@ Code: `gateway/skills_wanted.py`.
 - "Take from the household's library" at No access in Settings › Permissions refuses this tool too, and the agent
   loses it at its next restart, as with search and take.
 
-## The skill store (5 Dec)
+## The skill store
 
 A **store** is a public catalogue of skills, kept by anyone, anywhere. People browse it, read a skill and add it to
 their household's library; from there the agents find and take it as any shared skill. Agents can look at what the
@@ -219,7 +217,7 @@ skills/<slug>/SKILL.md     front matter with name and description, then the inst
 trying the page. Keep `name:` and `description:` in a skill's front matter on one line each, with no ": " inside
 (it is read as YAML).
 
-**The Logos skills store (5 Dec).** The repository ships a real store too: `skills-store/` at its top, called
+**The Logos skills store.** The repository ships a real store too: `skills-store/` at its top, called
 "Logos skills", with skills written for a Logos household agent and the tools it really has (the week ahead from
 the calendar and the energy budget, a meal plan onto the shopping list, a trip packing list, birthdays and gifts,
 dates and jobs from an email, a weekly house reset, tidying a brain page, a decision helper, bills and renewals,
@@ -310,6 +308,6 @@ Code: `gateway/skills_library.py`, `gateway/skills_share_offers.py`, `gateway/sk
 `tests/ui/checks/skills_library.mjs`,
 `tests/ui/checks/skills_wanted.mjs`, `tests/ui/checks/skill_store.mjs`.
 
-**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos, or a household admin for their household, can turn an agent's use of the
+**Turned off in Settings › Permissions.** Whoever manages Logos, or a household admin for their household, can turn an agent's use of the
 household's library off there (Skills, "Take from the household's library"; docs/permissions.md). The library refuses
 its searches and takes at each call; its own skills are untouched.

@@ -1,9 +1,9 @@
 # Morning briefing
 
-Story C4. Each person's agent sends one short message in its Logos chat each morning: the date,
+Each person's agent sends one short message in its Logos chat each morning: the date,
 today's weather and today's events, plus reminders it set for today, birthdays and anniversaries
 (on the day and a week ahead), the energy budget's lines when it is on, and how many emails wait for
-a reply and from whom. Decided 19 Nov 2026.
+a reply and from whom.
 
 ```
 Thursday 19 November. Rain, 6 to 10°C, 100% chance of rain.
@@ -15,7 +15,7 @@ Thursday 19 November. Rain, 6 to 10°C, 100% chance of rain.
   briefings would go at the same minute, the later time slot's goes 3 minutes later: docs/agent-jobs.md). A
   morning missed while the server was off is skipped, never sent late.
 - **Who:** the person agents (`calendar.person` set, Matrix on). Never the household agent.
-- **Settings:** the times and on/off are set by the person on the agent's **Routines › Morning
+- **Settings:** the times and on/off are set by the person on **Routines › Morning
   briefing** (kept in `~/.logos/routines.json`, which wins over the definition). The defaults are in
   `agents/<name>.yaml`; `speaker: true` also says a short version on the house speaker:
 
@@ -45,7 +45,7 @@ changes them (`refresh_routines`, `gateway/agent_runtime.py`):
   - today's events, from the calendar service's `list_events` (the agent's calendar token).
     Other people's events are passed on marked read only; the model mentions one only when it
     matters ("Robin is out until 21:00").
-  - birthdays (F53), from the birthday tools' marked events: a line on the day and one a week
+  - birthdays, from the birthday tools' marked events: a line on the day and one a week
     before (a second `list_events` for that day). Calendars the person switched off on the
     Calendar screen are skipped: Logos writes their switches to `/opt/data/calendar-hidden.json`
     in their own agent's home whenever they change them.
@@ -53,8 +53,8 @@ changes them (`refresh_routines`, `gateway/agent_runtime.py`):
   model. It also adds any reminder the agent set for today.
 - **The fallback** (`infra/agent-jobs/briefing_check.py`) covers a busy or switched-off model
   server and failed deliveries. It reads hermes' job record (`/opt/data/cron/jobs.json`): when
-  today's briefing ran and was delivered it sends nothing; otherwise it sends the same facts,
-  ending "(Plain version: I couldn't write this morning's briefing.)"
+  today's briefing ran and was delivered it sends nothing; otherwise it sends the same facts
+  as a plain message (`plain` in the script), with no note that it is the plain version.
 
 ## The weather
 
@@ -63,7 +63,7 @@ changes them (`refresh_routines`, `gateway/agent_runtime.py`):
 - It sends only coordinates rounded to 0.1 degree (about 10 km), never a place name. They are
   set on the server in `~/.config/logos/location` (mode 0600), for example `51.5, -0.1`, and
   read when the web reader starts (`scripts/logos-deploy`, or `scripts/logos-agent up`).
-- The sandbox itself still has no internet: its only new rule is `GET /weather` on the web
+- The sandbox itself has no internet: its only rule for this is `GET /weather` on the web
   reader (`weather` in `infra/agent-image/policy.yaml`).
 - No location file: no weather line, and the rest of the briefing is unchanged.
 

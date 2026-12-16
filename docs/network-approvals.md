@@ -1,8 +1,8 @@
 # Network approvals: a blocked site asks the agent's person
 
-Story E6. Every agent runs in an OpenShell sandbox whose network policy lets it reach Logos's own
+Every agent runs in an OpenShell sandbox whose network policy lets it reach Logos's own
 services and nothing else (`infra/agent-image/policy.yaml`). When an agent tries a site that is not
-open (a `curl` in its terminal, a Python download), the connection fails as before, and now its
+open (a `curl` in its terminal, a Python download), the connection fails, and its
 person is asked:
 
 > **Juno wants to reach shop.example.org**
@@ -11,8 +11,7 @@ person is asked:
 > Logos says: **Unknown: ask the agent**. Ask the agent what it needs it for before allowing it.
 > [Allow once] [Always allow] [Deny] · [Ask the agent why]
 
-What the card says (28 Nov, after three agents asked about `models.dev` at once and the card did not
-say enough to judge it):
+What the card says:
 
 - **The site**, in one plain line, from a small table of sites Logos knows
   (`network_approvals.SITES`, by registered name: `api.models.dev` is `models.dev`). Any other site
@@ -52,40 +51,18 @@ People only links there; the agent's About on its Agents page shows "Can reach",
 `POST /api/v2/network-sites/{agent}/remove`, `/add` (always allow a site by hand) and `/undeny` (end a
 Deny early).
 
-## How OpenShell 0.1.8 surfaces a blocked connection
+## How OpenShell surfaces a blocked connection
 
-Found on the dev machine on 27 Nov (`openshell sandbox exec dev -- curl https://example.org`):
-
-1. The sandbox proxy refuses it and logs OCSF events (`openshell logs dev`):
-
-   ```
-   NET:REFUSE [MED] DENIED example.org [reason:policy_dns_ineligible]
-   CONFIG:OBSERVATION Policy DNS staged unapproved name example.org ... for TCP policy review
-   NET:OPEN [MED] DENIED /usr/bin/curl(0) -> example.org:443 [reason:transparent_tcp_policy_denied]
-   ```
-
-2. The sandbox's denial aggregator (OpenShell's "policy advisor", flushing every 10 s) turns each
-   denied `(host, port, binary)` into a **draft rule chunk** on the gateway. The CLI command for it,
-   `openshell rule`, is not in `openshell --help` but is there:
-
-   ```
-   $ openshell rule get dev
-     Chunk: 2bee005c-…
-     Status: pending
-     Rule: allow_example_org_443
-     Binary: /usr/bin/curl
-     Endpoints: example.org:443 [L4]
-     Hits: 2 (first seen …, last seen …)      # printed once it was refused more than once
-   ```
-
-   `rule approve|reject --chunk-id`, `approve-all`, `clear` and `history` go with it. A rejected
-   chunk stays rejected; refusing it again only bumps its hit count. 0.1.8 prints text only (no
-   `-o json`), so Logos reads the text (`network_approvals.parse_rules`, tested against the real
-   output). OpenShell's design note is `architecture/policy-advisor.md` in its source.
-
-3. A running sandbox's policy can be changed without recreating it:
-   `openshell policy update <name> --rule-name R --add-endpoint host:port --binary … --wait`
-   (and `--remove-rule R`). The sandbox loads the new revision within seconds.
+- The sandbox proxy refuses the connection and logs OCSF events (`openshell logs <name>`: `NET:REFUSE`, `NET:OPEN ...
+  DENIED`).
+- Every 10 s the sandbox's denial aggregator turns each denied `(host, port, binary)` into a pending **draft rule
+  chunk** on the gateway. `openshell rule get <name>` lists them (chunk id, status, rule name, binary, endpoints, hit
+  count). `openshell rule` is not in `openshell --help`. A rejected chunk stays rejected; refusing it again only
+  raises its hit count.
+- OpenShell 0.1.8 prints text only (no `-o json`), so Logos reads the text (`network_approvals.parse_rules`).
+- A running sandbox's policy can be changed without recreating it:
+  `openshell policy update <name> --rule-name R --add-endpoint host:port --binary … --wait` (and `--remove-rule R`).
+  The sandbox loads the new revision within seconds.
 
 So no log scraping is needed. The OCSF log is the fallback if a later OpenShell drops `rule`.
 
@@ -135,7 +112,7 @@ definition (it then neither asks nor gets the rule).
 ## Notes
 
 - An agent's always-allowed sites take its policy beyond `infra/agent-image/boundary.yaml`; that is
-  the point. No fixed boundary can list "any public site", so the proof `logos-agent up` runs (F13)
+  the point. No fixed boundary can list "any public site", so the proof `logos-agent up` runs
   leaves the `logos_net_*` rules out: they are held by the checks above instead.
 - OpenShell 0.1.8 also has `agent_policy_proposals_enabled` / `proposal_approval_mode` sandbox
   settings (agent-written proposals); they are unset and not used.
@@ -143,11 +120,10 @@ definition (it then neither asks nor gets the rule).
 
 ## What hermes fetches by itself: the models.dev catalogue
 
-The 28 Nov questions about `models.dev:443` (chunk binary: hermes's bundled `python3.14`) were not
-the agents' doing. hermes's `agent/models_dev.py` downloads `https://models.dev/api.json` (a public
-catalogue of AI models, context sizes and prices, about 7 MB) when its disk copy
-(`$HERMES_HOME/models_dev_cache.json`) is missing or older than 4 hours, then every 4 hours, with an
-ETag `GET`. Its config has a supported mirror setting, `models_dev.url`.
+hermes's `agent/models_dev.py` downloads `https://models.dev/api.json` (a public catalogue of AI models, context
+sizes and prices, about 7 MB) when its disk copy (`$HERMES_HOME/models_dev_cache.json`) is missing or older than
+4 hours, then every 4 hours, with an ETag `GET`. That is hermes's own Python, not the agent's doing. Its config has a
+supported mirror setting, `models_dev.url`.
 
 So Logos keeps a copy (`gateway/models_catalogue.py`):
 
@@ -161,29 +137,12 @@ So Logos keeps a copy (`gateway/models_catalogue.py`):
 - `agent_runtime` writes `models_dev.url` pointing there, and the sandbox rule `models_catalogue`
   opens only that path, `GET`, for hermes's Python.
 
-Checked on the dev machine on 28 Nov (the bench agent, a throwaway eval agent, with a copy served on a
-spare port via `LOGOS_PORT`): `config.yaml` had the local URL; hermes's own `fetch_models_dev()` in the
-sandbox loaded 327 providers / 10,076 models (`GET ... 200`, then `304` on a forced refresh, OCSF
-`ALLOWED ... [policy:models_catalogue engine:l7]`); `openshell rule get` showed no rules.
+To check: `openshell rule get <name>` stays empty after the agent starts, and
+`curl -sI http://127.0.0.1:8091/api/v2/models-dev/api.json` answers 200 with an ETag.
 
-Other things hermes reaches by itself at start (OCSF log, 28 Nov): only Logos's own services. It probes
-the model gateway to tell what kind of model server it is (`GET /v1/props` allowed; `/api/v1/models`,
-`/api/tags`, `/version` refused at L7, which makes no question), and the noticeboard MCP server
-(`HEAD /mcp` refused, then the MCP calls allowed). Update checks and hermes's own model catalogue are
-off in its config (`updates.check: false`, `model_catalog.enabled: false`). Nothing reached the
-internet and no other draft rule appeared. hermes's code names other sites (its makers' site, GitHub,
-OpenRouter, paid AI services) for setup flows Logos does not use; they are in the card's table as
-"Not needed" in case one shows up.
-
-## Rolling out
-
-1. Deploy as usual (`scripts/logos-deploy`): the dashboard starts looking at once. No agent needs
-   recreating for the questions to appear.
-2. Optional: list the household's own domains in `~/.config/logos/network-never.txt` on the server.
-3. Recreate the agents when convenient (`scripts/logos-agent up <name>`) so their SOUL.md gets the
-   "blocked sites ask" rule.
-4. models.dev copy (28 Nov): the deploy fetches the copy and restarts the dashboard (new route); then
-   recreate each agent (`scripts/logos-agent up <name>`) so its config points at the copy and its
-   policy has the `models_catalogue` rule. Check: `openshell rule get <name>` stays empty after start,
-   and `curl -sI http://127.0.0.1:8091/api/v2/models-dev/api.json` answers 200 with an ETag. Deny any
-   models.dev question still open from before.
+At start hermes otherwise reaches only Logos's own services. It probes the model gateway to tell what kind of model
+server it is (`GET /v1/props` allowed; `/api/v1/models`, `/api/tags`, `/version` refused at L7, which makes no
+question), and the noticeboard MCP server (`HEAD /mcp` refused, then the MCP calls allowed). Update checks and
+hermes's own model catalogue are off in its config (`updates.check: false`, `model_catalog.enabled: false`). hermes's
+code names other sites (its makers' site, GitHub, OpenRouter, paid AI services) for setup flows Logos does not use;
+they are in the card's table as "Not needed" in case one shows up.

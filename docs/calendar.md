@@ -1,6 +1,6 @@
 # Calendar: our own CalDAV server
 
-Personal and household calendars live on our own server, not with Google (decided 18 Nov 2026; see the Calendar tab of the spec doc). Stories C1 (the server) and C3 (agents). Agents never get a calendar password: they use the Logos calendar service, which decides what each one may see.
+Personal and household calendars live on our own server, not with Google. Agents never get a calendar password: they use the Logos calendar service, which decides what each one may see.
 
 - **Server:** Radicale 3.9.2, in the `logos-calendar` container and volume (`gateway/calendar_host.py`).
   - It listens on localhost only. `tailscale serve` gives it an HTTPS address on the tailnet.
@@ -8,11 +8,11 @@ Personal and household calendars live on our own server, not with Google (decide
 - **Who sees what:**
   - Each person sees their own `personal` calendar.
   - The shared **Household** calendar shows up in each of the household's people's accounts, linked in by a symlink.
-  - The household's people see and change each other's own calendars on their phones (`view-<name>`, read and change since 30 Nov).
-  - Someone outside the household (30 Nov) sees none of the household's calendars, and no one sees theirs: no
+  - The household's people see and change each other's own calendars on their phones (`view-<name>`, read and change).
+  - Someone outside the household sees none of the household's calendars, and no one sees theirs: no
     `view-` links either way, no Household, Other or Birthdays, not even busy times through an agent.
   - Who is in which household is chosen on each person's page ([households.md](households.md)); with no choice made,
-    the household agent's owners are the household, as before.
+    the household agent's owners are the household.
 - **History:** every change is committed to git inside the volume (`collections/.git`), with who made it. This is the backup and the undo.
 - **Passwords:** stored as bcrypt hashes in the volume. A new password is written once to `~/.config/logos/calendar-<name>-password` (mode 0600). Delete the file once it is no longer needed.
 
@@ -27,16 +27,16 @@ tailscale serve --bg --https=8443 http://127.0.0.1:5232   # only for a CalDAV ap
 - `add-person <name> [display name]` takes the person's **Logos username** (the one they sign in to the
   dashboard with), not their display name: the calendar account, their agent and the Calendar screen are
   matched by it. The display name is optional.
-- Use it for the people who were there before the calendar, for example the first admin. Someone added later
+- Use it for the people who were in Logos before the calendar was set up, for example the first admin. Someone added later
   from People › Add a person gets their calendar account with the rest ([people.md](people.md)).
 - The first `scripts/logos-agent up` of an agent with `calendar: {enabled: true}` also starts the server.
 - After that, `scripts/logos-deploy` keeps the server up to date.
 
-## Agents (story C3)
+## Agents
 
 The Logos calendar service (`gateway/calendar_service.py`) runs in the `logos-calendar-service` container.
 
-- It speaks MCP on the Docker bridge (port 8095). Each agent has its own token, kept in the host's secret store (E7; the home volume's `.env` only as a fallback).
+- It speaks MCP on the Docker bridge (port 8095). Each agent has its own token, kept in the host's secret store (the home volume's `.env` only as a fallback).
 - It uses Radicale with its own account, `logos-service`, over a private Docker network called `logos-calendar`. Sandboxes cannot reach Radicale itself.
 - That account may read and write events, but cannot create or delete calendars.
 
@@ -48,35 +48,35 @@ calendar: {enabled: true, person: alex}                  # Alex's own calendar +
 calendar: {enabled: true, free_busy: {alex: Alex, robin: Robin}}   # Household in full; each person's busy times only
 ```
 
-A person's agent sees the other household people's own calendars in full but read only (decided
-19 Nov), so it can tell when someone is free. Any change to them is refused ("someone else's
-calendar"), even when its own person asks: the change needs that person's OK every time (30 Nov),
+A person's agent sees the other household people's own calendars in full but read only,
+so it can tell when someone is free. Any change to them is refused ("someone else's
+calendar"), even when its own person asks: the change needs that person's OK every time,
 so it sends their agent a `question` through the noticeboard with the whole change, and their
-agent makes it only on a yes. The household agent still sees only busy times. Outside the
+agent makes it only on a yes. The household agent sees only busy times. Outside the
 household nothing is seen either way, whatever `free_busy` says (`may_see` in `calendar_host.py`).
 
-**Other** (29 Nov) is a second shared calendar, yellow, beside Household, for anything that is
-not one person's and not Household. Like Household (since 29 Nov), it is the household's alone: it lives at `/household/other/`
+**Other** is a second shared calendar, yellow, beside Household, for anything that is
+not one person's and not Household. Like Household, it is the household's alone: it lives at `/household/other/`
 and is linked (as `other`) only into the accounts of the household's members, the owners of the
 household agent (people added from the dashboard count when added as household members). Their
 agents, the household agent, their phones and their Calendar screen see and change it; anyone else
 sees nothing of it, and someone who leaves the household loses it at the next `up`. With no
 household agent at all, everyone counts as the household.
 
-**Birthdays** (F53, 30 Nov) is a third shared calendar, pink, at `/household/birthdays/`, linked
+**Birthdays** is a third shared calendar, pink, at `/household/birthdays/`, linked
 (as `birthdays`) into the household members' accounts the same way. Agents add, change and remove
 birthdays only with the birthday tools below; `add_event` and moving an event there are refused,
-and on the Calendar screen (30 Nov) choosing Birthdays in Add asks whose birthday, the date and whether the
+and on the Calendar screen choosing Birthdays in Add asks whose birthday, the date and whether the
 year of birth is known, then uses the same tools; a birthday there has Change and Remove birthday.
 Its details show the date of birth in full and the age that day when the year is known.
 
-**Anniversaries** (30 Nov) is a fourth shared calendar, violet, at `/household/anniversaries/`,
+**Anniversaries** is a fourth shared calendar, violet, at `/household/anniversaries/`,
 kept exactly like Birthdays: linked into the household members' accounts as `anniversaries`, changed
 only with `add_anniversary`, `change_anniversary` and `remove_anniversary` (marker `X-LOGOS-ANNIVERSARY`,
 the year it began in `X-LOGOS-SINCE`), titled by its name as given. Its details say "Since <date>"
 and "<n> years that day"; the briefing has its own lines for them.
 
-**Whose event it is in Household and Other** (household admin, 3 Dec). Household and Other are
+**Whose event it is in Household and Other.** Household and Other are
 everyone's: any agent adds events there freely. But changing, moving or cancelling an event there
 that **another person** added needs that person's OK, the same way as a change in their own
 calendar: the calendar service refuses it ("added by Robin: needs Robin's OK"), and the agent sends
@@ -86,16 +86,16 @@ and makes it if they agree (it may: the event is its own person's).
   one: the person's login for their agent and for their own Calendar screen (editor key), and
   `household` for the household agent (any agent with no person). Changes and moves keep it; it is
   never rewritten. An unstamped event moved out of someone's own calendar into Household or Other
-  gets their name (it was theirs).
+  gets their name.
 - A person's agent may change its own person's events and the household agent's; the household
   agent only its own (`household`) ones.
-- **Unstamped events are open**: events added before 3 Dec, or on a phone (the phone's calendar
-  app writes no `X-LOGOS-BY`), say nothing of whose they are, so every agent may change them as before.
+- **Unstamped events are open**: an event with no `X-LOGOS-BY` (one added on a phone: the phone's calendar
+  app writes none; or one older than the stamp) says nothing of whose it is, so every agent may change it.
 - People on the Calendar screen are not stopped: they may change any Household or Other event.
 - `list_events` gives `added_by` (login) and `added_by_name` on Household and Other events that
   have it; the Calendar screen shows "Added by" in an event's details.
 
-**Lowered in Settings › Permissions (4 Dec, docs/permissions.md "Stage 2").** Whoever manages Logos may give an
+**Lowered in Settings › Permissions (docs/permissions.md "Stage 2").** Whoever manages Logos may give an
 agent less than its definition does, calendar by calendar. `calendar_host.apply_levels` lays the household's
 permissions table over `calendars_for` when it writes the service's config:
 
@@ -106,7 +106,7 @@ permissions table over `calendars_for` when it writes the service's config:
   The person adds or discards it on the Calendar screen, with their own key.
 - The other people's calendars (`read`) and busy times (`busy`) can only be switched off.
 
-With no table (or an empty one) the service's config is byte for byte what it was. A change rewrites the
+With no table (or an empty one) the service's config is what the definitions alone give. A change rewrites the
 config and restarts `logos-calendar-service` only.
 
 The Calendar screen can change an event's calendar (yours, Household or Other) in its Change form,
@@ -115,7 +115,7 @@ or, where there is no share sheet, the words copied and the `.ics` offered as a 
 
 The dashboard's Home reads with each person's own read-only key (`person:<name>`), which
 sees what their phone sees: their calendar, Household and the other household people's. The
-Calendar screen changes with each person's editor key (`edit:<name>`, 30 Nov): their calendar,
+Calendar screen changes with each person's editor key (`edit:<name>`): their calendar,
 Household, Other and the other household people's own calendars. Both keys are kept in
 `~/.config/logos/calendar-readers.json` (mode 0600).
 
@@ -133,10 +133,10 @@ Household, Other and the other household people's own calendars. Both keys are k
 
 **Agents may make a repeating event** (`add_event` with `repeat`, or `update_event` giving a one-off a `repeat`), **but never change or cancel a series afterwards.** The person changes or cancels a whole series on the Calendar screen (with their own editor key; the screen sends which one they opened as `occurrence`, and the series moves by as many days as that one did; `repeat: "none"` stops it repeating), so an agent can never move or delete a whole series by mistake. Birthdays and anniversaries are the only exception: the service writes the marker itself and checks it (one yearly all-day event in `birthdays`) before any change, so a series made on a phone is never touched.
 
-**Morning briefing** (story C4): each person's agent sends the day's events and weather in
+**Morning briefing**: each person's agent sends the day's events and weather in
 their Logos chat at 07:00 on weekdays and 09:00 at weekends. See `docs/briefing.md`.
 
-**A person's further calendars** (3 Dec): a private calendar of someone's own beside `personal`, for one subject,
+**A person's further calendars**: a private calendar of someone's own beside `personal`, for one subject,
 which the people it names also see. They are named in `~/.config/logos/calendar-extra.json` on the server (never
 in the repository) and made with:
 
@@ -153,7 +153,7 @@ scripts/logos-calendar add-calendar alex training "Training" --seen-by robin --c
 - Given again with the same key, the command changes its name, colour and who sees it. The calendar lives at
   `/<owner>/<key>/` in the volume; taking it out of the file hides it from everyone and keeps its events.
 
-**Event types** (3 Dec): on the Calendar screen the settings icon beside the calendar chips opens a pop-up to add,
+**Event types**: on the Calendar screen the settings icon beside the calendar chips opens a pop-up to add,
 edit and delete event types. An event type is one of these further calendars, made by the person themselves:
 
 - **Add**: a name, a colour, and who of their household has access (themselves always). People with access see it
@@ -167,8 +167,7 @@ edit and delete event types. An event type is one of these further calendars, ma
   access (below). No other agent does, and it counts in no energy budget.
 - Each change restarts the calendar service (a few seconds) so the new access applies at once.
 
-**Agents make and change event types** (4 Dec: "if a user can create a calendar event type then so should the agents
-on behalf of users"). A person's own agent has `add_calendar` (a name, a colour if wanted, and `access`: who else of
+**Agents make and change event types.** A person's own agent has `add_calendar` (a name, a colour if wanted, and `access`: who else of
 the household has it, one level per person, `none`, `person` or `with_agent`; nobody else unless the person says) and
 `change_calendar` (a new name, colour, or the levels of the people named, for a type its person made). They are tools of the agent's `logos-prefs` plugin, not of the calendar service (which runs in a
 container and cannot write the file on the host): the plugin posts to `POST /api/v2/agent-prefs/calendar-type` on the
@@ -184,7 +183,7 @@ restarted calendar service answers again, so the agent adds events to the new ke
   to the ⚙.
 - Each change is in the audit log and the gateway log by its key, never its name.
 
-**Shared "and their agent"** (4 Dec). In the Add and Edit pop-up each other person of the household has one row and one
+**Shared "and their agent".** In the Add and Edit pop-up each other person of the household has one row and one
 choice: "No access", "<Name> and their agent" or "<Name>" (someone with no agent of their own: "No access" or
 "<Name>"). In `calendar-extra.json`: `shared_with` (everyone with access) and `agents_too` (those of them whose agent
 has it too). With their agent, that person's own agent gets the calendar in `full` from the calendar service: it
@@ -196,7 +195,7 @@ No other agent gets it, and the household agent never does, not even as busy tim
 - A new type starts with No access for everyone: the owner picks who; picking someone offers "and their agent"
   first. An agent's `add_calendar` gives each person named the level its person says (`with_agent` when they just
   name the person).
-- A type shared before 4 Dec (no `agents_too`) is read as people only: nothing was widened.
+- A type with no `agents_too` in the file is read as people only.
 - A change that does not say keeps the choice for those who still have access; only the owner (or their own agent,
   when they ask) changes it.
 - Settings › Permissions, Calendar, "Event types shared with its person": Act and tell where an owner chose it, No
@@ -207,9 +206,9 @@ No other agent gets it, and the household agent never does, not even as busy tim
 - Anything another agent proposes waits for your person's yes.
 - Agents never answer "what's on" from memory.
 
-**Reading fast** (27 Nov). `list_events` and `find_free_time` used to ask Radicale to expand
-repeating events (`<C:expand>`); Radicale then ignores the time range and parses every event in
-the calendar, seconds for a calendar imported from Google with years of history. Now:
+**Reading fast.** `list_events` and `find_free_time` do not ask Radicale to expand
+repeating events (`<C:expand>`): Radicale then ignores the time range and parses every event in
+the calendar, which takes seconds for a calendar with years of history. So:
 - the service asks only for the events in the range, as stored (Radicale answers that from its
   index), and expands repeats itself with the same library Radicale uses (vobject), applying
   EXDATE, RDATE and moved or cancelled instances. All-day events count by the reader's own days.
@@ -226,12 +225,12 @@ the calendar, seconds for a calendar imported from Google with years of history.
 
 Every call is logged in `docker logs logos-calendar-service`: the agent, the action and the event id, never the event details. Every change is also in Radicale's git history, as "Changes by logos-service".
 
-## History (16 Dec 2026)
+## History
 
 Calendar settings (the gear) › **History** lists what was added, changed, moved or removed in the calendars a
 person sees, newest first, by day: the event, when it is, what it was before (the title, the time, the place,
-only where they changed), which calendar, and who did it: the person on the Calendar screen ("Gary"), their
-agent ("Gary's agent") or the household agent. A chip per calendar shows that calendar alone. An event that
+only where they changed), which calendar, and who did it: the person on the Calendar screen ("Alex"), their
+agent ("Alex's agent") or the household agent. A chip per calendar shows that calendar alone. An event that
 email added without asking keeps its **Undo** there for a week.
 
 - The calendar service writes a line with every change it makes (`_record` in `gateway/calendar_service.py`,
@@ -241,16 +240,16 @@ email added without asking keeps its **Undo** there for a week.
   lines at a time: their own calendars and the ones they may read in full, never one they know only the busy
   times of. It is not an agent tool.
 - Not listed: a change made straight in a calendar by a phone's own calendar app (it does not pass through the
-  service), and anything from before 16 Dec.
+  service), and anything older than the history itself.
 
-## Draft events (C6, issue #93)
+## Draft events
 
 A date an agent *finds* (in a screenshot or photo sent for another reason, a forwarded message, or an email) goes
 through `propose_event`. When the agent is sure it is the person's (a booking or appointment in their name, a clear
-day) it goes **straight in**, is listed in the calendar's History (the gear › History, below) with **Undo** for a week, and the agent says so in one line with
-Undo (8 Dec). When it is not sure it gives `unsure` (what it is unsure of), and the date is saved as a **draft** that
+day) it goes **straight in**, is listed in the calendar's History (the gear › History, above) with **Undo** for a week, and the agent says so in one line with
+Undo. When it is not sure it gives `unsure` (what it is unsure of), and the date is saved as a **draft** that
 the agent asks about. A calendar marked **Suggest** only ever gets drafts. A date the person *asks* to add (a
-screenshot with "put this in") is added straight away, as before.
+screenshot with "put this in") is added straight away.
 
 - **`alert`:** `propose_event` takes an `alert` (minutes before the start, as `add_event` does). It is kept with a
   draft and used when the draft is added. The email job gives 120 to a restaurant booking (docs/tables.md).
@@ -258,7 +257,7 @@ screenshot with "put this in") is added straight away, as before.
   answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
 - **The same thing, told again:** a second proposal for something already waiting, added or discarded makes
   nothing new: the waiting draft is brought up to date, and the answer names the one it was taken for.
-- **A change to an event already in the calendar** (4 Dec): when a later proposal (a later email) gives an event that
+- **A change to an event already in the calendar**: when a later proposal (a later email) gives an event that
   is already in the calendar another time or place, the event is changed only if the person switched on **Settings ›
   Email › Update events when a later email changes them** (off unless they do; kept by the calendar service in its
   `email_updates` table, changed only with their editor key, `PUT /api/v2/me/calendar-email-updates`). Off, the change
@@ -276,9 +275,9 @@ screenshot with "put this in") is added straight away, as before.
   three drafts from the same address, its events go straight in even when the agent is unsure, each reported with **Undo** (and listed in
   History, the gear › History). A **Discard** starts that address's count again; an
   **Undo** takes it off the list; "Ask first again" in Calendar settings (the gear), under "Senders added without asking", does the same.
-- **What an email can do:** since 8 Dec an email the agent is sure about is added without asking, so a crafted email
+- **What an email can do:** an email the agent is sure about is added without asking, so a crafted email
   could put an event in the person's own calendar (only there, never anyone else's, and never Birthdays); each is
-  reported in the chat with Undo. The trusted list below still cannot be changed by an email.
+  reported in the chat with Undo. The trusted list cannot be changed by an email (below).
 - **Why an email cannot trust itself:** the drafts and the list live in the calendar service's own state volume
   (`logos-calendar-drafts`), not in any sandbox. Only an Add made with the person's own editor key counts; an
   agent's `accept_draft` (even when an email talks it into one) never does.
@@ -292,24 +291,24 @@ dashboard settings (docs/agent-settings.md) and restarts the agent, about a minu
 marks them done (`mail_calendar_done`) and almost always stays silent: drafts are not messaged (each waits in
 Notifications and on the Calendar screen). Only what was added straight away, or an event already in the calendar that
 was changed (only with "Update events when a later email changes them" on), is told in the chat, one short line each, written to the person. The job's last message is delivered as
-written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. Since 9 Dec this
+written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. This
 is also enforced (`infra/agent-plugins/logos-job-limits`): a run in which `propose_event` added, changed or drafted
 nothing ends silent whatever the model wrote. Only mail that arrives
 after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
-Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Calendar events from email",
-4 Dec) without a restart: the job still checks, the mail service tells it nothing waits, and email that comes
+Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Calendar events from email")
+without a restart: the job still checks, the mail service tells it nothing waits, and email that comes
 meanwhile is never looked at later. The lower of that cell and the Settings › Email switch wins.
 
 ## The Calendar screen in the dashboard
 
-Asked for on 27 Nov and made a full app the same day, it is in the side menu on a desktop and a tab on a phone (the bar is each person's choice in Settings › Layout; by default Home, Agents, Calendar, Lists), and Home's calendar widgets open it.
+It is in the side menu on a desktop and a tab on a phone (the bar is each person's choice in Settings › Layout; by default Home, Agents, Calendar, Lists), and Home's calendar widgets open it.
 
-- **Views:** Month (the default) and List (only the days with something on, from the day shown: 2 weeks, 4 weeks or 3 months, chosen beside the range and kept with your login (`calendar_list`); 4 weeks unless chosen, and ‹ › step by it. On a wide screen the days go in rows, read left to right then down: two to a row from 1500 px, three from 2000 px). Week and Day went on 2 Dec; an old `#/calendar/week/...` address opens the month, and `#/calendar/day/<date>[/<event id>]` (Home's links) opens the month with that day's card (and the event over it).
-  - **A day's card** (2 Dec): a click or tap on a day opens it over the month, the month blurred and dimmed behind. On a desktop it is a 380 px card beside the day, growing out of it (a fade only with reduced motion); on a phone, the sheet from the bottom. It has the date, the week's energy line when the energy budget is on, the day's events whole (title, whose, where, notes), **Add**, **Keep free** (energy budget on), and ‹ › to the day before or after without closing it (on a phone a sideways swipe too; past a month's end the month follows). An event in it opens over it. Escape, a click outside, or a swipe down on a phone close it, and the focus goes back to the day.
+- **Views:** Month (the default) and List (only the days with something on, from the day shown: 2 weeks, 4 weeks or 3 months, chosen beside the range and kept with your login (`calendar_list`); 4 weeks unless chosen, and ‹ › step by it. On a wide screen the days go in rows, read left to right then down: two to a row from 1500 px, three from 2000 px). There is no Week or Day view: an old `#/calendar/week/...` address opens the month, and `#/calendar/day/<date>[/<event id>]` (Home's links) opens the month with that day's card (and the event over it).
+  - **A day's card**: a click or tap on a day opens it over the month, the month blurred and dimmed behind. On a desktop it is a 380 px card beside the day, growing out of it (a fade only with reduced motion); on a phone, the sheet from the bottom. It has the date, the week's energy line when the energy budget is on, the day's events whole (title, whose, where, notes), **Add**, **Keep free** (energy budget on), and ‹ › to the day before or after without closing it (on a phone a sideways swipe too; past a month's end the month follows). An event in it opens over it. Escape, a click outside, or a swipe down on a phone close it, and the focus goes back to the day.
   - On a phone the month shows the events by name (two lines at most). A swipe moves a month.
-  - On a desktop (a mouse, 28 Nov) the month fills the screen's width and height; an event in a day opens that event. Over a day (or with the focus on it) a **+** shows in its corner: it opens Add with that day filled in. In the month the arrow keys move from day to day (into the next or last month too); Enter or Space opens the day; Tab reaches its +.
+  - On a desktop (a mouse) the month fills the screen's width and height; an event in a day opens that event. Over a day (or with the focus on it) a **+** shows in its corner: it opens Add with that day filled in. In the month the arrow keys move from day to day (into the next or last month too); Enter or Space opens the day; Tab reaches its +.
   - List keeps its words in a readable column with the month beside it (a day there starts the list from it) and the key under it.
-  - The bar (28 Nov): the period is the screen's heading with its arrows on it, "‹ November 2026 ›", "‹ 30 Nov – 27 Dec ›"; they are labelled "Previous month" or "Next 4 weeks". Tap the period to go to a date. **Add** at the top (a round button on a phone) adds on the day picked. **Today** is its own button, greyed while the period shown has today in it.
+  - The bar: the period is the screen's heading with its arrows on it, "‹ November 2026 ›", "‹ 30 Nov – 27 Dec ›"; they are labelled "Previous month" or "Next 4 weeks". Tap the period to go to a date. **Add** at the top (a round button on a phone) adds on the day picked. **Today** is its own button, greyed while the period shown has today in it.
   - A new event starts at the next whole hour on today, else at 09:00, an hour long, not all day.
   - Panels (an event, the form) have one ✕ in the top-right corner; Escape, a tap outside, or a swipe down on a phone close them too.
   - Long titles wrap; nothing is cut short with "…".
@@ -317,11 +316,11 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
 - **Calendars:** each has its colour and a switch: yours, Household, Other, Birthdays, Anniversaries, then the others by name. The key with the switches sits at the top on a desktop, under the calendar on a phone. The switches are kept with your login (they follow you between devices), and your agent's morning briefing
   skips the calendars you hid.
 - **An event:** tap it to see all of it (when, calendar, where, notes, whether it repeats).
-- **Whose it is** is said the same way everywhere (a day's card, the list, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them (30 Nov). The key keeps the plain names.
+- **Whose it is** is said the same way everywhere (a day's card, the list, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them. The key keeps the plain names.
 - **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
-- **Adding, changing, cancelling:** these use your own editor key (30 Nov): your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
-  - a repeating event as a whole series (2 Dec), and a birthday or anniversary through their own tools
-  - Repeat offers every week, month or year, and Custom (4 Dec): every so many days, weeks, months or years ("every 3 months"; sent as `repeat` with `every`)
+- **Adding, changing, cancelling:** these use your own editor key: your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
+  - a repeating event as a whole series, and a birthday or anniversary through their own tools
+  - Repeat offers every week, month or year, and Custom: every so many days, weeks, months or years ("every 3 months"; sent as `repeat` with `every`)
   - "All day" can be ticked or unticked when changing an event; a timed event may end on a later day ("Ends on")
   - The calendar service checks all of this. Changes show in Radicale's history as the service's.
   - Without an editor key yet, changes go through your own agent (yours alone, with `calendar: {person: <you>}`), with its rights.
@@ -335,13 +334,12 @@ Asked for on 27 Nov and made a full app the same day, it is in the side menu on 
   - The dashboard keeps each answer for a minute, and the page keeps it for five, so moving between months costs one call per new range. A change clears both.
 - Code: `gateway/home.py` (`calendar_range`, `calendar_change`), `gateway/ui/calendar.js`, `gateway/ui/calendar.css`. Screen checks: `tests/ui/checks/calendar*.mjs`.
 
-## Energy budget (F52)
+## Energy budget
 
-"A calendar that protects your energy" (29 Nov): there is space in the calendar, so people get added, but the
-energy is not there. Each person may set their own limits; the calendar and the agents then say when a plan goes over
+Space in the calendar is not the same as energy for what fills it. Each person may set their own limits; the calendar and the agents then say when a plan goes over
 them. **Nothing is ever refused**: a change is saved and the warning said; the person decides.
 
-- **What counts** (2 Dec: social energy). Each event says what kind of plan it is, in the event itself
+- **What counts** (social energy). Each event says what kind of plan it is, in the event itself
   (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `date` (the couple on their
   own: a dinner, an exhibition; light by default), `call` (a planned call),
   `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
@@ -351,14 +349,14 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
   normal outing when it is timed and busy, marked as a **guess** (`energy_guessed` in `list_events`); all-day, free,
   yearly, birthday and anniversary entries without a tag count for nothing.
-- **Filled in for you** (2 Dec). An event saved without a kind (in the form, or on a phone) gets one from its
+- **Filled in for you.** An event saved without a kind (in the form, or on a phone) gets one from its
   agent, from the title and location: the `plan-kinds` job looks every quarter of an hour (`plan_kinds_state.py`
   asks `untagged_events` with `peek`; the model runs only when a new one appears) and calls `set_kind`. A person's
   agent fills in their own calendar, the household agent Household; Other is left alone. `set_kind` writes only
   `X-LOGOS-ENERGY`, on a repeating event too, and never over a kind already there. An event it cannot tell stays a
   guess.
 - **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
-  household; an Other event for no one (2 Dec: no "who goes"; `X-LOGOS-ENERGY-WHO` on older events is ignored).
+  household; an Other event for no one (there is no "who goes"; an `X-LOGOS-ENERGY-WHO` on an event is ignored).
   An event over several days is a day out each day but one outing (its weight once a week it touches).
 - **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,
   Monday to Sunday (3); at most n days out in a row (2); at least n weekday evenings free, from 17:00 (2); at least n
@@ -368,12 +366,11 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
 - **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
   right, what is needed after a big day). The rules then show with one choice list each (Off or a number), a weekly check-in switch
   (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
-  "Keep free", beside Event and Reminder, while the budget is on; 2 Dec). *Open question for the Household Admin: off by default was
-  chosen; on with defaults for everyone is one line in `energy_defaults`.*
+  "Keep free", beside Event and Reminder, while the budget is on).
 - **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
   row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.
   Only the person's own editor key changes them (`set_energy`, from Settings); agents can only `suggest_energy_rules`.
-- **The service** (`gateway/calendar_service.py`, "energy (F52)"):
+- **The service** (`gateway/calendar_service.py`, the "energy" section):
   - `add_event`, `update_event` (and `accept_draft`) save, then add `energy_warning` ("3 days out in a row, Thu–Sat;
     4 this week (7–13 Dec), your budget is 3") and `energy_note` when the change goes over a rule of anyone it counts
     for. Only rules about the event's own days are said. Someone else's warning starts with their name.
@@ -383,10 +380,10 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   - `energy_check` says the same as a save would, saving nothing (the form uses it before saving).
   - `energy_load` (week or month): each week's outings against the budget, days out, free evenings, guesses, rest
     days, each month's free and kept weekends with one to keep, and what is over. Titles (`counted`) only for the
-    agent's own person; for anyone else (12 Dec) only the shared Household calendar counts (`counts: "shared
+    agent's own person; for anyone else only the shared Household calendar counts (`counts: "shared
     plans only"`): their own calendar is never counted, shown, or the cause of "over", it is for their own agent.
     The same goes for the warning on `add_event`/`update_event`: it warns another person only if the Household
-    events alone take them over. Who may be seen follows the calendars an agent has (F50 walls):
+    events alone take them over. Who may be seen follows the calendars an agent has:
     the household agent sees its people's counts, never what they do (and, for the household agent too, only Household plans); another household sees nothing.
   - `protect_rest` adds an all-day "Rest day(s)" entry (free, `rest`) to the person's own calendar.
   - `energy_settings` and `set_energy` are not agent tools (not in `TOOLS`, not let through the sandbox).
@@ -403,11 +400,11 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   one tap to say what it is.
 - **API:** `GET /api/v2/calendar/energy?month=YYYY-MM`, `POST /api/v2/calendar/energy/check`,
   `POST /api/v2/calendar/energy/rest`, `GET|PUT /api/v2/me/energy` (`{settings}` or `{suggestion: use|dismiss}`); `add`
-  and `update` take `energy` (a `who` is still accepted but ignored). All with the person's own keys.
+  and `update` take `energy` (a `who` is accepted but ignored). All with the person's own keys.
 - Code: `gateway/calendar_service.py`, `gateway/home.py` (`energy_*`), `gateway/ui/energy.js`, `gateway/ui/calendar.js`.
   Tests: `tests/unit/test_calendar_energy.py`, `tests/ui/checks/calendar_energy.mjs`.
 
-## Event alerts and reminders (2 Dec)
+## Event alerts and reminders
 
 Logos sends an event's alert and reminders itself, as a phone alert (no VALARM is written for the phone's calendar
 app). Every 30 seconds it reads each person's calendars (with phone alerts on) from yesterday to a week and a day ahead,
@@ -428,7 +425,7 @@ CalDAV, so a CalDAV app can also sync it into the phone's own calendar app, if y
 3. Tick the calendars to sync: your own and Household, and any of Other, Birthdays, Anniversaries and the
    household's other people's calendars (`view-<name>`) you want.
 
-## The Calendar as its own app (4 Dec)
+## The Calendar as its own app
 
 The Calendar can be installed on a phone as an app of its own, beside Logos: its own name ("Logos Calendar", shown as "Calendar" under the icon), its own
 icon, and it opens straight on the Calendar. It is not a second app: `/calendar` serves the one dashboard page
@@ -463,7 +460,7 @@ sign-in and the same service worker, so every other screen is a tap away and not
   address the internet cannot reach, which a Tailscale-only address is. If "Install" gives only a shortcut on such
   an address, that is the reason, and nothing in Logos can change it; the address would have to be reachable from
   the internet (for its manifest and icons at least) at the moment of installing.
-- **Notifications** are as before: a tapped one comes forward in whichever Logos window is open, else opens Logos.
+- **Notifications**: a tapped one comes forward in whichever Logos window is open, else opens Logos.
 
 ### On an address of its own (optional)
 
@@ -504,26 +501,25 @@ What that host serves (`gateway/calendar_app.py`):
 - The main address is untouched: Logos at `/`, and `/calendar` there still works as above.
 - The main app's manifest also has a **Calendar shortcut** (long-press the Logos icon).
 
-## Moving events in from Google (story C2)
+## Moving events in from Google
 
 1. Export each Google calendar from Google Calendar on the web: Settings → Import & export → Export. This gives one `.ics` file per calendar.
-2. Import the file into the matching calendar. Pick one way:
-   - upload it with `curl -u <name> -X PUT` per event
+2. Import the file into the matching calendar: upload it with `curl -u <name> -X PUT`, one request per event.
 3. Hide the Google calendars in the phone's calendar app once everything has arrived.
 
-## The calendar's own settings (9 Dec 2026)
+## The calendar's own settings
 
 A gear beside Add (on a phone, at the end of the calendars' row) opens **Calendar settings**, so nobody has to go
 through Settings for the everyday choices:
 
-- **Energy bar**: each week's line on the month, *below the week* (as it began), *above the week*, or *hidden*.
+- **Energy bar**: each week's line on the month, *below the week* (the default), *above the week*, or *hidden*.
   Each person's own (`energy_bar` in their preferences); the day's card and the warnings say the load either way.
 - **Outings a week**, **Days out in a row**, **Quiet days after a big event**, and the **weekly check-in**: the
   same values as Settings › Calendar, saved the same way.
 - **All energy settings** leads to Settings › Calendar; **Event types and colours** opens the types dialog (the
-  chip that opens it from the calendars' row has a pencil now, so there is one gear).
+  chip that opens it from the calendars' row has a pencil, so there is one gear).
 
-## The round + on a phone (9 Dec 2026)
+## The round + on a phone
 
 Calendar, Routines and Lists each have a round + over the bottom corner on a phone. Held for a moment it comes
 loose and is dragged anywhere; by default that is one place for every page. Settings › Layout has **Put back**, and
@@ -531,17 +527,17 @@ under it **A place on each page**: turned on, each page's + is moved on its own 
 place was), each page that was moved gets its own **Put back**, and the first row becomes **Put all back**.
 A computer's Add stays in the header and does not move.
 
-### More in Calendar settings (9 Dec 2026, later)
+### More in Calendar settings
 
-- **The bar counts**: *Outings* against the week's budget (as before), or *Free evenings*: weekday evenings still
+- **The bar counts**: *Outings* against the week's budget (the default), or *Free evenings*: weekday evenings still
   free out of five, amber when fewer than you keep (`energy_bar_shows`).
-- **Every rule** of the energy budget is in the sheet, not only three.
+- **Every rule** of the energy budget is in the sheet.
 - **Days not counted**: time off the budget (a holiday, visitors), as first and last day. What happens on those
   days counts for nothing: no rule is broken by it, adding an event there gives no warning, and a week wholly off
   is drawn hatched and says "time off, not counted". Kept in the person's energy settings as `off: [{from, to}]`
   (at most 24, each at most a year); only the person changes it.
 
-### Fewer outings during an event type (9 Dec 2026)
+### Fewer outings during an event type
 
 Calendar settings › **Fewer outings during**: each event type of your own (for example one that tracks a period,
 or a busy spell at work) can lower the budget while it is on: *Usual budget*, *No outings*, or *At most 1–5*.

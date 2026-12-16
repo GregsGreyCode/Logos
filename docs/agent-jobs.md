@@ -4,9 +4,8 @@ Every agent runs a set of scheduled jobs that Logos installs for it (hermes cron
 `up` by `ensure_jobs` in `gateway/agent_runtime.py`). Some only run a script; some wake the model.
 
 The model answers **one request at a time** (llama-server `--parallel 1`; see `docs/llama-swap.md`), so
-when every agent had the same schedules their model jobs all fired at the same minute and queued behind
-each other, and behind people's chats. Since 4 Dec each agent has its own **time slot**
-(`gateway/agent_slots.py`), and its model jobs run at that slot's own minutes.
+model jobs that fire at the same minute queue behind each other, and behind people's chats. So each agent
+has its own **time slot** (`gateway/agent_slots.py`), and its model jobs run at that slot's own minutes.
 
 ## The slot
 
@@ -14,7 +13,7 @@ each other, and behind people's chats. Since 4 Dec each agent has its own **time
   given the first time the agent's jobs are installed and never changes, so adding or removing an agent
   does not move anyone else's times. A removed agent's number is not reused.
 - The household agent gets 0. People's agents get the next free number from 1. Agents first seen together
-  (the first deploy with slots) are numbered in the order they were created: when their definition was
+  are numbered in the order they were created: when their definition was
   added to git (`agents/`), or the file's time for one added from the dashboard.
 - To move an agent to another slot, edit the file and run `scripts/logos-agent up <name>`.
 
@@ -41,7 +40,7 @@ each other, and behind people's chats. Since 4 Dec each agent has its own **time
 `thread-summaries` (every 15 minutes at the agent's minutes, no agent: it asks the model directly) writes a summary of
 each thread quiet for an hour with something new since its last one, at most three a run, into the agent's
 `thread-summaries.json`; the logos-thread-memory plugin gives it to the agent when that thread's conversation started
-afresh, with the thread's last six messages. Threads are never given the daily fresh start (8 Dec).
+afresh, with the thread's last six messages. Threads are never given the daily fresh start.
 
 ## What does not move
 
@@ -63,7 +62,7 @@ which follow their job).
   ```
 
   The repo's own agents leave `digest.schedule` out so their digests are spread; their consolidations
-  were already staggered by hand (`consolidation.schedule`) and stay so.
+  are staggered by hand (`consolidation.schedule`).
 
 ## Seeing it
 
@@ -77,7 +76,7 @@ that start with a phrase ("it's tea time": a timer, then a line said on the spea
 itself, at once. They are not scheduled jobs: see [routines.md](routines.md), which also says how the two fit
 together.
 
-## Where a job speaks (9 Dec 2026)
+## Where a job speaks
 
 A job that says something to its person speaks in the main chat, unless its person has it speak in a conversation
 of its own:
@@ -87,7 +86,7 @@ of its own:
   the title in the person's chat, a first line under it (so the conversation shows in Chats at once), and the job
   speaks there from its next message.
 - **A conversation that exists.** The person asks from inside it; the agent sets the job's `deliver` to `origin`
-  there (5 Dec).
+  there.
 - **Back to the main chat.** The same, asked in the main chat.
 
 It holds over a restart: `up` makes Logos's own jobs again, so `carry_monitor_state.py save` keeps each job's
@@ -95,10 +94,9 @@ conversation by name (`cron/.job_places.json` in the agent's home) and `origin` 
 
 **Logos's own jobs keep speaking.** An agent cannot change the `deliver` of a Logos job that speaks to its person
 (the digest, the briefings, calendar events from email, the noticeboard checks) to `local` or anything but the
-chat: the call is refused with words that name `job_conversation`. (An agent once answered "a different chat
-thread" by sending the job's questions to a file.) A job the agent made for its person is theirs to move.
+chat: the call is refused with words that name `job_conversation`. A job the agent made for its person is theirs to move.
 
-### "Posts in" on the Routines page (10 Dec 2026)
+### "Posts in" on the Routines page
 
 The same choice without asking the agent. Each job that says something in its person's chat has a **Posts in** row
 in the sheet a tap on it opens (a routine you asked for, a built-in one, an upkeep job that speaks): its value is
@@ -127,7 +125,7 @@ How it is done, with no model:
   end-to-end encrypted and the keys are in that process. The script leaves a request in `cron/.conversation_asks/`
   and waits up to 20 seconds; a thread of the `logos-job-where` plugin inside the agent posts the title and the
   first line (the same code as `job_conversation`) and answers with the title message's id. Then the script moves
-  the job. No answer (the chat is not connected, or the agent's image is from before this): "could not be made just
+  the job. No answer (the chat is not connected, or the agent's image has no such plugin thread): "could not be made just
   now", the request is taken away and nothing changes. A request older than a minute is dropped unanswered.
 - **Kept over `up`.** The script writes the job's conversation to `cron/.job_places.json` at once (and takes it out
   for the main chat), the file `carry_monitor_state.py` reads.

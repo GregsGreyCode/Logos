@@ -1,4 +1,4 @@
-# Phone notifications (F37, 22 Nov 2026)
+# Phone notifications
 
 Logos's web app on an Android phone (opened from its home-screen icon in Chrome) shows a notification
 for each new message that Matrix says should notify you (your agents' replies and briefings, and the
@@ -6,9 +6,9 @@ people and agents in your groups), and for the other kinds of notification set t
 Notifications: requests (renames, homelab approvals), sites an agent wants to reach, a speaker safety alert
 or voice print, permission and agent changes, event alerts and reminders, timers, calendar suggestions,
 birthdays, agent problems, homelab widget problems, changes to your account, drafts to send (and a reply
-that was not sent) and, for whoever manages Logos, Logos health (`push.send_to`). iPhone is not supported
-for now (22 Nov). Some kinds never reach a phone: brain changes, and (16 Dec) Skills worth sharing, Logos's
-suggestion to share a skill (docs/skills.md).
+that was not sent) and, for whoever manages Logos, Logos health (`push.send_to`). Android is what has been
+tried; an iPhone (Safari web push) is handled in the code but not tried on a real phone. Some kinds never reach
+a phone: brain changes, and Skills worth sharing, Logos's suggestion to share a skill (docs/skills.md).
 
 A notification says **who** wrote (and the group's name). For an **agent's** reply it also says
 **what**: the agent hands Logos the first words as it sends them (see "What an agent said" below).
@@ -58,7 +58,7 @@ message ──► Matrix server (Continuwuity) ──push rules──► POST /_
    shows a generic notice for any push that shows nothing, so the page clears the notification when
    the chat is opened instead.
 
-## What an agent said (23 Nov 2026, option 1)
+## What an agent said
 
 ```
 agent sends a reply ──► Matrix server ──push──► dashboard waits up to 2.5 s for ─┐
@@ -74,16 +74,16 @@ agent sends a reply ──► Matrix server ──push──► dashboard waits 
 - **Kept briefly.** Logos keeps the first 180 characters (Markdown marks removed, cut at a word)
   in memory for two minutes, for the push that follows. Never on disk, never logged.
 - **When it doesn't arrive.** If the words come too late, or the plugin can't reach Logos, the
-  alert says "New message", as before. A reply is never delayed or stopped by this.
+  alert says "New message". A reply is never delayed or stopped by this.
 - **Only text.** Photos, files and voice notes keep the plain alert. Edits notify nobody.
 - **The privacy trade.** The agents run on this server, so their replies are written here anyway:
   this adds no new place the text lives. On its way to the phone, the alert is encrypted to that
   phone (RFC 8291), so Google's push service cannot read it.
 
-### An answer still being written (15 Dec 2026)
+### An answer still being written
 
 An agent that writes its answer into the chat as it comes (docs/streaming.md) first sends a word or two, then edits
-that message; edits alert no one, so the alert said "Sure". Now the alert waits for the answer:
+that message; edits alert no one. So the alert waits for the answer:
 
 - The plugin's note carries `state`: `writing` (with the words so far, until 400 characters have gone), then `done`
   with the opening words, or `drop` for a message that gets no alert of its own. It knows from hermes's stream
@@ -94,30 +94,15 @@ that message; edits alert no one, so the alert said "Sure". Now the alert waits 
 - **One alert per answer.** Words before a tool ("Let me check the calendar.") are dropped when the answer follows
   within the two minutes; if nothing follows, they are the alert. The second message of a very long answer is dropped.
 - A chat muted but for mentions looks for your name in the opening words, not only in the first one.
-- A message sent whole has no `state` and alerts at once, as before.
+- A message sent whole has no `state` and alerts at once.
 
-### Later: option 2, the phone reads the message itself
+### Not built: what a person wrote
 
-Option 2 would also show what **people** write (one person writing to another, a group), which option 1
-cannot: only the phone has the keys. The service worker would fetch the event and decrypt it with
-the phone's own Matrix keys. Not built, because:
+Showing what **people** write would need the phone's service worker to decrypt the message with the phone's own
+Matrix keys. Not built: the worker and an open tab would both write to one key store, and Android gives a push
+only a few seconds.
 
-- **Two writers on one key store.** The keys live in the app's IndexedDB. The service worker and an
-  open tab would both use them, and two writers can corrupt the store. The result is "Unable to
-  decrypt" messages, which are hard to recover from. Other Matrix apps have had this class of bug in their
-  own notification code.
-- **A few seconds of budget.** Android gives the worker a few seconds per push, and it would need to
-  load the crypto code (several MB of WASM), open the store, fetch and decrypt. When it is too slow,
-  Chrome shows its own "This site has been updated in the background" notice.
-- **Keys that arrive late.** A key can be missing (just after signing in, or when it is shared late),
-  so it would still need the "New message" fallback.
-- **Hard to test.** It depends on real push timing on a real phone.
-
-If built, the safe shape is likely: the worker decrypts **read-only** (never writes to the key store;
-a key it lacks means "New message"), with a hard time limit, and only when no tab is open. Option 1
-would stay for agents, since it needs no keys on the phone.
-
-## Not for the chat you are reading; muting one chat (1 Dec 2026)
+## Not for the chat you are reading; muting one chat
 
 - **The worker also keeps a copy of the app** for when the server is out of reach; what makes opening quick is
   the browser's own copy (docs/opening.md).
@@ -141,12 +126,12 @@ would stay for agents, since it needs no keys on the phone.
   Notifications items, such as requests waiting on you, follow Settings › Notifications and not the
   chat's mute.
 
-## At the house speaker (2 Dec 2026)
+## At the house speaker
 
 `logos-speaker-chat` posts each exchange at the house speaker in the agent's chat: a notice (`m.notice`)
 when it was answered aloud, a normal message when the answer came too late. Matrix's own
 `.m.rule.suppress_notices` would keep notices quiet, but the rooms are end-to-end encrypted: the server
-sees only `m.room.encrypted`, so the notices reached phones like any message. Now:
+sees only `m.room.encrypted`, so the rule cannot tell a notice from a message. Instead:
 
 - **The note says it is one.** The post goes through the agent's send, which `logos-alert-text` wraps; its
   note to Logos (above) also carries `speaker: {who, late}` from the message's `org.logos.speaker`. Logos
@@ -159,13 +144,13 @@ sees only `m.room.encrypted`, so the notices reached phones like any message. No
   - Someone else's, or a voice not recognised (no login): only at Alert.
   - A pause and a muted chat hold it back as any other alert.
 - **Off also leaves it out of Notifications** (the page, `notify.js`, by `hidden`). It stays in the chat: a
-  message cannot be taken out of a chat. A notice was never counted as unread there; a late answer is.
-- **Without the note** (an older agent, Logos not reached in time): an agent's message, as before.
+  message cannot be taken out of a chat. A notice is not counted as unread there; a late answer is.
+- **Without the note** (an older agent, Logos not reached in time): treated as any agent's message.
 
-## An agent that is down: planned or not, and its history (14 Dec 2026)
+## An agent that is down: planned or not, and its history
 
-Before, an agent being recreated (a deploy takes about a minute for each) showed "is not running" as a problem,
-alerted the phone, and left no trace once it was back.
+An agent being recreated (a deploy takes about a minute for each) is not a problem and does not alert the phone;
+every outage leaves a line of history.
 
 - **The marker.** `gateway/agent_outages.py` keeps `agent-outages.json` beside `routines.json`. `AgentRuntime.up`
   sets `{agent: {reason, since}}` as it starts to recreate a sandbox and clears it when it ends, so every path that
@@ -174,17 +159,17 @@ alerted the phone, and left no trace once it was back.
   (`model`), the revive after a reboot (`reboot`), Start of a stopped agent (`start`); anything else is `restart`.
   `scripts/logos-agent up` reads the reason from `LOGOS_RESTART_REASON`. A marker expires after 10 minutes: an
   agent still down then is a problem again, and alerts, so a crashed deploy cannot hide a real outage.
-- **In Notifications.** While the marker holds: "Gary's agent is restarting for an update" (`agent_restarting`,
+- **In Notifications.** While the marker holds: "Alex's agent is restarting for an update" (`agent_restarting`,
   type `update`, id `restarting:<agent>`): not a problem, not under Needs you, no phone alert (the watch alerts only
-  for type `problem`). Otherwise as before: "is not running", `agent_down`, a problem, alerted.
+  for type `problem`). Otherwise: "is not running", `agent_down`, a problem, alerted.
 - **History.** When a restart Logos made works, `up` writes the line itself (start = marker time, end = Ready).
   An outage nobody explained is written by the gateway when it sees the agent back. Notifications then shows one
-  `update` item, id `outage:<agent>:<start>`, linking to the agent's settings: "Gary's agent was not running
+  `update` item, id `outage:<agent>:<start>`, linking to the agent's settings: "Alex's agent was not running
   18:13-18:14 (update)", or "(stopped unexpectedly)". Kept 30 days, at most 100 lines, in the same file, so a
   gateway restart keeps them.
 - **Resolution.** An unexplained outage is timed by looks (the feed when it is open, the phone-alert watch every two
   minutes): its start and end are good to about two minutes. A planned one has the runtime's own times.
-- Agents stopped on purpose (F12) and test-role agents produce nothing. Muting: all three kinds follow
+- Agents stopped on purpose and test-role agents produce nothing. Muting: all three kinds follow
   "Agent problems" in Settings › Notifications.
 
 ## The Matrix server's setting
@@ -206,9 +191,3 @@ seconds.
   - only the bridge may post;
   - gone phones are rejected;
   - a read room sends nothing.
-- **On dev, end to end** (22 Nov), with the real Continuwuity:
-  1. two test accounts and a pusher pointing at `gateway/push.py` on the bridge;
-  2. a message sent;
-  3. a fake push service decrypted the push with the "phone's" key: the sender, link and unread
-     count were there, and the words of the message were not;
-  4. the VAPID signature checked out.

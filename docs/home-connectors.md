@@ -14,7 +14,7 @@ typed arguments that Logos checks. It is not a way to "run something on the netw
   unknown argument is refused before anything is called.
 - The agent's sandbox still reaches one path only, `POST /api/v2/homelab/gate`. Logos makes each
   call to Jellyseerr or Docmost itself. No redirect is followed.
-- Looking is done at once. Asking for something follows what was decided for each connector (6 Dec):
+- Looking is done at once. Asking for something depends on the connector:
 
 | | Needs approval? | Why |
 | --- | --- | --- |
@@ -202,8 +202,8 @@ in the same file, under `grants`.
 
 ### Docmost's own limits
 
-Can a Docmost login or API token be limited to some spaces by itself? As far as could be told
-without a Docmost to try it on (not checked against Docmost's code or a running one):
+Can a Docmost login or API token be limited to some spaces by itself? Not checked against Docmost's code or a
+running one:
 
 - Access in Docmost belongs to the **user**: a user reads the spaces they are a member of, with a
   role in each. Logos signs in as a user with an email and password, as the web reader always has.
@@ -230,16 +230,6 @@ address and a key.
 
 ## Not checked against the real services
 
-The clients were written from what is known of the two APIs and tried against stand-ins only
-(`tests/unit/test_home_connectors.py`). Before relying on them, try each once on the machine. What
-to look at first if something reads wrong:
-
-- **Jellyseerr** (`gateway/jellyseerr.py`, the part "reading what Jellyseerr answers"): the field
-  names of a search result (`mediaType`, `title`/`name`, `releaseDate`/`firstAirDate`,
-  `mediaInfo.status`), the status numbers (media 1 to 7, request 1 to 5), the request body
-  (`mediaType`, `mediaId`, `seasons`), `202` meaning "no seasons left to request", and the request
-  list's query (`take`, `skip`, `sort=added`, `filter=all`) and rows (`media.tmdbId`, `requestedBy`).
-- **Docmost** (`gateway/home_connectors.py`, `_rows`, `_all`, `Book.spaces`, `SpaceDocs`):
-  `POST /api/spaces` answering `{data: {items: [{id, name, slug}], meta}}`; the top pages of a space
-  from `POST /api/pages/sidebar-pages` with a `spaceId` and no `pageId`; `spaceId` on
-  `/api/search` and in `/api/pages/info`.
+The clients were tried against stand-ins only (`tests/unit/test_home_connectors.py`): try each once on the machine.
+If something reads wrong, look first at `gateway/jellyseerr.py` ("reading what Jellyseerr answers") and, for
+Docmost, at `_rows`, `_all`, `Book.spaces` and `SpaceDocs` in `gateway/home_connectors.py`.

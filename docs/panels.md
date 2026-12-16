@@ -1,6 +1,6 @@
-# Side panels (Compare; phase 2: the agent makes them)
+# Side panels
 
-A panel is a working surface that sits beside a chat and is kept by Logos, not in the chat. Phase 1 has one kind,
+A panel is a working surface that sits beside a chat and is kept by Logos, not in the chat. There is one kind,
 **Compare**: offers from the shop reader (docs/shopping.md) side by side. Nothing is stored but ids: a Compare holds
 2 to 6 offer ids (1 to 6 after a column is removed), a note of up to 120 characters on each, and which one is suggested.
 Every column is drawn from Logos's own record of its offer, as the chat's card is.
@@ -24,7 +24,7 @@ and taken out of the address. Storage and rules: `gateway/panel_kinds.py`, `gate
 
 - A reply with two or more offer cards: on a wide screen a tap on a card or on Details makes (or reopens) the person's
   Compare for that message, with that column in view, instead of the popup. One per message (`from_event`).
-- On a phone, or a window too narrow for the column, the cards and their popup are as before and a small **Compare** link
+- On a phone, or a window too narrow for the column, the cards keep their popup and a small **Compare** link
   under the cards opens the sheet.
 
 ## In the panel
@@ -44,7 +44,7 @@ once and sent 600 ms after the last one as `{v, ops}`. On a 409 the copy on scre
 person's edit is sent again on top: for the same item the person's wins (the agent's stays in Versions) and the column
 flashes.
 
-## The agent's panels (phase 2)
+## The agent's panels
 
 An agent in a sandbox with the web tools (`logos-panel` plugin, `souls/_shared/panels.md`) has two tools:
 `panel_show("compare", title, {offers: [{id, note?}], pick?})` and `panel_read(id)`. They post to
@@ -71,7 +71,6 @@ window, an old chip and a chip already there when the chat was opened never do.
 `tests/unit/test_agent_panels.py` (token, room, offers, limits, logs), `test_panel_plugin.py` (session to room and thread,
 chip, failing soft), the chip in `tests/ui/checks/panel_chip.mjs` (`window.__mx.addChip`, `localStorage fake.chip`, and
 `POST /__panels {make: …}` in serve.py).
-
 
 `tests/ui/checks/panel_compare.mjs`, `panel_phone.mjs`, `panel_layout.mjs`; the panel is also a route in
 `looks_nothing_vanishes.mjs`. `tests/ui/serve.py` fakes the API (`/api/v2/panels*`) in memory; `POST /__panels` resets it

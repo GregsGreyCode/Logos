@@ -1,23 +1,15 @@
-# Homelab safety (F27): the gate every agent action on the homelab goes through
+# The homelab gate
 
-**What F27 asks for** (backlog, raised 16 Nov): keep the home network and the homelab safe from an
-agent's bad decision. Agents may read; every change needs the approval of whoever manages Logos (a Logos admin; a household admin cannot approve); the
-service enforces it, not the model; no other agent gets homelab access (they ask through the
-noticeboard).
+Every agent action on the homelab goes through one gate (`gateway/homelab_gate.py`), off by default. Agents may read.
+Every change needs the approval of whoever manages Logos (a Logos admin; a household admin cannot approve). The
+service enforces it, not the model. The gate is the household agent's; other agents ask through the noticeboard.
 
-## Where it stands (30 Nov, updated 4 Dec)
+No agent can reach the home network itself: each sandbox reaches Logos's own services only
+(`infra/agent-image/policy.yaml`, proven inside `boundary.yaml` on every `up`), and a site an agent asks for is never a
+private address (docs/network-approvals.md). Related, each read only: the homelab's alerts (docs/alerts.md) and its
+daily changes (docs/daily-changes.md). Lights and lists in Home Assistant are separate (docs/house.md).
 
-| Piece | State |
-| --- | --- |
-| No agent can reach the home network | Built. Each sandbox reaches Logos's own services only (`infra/agent-image/policy.yaml`, proven inside `boundary.yaml` on every `up`, F13). A site an agent asks for is never a private address (docs/network-approvals.md) |
-| Reading the homelab's alerts | Built (#240): `recent_alerts`, `alert_history`, household agent only, read only (docs/alerts.md) |
-| What changed in the homelab | Built: daily changes and `recent_changes`, read only (docs/daily-changes.md) |
-| Lights and lists in Home Assistant | Built, separate (docs/house.md): a non-admin login, a fixed list of services, locks and heating refused in code |
-| **The gate: a fixed menu, reads at once, changes approved in Logos, everything logged** | **Built here, off by default** (`gateway/homelab_gate.py`) |
-| Connectors on the gate: Jellyseerr (search, request, list) and Docmost spaces (read once approved) | Built (7 Dec), each off until its file is written: docs/home-connectors.md |
-| Lowering the gate | Built (4 Dec): the household admin can lower it in Settings › Permissions; waiting requests are then cancelled |
-| A separate homelab agent in its own sandbox | Not built: the gate is the household agent's for now (see Questions) |
-| What the menu holds, and the homelab side of each change | Not built: needs whoever manages Logos (see Questions) |
+Not built: a separate homelab agent in its own sandbox.
 
 ## How the gate works
 
@@ -95,22 +87,7 @@ it), never in git. `192.0.2.x` stands for homelab addresses:
    card, the Notifications updates and the audit log. Nothing has been called (practice mode).
 4. When it looks right, set `"live": true`. No restart needed: the menu is read on every call.
 
-## Questions for whoever manages Logos
+## See also
 
-- **Which actions** belong on the menu, and what on the homelab carries each change out?
-- **A separate homelab agent** in its own sandbox (as the backlog proposed), or the household agent
-  as now? The gate takes either; only `uses_gate` changes.
-- **Approval in Matrix** (the backlog says "approval on Matrix"): today it is a Logos card with a
-  phone alert, for the reason above. A Matrix reply would need Logos to read the chat.
-- **Other agents** have no route of their own: a request through the noticeboard goes to the
-  household agent's person, who can then ask in the Home chat. Is that the wanted path?
-
-**Connectors (7 Dec).** A service that needs an argument (a film's title, a page's name) does not fit a menu
-of fixed requests. Jellyseerr and Docmost spaces are connectors on this same gate: a fixed list of actions with
-typed arguments that the gate checks, the same door, token, log and approvers. See docs/home-connectors.md.
-A person's own agent has those connectors too and nothing else here: the gate works out what each agent may
-call from its definition (`ops_for`), and the menu's own code refuses an agent without the gate again.
-
-**Lowered in Settings › Permissions (4 Dec).** Whoever manages Logos can lower the household agent's "Homelab
-menu" there to Read (no requests for a change) or No access (docs/permissions.md, "Home network"). The gate
-asks at each call; nothing restarts.
+- Connectors on the gate (Jellyseerr, Docmost spaces: actions with typed arguments): [home-connectors.md](home-connectors.md).
+- Lowering the household agent's "Homelab menu" to Read or No access: [permissions.md](permissions.md), "Home network".

@@ -66,8 +66,7 @@ Whoever manages Logos (the `health` capability) sees the nightly export at a gla
 fine, late or failing, the last backup (with **Back up now** on its row) and the next run, its size and that it is one
 copy replaced each night, where it is kept with the folder in one row (a warning when it is on the same disk as Logos:
 [Where the backup goes](#where-the-backup-goes)), then which agents are in it, the alert, and a last row, **How to
-restore**, that opens this page's Restoring section. Since the 16 Dec review the page says each thing once: no heading
-over the state, no block of its own for Back up now, and nothing said of an agent that is simply in the backup.
+restore**, that opens this page's Restoring section.
 
 **Agents** lists each person's agent by the agent's own name, with whose it is beside it (the person's name alone when
 the agent has none), and, without a sheet, each other agent in the backup, such as a household's:
@@ -96,14 +95,14 @@ a failed run from systemd. The Backups widget's alert, and a tap on the widget o
 at most once every ten minutes and never while one runs; the page follows it until it is done or has failed. It replaces
 `latest` like the nightly run (one copy, no dated history).
 
-**Set on the page (16 Dec)**: three things, saved in `~/.logos/backups.json` (`PUT /api/v2/backups/settings`, for
+**Set on the page**: three things, saved in `~/.logos/backups.json` (`PUT /api/v2/backups/settings`, for
 whoever manages Logos):
 
 - **The time of night** (the Next run row): a drop-in on the timer
   (`~/.config/systemd/user/logos-backup-export.timer.d/logos-time.conf`), so an update, which replaces the timer's own
   file, keeps it. The server's clock.
 - **Nights kept** (1, 7 or 30): with more than one, the export moves the copy it replaces to a folder named by its day
-  (`2026-12-15/` beside `latest/`) and removes the oldest; with one, `latest` is replaced as before. Only folders the
+  (`2026-12-15/` beside `latest/`) and removes the oldest; with one, `latest` is replaced. Only folders the
   export made (a day's name with a `manifest.json` inside) are ever removed. Each night is a whole copy (about the
   size the row shows).
 - **The folder** (Change on the Where row): a full path on the server. It is tried before it is saved: it must exist
@@ -148,26 +147,9 @@ or put it back by hand: a removed person's `home.tar.gz` and `brain.tar.gz` into
 `logos-brain-<name>`, `definition.yaml` as `~/.logos/people/agents/<name>.yaml`; an import copy as in
 [agent-export.md](agent-export.md#putting-the-agent-back-by-hand).
 
-### Tested on 20 Nov 2026
+### Two things to know
 
-Restore, from the 20 Nov 01:35 export, without touching anything live:
-
-- **Checksums**: all 13 files match `manifest.json`.
-- **Brains and calendars**: every bundle clones; history matches the live brains at export time.
-  (`git bundle verify` needs to run inside a repository; cloning is the real check.)
-- **Conversations and accounts**: the three `state-*.db` and `auth.db` pass `PRAGMA integrity_check`.
-- **Matrix**: the archive restored into a throwaway volume boots a throwaway server
-  (`--network none`, another name): "Services startup complete", listening.
-- **A whole agent**: the household backup restored into the `bench` agent on dev (brain, memories,
-  jobs, `state.db`) answered from its restored brain (a page in it) and from its restored
-  conversations (a plan made in an earlier chat).
-
-Two things learned: inside `alpine/git`, a brain volume owned by uid 10000 needs
-`git config --global --add safe.directory <path>` before `git checkout`; and restoring over an
-existing volume works (copy the clone over it, overwrite `state.db`, empty any `state.db-wal` /
-`state.db-shm`), so nothing has to be deleted first.
-
-Rollback, on dev: `scripts/logos-deploy --to <commit> --yes` went back one commit (dashboard, services
-and agents followed), and a plain `scripts/logos-deploy --yes` came forward again. Both are in
-`--history` and tagged `deploy-<time>`.
-
+- Inside `alpine/git`, a brain volume owned by uid 10000 needs `git config --global --add safe.directory <path>`
+  before `git checkout`. (`git bundle verify` needs to run inside a repository; cloning the bundle is the real check.)
+- Restoring over an existing volume works (copy the clone over it, overwrite `state.db`, empty any `state.db-wal` /
+  `state.db-shm`), so nothing has to be deleted first.

@@ -1,6 +1,6 @@
 # Advisor: ask Claude, with the person's yes first
 
-Story A1 (the design is the "Advisor" tab of the Logos spec doc). Each person's own agent can ask
+Each person's own agent can ask
 Claude one question at a time. The household agent never can. The brain stays local: agents still
 run only on the local model, and the only thing that leaves the house is a question the agent wrote
 for the purpose, that passed the filter, and that its person approved word for word.
@@ -31,7 +31,7 @@ limit and left.
 
 ## Asking Claude yourself
 
-The **Claude Advisor** screen is in everyone's menu (7 Dec). At its top is **Ask Claude**: type a question, pick the
+The **Claude Advisor** screen is in everyone's menu. At its top is **Ask Claude**: type a question, pick the
 model, tick "Let it search the web" if it should (Sonnet and Opus only), and press **Send to Claude**. Pressing Send is
 the yes, so there is no second step. The same checks are made as for an agent's question (the household's names, dates
 of birth and the length are stopped before anything leaves), it comes out of your own monthly budget, and the answer
@@ -55,7 +55,7 @@ spend the same money. A send that fails part-way keeps the cost of the calls tha
 one cut off by a restart is marked failed and counted at its most (it may have been charged).
 Every request, its approver, model, answer and cost stays in the log for 180 days.
 
-**Asking for more (A3).** The agent's `request_more_budget(reason)`, or "Ask the Household Admin for more" on the
+**Asking for more.** The agent's `request_more_budget(reason)`, or "Ask the Household Admin for more" on the
 person's Claude Advisor screen, asks the admin (`advisor: {admin: true}`, the Household Admin). They answer **raise 10**
 (any amount up to $200), **reset** (this month's spending counts from zero again) or **no** (a bare
 "no" goes to the budget request only when no question of their own is also waiting), in their
@@ -66,16 +66,16 @@ the same checks below. (The Claude Advisor Matrix room is not shown in the Logos
 Every change is in the budget log, with who made it.
 The default goes back to $20 on the 1st.
 
-**Who may change a budget (4 Dec).** On the dashboard: whoever manages Logos, for anyone (their own too); a household
+**Who may change a budget.** On the dashboard: whoever manages Logos, for anyone (their own too); a household
 admin, for the people of their own household, their own budget included. The dashboard checks this (`advisor_budgets` for the person's household, `dashboard_api.py`
 `_advisor_budget_ok`) and passes the change to the advisor with who made it and what was checked (`checked`:
 `logos` or `household`); only the dashboard holds the advisor's dashboard token, so that is the one door. The
 advisor's log line says "by sam (their household admin)". The screen lists only the budgets the signed-in person may
 change (the dashboard asks the advisor for everyone's figures with `?everyone=1` and keeps theirs). In Matrix, only
-the one admin set with `advisor: {admin: true}` in an agent definition answers **raise**, **reset** or **no**, as
-before; the budget asks are posted in that admin's room.
+the one admin set with `advisor: {admin: true}` in an agent definition answers **raise**, **reset** or **no**;
+the budget asks are posted in that admin's room.
 
-## Approving from Matrix (A2)
+## Approving from Matrix
 
 The advisor has its own Matrix account, `@advisor`, made on the first `up`, with one private,
 invite-only, unencrypted room per person called "Claude Advisor" (unencrypted by decision: it only ever
@@ -105,7 +105,7 @@ dashboard.
   pages. A name that is only in a calendar or an email (a friend, a relative) is not on it until it
   is added there; the preview is the backstop.
 
-**Turned off in Settings › Permissions (4 Dec).** Whoever manages Logos can turn an agent's "Ask Claude" off there
+**Turned off in Settings › Permissions.** Whoever manages Logos can turn an agent's "Ask Claude" off there
 (Model & compute; docs/permissions.md). Logos writes `permissions.json` beside the advisor's config and the
 advisor reads it at each call: it refuses new questions and requests for more budget from that agent, with no
 restart. Answers already approved can still be fetched, and the person's own Advisor screen is untouched.
