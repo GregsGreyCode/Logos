@@ -1361,6 +1361,31 @@ def connectors_setup(method, name, body, test):
     c.update(set_up=done, problem='')
     if name == 'docmost': c['offered'] = [s.strip() for s in f['spaces']['value'].split(',') if s.strip()] if done else []
     return 200, CONNECTORS
+def more_change(handler, method):
+    """Settings › Home connectors: the added MCP servers (add, change, test, remove), as the real page's calls."""
+    m = re.fullmatch(r'/api/v2/homelab/more(?:/([a-z0-9-]+))?(/test)?', handler.path.split('?')[0])
+    if not m: return False
+    body = json.loads(handler.rfile.read(int(handler.headers.get('Content-Length') or 0)) or b'{}') if method in ('POST', 'PUT') else {}
+    rows = CONNECTORS.setdefault('more', [])
+    row = next((r for r in rows if r['id'] == m.group(1)), None)
+    def done(code, out): handler.send(code, json.dumps(out).encode(), 'application/json'); return True
+    if m.group(2):
+        return done(200, {'ok': True, 'words': 'Connected. 4 tools, 2 read only.'})
+    if method == 'POST':
+        if not str(body.get('url', '')).startswith('http'): return done(400, {'error': 'The address must start with http:// or https://, with no login in it.'})
+        rows.append({'id': re.sub(r'[^a-z0-9]+', '-', body['name'].lower()).strip('-'), 'name': body['name'], 'url': body['url'], 'has_key': bool(body.get('key')), 'tools': 0, 'read_only': 0,
+                     'access': [{'agent': a['name'], 'display_name': a['display_name'], 'level': 'none'} for a in CONNECTORS.get('agents', [])]})
+        return done(200, CONNECTORS)
+    if row is None: return done(404, {'error': 'not_found'})
+    if method == 'DELETE': rows.remove(row); return done(200, CONNECTORS)
+    for k in ('name', 'url'):
+        if k in body: row[k] = body[k]
+    if body.get('key'): row['has_key'] = True
+    for a in row['access']:
+        if a['agent'] in (body.get('access') or {}): a['level'] = body['access'][a['agent']]
+    return done(200, CONNECTORS)
+
+
 def _connectors():
     return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'remove': 'Disconnect', 'setup': _hc_fields('jellyseerr', True), 'recent': [
               {'ts': _NOW - 1800, 'agent': 'household', 'who': 'Household agent', 'title': 'The Made-up Film (2021)', 'asked_by': 'Bela', 'known': False},
@@ -2273,6 +2298,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, open(f, 'rb').read(), ct)
         self.send(404, b'', 'text/plain')
     def do_POST(self):
+        if more_change(self, 'POST'): return
         _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)(/test)?', self.path.split('?')[0])
         if _m:      # Settings › Home connectors: save a connector's set-up, or test it
             _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
@@ -2485,6 +2511,7 @@ class H(http.server.BaseHTTPRequestHandler):
         code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self):
+        if more_change(self, 'DELETE'): return
         _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)', self.path.split('?')[0])
         if _m:
             code, out = connectors_setup('DELETE', _m.group(1), {}, False); return self.send(code, json.dumps(out).encode(), 'application/json')
@@ -2494,6 +2521,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(code, json.dumps(out).encode(), 'application/json')
         return self._pk_change('DELETE')
     def do_PUT(self):
+        if more_change(self, 'PUT'): return
         _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)(/test)?', self.path.split('?')[0])
         if _m:      # Settings › Home connectors: save a connector's set-up, or test it
             _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

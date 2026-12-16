@@ -76,7 +76,74 @@ export function homeConnectorsPage(body_, { household = '' } = {}) {
           more: [SAFE, 'A space is approved for an agent in Notifications, by you, or for a person’s own agent by that person. You can take it away here.'],
           keep: dm.set_up ? ['Agents see these names only, until you approve a space for one. Read only.'] : [] }),
         ...setup('docmost', dm), remove('docmost', dm, (dm.offered || []).length > 0)),
-      ...(j.set_up || dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []));
+      ...(j.set_up || dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []),
+      ...(d.more || []).map(server),
+      group('', { label: 'Add a connector', cls: 'hc-add' },
+        actionRow({ title: 'Add a connector', short: 'An MCP server on the home network', label: 'Add', cls: 'hc-add-row', btnCls: 'hc-add-btn',
+          more: [SAFE, 'An MCP server offers a list of tools for one service. Every agent starts with no access to a new one.',
+            'Which tools are read only is the server’s own word, which Logos cannot check: add only servers you trust.'],
+          onClick: () => serverSheet(null) })));
+  }
+  // One added server (gateway/mcp_connectors.py): its address, a test, each agent's access, Remove.
+  const MORE = `${PATH.replace('/connectors', '/more')}`;
+  const ACCESS = [{ value: 'none', label: 'No access', short: 'Not named to it' }, { value: 'read', label: 'Read-only tools', short: 'Tools the server marks read only' },
+    { value: 'all', label: 'All tools', short: 'A change waits for an OK in Notifications' }];
+  async function sendMore(path, method, body) {
+    const r = await api(`${MORE}${path}${Q}`, { method, ...(body ? { body } : {}) }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    return r && r.ok ? { out } : { error: out.error && out.error !== 'not_found' ? out.error : 'That did not save just now.' };
+  }
+  function serverSheet(s) {
+    const field = (id, label, attrs) => { const input = h('input', { id: `hc-more-${id}`, class: `hc-field hc-more-${id}`, autocomplete: 'off', spellcheck: 'false', ...attrs });
+      return { input, nodes: [h('label', { for: input.id, class: 'field-label' }, label), input] }; };
+    const name = field('name', 'Name', { type: 'text', value: s ? s.name : '', maxlength: '60' });
+    const url = field('url', 'Address', { type: 'text', inputmode: 'url', value: s ? s.url : '', placeholder: 'http://…' });
+    const key = field('key', 'Key, if it wants one', { type: 'password', value: '', placeholder: s && s.has_key ? 'Saved: paste to replace' : '' });
+    formSheet({ title: s ? `${s.name} connection` : 'Add a connector', save: s ? 'Save' : 'Add', cls: 'hc-sheet hc-more-sheet', focus: name.input,
+      body: h('div', { class: 'settings-form form st-form' }, ...name.nodes, ...url.nodes, ...key.nodes),
+      ready: s ? null : () => !!(name.input.value.trim() && url.input.value.trim()),
+      onSave: async () => {
+        const body = {};
+        if (!s || name.input.value.trim() !== s.name) body.name = name.input.value.trim();
+        if (!s || url.input.value.trim() !== s.url) body.url = url.input.value.trim();
+        if (key.input.value.trim()) body.key = key.input.value.trim();
+        if (!Object.keys(body).length) return true;
+        const got = await sendMore(s ? `/${s.id}` : '', s ? 'PUT' : 'POST', body);
+        if (got.error) return got.error;
+        if (s) delete tested[`more:${s.id}`];
+        // The first one of a household: its agents get the two tools when they next start.
+        msg.textContent = !s && (got.out.more || []).length === 1 ? 'Added. An agent given access can use it once it has started again.' : '';
+        holdPlace(body_, () => draw(got.out));
+        return true;
+      } });
+  }
+  function server(s) {
+    const t = tested[`more:${s.id}`];
+    return group(s.name, { label: `${s.name}: connector`, cls: 'hc-more', attrs: { 'data-server': s.id } },
+      setRow({ title: 'Address', short: s.url, cls: 'hc-setup', keep: ['A tool that can change things waits for your OK in Notifications.'],
+        more: [SAFE, 'Which tools are read only is the server’s own word, which Logos cannot check.'],
+        control: valueButton({ value: 'Change', label: `${s.name} connection`, cls: 'hc-open hc-open-more', onOpen: () => serverSheet(s) }) }),
+      actionRow({ title: 'Connection test', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
+        btnAttrs: { 'aria-label': `Test ${s.name}` },
+        onClick: async () => {
+          const r = await api(`${MORE}/${s.id}/test${Q}`, { method: 'POST' }).catch(() => null);
+          tested[`more:${s.id}`] = r && r.ok ? await r.json().catch(() => ({ ok: false, words: 'That could not be tested just now.' })) : { ok: false, words: 'That could not be tested just now.' };
+          if (last) holdPlace(body_, () => draw(last));
+        } }),
+      ...(s.access || []).map((a) => setRow({ title: a.display_name, short: (ACCESS.find((l) => l.value === a.level) || {}).short || '', cls: 'hc-more-access', attrs: { 'data-agent': a.agent },
+        control: choice({ name: `hc-more-${s.id}-${a.agent}`, label: `${a.display_name}: ${s.name}`, value: a.level, options: ACCESS,
+          onPick: async (v) => {
+            const got = await sendMore(`/${s.id}`, 'PUT', { access: { [a.agent]: v } });
+            msg.textContent = got.error || '';
+            if (got.out) holdPlace(body_, () => draw(got.out)); else load();
+          } }) })),
+      actionRow({ title: 'Remove', short: 'Its address and key are deleted.', label: 'Remove', danger: true, cls: 'hc-more-remove', btnAttrs: { 'aria-label': `Remove ${s.name}` },
+        onClick: async () => {
+          if (!await ask({ title: `Remove ${s.name}?`, text: 'The agents can no longer use it, at once. Its address and key are deleted from Logos.', yes: 'Remove', danger: true })) return;
+          const got = await sendMore(`/${s.id}`, 'DELETE');
+          msg.textContent = got.error ? 'That could not be done just now.' : '';
+          if (got.out) holdPlace(body_, () => draw(got.out)); else load();
+        } }));
   }
   // A connector's own fields: one row with its address, and a sheet that holds them all (text is typed in a sheet, as
   // on every Settings page). Save sends what changed; an empty key or password keeps the one saved. Then Test.

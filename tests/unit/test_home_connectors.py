@@ -618,7 +618,8 @@ def test_the_plugin_offers_a_connectors_tools_only_when_it_is_set_up(monkeypatch
         monkeypatch.delenv(k, raising=False)
     tools = {}
     p.register(type("Ctx", (), {"register_tool": lambda self, **k: tools.__setitem__(k["name"], k)})())
-    assert list(tools)[2:] == ["jellyseerr_search", "jellyseerr_request", "jellyseerr_requests", "docmost_spaces",
+    assert list(tools)[2:] == ["home_services", "home_service_call",       # added MCP servers (test_mcp_connectors.py)
+                               "jellyseerr_search", "jellyseerr_request", "jellyseerr_requests", "docmost_spaces",
                                "docmost_space_ask", "docmost_space_pages", "docmost_space_read"]
     gate = f"{p.TOKEN_ENV}=tok\n{p.URL_ENV}=http://127.0.0.1:{srv.server_port}{hg.PATH}\n{p.AGENT_ENV}=house\n"
     (tmp_path / ".env").write_text(gate)
@@ -672,11 +673,11 @@ BELA = {"username": "bela", "role": "user"}
 def test_who_has_the_connectors_and_what_each_may_call():
     assert "homelab" not in PERSON_DEF and hg.person_of(PERSON_DEF) == "bela" and not hg.uses_gate(PERSON_DEF)
     assert hg.uses_connectors(PERSON_DEF) and hg.may_ask(PERSON_DEF) and not hg.may_change(PERSON_DEF)
-    assert hg.ops_for(PERSON_DEF) == ("jellyseerr", "docmost")           # never "menu" or "run"
-    assert hg.ops_for(HOUSE_DEF) == ("menu", "run", "jellyseerr", "docmost") and hg.person_of(HOUSE_DEF) == ""
+    assert hg.ops_for(PERSON_DEF) == ("jellyseerr", "docmost", "mcp")    # never "menu" or "run"
+    assert hg.ops_for(HOUSE_DEF) == ("menu", "run", "jellyseerr", "docmost", "mcp") and hg.person_of(HOUSE_DEF) == ""
     assert hg.may_ask(HOUSE_DEF) and not hg.may_ask(READ_ONLY_DEF) and hg.uses_connectors(READ_ONLY_DEF)
     with_menu_keys = {**PERSON_DEF, "homelab": {"enabled": True, "changes": True}}       # the menu is never a person's agent's
-    assert hg.ops_for(with_menu_keys) == ("jellyseerr", "docmost") and not hg.uses_gate(with_menu_keys)
+    assert hg.ops_for(with_menu_keys) == ("jellyseerr", "docmost", "mcp") and not hg.uses_gate(with_menu_keys)
     for other in ({**PERSON_DEF, "connectors": False}, {**PERSON_DEF, "sandbox": False}, {**PERSON_DEF, "role": "test"},
                   {**PERSON_DEF, "owners": ["bela", "gary"]}, {**PERSON_DEF, "owners": []},
                   {**HOUSE_DEF, "homelab": {"enabled": False}}, {}, None):
