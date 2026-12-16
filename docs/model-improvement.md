@@ -10,13 +10,13 @@ Code: `gateway/model_improvement.py` (the setting, the bundle, the rules, propos
 page's API), `infra/model-review/prompt-v2.md` (the fixed prompt; v2 since 16 Dec reads the failures' reasons,
 answers, tool calls, follow-on misses and surroundings), `scripts/logos-model-review` (the review itself, on
 either machine), `scripts/logos-testing-ground` (`proofs`: the with-and-without runs), `gateway/model_guard.py`
-(`/guard/test-fixes`), `gateway/ui/model-improvement.js` (Settings), `gateway/ui/model-fixes.js` (Models).
+(`/guard/test-fixes`), `gateway/ui/model-improvement.js` and `gateway/ui/model-fixes.js` (both on Models › Manage).
 
 ## Switching it on
 
-Settings › **Model improvement** (whoever manages the models), with Logos' other optional features (Metrics,
-Updates). Off: no review runs on either backend, no with-and-without runs are added to a test night, and the Proposed
-rows and the Last review line are not on the Models page. Fixes approved earlier stay as they are (switch them off on
+Models › Manage › Model fixes, its first panel, **Model improvement** (whoever manages the models): the switch
+sits with the fixes it proposes. Off: no review runs on either backend, no with-and-without runs are added to a test
+night, and no Proposed rows show; the panel is its one switch. Fixes approved earlier stay as they are (switch them off on
 Models › Manage › Model fixes like any other).
 
 On, one choice: the **reviewer**.
@@ -31,7 +31,7 @@ Kept in `~/.config/logos/model-improvement.json` (owner-only): `{"on", "backend"
 
 The page's Reviewer row says when the Claude Code machine last asked for a night to review (each `pending` call is
 noted in `model-improvement/asked.json`), and says so in view once it has not asked for 45 minutes. The Last review
-row says what the review proposed and links to Model fixes.
+row says what the review proposed.
 
 ### The claude-code reviewer: a timer on the machine with the CLI
 
@@ -67,7 +67,7 @@ has; a key without a passphrase (or an agent) is needed, since the timer runs un
 
 ### The api reviewer: the server reviews by itself
 
-Settings › Model improvement: Reviewer **Paid model**, the model (`anthropic/claude-sonnet-5-5` by default), the
+Models › Manage › Model improvement: Reviewer **Paid model**, the model (`anthropic/claude-sonnet-5-5` by default), the
 monthly limit (3 dollars by default) and the provider's key. The key is saved in `~/.config/logos/models.env`
 (mode 600, the file the [model gateway](model-gateway.md) reads) as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or
 `OPENROUTER_API_KEY`, and is never sent back to the page.
@@ -175,9 +175,9 @@ proof); new settings go over the fix's own one level deep (`{"thinking": {"tempe
 and keeps the thinking sampling's others). The owner's switch on Model fixes works on them as on any
 fix.
 
-**On the page** (Models › Manage › Model fixes, while the feature is on): a **Model improvement** panel first with
-the **Last review** line (when, which reviewer, how many patterns; behind its ⓘ the night, how many fixes and
-needs-building items), then in each profile's panel a **Proposed** row per proposal, the pattern, evidence and
+**On the page** (Models › Manage › Model fixes, while the feature is on): the **Model improvement** panel first with
+its switch, the reviewer and the **Last review** line (when, how many fixes proposed and how many items need
+building), then in each profile's panel a **Proposed** row per proposal, the pattern, evidence and
 reasoning behind its ⓘ, with **Approve** and **Reject**. Approve puts it in the guard's file at once (it reads it
 within seconds); if that file cannot be written the answer is still kept, and the page says so (200 with a
 `warning`). `POST /api/v2/models/proposals/{id} {"decide": "approve" | "reject"}` (admin, models capability).

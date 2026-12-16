@@ -1,4 +1,5 @@
-// Settings › Model improvement (15 Dec, gateway/ui/model-improvement.js): one optional feature, off on every install.
+// Model improvement, the first panel of Models › Manage › Model fixes (gateway/ui/model-improvement.js; a Settings page
+// until 16 Dec, whose address still lands here): one optional feature, off on every install.
 // Off: one row and its switch. On: the reviewer to pick (Claude Code or a paid model) with how to set each up behind its
 // ⓘ; a paid model adds its model, its monthly limit and whether its key is there (a missing key in view). The privacy
 // line stays in view while it is on. 44 px to tap; no sideways scroll on a phone or a wide desktop; the page keeps its place.
@@ -25,11 +26,11 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.waitForTimeout(300);
   const text = async (sel) => (await page.locator(sel).evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.st-info, .st-more').forEach((b) => b.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t; })).replace(/\s+/g, ' ').trim();
 
-  ok(/^Review each test night$/.test(await text(ROW('mi-switch'))) && !(await page.locator(`${ROW('mi-switch')} [role="switch"]`).isChecked()), `${n}: off at first`);
+  ok(/#\/models\/manage/.test(await page.evaluate(() => location.hash)), `${n}: the old Settings address lands on Models › Manage`);
+  ok(/^Review each test night A stronger model reviews each test night and proposes model fixes\.$/.test(await text(ROW('mi-switch'))) && !(await page.locator(`${ROW('mi-switch')} [role="switch"]`).isChecked()), `${n}: off at first`);
   ok(await page.locator(ROW('mi-backend')).count() === 0, `${n}: off, nothing more to set`);
   if (!mob) {
-    const row = await page.locator('a[href="#/settings/improvement"]').first().innerText().catch(() => '');
-    ok(/Model improvement/.test(row), `${n}: it is listed with Logos' other settings (${row.replace(/\s+/g, ' ')})`);
+    ok(await page.locator('section[data-panel="fixes"] h3').innerText() === 'Model improvement', `${n}: it heads Model fixes, as a panel`);
   }
   await page.screenshot({ path: `${OUT}/model-improvement-${n}-off.png`, fullPage: false });
 
@@ -39,7 +40,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.waitForSelector(ROW('mi-backend'));
   ok(/never a chat, a brain or mail/.test(await text(ROW('mi-switch'))), `${n}: on, what leaves the server is said in view`);
   ok(/Reviewer On another machine that has it It has not asked for a night to review yet\./.test(await text(ROW('mi-backend'))), `${n}: Claude Code is the reviewer to begin with, and has not asked yet`);
-  ok(/Last review None yet/.test(await text(ROW('mi-last'))) && await page.locator(`${ROW('mi-last')} a.mi-fixes`).getAttribute('href') === '#/models/manage?at=fixes', `${n}: no review yet, and the way to Model fixes`);
+  ok(/Last review None yet/.test(await text(ROW('mi-last'))), `${n}: no review yet`);
   // the reviewer asked 6 minutes ago and its last review proposed two fixes; then not seen for a day
   const now = Math.floor(Date.now() / 1000);
   await reset({ on: true, reviewer_seen: now - 360, last_review: { at: now - 7200, backend: 'claude-code', proposed: 2, needs_building: 1 } });
@@ -76,9 +77,9 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.locator(`${SEC} input.mi-model`).press('Enter');
   await page.locator(`${SEC} input.mi-model`).blur();
   ok(await until(async () => /provider\/model/.test(await page.locator(`${SEC} p[role="status"]`).innerText())), `${n}: a model not written provider/model is refused, with why`);
-  const tall = await page.locator(`${SEC} .switch, ${SEC} input.mi-model, ${SEC} input.mi-cap, ${SEC} input.mi-key-input, ${SEC} a.mi-fixes, ${SEC} [data-choice="mi-backend"]`)
+  const tall = await page.locator(`${SEC} .switch, ${SEC} input.mi-model, ${SEC} input.mi-cap, ${SEC} input.mi-key-input, ${SEC} [data-choice="mi-backend"]`)
     .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
-  ok(tall.length >= 6 && tall.every((x) => x >= 44), `${n}: everything to tap is 44 px tall (${tall.join(',')})`);
+  ok(tall.length >= 5 && tall.every((x) => x >= 44), `${n}: everything to tap is 44 px tall (${tall.join(',')})`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/model-improvement-${n}-api.png`, fullPage: false });
   // off again: back to one row

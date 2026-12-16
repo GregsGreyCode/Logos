@@ -9,6 +9,7 @@ import { speakerTestsCard } from './speaker-tests.js';
 import { weekBlocks } from './models-week.js';
 import { costPanels, usd } from './models-cost.js';
 import { panel, group } from './models-ui.js';
+import { improvementRows } from './model-improvement.js';
 
 function ago(iso) {
   if (!iso) return '';
@@ -152,7 +153,9 @@ export async function modelsView(root, rest = []) {
       group('manage-pc', 'Model PC', pc.panels, { label: 'Model PC' }),
       group('manage-pause', 'Pausing and testing', [pc.pause, ground,
         speaker && panel({ id: 'speaker', title: 'Speaker', cols: 5, cls: 'm-speaker', body: [speaker.querySelector('.st-list')] })]),
-      fixes.length ? group('manage-fixes', 'Model fixes', fixes, { label: 'Model fixes' }) : null,
+      // Model improvement (the reviewer that proposes fixes) heads the fixes it proposes: its switch was a Settings page.
+      group('manage-fixes', 'Model fixes', [panel({ id: 'fixes', title: 'Model improvement', cols: 12, label: 'Model improvement panel', cls: 'mi-panel',
+        body: improvementRows({ onChange: () => paint() }) }), ...fixes], { label: 'Model fixes' }),
       group('manage-agents', 'Agents and their windows', [who, ...weekBlocks(week, names)]),
       group('manage-cost', 'Cost', costPanels({ c, d, state: costState }))));
   }

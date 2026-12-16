@@ -2,7 +2,7 @@
 night's failures, sorts them into patterns, says for each whether it is the model or our setup, and proposes fixes.
 The owner approves each on the Models page, and the next test night proves it, with and without.
 
-One optional feature, **off on every install** (Settings › Model improvement). Off: no review runs on either backend,
+One optional feature, **off on every install** (Models › Manage › Model improvement). Off: no review runs on either backend,
 no with-and-without runs are added to a test night, and the Proposed rows and the Last review line are not shown.
 Fixes the owner approved earlier stay as they are (switch them on Model fixes).
 

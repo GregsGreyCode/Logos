@@ -1,5 +1,5 @@
-// Settings › Model improvement (15 Dec, gateway/model_improvement.py, docs/model-improvement.md): one optional feature,
-// off on every install, like Metrics. On, a stronger model reviews each finished test night and proposes model fixes
+// Models › Manage › Model fixes, its first panel (it was a Settings page until 16 Dec: its proposals are on this page,
+// so its switch is too; gateway/model_improvement.py, docs/model-improvement.md): one optional feature, off on every install. On, a stronger model reviews each finished test night and proposes model fixes
 // (shown on Models › Manage › Model fixes, each with Approve or Reject), and the next test night proves each approved
 // one with and without it. The only choice here is the reviewer: Claude Code on another machine, or a paid model from
 // this server (then its model, its monthly limit and its key, which is saved from here and never shown again). Claude
@@ -7,8 +7,7 @@
 // fixes. How to set each up is behind the ⓘ.
 // For whoever manages the models.
 import { h, api, getJSON, loading, emptyState, clockTime } from './util.js';
-import { group, setRow, toggle, choice, slot, intro } from './setting.js';
-import { holdPlace } from './models.js';
+import { group, setRow, toggle, choice, slot } from './setting.js';
 
 const PATH = '/api/v2/models/improvement';
 const BACKENDS = [
@@ -29,11 +28,6 @@ function when(ts) { const d = new Date(ts * 1000); return `${d.getDate()} ${MONT
 
 export function backendWord(b) { return (BACKENDS.find((x) => x.value === b) || { label: b }).label; }
 
-export async function improvementSummary(v) {
-  const d = await getJSON(PATH);
-  return v(d.on ? `On · ${backendWord(d.backend)}` : 'Off');
-}
-
 const SETUP = {
   'claude-code': [
     'On a machine that is always on and has the Claude Code CLI signed in, with ssh to this server: scripts/logos-model-review install-timer --host user@this-server.',
@@ -46,12 +40,13 @@ const SETUP = {
   ],
 };
 
-export function improvementPage() {
+const ABOUT = ['The fixes it proposes show under each model here, as Proposed, for Approve or Reject. The next test night runs the model with and without each approved fix, and keeps it only if it clearly helps.',
+  'It can only propose the fixes Logos applies from settings (sampling, presence penalty, thinking levels, the loop watch, the cost of a picture, healing tool calls). Anything else goes on the backlog as something to build.'];
+
+// The panel's rows. `onChange`: called once the switch or the reviewer is saved (the page draws its proposals again).
+export function improvementRows({ onChange = null } = {}) {
   const box = slot(loading());
   const msg = h('p', { class: 'when', role: 'status' });
-  const top = intro({ title: 'Model improvement', short: 'A stronger model reviews each test night and proposes model fixes.',
-    more: ['The fixes it proposes wait on Models › Manage › Model fixes for Approve or Reject. The next test night runs the model with and without each approved fix, and keeps it only if it clearly helps.',
-      'It can only propose the fixes Logos applies from settings (sampling, presence penalty, thinking levels, the loop watch, the cost of a picture, healing tool calls). Anything else goes on the backlog as something to build.'] });
   const put = async (body) => {
     const r = await api(PATH, { method: 'PUT', body }).catch(() => null);
     const out = r ? await r.json().catch(() => ({})) : {};
@@ -64,8 +59,9 @@ export function improvementPage() {
       const got = await put({ on });
       if (!got) { sw.input.checked = !on; return; }
       draw(got, true);
+      if (onChange) onChange();
     } });
-    const out = [setRow({ title: 'Review each test night',
+    const out = [setRow({ title: 'Review each test night', short: 'A stronger model reviews each test night and proposes model fixes.', more: ABOUT,
       keep: d.on ? ['Test results leave this server for the reviewer: never a chat, a brain or mail.'] : [], control: sw, cls: 'mi-switch' })];
     if (!d.on) return out;
     const pick = choice({ name: 'mi-backend', label: 'Reviewer', options: BACKENDS, value: d.backend, onPick: async (b) => {
@@ -94,17 +90,14 @@ export function improvementPage() {
     }
     const lr = d.last_review;
     const found = lr ? [lr.proposed ? `${count(lr.proposed, 'fix')} proposed` : 'nothing proposed', lr.needs_building ? `${lr.needs_building} to build` : ''].filter(Boolean).join(', ') : '';
-    out.push(setRow({ title: 'Last review', short: lr ? `${when(lr.at)} · ${found}` : 'None yet', cls: 'mi-last',
-      control: h('a', { class: 'btn quiet small mi-fixes', href: '#/models/manage?at=fixes' }, 'Model fixes') }));
+    out.push(setRow({ title: 'Last review', short: lr ? `${when(lr.at)} · ${found}` : 'None yet', cls: 'mi-last' }));
     return out;
   }
-  function draw(d, keepPlace) {
-    const fill = () => box.fill(group('', { label: 'Model improvement', after: msg }, ...rows(d)));
-    const root = msg.closest('.st-blocks');
-    if (keepPlace && root) holdPlace(root, fill); else fill();
+  function draw(d) {
+    box.fill(group('', { label: 'Model improvement', after: msg }, ...rows(d)));
   }
   getJSON(PATH).then((d) => draw(d, false))
     .catch(() => box.fill(emptyState({ icon: 'lock', heading: 'Only whoever manages the models can set this', action: { admin: true } })));
-  return [top, ...box.nodes];
+  return box.nodes;
 }
 

@@ -26,8 +26,8 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.waitForTimeout(300);
 
   // Model improvement off (every install's start): no Proposed rows, no Last review
-  ok(await page.locator(`${SEC} .mf-proposed`).count() === 0 && await page.locator(`${SEC} .mf-review-panel`).count() === 0, `${n}: with Model improvement off, nothing of it shows`);
-  const heads = await page.locator(`${SEC} .md-panel h3`).allInnerTexts();
+  ok(await page.locator(`${SEC} .mf-proposed`).count() === 0 && await page.locator(`${SEC} .mi-panel .mi-backend`).count() === 0, `${n}: with Model improvement off, only its switch shows`);
+  const heads = await page.locator(`${SEC} .md-panel:not(.mi-panel) h3`).allInnerTexts();
   ok(heads.join('|') === 'Qwen3.6|Qwen4|Any other model', `${n}: the agents' model first, then the candidate's, then any other (${heads.join('|')})`);
   ok((await page.locator(`${PANEL('Qwen3.6')} .mf-tag`).innerText()) === 'In use' && (await page.locator(`${PANEL('Qwen4')} .mf-tag`).innerText()) === 'Candidate'
     && await page.locator(`${PANEL('Any other model')} .mf-tag`).count() === 0, `${n}: In use and Candidate are marked, nothing else`);
@@ -65,7 +65,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   }
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   if (!mob) {
-    const tops = await page.locator(`${SEC} .md-panel`).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const tops = await page.locator(`${SEC} .md-panel:not(.mi-panel)`).evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     ok(new Set(tops).size === 1, `${n}: the three profiles side by side on a wide screen`);
   }
 
@@ -98,8 +98,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.goto(`${BASE}/#/models/manage?at=fixes`);
   await page.waitForSelector(`${SEC} .mf-proposed`);
   await page.waitForTimeout(400);
-  const review = await text(`${SEC} .mf-review`);
-  ok(/Last review 1[56] Dec \d\d?:\d\d( [AP]M)? · Claude Code · 4 patterns/.test(review), `${n}: the last review: when, which reviewer, how many patterns (${review})`);
+  ok(await page.locator('section[data-panel="fixes"] .mi-switch').count() === 1, `${n}: Model improvement's own panel heads the fixes`);
   const PROP = (name, id) => `${PANEL(name)} .st-row[data-proposal="${id}"]`;
   ok(/Cooler sampling while thinking Proposed · new settings for The card's sampling/.test(await text(PROP('Qwen4', 'rv-1'))), `${n}: a proposed fix is a Proposed row in its profile's panel`);
   ok(/Heal tool calls on Qwen3.6 Proposed/.test(await text(PROP('Qwen3.6', 'rv-2'))), `${n}: each proposal in its own profile's panel`);

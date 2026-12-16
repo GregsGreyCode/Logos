@@ -52,7 +52,6 @@ function moreOf(f, names) {
 }
 
 const PROPOSALS = '/api/v2/models/proposals';
-const REVIEWER = { 'claude-code': 'Claude Code', api: 'Paid model' };
 const pct = (x) => `${Math.round(Number(x || 0) * 100)}%`;
 const setWords = (s) => Object.entries(s || {}).map(([k, v]) => (v && typeof v === 'object'
   ? `${k.replace(/_/g, ' ')}: ${setWords(v)}` : `${k.replace(/_/g, ' ')} ${v}`)).join(', ');
@@ -75,15 +74,6 @@ function proposedMore(p) {
   if (p.models && p.models.length) lines.push(`Only for ${p.models.map(modelName).join(', ')}.`);
   if (p.model) lines.push(`Proven on ${modelName(p.model)}, with and without it, on the next test night.`);
   return lines.filter(Boolean);
-}
-
-// The review's own line, at the head of Model fixes: when, which reviewer, how many patterns.
-function reviewPanel(imp) {
-  const r = imp.last_review;
-  const short = r ? `${day(r.at)} ${clockTime(r.at)} · ${REVIEWER[r.backend] || r.backend} · ${r.patterns} pattern${r.patterns === 1 ? '' : 's'}` : 'None yet';
-  const more = r ? [`The test night ${r.night}.`, `${r.proposed} fix${r.proposed === 1 ? '' : 'es'} proposed; ${r.needs_building} to build, on the backlog.`] : [];
-  const row = setRow({ title: 'Last review', short, more, cls: 'mf-review' });
-  return panel({ id: 'fixes', title: 'Model improvement', cols: 12, label: 'Model improvement', cls: 'mf-review-panel', body: [h('div', { class: 'st-list mf-list' }, row)] });
 }
 
 const sampleWords = (s) => Object.entries(s || {}).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(', ');
@@ -192,7 +182,7 @@ function profilePanel(p, names) {
 export function modelFixesPanels(v) {
   const names = Object.fromEntries((v.profiles || []).map((p) => [p.id, p.name]));
   const imp = v.improvement || {};
-  return [imp.on ? reviewPanel(imp) : null, ...(v.profiles || []).map((p) => profilePanel(p, names))].filter(Boolean);
+  return (v.profiles || []).map((p) => profilePanel(p, names));
 }
 
 // The panels, or none: only whoever manages Logos may read them.

@@ -584,7 +584,7 @@ def proposals_api(p, body):
             if fix: fix.update(on=True, default_on=True, proposal=pid)
         return 200, MF['v']
     return 404, {'error': 'There is no such proposal.'}
-# Settings › Model improvement: off at first; /__model_improvement resets it (set: fields), GET lists what was saved.
+# Models › Manage › Model improvement: off at first; /__model_improvement resets it (set: fields), GET lists what was saved.
 MI = {'v': None, 'asked': []}
 def _mi(): return {'on': False, 'backend': 'claude-code', 'api_model': 'anthropic/claude-sonnet-5-5', 'api_monthly_usd': 3.0,
                    'api_key': False, 'api_spent_usd': 0.0, 'reviewer_seen': None, 'last_review': None}

@@ -23,7 +23,6 @@ import { healthPage, healthSummary } from './health.js';
 import { backupsPage, backupsSummary } from './backups.js';
 import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
 import { shopifyPage, shopifySummary } from './shopify-page.js';
-import { improvementPage, improvementSummary } from './model-improvement.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerGuidePage } from './speaker-guide.js';
@@ -74,8 +73,6 @@ const SECTIONS = [
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
   { id: 'metrics', name: 'Metrics', icon: 'chart', group: 'Logos', admin: 'metrics' },
-  // An optional feature, off on every install (15 Dec): reviews of the model test nights, proposing model fixes.
-  { id: 'improvement', name: 'Model improvement', icon: 'chip', group: 'Logos', admin: 'models' },
   { id: 'health', name: 'Health', icon: 'pulse', group: 'Logos', admin: 'health' },     // logos doctor's checks, in plain words (4 Dec)
   { id: 'backups', name: 'Backups', icon: 'archive', group: 'Logos', admin: 'health' },     // the nightly backup at a glance (13 Dec)
   { id: 'account', name: 'Your account', icon: 'user', group: null },
@@ -1887,7 +1884,6 @@ function statusOf(id, state) {
   if (id === 'spotify') return getJSON('/api/v2/spotify?brief=1').then((d) => (d.stale ? v('Needs connecting again', 'Spotify needs connecting again')
     : v(d.account ? 'Connected' : 'Not connected')));
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
-  if (id === 'improvement') return improvementSummary(v);
   if (id === 'health') return healthSummary();
   if (id === 'backups') return backupsSummary();
   if (id === 'connectors') return homeConnectorsSummary();
@@ -2092,6 +2088,8 @@ function gather(state) {
 }
 
 export async function settingsView(root, [section, sub], state) {
+  // Model improvement is on Models › Manage, with the fixes it proposes: an old link lands there.
+  if (section === 'improvement') { location.replace('#/models/manage?at=fixes'); return null; }
   const known = SECTIONS.filter(visible);
   const wide = matchMedia(WIDE).matches;
   // A phone opens on the list; a wider screen opens on Appearance beside it. Old links still land
@@ -2151,7 +2149,6 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'notifications') body.replaceChildren(blocks(...notifications(state, sub || '')));
   else if (id === 'layout') body.replaceChildren(blocks(...layoutPage(isAdmin())));
   else if (id === 'metrics') body.replaceChildren(blocks(...metricsPage()));
-  else if (id === 'improvement') body.replaceChildren(blocks(...improvementPage()));
   else if (id === 'email') done = email(body, sub || '');
   else if (id === 'spotify') done = spotifyPage(body);
   else if (id === 'speaker' && sub === 'tests') done = speakerTestsPage(body);
