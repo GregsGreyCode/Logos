@@ -626,13 +626,19 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
             return 200, {"ok": True, "decision": "approve",
                          "message": f"Approved. It can now read the Docmost space {req.get('space_name')}. "
                                     "Take it away again in Household › Home connectors."}, line
-        if action is None or action["kind"] != "change":
+        if req.get("kind") == "mcp":
+            # A tool of a home service that can change things (gateway/mcp_connectors.py): the yes makes the call
+            # that was asked, with the arguments the approver was shown.
+            from gateway import mcp_connectors
+            action = {"id": req["action"], "label": req["label"], "kind": "mcp"}
+            runner = lambda _a, e: mcp_connectors.run_approved(e, req)        # noqa: E731
+        elif action is None or action["kind"] != "change":
             line = _log(data, now, req["agent"], "failed", req, by=me, rid=rid, status=0)
             save(env, data)
             return 409, {"error": "gone", "message": f"{req['label']} is no longer on the menu, so nothing was done."}, line
         # Asked in practice mode, and shown to the approver as "approving only writes it down": that is all the
         # approval does, even if the menu went live meanwhile (7 Dec: it ran for real).
-        if not menu["live"] or req.get("live") is False:
+        elif not menu["live"] or req.get("live") is False:
             line = _log(data, now, req["agent"], "approved_practice", action, by=me, rid=rid)
             save(env, data)
             return 200, {"ok": True, "decision": "approve",
@@ -746,7 +752,7 @@ def admins() -> List[str]:
         return []
 
 
-CONNECTOR_OPS = ("jellyseerr", "docmost")
+CONNECTOR_OPS = ("jellyseerr", "docmost", "mcp")      # mcp: the servers added on the page (gateway/mcp_connectors.py)
 CONNECTORS_ENV = "LOGOS_HOMELAB_CONNECTORS"
 CONNECTORS_ONLY_ENV = "LOGOS_HOMELAB_CONNECTORS_ONLY"      # set for a person's agent: its plugin offers no menu tools
 CONNECTORS_CELL = "network.connectors"                     # Settings › Permissions: "Jellyseerr and Docmost"
@@ -768,6 +774,9 @@ def connectors_set_up(env: Mapping[str, str]) -> List[str]:
         text = ""
     if any(l.strip().startswith("DOCMOST_SPACES=") and l.strip().split("=", 1)[1].strip() for l in text.splitlines()):
         out.append("docmost")
+    from gateway import mcp_connectors
+    if mcp_connectors.any_set_up(env):
+        out.append("mcp")
     return out
 
 
@@ -834,7 +843,13 @@ async def handle_gate(request: "Any") -> "Any":
             return web.json_response({"error": "turned_off", "done": False, "reason": "turned_off",
                                       "tell": CONNECTORS_OFF_TELL}, status=403)
         asks_off = level == "read" and may_ask(agent_def)
-        out, req, line = await asyncio.to_thread(home_connectors.handle, agent_env(env, agent_def), agent, agent_def, op,
+        if op == "mcp":
+            from gateway import mcp_connectors
+            out, req, line = await asyncio.to_thread(mcp_connectors.handle, agent_env(env, agent_def), agent,
+                                                     body.get("action"), body.get("args"), who,
+                                                     may_ask(agent_def) and not asks_off)
+        else:
+            out, req, line = await asyncio.to_thread(home_connectors.handle, agent_env(env, agent_def), agent, agent_def, op,
                                                  body.get("action"), body.get("args"), who,
                                                  None, may_ask(agent_def) and not asks_off)
     if out.get("reason") == "read_only" and (lowered or asks_off):

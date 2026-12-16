@@ -217,6 +217,39 @@ So the limit that Docmost itself keeps is the membership of Logos's own user. Lo
 a token being limited: `DOCMOST_SPACES` and the approvals are checked in Logos at each call. Use
 both.
 
+## More connectors: MCP servers
+
+**Add a connector** on the page adds an MCP server on the home network to that household: a name, its address, and
+a key if it wants one (sent as `Authorization: Bearer`). `gateway/mcp_connectors.py`; one file for each household,
+`mcp.json` beside its other connector files, mode 0600; at most 10 servers.
+
+- **Access is set for each agent and each server**: No access (every agent, until changed: the server is not named
+  to it), Read-only tools, or All tools. The household's "Jellyseerr and Docmost" cell in Settings › Permissions is
+  over it: No access there refuses these too, and Read leaves only the read-only tools.
+- **A read-only tool** (the server marks it `readOnlyHint: true`) runs at once: 60 calls an hour for each agent,
+  counted in the gate's own store.
+- **Any other tool is a change and waits for an approval.** The agent's call becomes a question in Notifications
+  for whoever manages Logos, naming the server, the tool and every character of the arguments (a change whose
+  arguments are over 600 characters is refused, never cut short). They are the gate's own questions: the same
+  limits, phone alert and log as a homelab change, except that the menu's practice mode does not apply: an
+  approval makes the call. Approve makes that call, with those arguments; the server, the agent's access to it and
+  its Permissions cell are read again first, so a server removed or an agent lowered meanwhile is not called, and
+  lowering the Permissions cell cancels what still waits.
+- **The server's mark is its own word**, which Logos cannot check: a server could mark a tool that changes things
+  as read only. Add only servers you trust.
+- **Home network only.** The address must be `http://` or `https://` and every address its name resolves to must
+  be private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback, link-local or in 100.64.0.0/10; checked when
+  saved and again at each call. No redirect is followed and no proxy is used. The check and the connection each
+  look the name up, so use a name or address whose DNS you control. Changing a server's address forgets its key.
+- **The agent's side**: two tools, `home_services` (its servers, the tools it may use with their arguments, and
+  what became of what it asked for in the last day) and `home_service_call` (a server, a tool, its arguments). It
+  gets them at its next `scripts/logos-agent up <name>` after the household's first server is added; servers
+  added or changed after that need no restart. It never gets an address or a key.
+- The transport is MCP's Streamable HTTP (a JSON or event-stream answer). A server that only speaks stdio, or
+  that wants a sign-in in a browser (OAuth), cannot be added.
+- `POST /api/v2/homelab/more`, `PUT` and `DELETE …/more/{id}`, `POST …/more/{id}/test` (it asks the server for
+  its tools and says how many, and how many read only), each with `?household=<id>`.
+
 ## Household › Home connectors
 
 For whoever manages Logos (`homelab_approve`). **Each household has its own set-up and its own page**, opened from
@@ -248,6 +281,7 @@ The page has no text over it: what keeps a connector safe is behind its first ro
 
 ## Not checked against the real services
 
-The clients were tried against stand-ins only (`tests/unit/test_home_connectors.py`): try each once on the machine.
+The clients were tried against stand-ins only (`tests/unit/test_home_connectors.py`, and for MCP servers
+`tests/unit/test_mcp_connectors.py`): try each once on the machine.
 If something reads wrong, look first at `gateway/jellyseerr.py` ("reading what Jellyseerr answers") and, for
 Docmost, at `_rows`, `_all`, `Book.spaces` and `SpaceDocs` in `gateway/home_connectors.py`.

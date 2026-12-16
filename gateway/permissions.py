@@ -2410,8 +2410,9 @@ def cancel_homelab(env: Mapping[str, str], done: List[dict], by: str) -> None:
     for e in done:
         if e["cell"] in ("network.homelab", "network.connectors") and e["to"] in ("none", "read") and RANK[e["to"]] < RANK.get(e["from"], 0):
             try:
-                # "Jellyseerr and Docmost" lowered: its questions about Docmost spaces only, not its menu changes.
-                n = len(homelab_gate.cancel_open(env, e["agent"], by, kinds=("space",) if e["cell"] == "network.connectors" else None))
+                # "Jellyseerr and Docmost" lowered: its connector questions only (a Docmost space, a change through an
+                # added MCP server), not its menu changes.
+                n = len(homelab_gate.cancel_open(env, e["agent"], by, kinds=("space", "mcp") if e["cell"] == "network.connectors" else None))
             except Exception as err:
                 logging.getLogger(__name__).warning("permissions: open homelab requests not cancelled: %s", type(err).__name__)
                 continue

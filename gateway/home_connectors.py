@@ -1003,6 +1003,8 @@ async def handle_view(request: Any) -> Any:
                     off[name] = level
         out = view(hg.household_env(runtime.env, hid), agents, off=off, only=set(agents))
         out["household"] = hid
+        from gateway import mcp_connectors
+        out["more"] = mcp_connectors.view(hg.household_env(runtime.env, hid), agents)
         for row in out["agents"]:                      # what it may do now, and the most its definition gives it
             row["top"] = top.get(row["name"], "")
             row["household"] = households.get(row["name"], "")
@@ -1031,6 +1033,64 @@ async def handle_revoke(request: Any) -> Any:
     return web.json_response({"ok": True})
 
 
+def _household_agents(runtime: Any, hid: str) -> Dict[str, str]:
+    """{name: display name} of the household's agents that have the connectors."""
+    from gateway import permissions
+    out = {}
+    for name in runtime.defined():
+        try:
+            a = runtime.load(name)
+        except Exception:
+            continue
+        if hg.uses_connectors(a) and str(permissions.agent_household(runtime.env, a) or "") == hid:
+            out[name] = str(a.get("display_name") or name)
+    return out
+
+
+@rbac.require_admin("homelab_approve")
+async def handle_more(request: Any) -> Any:
+    """The household's MCP servers (gateway/mcp_connectors.py), each call with ``?household=<id>``:
+    POST /api/v2/homelab/more {name, url, key}: add one. PUT …/more/{id} {name, url, key, access: {agent: level}}:
+    change it. POST …/more/{id}/test: ask it for its tools. DELETE …/more/{id}: remove it. Each answers with the
+    page's view; a key is written and never sent back."""
+    import asyncio
+    from aiohttp import web
+    from gateway import mcp_connectors as mcp
+    from gateway.dashboard_api import _user
+    runtime = hg._runtime(request.app)
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    hid = await asyncio.to_thread(_household, runtime.env, request)
+    if hid is None:
+        return web.json_response({"error": "not_found", "message": "There is no such household."}, status=404)
+    env = hg.household_env(runtime.env, hid)
+    sid = request.match_info.get("id")
+    if sid is not None and not mcp.ID_RE.fullmatch(sid):
+        return web.json_response({"error": "not_found"}, status=404)
+    who = (_user(request) or {}).get("id") or None
+    if request.path.endswith("/test"):
+        return web.json_response(await asyncio.to_thread(mcp.test_server, env, sid))
+    if request.method == "DELETE":
+        if not await asyncio.to_thread(mcp.remove_server, env, sid):
+            return web.json_response({"error": "not_found"}, status=404)
+        hg._audit(who, {"event": "connector_removed", "action": f"mcp.{sid}", "household": hid})
+        return await handle_view(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    try:
+        agents = await asyncio.to_thread(_household_agents, runtime, hid)
+        sid = await asyncio.to_thread(mcp.save_server, env, sid, body, agents)
+    except mcp.Bad as e:
+        return web.json_response({"error": str(e)}, status=400)
+    except KeyError:
+        return web.json_response({"error": "not_found"}, status=404)
+    hg._audit(who, {"event": "connector_setup", "action": f"mcp.{sid}", "household": hid,
+                    **({"access": body["access"]} if isinstance(body, dict) and isinstance(body.get("access"), dict) else {})})
+    return await handle_view(request)
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/homelab/connectors", handle_view)
@@ -1038,3 +1098,7 @@ def register(app: Any) -> None:
     app.router.add_post("/api/v2/homelab/connectors/{name}/test", require_csrf(handle_setup))
     app.router.add_delete("/api/v2/homelab/connectors/{name}", require_csrf(handle_setup))
     app.router.add_delete("/api/v2/homelab/spaces/{agent}/{space}", require_csrf(handle_revoke))
+    app.router.add_post("/api/v2/homelab/more", require_csrf(handle_more))
+    app.router.add_put("/api/v2/homelab/more/{id}", require_csrf(handle_more))
+    app.router.add_post("/api/v2/homelab/more/{id}/test", require_csrf(handle_more))
+    app.router.add_delete("/api/v2/homelab/more/{id}", require_csrf(handle_more))

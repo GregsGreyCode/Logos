@@ -18,3 +18,6 @@ provides_tools:
   - docmost_space_ask
   - docmost_space_pages
   - docmost_space_read
+  # Other home services added on the page (MCP servers), offered only when one is set up.
+  - home_services
+  - home_service_call

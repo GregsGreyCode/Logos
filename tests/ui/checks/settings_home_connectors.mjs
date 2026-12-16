@@ -136,6 +136,36 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(!/made-up-key-123/.test(await page.locator('body').innerHTML()), `${n}: the key is not shown again`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/settings-home-connectors-unset-${n}.png`, fullPage: !mob });
+  // Add a connector: an MCP server, with no access for any agent to begin with
+  await page.goto(`${BASE}/api/v2/homelab/connectors?reset=1`);
+  await page.goto(`${BASE}/#/people/_connectors/household`); await page.waitForSelector('.hc-add-btn');
+  ok(await page.locator('section.hc-more').count() === 0, `${n}: no added connector to begin with`);
+  const posts = [];
+  page.on('request', (r) => { if (/\/homelab\/more/.test(r.url()) && r.method() !== 'GET') posts.push([r.method(), new URL(r.url()).pathname, r.postData()]); });
+  await page.locator('.hc-add-btn').click(); await page.waitForSelector('.hc-more-sheet');
+  ok(await page.locator('.hc-more-sheet .fs-save').isDisabled(), `${n}: Add waits for a name and an address`);
+  await page.locator('.hc-more-sheet input.hc-more-name').fill('Notes'); await page.locator('.hc-more-sheet input.hc-more-url').fill('notes.example');
+  await page.locator('.hc-more-sheet .fs-save').click(); await page.waitForTimeout(500);
+  ok(/must start with http/.test(await page.locator('.hc-more-sheet').innerText()), `${n}: a wrong address is refused in the sheet, with why`);
+  await page.locator('.hc-more-sheet input.hc-more-url').fill('http://notes.example/mcp'); await page.locator('.hc-more-sheet input.hc-more-key').fill('made-up-key-456');
+  await page.locator('.hc-more-sheet .fs-save').click();
+  const M = 'section.hc-more[data-server="notes"]';
+  await page.waitForSelector(M);
+  ok(/Notes/.test(await page.locator(`${M} .st-h`).innerText()) && /http:\/\/notes\.example\/mcp/.test(await page.locator(M).innerText()), `${n}: the added connector has its own block, with its address`);
+  ok(!/made-up-key-456/.test(await page.locator('body').innerHTML()), `${n}: its key is not shown again`);
+  ok(/waits for your OK in Notifications/.test(await page.locator(`${M} .st-keep`).first().innerText()), `${n}: in view: a change waits for an OK`);
+  const levels = await page.locator(`${M} .hc-more-access`).evaluateAll((els) => els.map((e) => e.querySelector('.st-short').textContent));
+  ok(levels.length === 3 && levels.every((t) => t === 'Not named to it'), `${n}: every agent starts with no access (${levels.join(' | ')})`);
+  { const c = page.locator(`${M} .hc-more-access[data-agent="bela"] [data-choice="hc-more-notes-bela"]`);
+    if (mob) { await c.click(); await page.locator('.st-option', { hasText: 'Read-only tools' }).click(); } else await c.selectOption('read'); }
+  ok(await until(async () => /Tools the server marks read only/.test(await page.locator(`${M} .hc-more-access[data-agent="bela"]`).innerText())), `${n}: one agent given the read-only tools`);
+  ok(posts.some(([m, p2, d]) => m === 'PUT' && p2.endsWith('/more/notes') && JSON.parse(d).access.bela === 'read'), `${n}: saved for that agent and that connector only`);
+  await page.locator(`${M} .hc-test button`).click();
+  ok(await until(async () => /Connected\. 4 tools, 2 read only\./.test(await page.locator(`${M} .hc-test`).innerText())), `${n}: Test says how many tools it has`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with it`);
+  await page.screenshot({ path: `${OUT}/settings-home-connectors-more-${n}.png`, fullPage: !mob });
+  await page.locator(`${M} .hc-more-remove button`).click(); await page.locator('.ask-layer button', { hasText: 'Remove' }).click();
+  ok(await until(async () => await page.locator('section.hc-more').count() === 0), `${n}: Remove asks, then it is gone`);
   await page.goto(`${BASE}/api/v2/homelab/connectors?reset=1`);
   ok(errs.length === 0, `${n}: no page errors (${errs.join('; ')})`);
   await ctx.close();
