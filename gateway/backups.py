@@ -618,6 +618,17 @@ def gather_agents(env: Mapping[str, str], rt: Any, db: Any, me: Mapping[str, Any
     for r in out["agents"]:
         if r["username"] and r["display_name"] == r["username"] and names.get(r["username"]):
             r["display_name"] = names[r["username"]]
+    # What each agent is called (16 Dec: the rows named the people, "Gary", where the household says "Quill"): the
+    # name its definition gives it, as the mail and routines pages have it. None when it has no name of its own.
+    for r in out["agents"]:
+        r["agent_name"] = None
+        if rt is not None and r.get("agent") and not r.get("removed"):
+            try:
+                a = rt.load(r["agent"])
+                called = str(a.get("speaker_name") or a.get("display_name") or "").strip()
+                r["agent_name"] = called if called and called != r["agent"] else None
+            except Exception:
+                pass
     out["export_keep_days"], out["kept_days"] = ax.KEEP_DAYS, ai.KEEP_DAYS
     return out
 

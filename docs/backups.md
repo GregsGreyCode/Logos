@@ -69,7 +69,8 @@ copy replaced each night, where it is kept with the folder in one row (a warning
 restore**, that opens this page's Restoring section. Since the 16 Dec review the page says each thing once: no heading
 over the state, no block of its own for Back up now, and nothing said of an agent that is simply in the backup.
 
-**Agents** lists each person's agent (and, without a sheet, each other agent in the backup, such as a household's):
+**Agents** lists each person's agent by the agent's own name, with whose it is beside it (the person's name alone when
+the agent has none), and, without a sheet, each other agent in the backup, such as a household's:
 nothing when it is in the backup, "Not in the backup yet" or "Removed · kept until …", then how many exports and kept copies. A row opens a small sheet: what of
 the agent the last backup has (brain, memories, files, conversations), its exports (the export sheet, as People and
 Your account open it; behind ⓘ, why they are not in the backup) and each kept copy (why, kept until, in the backup or

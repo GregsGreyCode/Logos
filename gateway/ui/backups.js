@@ -161,16 +161,18 @@ export function partsWords(r) {
 
 // The person's line: only what is worth a word (not in the backup yet, removed, exports, kept copies).
 export function agentLine(r) {
+  // The agent by its own name, then whose it is (16 Dec: the rows named the people, not their agents).
   const bits = r.removed ? ['Removed'] : (r.parts || []).length ? [] : ['Not in the backup yet'];       // in it: the usual, not said (16 Dec)
   if ((r.exports || {}).count) bits.push(plural(r.exports.count, 'export'));
   const kept = (r.kept || []).filter((k) => k.why !== 'removed');
   if (r.removed && (r.kept || [])[0]) bits.push(`kept until ${day(r.kept[0].kept_until)}`);
   if (kept.length) bits.push(plural(kept.length, 'kept copy', 'kept copies'));
+  if (r.agent_name) bits.unshift(r.display_name);
   return bits.join(' · ');
 }
 
 function agentSheet(r) {
-  const whose = r.self ? 'Your agent' : `${r.display_name}’s agent`;
+  const whose = r.agent_name || (r.self ? 'Your agent' : `${r.display_name}’s agent`);
   let close = null;
   const go = (fn) => () => { if (close) close(); fn(); };
   const rows = [setRow({ title: 'Last backup', short: partsWords(r) || 'Not in it', cls: 'bk-agent-parts' })];
@@ -206,8 +208,8 @@ function agentsGroup(d) {
   if (!list.length) return null;
   return group('Agents', { label: 'Agents', cls: 'backups-agents-list' },
     ...list.map((r) => (r.username
-      ? openRow({ title: r.display_name, short: agentLine(r), cls: 'bk-agent', attrs: { 'data-user': r.username }, onOpen: () => agentSheet(r) })
-      : setRow({ title: `${cap(r.display_name)} agent`, short: (r.parts || []).length ? '' : 'Not in the backup yet', cls: 'bk-agent bk-agent-shared', attrs: { 'data-agent': r.agent } }))));
+      ? openRow({ title: r.agent_name || r.display_name, short: agentLine(r), cls: 'bk-agent', attrs: { 'data-user': r.username }, onOpen: () => agentSheet(r) })
+      : setRow({ title: r.agent_name || `${cap(r.display_name)} agent`, short: [r.agent_name ? `${cap(r.display_name)} agent` : '', (r.parts || []).length ? '' : 'Not in the backup yet'].filter(Boolean).join(' · '), cls: 'bk-agent bk-agent-shared', attrs: { 'data-agent': r.agent } }))));
 }
 
 // Restoring is done on the server: one row, opening how (16 Dec: it was a heading, a row and a sentence).

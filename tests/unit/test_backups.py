@@ -568,3 +568,31 @@ def test_a_time_the_timer_does_not_take_is_not_saved(set_app, tmp_path):
     set_app["backups_run"] = lambda argv: 1
     (code, body), = put(set_app, [("admin", True, {"time": "03:15", "keep": 7})])
     assert code == 502 and body["error"] == "time_not_set" and b.read_settings(tmp_path) == {}
+
+
+def test_each_agent_goes_by_its_own_name(tmp_path, monkeypatch):
+    """16 Dec: the rows named the people ("Pat"), where the household calls the agents by name ("Quill")."""
+    from gateway import agent_export as ax
+    people = tmp_path / "people"
+    people.mkdir()
+    env = {"LOGOS_PEOPLE_DIR": str(people), "LOGOS_BACKUP_DIR": str(_manifest(tmp_path / "bk"))}
+
+    class RT:
+        def __init__(self):
+            self.env = env
+
+        def load(self, name):
+            return {"pat": {"display_name": "Quill"}, "sam": {"display_name": "sam"}}.get(name) or (_ for _ in ()).throw(KeyError(name))
+
+    class DB:
+        def list_users(self, limit=0):
+            return [{"username": u, "display_name": u.title(), "status": "active"} for u in ("pat", "sam")], 2
+
+        def get_user_by_username(self, u):
+            return None
+
+    monkeypatch.setattr(ax.Exporter, "agent_of", lambda self, u: u)
+    out = b.gather_agents(env, RT(), DB(), {"username": "pat", "role": "admin"}, True, True)
+    names = {r["agent"]: r["agent_name"] for r in out["agents"]}
+    assert names["pat"] == "Quill" and names["sam"] is None             # its own name; none of its own: the person's
+    assert all(r["agent_name"] is None for r in out["agents"] if r["agent"] not in ("pat", "sam"))   # one that cannot be read

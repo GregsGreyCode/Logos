@@ -32,7 +32,12 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   await open('none');
   ok(await section.count() === 1, `${n}: an Agents section`);
   ok(await page.locator('.bk-agent').count() === 4, `${n}: a row per agent (${await page.locator('.bk-agent').count()})`);
-  ok(await row('gary').locator('.st-short').count() === 0 && !/In the backup/.test(await section.innerText()), `${n}: Gary's agent: in the backup, so nothing said`);
+  ok(await row('bela').locator('.st-short').count() === 0 && !/In the backup/.test(await section.innerText()), `${n}: Béla's agent: in the backup, so nothing said`);
+  ok((await row('gary').locator('.st-title').innerText()).trim() === 'Quill' && (await row('gary').locator('.st-short').innerText()).trim() === 'Gary',
+    `${n}: an agent with a name of its own goes by it, with whose it is`);
+  await row('gary').locator('.st-open').click(); await page.waitForTimeout(400);
+  ok(/^Quill$/.test((await page.locator('.pick-panel h2').innerText()).trim()), `${n}: … and its sheet too`);
+  await closeSheet();
   ok(await page.locator('.bk-agent-shared[data-agent="household"]').count() === 1
     && await page.locator('.bk-agent-shared .st-open').count() === 0 && /^Household agent$/.test((await page.locator('.bk-agent-shared').innerText()).trim()), `${n}: the household's agent: named as elsewhere, a row that opens nothing`);
   const box = await section.boundingBox();

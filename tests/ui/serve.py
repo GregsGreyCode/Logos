@@ -1276,7 +1276,7 @@ def _bk_row(u, name, **kw):
          'open': True, 'self': u == 'gary', 'put_back': None, 'in_backup_kept': 0}
     r.update(kw); return r
 def _backups_agents(state='all'):
-    rows = {'ann': _bk_row('ann', 'Ann', parts=['brain', 'memories', 'conversations']), 'bela': _bk_row('bela', 'Béla'), 'gary': _bk_row('gary', 'Gary')}
+    rows = {'ann': _bk_row('ann', 'Ann', parts=['brain', 'memories', 'conversations']), 'bela': _bk_row('bela', 'Béla'), 'gary': _bk_row('gary', 'Gary', agent_name='Quill')}
     if state in ('exports', 'all'):
         rows['ann']['exports'] = {'count': 1, 'newest': _NOW - 86400, 'oldest': _NOW - 86400, 'expires': _NOW + 6 * 86400}
     if state in ('copies', 'all'):
