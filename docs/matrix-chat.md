@@ -72,7 +72,7 @@ They are served gzipped with the right types (`application/wasm`), and no reques
   SSH tunnel (`ssh -L 8091:localhost:8091 <the Logos server>`, then `http://localhost:8091`); the browser keeps the
   chat keys per address, so later use the address you will keep using. A set-up that made the identity but stopped
   before the recovery key is finished on that same device: Chats & devices
-  shows **Finish set-up** in place of "Connected and secure" (`mx.js` `keyMissing`).
+  shows **Finish set-up** in place of the connected device (`mx.js` `keyMissing`).
 - **No chat account yet**: the first-run setup page makes the admin's (and the second account's) chat account
   with the same username and password, as an invitation does, when the chat server already runs. Otherwise Chats &
   devices offers **Make chat account** with the Logos password (`POST /api/v2/me/chat-account`, people_api.py), then

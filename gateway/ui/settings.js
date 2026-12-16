@@ -717,13 +717,14 @@ function matrix(state, redraw, { done = null } = {}) {
     });
   }
 
-  // Done (22 Nov: the person need not know the plumbing): one row saying all is well; the devices one line
-  // each (3 Dec), tapping one opens its details and Sign out; the old ones signed out together; Disconnect last.
+  // Done (the person need not know the plumbing). This device: its own line, what signing out of Logos does to it,
+  // and Disconnect. Then a new recovery key, and the other devices one line each: tapping one opens its details and
+  // Sign out; the old ones are signed out together.
   async function stepDone() {
     const list = h('div', {}, loading('rows', 2));
     const msg = note();
-    const thisDevice = setRow({ title: 'Connected and secure', short: `This browser is a verified device of ${me}.`, cls: 'mx-this' });
-    const devGroup = group('Your devices', { cls: 'mx-devices', list, after: msg });
+    const thisDevice = slot(setRow({ title: 'This device', short: 'Connected', cls: 'mx-this mx-device here' }));
+    const devGroup = group('Other devices', { cls: 'mx-devices', list, after: msg });
     const disconnect = actionRow({ title: 'Disconnect this device', short: 'Signs out of your chats here and forgets its keys.', label: 'Disconnect', danger: true,
       btnCls: 'mx-disconnect', onClick: async () => {
         if (!await ask({ title: 'Disconnect this device?', text: 'It signs out of your chats here and forgets its keys. You can connect it again with your password and recovery key.', yes: 'Disconnect', danger: true })) return;
@@ -742,8 +743,8 @@ function matrix(state, redraw, { done = null } = {}) {
     const keyNote = note();
     const newKey = actionRow({ title: 'Make a new recovery key', short: 'The old one stops working.', more: 'Make one if yours is lost or someone else has seen it.',
       label: 'New key', btnCls: 'mx-newkey', onClick: (e) => makeRecoveryKey(e.currentTarget, keyNote) });
-    box.fill(group('This device', thisDevice, onSignOut, outNote), group('Recovery key', { cls: 'mx-recovery', after: keyNote }, newKey),
-      devGroup, group('', { cls: 'mx-end' }, disconnect));
+    box.fill(group('This device', { cls: 'mx-here', after: outNote }, ...thisDevice.nodes, onSignOut, disconnect),
+      group('', { cls: 'mx-recovery', label: 'Recovery key', after: keyNote }, newKey), devGroup);
     const devs = (await mx.devices()).sort((a, b) => Number(b.here) - Number(a.here) || b.lastSeen - a.lastSeen);
     const plain = (n) => String(n || 'A device').replace(/^Logos \((.*)\)$/, 'Logos · $1');
     // Old: not used for three days, not verified (agents ignore it anyway), or an older copy of a device
@@ -777,13 +778,15 @@ function matrix(state, redraw, { done = null } = {}) {
         h('p', { class: 'when mono' }, d.id || ''),
         h('div', { class: 'st-list' }, setRow({ title: 'Sign out', short: 'It will need to sign in again.', control: out }))) });
     };
+    const here = devs.find((d) => d.here), others = devs.filter((d) => !d.here);
+    if (here) thisDevice.fill(setRow({ title: plain(here.name), short: 'Connected', cls: 'mx-this mx-device here' }));
+    devGroup.hidden = !others.length;
     list.replaceChildren(
       ...(olds.length ? [actionRow({ title: `${olds.length} old device${olds.length === 1 ? '' : 's'}`, short: 'Not used lately, or not trusted.',
         label: 'Sign out all', btnCls: 'mx-clean', onClick: (e) => signOut(olds, e.target) })] : []),
-      ...devs.map((d, i) => (d.here
-        ? setRow({ title: plain(d.name), short: `This device · ${status(d, i)}`, cls: 'mx-device here' })
-        : openRow({ title: plain(d.name), short: status(d, i), cls: `mx-device${old(d, i) ? ' old' : ''}`, onOpen: () => details(d, i), label: `${plain(d.name)}: ${status(d, i)}` }))));
-    devGroup.querySelector('.st-h').textContent = `Your devices · ${devs.length}`;
+      ...devs.map((d, i) => (d.here ? null
+        : openRow({ title: plain(d.name), short: status(d, i), cls: `mx-device${old(d, i) ? ' old' : ''}`, onOpen: () => details(d, i), label: `${plain(d.name)}: ${status(d, i)}` }))).filter(Boolean));
+    devGroup.querySelector('.st-h').textContent = `Other devices · ${others.length}`;
   }
 
   async function show(why = '') {

@@ -107,7 +107,10 @@ async function saveKey(page, tag, what) {
   await page.locator('#mx-key-saved').check();
   await page.locator('.mx-key-done').click();
   await until(() => page.locator('.mx-this').isVisible());
-  ok(/Connected and secure/.test(await page.locator('.mx-this').innerText()), `${tag}: ${what}: Done: connected and secure`);
+  const here = await page.locator('section.mx-here').innerText();
+  ok(/Connected/.test(await page.locator('.mx-this').innerText()) && !/verified device|@\w+:/.test(here) && /When I sign out of Logos/.test(here) && /Disconnect this device/.test(here),
+    `${tag}: ${what}: Done: this device says Connected, with what is its own under it, and no account id`);
+  ok(await page.locator('.mx-devices .mx-device.here').count() === 0 && await page.locator('.st-h', { hasText: /^Recovery key$/ }).count() === 0, `${tag}: ${what}: this device is not listed twice, and the recovery key's row has no heading of its own`);
 }
 
 for (const [tag, size] of [['phone', PHONE], ['desktop', DESK]]) {
