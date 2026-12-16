@@ -264,6 +264,14 @@ def household_names(runtime: Any, gather: Optional[Any] = None) -> Tuple[List[st
     return names, exact
 
 
+def household_brains(agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """The agents whose brain the household's lists are read from: never a test agent's (``role: test``, the
+    evals' bench). 16 Dec: reading the bench's people/ folder here, at every deploy and agent start, started the
+    dashboard's brain reader for it (gateway/brain_reader.py, up half an hour after each use); it held the bench's
+    brain volume, so the evals could not remove it and a fresh bench met an earlier run's notes."""
+    return [n for n, a in agents.items() if (a or {}).get("role") != "test"]
+
+
 def own_names(agents: Mapping[str, Mapping[str, Any]]) -> List[str]:
     """The agents' names and the people they belong to: "alex", "Alex", "Zoë", "household" is not one."""
     out = []
@@ -534,7 +542,7 @@ class WebHost:
         from gateway import brain_reader
         names, exact = parse_names(self.names_file().read_text())
         names += own_names(agents)
-        for name in agents:                       # who each brain knows: its people/ pages
+        for name in household_brains(agents):     # who each brain knows: its people/ pages
             try:
                 listing = brain_reader.list_index(self.rt, name)
             except Exception:

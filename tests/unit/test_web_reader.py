@@ -149,6 +149,29 @@ def test_shared_names_get_a_household_people_page_once(tmp_path, monkeypatch):
     assert made == [("household", "people", "Rose")]
 
 
+def test_private_names_never_read_a_test_agents_brain(tmp_path, monkeypatch):
+    """16 Dec: reading the bench's people/ folder here (each deploy and agent start) started the dashboard's brain
+    reader for it, which held the bench's brain volume so the evals could not make a fresh one."""
+    from gateway import brain_reader
+    read = []
+
+    def listing(rt, n):
+        read.append(n)
+        return {"pages": [{"folder": "people", "title": f"{n} friend"}]}
+    monkeypatch.setattr(brain_reader, "list_index", listing)
+    monkeypatch.setattr(wh, "household_names", lambda rt: ([], []))
+    host = wh.WebHost.__new__(wh.WebHost)
+    host.rt = None
+    path = tmp_path / "home-names.txt"
+    path.write_text("")
+    monkeypatch.setattr(wh.WebHost, "names_file", lambda self: path)
+    agents = {"gary": {}, "household": {"role": "household"}, "bench": {"role": "test", "dashboard": False},
+              "bench-peer": {"role": "test", "sandbox": False}}
+    names, _exact = host.private_names(agents)
+    assert read == ["gary", "household"]
+    assert "gary friend" in names and "bench friend" not in names
+
+
 def test_reader_config_lists_only_web_agents_with_tokens():
     agents = {"gary": {"web": {"enabled": True}}, "bela": {"web": {"enabled": True}},
               "household": {"web": {"enabled": True}, "role": "household"}, "dev": {}}

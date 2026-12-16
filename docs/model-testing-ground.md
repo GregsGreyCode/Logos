@@ -231,13 +231,15 @@ Any restart seen during a run is noted with the night. `scripts/logos-deploy` re
 **The bench is fresh and quiet before a model is judged (16 Dec).** The nightly review of 15 Dec found runs scored on
 an earlier night's leftovers. The bench's brain volume had not gone: the dashboard's brain reader
 (`logos-brainfs-bench`, up half an hour after each use) held it, `docker volume rm` failed unsaid, and a night's first
-run met an earlier run's notes, memory and about-me page (six counted runs since 10 Dec). A summary the writes suite
+run met an earlier run's notes, memory and about-me page (six counted runs since 10 Dec). What started that reader:
+the web reader's private-names list read every brain's people/ folder, the bench's too, at each deploy and each agent
+start (the bench's own included); it now reads no test agent's brain (`gateway/web_host.py` `household_brains`). A summary the writes suite
 left named "milk, eggs", which two list checks of later suites look for. The previous model's unanswered noticeboard
 requests were still waiting, and the bench's own jobs (the noticeboard check every ten minutes, the nightly tidy at
 02:30) ran the model in the middle of a run. So `scripts/logos-eval`, each time it recreates the bench:
 
 - removes its volumes and **sees them gone** (what holds one and is the bench's own leftover goes with it: the brain
-  reader, which starts again when next asked, and a stopped container), and takes off the bench's own jobs that act
+  reader and a stopped container; a volume that still will not go ends the run naming what holds it), and takes off the bench's own jobs that act
   during the evals (every managed job but `brain-commit` and `noticeboard-urgent`: the evals send what they test
   themselves);
 - **looks it over** (`evals/lib/bench_tools.py ready`): no notes in people/, topics/, projects/ or inbox/, the

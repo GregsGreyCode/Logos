@@ -130,11 +130,14 @@ class Docker:
     def __init__(self, held=0, exited=(), reader=()):
         self.vols, self.held, self.exited, self.calls = {"logos-home-bench", "logos-brain-bench"}, held, list(exited), []
         self.reader = list(reader)                 # the dashboard's brain reader, up and holding the brain volume
+        self.names = {}                            # volume: the names of the containers that mount it
 
     def __call__(self, argv):
         self.calls.append(argv)
         out = SimpleNamespace(stdout="", returncode=0)
-        if argv[:2] == ["docker", "ps"]:
+        if argv[:2] == ["docker", "ps"] and "--format" in argv:     # every container that mounts the volume, by name
+            out.stdout = "\n".join(self.names.get(argv[argv.index("--filter") + 1].split("=", 1)[1], []))
+        elif argv[:2] == ["docker", "ps"]:
             out.stdout = "\n".join(self.exited if "status=exited" in argv else
                                    self.reader if "label=logos.brainfs=1" in argv and "volume=logos-brain-bench" in argv else [])
         elif argv[:2] == ["docker", "rm"]:
@@ -162,6 +165,14 @@ def test_the_bench_volumes_are_seen_to_go_and_a_stopped_leftover_is_removed_with
     assert ["docker", "rm", "-f", "b7a1n"] in d.calls
     stuck = Docker(held=99)
     assert ev.volumes_gone(names, tries=3, run=stuck, sleep=lambda s: None) == names
+
+
+def test_volumes_that_stay_are_said_with_what_holds_them():
+    d = Docker()
+    d.names = {"logos-brain-bench": ["logos-some-backup"]}
+    why = ev.stuck(["logos-home-bench", "logos-brain-bench"], run=d)
+    assert why == ("the bench's old volumes could not be removed: logos-home-bench (held by nothing seen); "
+                   "logos-brain-bench (held by logos-some-backup)")
 
 
 def test_the_bench_jobs_that_act_on_their_own_are_found_in_the_cron_listing():

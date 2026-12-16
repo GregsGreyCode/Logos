@@ -211,7 +211,9 @@ def volumes_gone(names, tries=20, wait=3.0, run=None, sleep=time.sleep):
     use, held the brain volume; ``docker volume rm`` failed, nothing said so, and the night's first run met the notes,
     the memory and the about-me page an earlier night left, six nights out of seven). The brain reader (it starts
     again by itself when next asked, gateway/brain_reader.py) and a stopped container that still mounts one are the
-    bench's own leftovers and are removed with it."""
+    bench's own leftovers and are removed with it. What started that reader: the web reader's private-names list read
+    every brain's people/ folder, the bench's too, at each deploy and agent start; it reads no test agent's now
+    (gateway/web_host.py ``household_brains``). Anything else that holds a volume is named by :func:`stuck`."""
     run = run or sh
     left = list(names)
     for i in range(tries):
@@ -227,6 +229,17 @@ def volumes_gone(names, tries=20, wait=3.0, run=None, sleep=time.sleep):
         if i + 1 < tries:
             sleep(wait)
     return left
+
+
+def stuck(left, run=None):
+    """Why the volumes ``left`` could not be removed, naming the containers that still mount them (a running one is
+    not the bench's to remove): "logos-brain-bench (held by logos-x)", or "(held by nothing seen)" when none does."""
+    run = run or sh
+    out = []
+    for v in left:
+        held = [c for c in run(["docker", "ps", "-a", "--filter", f"volume={v}", "--format", "{{.Names}}"]).stdout.split()]
+        out.append(f"{v} (held by {', '.join(held) if held else 'nothing seen'})")
+    return "the bench's old volumes could not be removed: " + "; ".join(out)
 
 
 def lists_offered(rt):
@@ -261,7 +274,7 @@ def fresh_bench(rt, tries=2):
         sh([*AGENT, "down", BENCH])
         left = volumes_gone([f"logos-home-{BENCH}", f"logos-brain-{BENCH}"])
         if left:
-            why = f"its volumes from before could not be removed ({', '.join(left)})"
+            why = stuck(left)
             continue
         try:                                        # in this process, so a --model choice applies
             rc = rt.up(BENCH)
