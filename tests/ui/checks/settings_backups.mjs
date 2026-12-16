@@ -33,15 +33,20 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   let text = await glance.innerText();
   ok(await page.locator('.backups-state').getAttribute('data-state') === 'ok' && /Fine/.test(text), `${n}: fine, with its mark`);
   ok(/Last backup/.test(text) && /3 h ago/.test(text), `${n}: when the last backup was`);
-  ok(/Next run/.test(text) && /at \d/.test(text) && !/today at \d+ [A-Z]/.test(text) && /Size/.test(text) && /184 MB · 20 files/.test(text), `${n}: next run, size and files`);
+  ok(/Next run/.test(text) && /at \d/.test(text) && !/today at \d+ [A-Z]/.test(text) && /Size/.test(text) && /184 MB · one copy, replaced nightly/.test(text), `${n}: next run, the size, and that it is one copy`);
+  ok(!/At a glance/.test(text) && await page.locator('.backups-glance h2').count() === 0, `${n}: no heading over the state`);
   ok(!/Agents included/.test(text), `${n}: agents are listed once, in the Agents section`);
-  ok(/\/mnt\/backup-share/.test(text), `${n}: the folder is shown`);
+  ok(/\/mnt\/backup-share/.test(text) && await page.locator('.backups-folder').count() === 1 && await page.locator('.backups-where').count() === 1
+    && !/^Folder$/m.test(text), `${n}: where it is kept and the folder, one row`);
   ok(await page.locator('.backups-folder input').count() === 0, `${n}: the folder cannot be edited`);
   ok(await page.locator('section.backups-machines').count() === 0, `${n}: no Machine backups without any`);
-  ok(/Restoring is done on the server/.test(await page.locator('section.backups-restore').innerText()), `${n}: the restore line`);
-  await page.locator('.backups-restore-row .st-info, .backups-restore-row button[aria-controls]').first().click();
-  await page.waitForTimeout(400);
-  ok(await page.locator('a[href*="docs/backups.md"]').count() >= 1, `${n}: ⓘ links to docs/backups.md`);
+  const restore = page.locator('section.backups-restore');
+  ok((await restore.innerText()).replace(/\s*›\s*/g, '').trim() === 'How to restore' && await restore.locator('h2').count() === 0, `${n}: restoring: one row, "How to restore"`);
+  ok(await restore.locator('a[href*="docs/backups.md#restoring"][target="_blank"]').count() === 1, `${n}: … opening docs/backups.md`);
+  ok(await page.evaluate(() => { const g = [...document.querySelectorAll('.backups-page > section')]; return g[g.length - 1].classList.contains('backups-restore'); }), `${n}: … the last thing on the page`);
+  const run0 = page.locator('.backups-run');
+  ok(await run0.evaluate((e) => !!e.closest('.backups-glance')) && /^Last backup/.test(await run0.innerText()) && /3 h ago/.test(await run0.innerText())
+    && await page.getByText('Back up now').count() === 1 && await page.locator('.backups-last').count() === 1, `${n}: Back up now on the Last backup row, said once`);
   const box = await glance.boundingBox();
   ok(box && box.width <= w, `${n}: it fits the screen (${box && Math.round(box.width)})`);
   await page.keyboard.press('Escape');
@@ -106,7 +111,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   await page.screenshot({ path: `${OUT}/settings-backups-running-${n}.png`, fullPage: false });
   await page.waitForTimeout(6500);
   ok(/Done: backed up today at/.test(await page.locator('.backups-msg').innerText()), `${n}: then "Done", with when (${await page.locator('.backups-msg').innerText()})`);
-  ok(await btn.isDisabled() && /again in 10 min/.test(await runRow.innerText()) && await runRow.getAttribute('data-state') === 'waiting',
+  ok(await btn.isDisabled() && /again in 10 min/.test(await runRow.innerText()) && /ago/.test(await runRow.innerText()) && await runRow.getAttribute('data-state') === 'waiting',
     `${n}: and Back up now waits ten minutes`);
   await open('failnext');
   await page.locator('.backups-run-btn').click(); await page.waitForTimeout(7000);

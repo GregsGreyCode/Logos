@@ -51,36 +51,36 @@ export function backupsSummary() {
   });
 }
 
-// Where the folder is (gateway/backups.py where): the machine's own disk is a warning, kept in view.
+// Where the backup is kept, one row (16 Dec review: "Folder" and "Where" were two rows for one fact): what kind of
+// place, then the folder. The machine's own disk is a warning, kept in view.
+const PLACE = { other_disk: 'On another disk in this machine', network: 'On a network share' };
 function whereRow(d) {
   const how = h('a', { href: WHERE_DOCS, target: '_blank', rel: 'noopener' }, 'Where the backup goes: docs/backups.md');
+  const cls = 'backups-where backups-folder', attrs = { 'data-where': d.where || '' };
   if (d.where === 'same_disk') {
     return setRow({ title: 'On this machine’s own disk: a disk failure loses Logos and its backup together.',
-      short: 'Point it at another disk or a network share.', cls: 'st-warn backups-where', attrs: { 'data-where': d.where },
+      short: `${d.folder || ''}${d.folder ? ' · ' : ''}point it at another disk or a network share.`, cls: `st-warn ${cls}`, attrs,
       more: ['Set LOGOS_BACKUP_DIR in ~/.logos/.env to a folder on another disk or a NAS share, or copy this folder off the machine each night (restic, the NAS).', how] });
   }
-  if (d.where === 'other_disk') {
-    return setRow({ title: 'Where', short: 'On another disk in this machine', cls: 'backups-where', attrs: { 'data-where': d.where },
-      more: ['A disk failure spares it, but not a fire, a theft or the machine itself: a copy off the machine is still worth having.', how] });
-  }
-  if (d.where === 'network') return setRow({ title: 'Where', short: 'On a network share', cls: 'backups-where', attrs: { 'data-where': d.where } });
-  return null;
+  return setRow({ title: 'Where', short: [PLACE[d.where], d.folder].filter(Boolean).join(' · '), cls, attrs,
+    more: d.where === 'other_disk' ? ['A disk failure spares it, but not a fire, a theft or the machine itself: a copy off the machine is still worth having.', how] : null });
 }
 
-function glance(d) {
+// lastRow: the Last backup row with Back up now on it (the page's own, kept between redraws), when it can be run here.
+const lastWords = (d) => (d.last_ok ? `${at(d.last_ok)} · ${age(d.age_h || 0)} ago` : 'None yet');
+function glance(d, lastRow, msg) {
   const shy = d.state === 'ok' && d.where === 'same_disk';    // works, but only here: the warning colour, not a red mark
   const rows = [
     setRow({ title: 'Nightly backup', short: stateWords(d), cls: `backups-state health-row-${MARK[d.state] ? MARK[d.state][0] : 'warn'}${shy ? ' backups-only-here' : ''}`,
       attrs: { 'data-state': d.state }, control: mark(d.state) }),
-    setRow({ title: 'Last backup', short: d.last_ok ? `${at(d.last_ok)} · ${age(d.age_h || 0)} ago` : 'None yet', cls: 'backups-last' }),
+    d.installed && lastRow ? lastRow : setRow({ title: 'Last backup', short: lastWords(d), cls: 'backups-last' }),
   ];
   if (d.next_run) rows.push(setRow({ title: 'Next run', short: at(d.next_run), cls: 'backups-next' }));
-  if (d.bytes) rows.push(setRow({ title: 'Size', short: `${size(d.bytes)}${d.files ? ` · ${d.files} files` : ''}`, cls: 'backups-size' }));
-  rows.push(setRow({ title: 'Folder', short: d.folder || '', cls: 'backups-folder',
-    more: ['The nightly backup is one copy, replaced each night; keep older copies where it is copied to.'] }));
-  const w = whereRow(d);
-  if (w) rows.push(w);
-  return group('At a glance', { label: 'At a glance', cls: 'backups-glance' }, ...rows);
+  // One copy, in view (it sat behind the folder's ⓘ): nobody should count on last week's being there.
+  if (d.bytes) rows.push(setRow({ title: 'Size', short: `${size(d.bytes)} · one copy, replaced nightly`, cls: 'backups-size',
+    more: [`${d.files ? `${d.files} files. ` : ''}Keep older copies where this folder is copied to.`] }));
+  rows.push(whereRow(d));
+  return group('', { label: 'Nightly backup', cls: 'backups-glance', after: msg }, ...rows);
 }
 
 function machines(d) {
@@ -104,9 +104,9 @@ export function partsWords(r) {
   return cap(parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]);
 }
 
-// The person's line: in the backup or not, then exports and kept copies when there are any.
+// The person's line: only what is worth a word (not in the backup yet, removed, exports, kept copies).
 export function agentLine(r) {
-  const bits = [r.removed ? 'Removed' : (r.parts || []).length ? 'In the backup' : 'Not in the backup yet'];
+  const bits = r.removed ? ['Removed'] : (r.parts || []).length ? [] : ['Not in the backup yet'];       // in it: the usual, not said (16 Dec)
   if ((r.exports || {}).count) bits.push(plural(r.exports.count, 'export'));
   const kept = (r.kept || []).filter((k) => k.why !== 'removed');
   if (r.removed && (r.kept || [])[0]) bits.push(`kept until ${day(r.kept[0].kept_until)}`);
@@ -152,13 +152,14 @@ function agentsGroup(d) {
   return group('Agents', { label: 'Agents', cls: 'backups-agents-list' },
     ...list.map((r) => (r.username
       ? openRow({ title: r.display_name, short: agentLine(r), cls: 'bk-agent', attrs: { 'data-user': r.username }, onOpen: () => agentSheet(r) })
-      : setRow({ title: r.display_name, short: (r.parts || []).length ? 'In the backup' : 'Not in the backup yet', cls: 'bk-agent bk-agent-shared', attrs: { 'data-agent': r.agent } }))));
+      : setRow({ title: `${cap(r.display_name)} agent`, short: (r.parts || []).length ? '' : 'Not in the backup yet', cls: 'bk-agent bk-agent-shared', attrs: { 'data-agent': r.agent } }))));
 }
 
+// Restoring is done on the server: one row, opening how (16 Dec: it was a heading, a row and a sentence).
 function restore() {
-  return group('Restoring', { label: 'Restoring', cls: 'backups-restore' },
-    setRow({ title: 'Restoring', short: 'Restoring is done on the server.', cls: 'backups-restore-row',
-      more: [h('a', { href: DOCS, target: '_blank', rel: 'noopener' }, 'How to restore: docs/backups.md')] }));
+  const row = openRow({ title: 'How to restore', href: DOCS, cls: 'backups-restore-row' });
+  const a = row.querySelector('a'); a.target = '_blank'; a.rel = 'noopener';
+  return group('', { label: 'Restoring', cls: 'backups-restore' }, row);
 }
 
 // The Backups widget's line of Settings › Notifications (homelab › widget:backups), as a row here; none when that
@@ -171,7 +172,7 @@ function alertsGroup() {
     if (!line) return;
     const save = async (v) => {
       const ok = await setPref('notify_levels', { ...(getPref('notify_levels', {}) || {}), [line.id]: v });
-      note.textContent = ok ? 'Saved: it follows you to your other devices.' : 'That could not be saved just now.';
+      note.textContent = ok ? 'Saved' : 'That could not be saved just now.';
     };
     g.fill(group('Alerts', { label: 'Alerts', cls: 'backups-alerts', after: note },
       setRow({ title: 'A backup fails or is late', short: 'A phone alert that opens this page.', cls: 'backups-alert-row',
@@ -185,13 +186,13 @@ export function backupsPage(body) {
   const page = slot(loading('rows', 5));
   const extra = slot();
   const msg = h('p', { class: 'when backups-msg', role: 'status' });
-  const runBtn = actionRow({ title: 'Back up now', short: 'Runs the nightly backup now.', label: 'Back up now', cls: 'backups-run', btnCls: 'backups-run-btn',
+  // Back up now sits on the Last backup row (16 Dec: it had a block of its own, saying "Back up now" three times).
+  const runBtn = actionRow({ title: 'Last backup', short: '…', label: 'Back up now', cls: 'backups-run backups-last', btnCls: 'backups-run-btn',
     onClick: () => run() });
-  runBtn.hidden = true;
   const alerts = alertsGroup();
   const agents = slot();
-  body.replaceChildren(blocks({ cls: 'backups-page' }, ...page.nodes,
-    group('', { label: 'Back up now', cls: 'backups-foot', after: msg }, runBtn), ...agents.nodes, ...extra.nodes, ...alerts.nodes));
+  const foot = slot();
+  body.replaceChildren(blocks({ cls: 'backups-page' }, ...page.nodes, ...agents.nodes, ...extra.nodes, ...alerts.nodes, ...foot.nodes));
   let agentsSeen = null;
   function loadAgents() {
     getJSON(`${PATH}/agents`).then((d) => {
@@ -204,12 +205,11 @@ export function backupsPage(body) {
 
   function draw(d) {
     if (!alive) return;
-    holdPlace(body, () => { page.fill(glance(d)); extra.fill(machines(d), restore()); });
-    runBtn.hidden = !d.installed;
+    holdPlace(body, () => { page.fill(glance(d, runBtn, msg)); extra.fill(machines(d)); foot.fill(restore()); });
     const running = !!d.running;
     runBtn.button.disabled = running || d.wait_s > 0;
     runBtn.querySelector('.st-short').textContent = running ? 'Running: a few minutes.'
-      : d.wait_s > 0 ? `Started a moment ago: again in ${Math.max(1, Math.round(d.wait_s / 60))} min.` : 'Runs the nightly backup now.';
+      : d.wait_s > 0 ? `${lastWords(d)} · again in ${Math.max(1, Math.round(d.wait_s / 60))} min` : lastWords(d);
     runBtn.dataset.state = running ? 'running' : d.wait_s > 0 ? 'waiting' : 'ready';
     if (!running) loadAgents();           // again once a run has ended: what it took
     const asked = d.asked || null;
@@ -224,7 +224,6 @@ export function backupsPage(body) {
     return getJSON(PATH).then(draw, () => {
       if (!alive) return;
       page.fill(group('', { label: 'Backups' }, emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })));
-      runBtn.hidden = true;
     });
   }
   async function run() {

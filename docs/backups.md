@@ -63,11 +63,14 @@ the state mark stays as the rule says; there is no alert for it.
 ## In the app: Settings › Backups
 
 Whoever manages Logos (the `health` capability) sees the nightly export at a glance in Settings › Backups: whether it is
-fine, late or failing, the last backup and the next run, its size and file count, which agents are in it, and the folder
-and where it is (a warning when it is on the same disk as Logos: [Where the backup goes](#where-the-backup-goes)).
+fine, late or failing, the last backup (with **Back up now** on its row) and the next run, its size and that it is one
+copy replaced each night, where it is kept with the folder in one row (a warning when it is on the same disk as Logos:
+[Where the backup goes](#where-the-backup-goes)), then which agents are in it, the alert, and a last row, **How to
+restore**, that opens this page's Restoring section. Since the 16 Dec review the page says each thing once: no heading
+over the state, no block of its own for Back up now, and nothing said of an agent that is simply in the backup.
 
 **Agents** lists each person's agent (and, without a sheet, each other agent in the backup, such as a household's):
-"In the backup", or "Removed · kept until …", then how many exports and kept copies. A row opens a small sheet: what of
+nothing when it is in the backup, "Not in the backup yet" or "Removed · kept until …", then how many exports and kept copies. A row opens a small sheet: what of
 the agent the last backup has (brain, memories, files, conversations), its exports (the export sheet, as People and
 Your account open it; behind ⓘ, why they are not in the backup) and each kept copy (why, kept until, in the backup or
 not yet), with Restore (the person's page in People) or Put back (the sheet of kept copies). It is read from

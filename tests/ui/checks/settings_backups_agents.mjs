@@ -32,9 +32,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   await open('none');
   ok(await section.count() === 1, `${n}: an Agents section`);
   ok(await page.locator('.bk-agent').count() === 4, `${n}: a row per agent (${await page.locator('.bk-agent').count()})`);
-  ok(/^In the backup$/m.test(await row('gary').locator('.st-short').innerText()), `${n}: Gary's agent: in the backup, nothing else`);
+  ok(await row('gary').locator('.st-short').count() === 0 && !/In the backup/.test(await section.innerText()), `${n}: Gary's agent: in the backup, so nothing said`);
   ok(await page.locator('.bk-agent-shared[data-agent="household"]').count() === 1
-    && await page.locator('.bk-agent-shared .st-open').count() === 0, `${n}: the household's agent: a row that opens nothing`);
+    && await page.locator('.bk-agent-shared .st-open').count() === 0 && /^Household agent$/.test((await page.locator('.bk-agent-shared').innerText()).trim()), `${n}: the household's agent: named as elsewhere, a row that opens nothing`);
   const box = await section.boundingBox();
   ok(box && box.width <= w, `${n}: it fits the screen (${box && Math.round(box.width)})`);
   await row('ann').locator('.st-open').click(); await page.waitForTimeout(500);
@@ -48,7 +48,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
 
   // Exports: Ann's file, and the row opens the export sheet that exists
   await open('exports');
-  ok(/In the backup · 1 export/.test(await row('ann').innerText()), `${n}: Ann: "1 export" (${(await row('ann').locator('.st-short').innerText())})`);
+  ok(/^1 export$/.test(await row('ann').locator('.st-short').innerText()), `${n}: Ann: "1 export" (${(await row('ann').locator('.st-short').innerText())})`);
   await shot('exports');
   await row('ann').locator('.st-open').click(); await page.waitForTimeout(500);
   ok(/Newest made yesterday/.test(await page.locator('.bk-agent-exports').innerText()), `${n}: how old the newest is, when the first goes`);
