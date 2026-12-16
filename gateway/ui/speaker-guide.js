@@ -29,6 +29,8 @@ export function speakerGuidePage(body) {
         control: h('a', { class: 'btn quiet speaker-guide-repo-link', href: REPO, target: '_blank', rel: 'noopener' }, 'Open') })),
     group('Then, for each of you', { cls: 'speaker-guide-you' },
       openRow({ title: 'Your voice', short: 'So the speaker knows who is speaking.', href: '#/settings/voice', cls: 'speaker-guide-voice' }),
-      openRow({ title: 'Speaker', short: 'How your agent sounds.', href: '#/settings/speaker', cls: 'speaker-guide-settings' }))));
+      openRow({ title: 'Speaker', short: 'How your agent sounds.', href: '#/settings/speaker', cls: 'speaker-guide-settings' })),
+    group('', { cls: 'speaker-guide-using-group', label: 'Using it' },
+      openRow({ title: 'Using the speaker', short: 'The ring, what to say, the button.', href: '#/settings/speaker/using', cls: 'speaker-guide-using' }))));
   return null;
 }

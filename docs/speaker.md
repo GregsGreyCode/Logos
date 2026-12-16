@@ -38,7 +38,8 @@ Three small containers on the Logos machine speak the Wyoming protocol to Home A
 speech to text (`logos-stt`) and the wake words (`logos-wake`). They start with `scripts/logos-agent up household` (or
 any agent whose definition has `speaker_voice:`), from one settings file, `~/.config/logos/speaker` (not in the repo).
 Without the file the `up` says "speaker voices: off" and carries on. Settings › Speaker › Guide walks through the same
-steps (what to buy, how it goes together).
+steps (what to buy, how it goes together); Settings › Speaker › Using the speaker, open to everyone, says how to use it
+(what the ring shows, what to say, when it stays quiet, the button, privacy).
 
 | Line in `~/.config/logos/speaker` | What it does |
 | --- | --- |
@@ -793,10 +794,12 @@ Logos cannot answer. The official looks for timers, volume, mute and the button 
 | When | The ring |
 | --- | --- |
 | After the wake word | The slow chase, in the agent's colour |
-| Listening, thinking, replying | The same colour; listening follows your voice, thinking breathes, replying glows softly |
+| Listening, thinking, replying | The same colour; listening follows your voice, thinking breathes (slower once it has taken a moment), replying glows softly |
+| Listening again for an answer, no wake word | The lower half breathes |
 | A voice Logos did not know | The reply is shown in white |
 | The model cannot answer, nothing else to show | The whole ring breathes faintly in red |
 | Logos asked and could not answer | One red flash, and the speaker says nothing |
+| An error | Two soft red blinks |
 
 **The colour is the one the agent already has** in Logos. An agent nobody gave a colour to keeps the speaker's own
 colour; black counts as no colour.

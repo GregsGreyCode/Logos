@@ -26,6 +26,7 @@ import { shopifyPage, shopifySummary } from './shopify-page.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerGuidePage } from './speaker-guide.js';
+import { speakerUsingLink, speakerUsingPage } from './speaker-using.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { speakerVersionsGroup } from './speaker-versions.js';
 import { skillsSummary } from './skills.js';
@@ -1641,7 +1642,7 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerTestsLink(), msg,
+    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerUsingLink(), speakerTestsLink(), msg,
     // How fast it answers (16 Dec: it stood in Settings › Metrics, which is about Prometheus): whoever manages Logos only.
     ...speakerSpeed().nodes));
   const urls = {};
@@ -2116,13 +2117,14 @@ export async function settingsView(root, [section, sub], state) {
       : deep ? { title: quickTitle(sub), back: quickListHref(), backLabel: 'Routines' }
         : tests ? { title: 'Speaker tests', back: '#/settings/speaker', backLabel: 'Speaker' }
         : id === 'speaker' && sub === 'guide' ? { title: 'House speaker', back: '#/settings/speaker', backLabel: 'Speaker' }
+        : id === 'speaker' && sub === 'using' ? { title: 'Using the speaker', back: '#/settings/speaker', backLabel: 'Speaker' }
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
   } else {
     // A desktop: Settings › the page, over the list and the page beside it.
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
-      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : id === 'speaker' && sub === 'tests' ? 'Speaker › Tests' : id === 'speaker' && sub === 'guide' ? 'Speaker › Guide' : sec.name))),
+      h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub) : id === 'speaker' && sub === 'tests' ? 'Speaker › Tests' : id === 'speaker' && sub === 'guide' ? 'Speaker › Guide' : id === 'speaker' && sub === 'using' ? 'Speaker › Using' : sec.name))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
     // Not on Who can see what (4 Dec): its table takes the width, and opens its sentences in place.
@@ -2154,6 +2156,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'spotify') done = spotifyPage(body);
   else if (id === 'speaker' && sub === 'tests') done = speakerTestsPage(body);
   else if (id === 'speaker' && sub === 'guide') done = speakerGuidePage(body);
+  else if (id === 'speaker' && sub === 'using') done = speakerUsingPage(body);
   else if (id === 'speaker') done = speaker(body);
   else if (id === 'sites') done = sitesPage(body);
   else if (id === 'voice') done = yourVoice(body);

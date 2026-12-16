@@ -4702,6 +4702,11 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 .speaker-guide-n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--chip); font-weight: 600; font-size: var(--t-sm); }
 .speaker-guide-text { display: grid; gap: 2px; min-width: 0; }
 
+/* Settings › Speaker › Using: a still ring picture before each state's words. */
+.speaker-using-ring { flex: none; width: 40px; height: 40px; }
+.speaker-using-state > .st-main { flex-wrap: nowrap; }
+.speaker-using-state .st-text { flex: 1 1 0; min-width: 0; }
+
 /* Models › Model PC › Download a model › Find another (11 Dec): a search of huggingface.co, a project's files. */
 .pc-find { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .pc-find h3 { margin: 0 0 8px; font-size: var(--t-sm); }
