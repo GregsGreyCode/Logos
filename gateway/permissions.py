@@ -20,7 +20,7 @@ Checked, Setting, Told; the weakest of its parts). docs/permissions.md has the s
 the areas and the plan for stages 2 and 3.
 
     GET /api/v2/permissions[?household=<id>]   {scale, agents, areas, admin, editable, household, households, changes}
-    GET /api/v2/permissions/origins            {kinds, agents: [{name, display_name, day, week, why, jobs}]}: counts only
+    GET /api/v2/permissions/origins            {kinds, job_labels, agents: [{name, display_name, day, week, why, jobs, changed}]}: counts only
     PUT /api/v2/permissions   {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
                               (admin only) -> the new grid, with what changed (``done``) for Undo
 
@@ -2467,7 +2467,9 @@ async def handle_origins(request: Any) -> Any:
     except Exception:                                   # the door is not up (no fast-home): nothing was observed
         rows = []
     shown = [(n, str((agents.get(n) or {}).get("display_name") or n)) for n in names]
-    return web.json_response(turn_origin.counts(rows, shown))
+    out = turn_origin.counts(rows, shown)
+    out["job_labels"] = {j: d.JOB_LABELS[j] for a in out["agents"] for j in a["jobs"] if j in d.JOB_LABELS}
+    return web.json_response(out)
 
 
 @rbac.require_admin("permissions_edit", body={"error": "forbidden",

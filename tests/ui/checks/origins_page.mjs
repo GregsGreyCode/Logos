@@ -52,16 +52,19 @@ for (const [w, h, phone] of [[1440, 900, false], [1920, 1080, false], [412, 915,
   const week = await rowsOf(1);
   ok(week.map((r) => r[0]).join(',') === 'person,speaker,accepted,routine,job,agent,unknown', `${n}: a row for each kind of start`);
   const cell = (rows, key) => rows.find((r) => r[0] === key).slice(1).join(',');
-  ok(cell(week, 'person') === '4,4,1' && cell(week, 'speaker') === '2,5,–' && cell(week, 'job') === '3,3,–' && cell(week, 'unknown') === '2,2,–' && cell(week, 'agent') === '–,–,1', `${n}: the week's counts, a dash for none (${JSON.stringify(week)})`);
+  ok(cell(week, 'person') === '4,4,1' && cell(week, 'speaker') === '2,5,–' && cell(week, 'job') === '3,4,–' && cell(week, 'unknown') === '2,2,–' && cell(week, 'agent') === '–,–,1', `${n}: the week's counts, a dash for none (${JSON.stringify(week)})`);
   const day = await rowsOf(2);
-  ok(cell(day, 'person') === '2,3,–' && cell(day, 'speaker') === '2,4,–' && cell(day, 'job') === '1,1,–', `${n}: the last 24 hours' counts (${JSON.stringify(day)})`);
+  ok(cell(day, 'person') === '2,3,–' && cell(day, 'speaker') === '2,4,–' && cell(day, 'job') === '1,2,–', `${n}: the last 24 hours' counts (${JSON.stringify(day)})`);
   const why = await rowsOf(3);
   ok(why.length === 3 && cell(why, 'replayed') === '1,–,–' && cell(why, 'no_event') === '–,2,–', `${n}: why starts were unknown, only the reasons that happened (${JSON.stringify(why)})`);
   const labels = await page.$$eval('.origins-group:nth-child(3) tbody th', (els) => els.map((e) => e.textContent));
   ok(labels.includes('Message already used by another turn') && !labels.some((l) => /_/.test(l)), `${n}: in words, not the log's keywords`);
   const jobs = await rowsOf(4);
-  ok(jobs.map((r) => r[0]).join(',') === 'consolidate,morning-briefing,other' || jobs.map((r) => r[0]).sort().join(',') === 'consolidate,morning-briefing,other', `${n}: Logos's own jobs by name, any other as "Other jobs" (${jobs.map((r) => r[0])})`);
-  ok(/Other jobs/.test(await page.locator('.origins-group:nth-child(4) tbody').innerText()) && !/my-own-job/.test(await page.locator('main, body').first().innerText()), `${n}: no free-text job name on the page`);
+  ok(jobs.map((r) => r[0]).sort().join(',') === 'changed,consolidate,morning-briefing,other', `${n}: Logos's own jobs by name, any other as "Other jobs", and those whose instructions changed (${jobs.map((r) => r[0])})`);
+  const jobLabels = await page.$$eval('.origins-group:nth-child(4) tbody th', (els) => els.map((e) => e.textContent));
+  ok(jobLabels.includes('Morning briefing (weekdays)') && jobLabels.includes('Tidy the brain (nightly)') && jobLabels.includes('Other jobs') && jobLabels.includes('Instructions changed') && !jobLabels.some((l) => /[a-z]-[a-z]/.test(l) && !/\(/.test(l)), `${n}: the jobs in words (${jobLabels.join(', ')})`);
+  ok(cell(jobs, 'consolidate') === '2,–,–' && cell(jobs, 'morning-briefing') === '–,3,–' && cell(jobs, 'other') === '1,1,–' && cell(jobs, 'changed') === '–,1,–', `${n}: the jobs' counts, and one job with changed instructions (${JSON.stringify(jobs)})`);
+  ok(!/my-own-job/.test(await page.locator('main, body').first().innerText()), `${n}: no free-text job name on the page`);
   // read-only: nothing to press in the page itself, no explanatory paragraphs
   ok(await page.locator('.origins-who button, .origins-who input, .origins-who select').count() === 0, `${n}: nothing to press: it is only counts`);
   ok(await page.locator('.origins-who p').count() === 0, `${n}: no explanatory paragraph`);
