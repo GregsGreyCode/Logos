@@ -1,0 +1,342 @@
+"""Why a turn is running, as the gateway can tell (docs/turn-origin.md): tickets issued and logged, nothing checked yet.
+
+The agents' ``logos-origin`` plugin asks for a ticket at the start of each turn (``op: origin`` on the fast-home door,
+gateway/fast_home_api.py) and puts it on each gated tool call (infra/agent-plugins/logos-origin). This file decides the
+origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_ticket.py). In order:
+
+1. **A run the gateway started itself** (the house speaker, the old dashboard chat, a noticeboard Accept, a parked routine
+   step, the voice probe): the gateway registers the session id just before it starts the run (:func:`register_run`); the
+   session's registered origin is the turn's.
+2. **A helper** (a sub-agent: ``parent_session_id``): its parent's origin, when the parent has one issued, else ``unknown``.
+3. **A timed job** (platform ``cron``; session id ``cron_<job id>_<time>``): ``job:<job id>``.
+4. **A chat message** (Matrix: the plugin saw the event id, room and sender when hermes admitted it): the gateway fetches the
+   event as the agent (``GET /rooms/{room}/event/{id}``), and it counts as a person's only when its sender is one of the
+   agent's people (their chat ids; no guessing from the name), it is not older than :data:`EVENT_MAX_AGE_S`, and no other
+   session has claimed that event id. The same session may claim it again for :data:`RECLAIM_S` (a long turn's new ticket;
+   a message re-sent after the model server was off). Claimed ids are kept (hashed) in ``origin-claims.json``.
+5. Anything else: ``unknown``.
+
+Every claim adds one line to ``origin-observe.jsonl`` beside the request records: the agent's name, the kind of origin, the
+platform, the turn id and a fixed word for why it was ``unknown``. Never a message, a person's name or a chat id.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import re
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
+
+from gateway import origin_ticket as ot
+from gateway import voice_timing
+
+logger = logging.getLogger(__name__)
+
+FILE = "origin-observe.jsonl"
+CLAIMS_FILE = "origin-claims.json"
+KEEP_S = 14 * 86400
+MAX_ROWS = 4000
+KEY = "turn_origin"
+
+EVENT_MAX_AGE_S = 12 * 3600       # a message queued while the model server was off is re-sent for up to 12 hours (logos-waitlist)
+RECLAIM_S = 12 * 3600             # the same session may claim an event again for this long (a long turn, an outage re-send)
+CLAIMS_KEEP_S = 24 * 3600         # what is kept to refuse a replay: longer than the age a claim can still pass
+REGISTER_S = 12 * 3600            # a registered session id (a speaker's lasts all day: follow-ups reuse it)
+MATRIX_WAIT_S = 8.0               # the plugin waits only a little longer for its ticket
+MAX_REGISTERED = 2000
+
+KINDS = ("person", "speaker", "accepted", "routine", "job", "agent", "unknown")
+#: Why a turn was ``unknown``, in fixed words (the observe log keeps nothing else about it).
+WHY = ("no_event", "bad_event", "not_found", "matrix_down", "no_login", "replayed", "too_old", "sender_not_person",
+       "parent_unknown", "bad_job")
+_AGENT = re.compile(r"[a-z0-9_-]{1,64}")
+_EVENT = re.compile(r"\$[A-Za-z0-9_+/=:.-]{1,200}")
+_ROOM = re.compile(r"![^\s/]{1,200}")
+_DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
+_WORD = re.compile(r"[a-z_]{1,24}")
+_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+_CRON = re.compile(r"cron_(.+)_\d{8}_\d{6}")
+_AGENT_ACCOUNT = re.compile(r"@[a-z0-9_-]{1,64}-agent:[A-Za-z0-9_.:-]{1,100}")      # matrix_host: the account Logos made for an agent
+
+
+class Claim(NamedTuple):
+    origin: str
+    may: Tuple[str, ...] = ()
+    why: str = ""
+
+
+# ── runs the gateway starts itself ─────────────────────────────────────────────────────────────────────────────
+
+class Registry:
+    """``(agent, session id)`` -> the origin of runs the gateway starts in that session. Threads and the loop share it."""
+
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+        self.clock = clock
+        self._by: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...], float]] = {}
+        self._lock = threading.Lock()
+
+    def register(self, agent: str, session_id: str, origin: str, may: Any = (), ttl: float = REGISTER_S) -> None:
+        now = self.clock()
+        with self._lock:
+            if len(self._by) >= MAX_REGISTERED:
+                for k in [k for k, v in self._by.items() if v[2] <= now] or sorted(self._by, key=lambda k: self._by[k][2])[:200]:
+                    self._by.pop(k, None)
+            self._by[(agent, session_id)] = (origin, tuple(sorted({f for f in may if f in ot.FAMILIES})), now + ttl)
+
+    def get(self, agent: str, session_id: str) -> Optional[Tuple[str, Tuple[str, ...]]]:
+        with self._lock:
+            got = self._by.get((agent, session_id))
+            if got is not None and got[2] <= self.clock():
+                self._by.pop((agent, session_id), None)
+                return None
+            return (got[0], got[1]) if got is not None else None
+
+
+TURNS = Registry()
+
+
+def device_origin(device: str) -> str:
+    """``speaker:<device>`` for the speaker's id as Home Assistant gives it (``assist_satellite.kitchen``)."""
+    dev = _DEVICE.sub("-", str(device or ""))[:60]
+    return f"speaker:{dev}" if dev else "unknown"
+
+
+def register_run(agent: str, session_id: str, origin: str, may: Any = ()) -> None:
+    """Call just before the gateway starts a run in ``session_id``. Never raises: a run that cannot be registered is
+    ``unknown``, never a failure of the run."""
+    try:
+        if agent and session_id and ot.ORIGIN.fullmatch(str(origin or "")):
+            TURNS.register(str(agent), str(session_id), str(origin), may)
+    except Exception as e:
+        logger.info("turn origin: a run was not registered (%s)", type(e).__name__)
+
+
+# ── the observe log ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """Only the known keys and words: no message, no name, no chat id can get in."""
+    at = row.get("at")
+    agent, turn, platform = str(row.get("agent") or ""), str(row.get("turn") or ""), str(row.get("platform") or "")
+    out: Dict[str, Any] = {
+        "at": round(float(at), 1) if isinstance(at, (int, float)) and not isinstance(at, bool) else round(time.time(), 1),
+        "agent": agent if _AGENT.fullmatch(agent) else "",
+        "origin": row.get("origin") if row.get("origin") in KINDS else "unknown",
+        "platform": platform if _WORD.fullmatch(platform) else "",
+        "turn": turn[:16] if _ID.fullmatch(turn[:16]) else ""}
+    if row.get("why") in WHY:
+        out["why"] = row["why"]
+    if row.get("renewal") is True:
+        out["renewal"] = True
+    return out
+
+
+class Observed(voice_timing.Timings):
+    keep_s = KEEP_S
+    max_rows = MAX_ROWS
+    clean = staticmethod(clean)
+    what = "turn origins"
+
+
+# ── deciding ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def _digest(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:32]
+
+
+class Origins:
+    """What decides, signs and logs. ``people(agent)`` -> ``{chat id: username}`` of the people the agent serves;
+    ``fetch(agent, room, event)`` -> the Matrix event's JSON (``errcode`` when the server said no) or raises OSError
+    when it cannot be reached. Blocking: call from a thread."""
+
+    def __init__(self, env: Mapping[str, str], folder: Path, people: Callable[[str], Dict[str, str]],
+                 fetch: Callable[[str, str, str], Dict[str, Any]], key: Optional[Callable[[], bytes]] = None,
+                 registry: Optional[Registry] = None, clock: Callable[[], float] = time.time,
+                 observed: Optional[Observed] = None) -> None:
+        self.env, self.people, self.fetch, self.clock = env, people, fetch, clock
+        self.registry = registry or TURNS
+        self._key = key
+        self._derived: Optional[bytes] = None
+        self.path = Path(folder) / CLAIMS_FILE
+        self.observed = observed if observed is not None else Observed(Path(folder) / FILE)
+        self._lock = threading.Lock()
+        self._issued: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...], float]] = {}     # (agent, session) -> its last turn's origin
+        self._claims: Dict[str, Dict[str, Any]] = self._load()
+
+    # the key
+    def signing_key(self) -> bytes:
+        if self._derived is None:
+            if self._key is not None:
+                self._derived = ot.key_for(self._key())
+            else:
+                from gateway import alert_text
+                self._derived = ot.key_for(alert_text.key(self.env))
+        return self._derived
+
+    # the claimed event ids: hashed, so the file holds no chat id and no session id
+    def _load(self) -> Dict[str, Dict[str, Any]]:
+        try:
+            data = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+        cut = self.clock() - CLAIMS_KEEP_S
+        return {k: v for k, v in (data.items() if isinstance(data, dict) else ())
+                if isinstance(v, dict) and isinstance(v.get("at"), (int, float)) and v["at"] >= cut
+                and isinstance(v.get("s"), str) and isinstance(v.get("o"), str)}
+
+    def _save(self) -> None:
+        """Call with the lock held. A claim that cannot be written is still held in memory."""
+        cut = self.clock() - CLAIMS_KEEP_S
+        self._claims = {k: v for k, v in self._claims.items() if v["at"] >= cut}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self._claims))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.path)
+        except OSError as e:
+            logger.info("turn origin: claims not kept (%s)", type(e).__name__)
+
+    def claim(self, agent: str, session_id: str = "", turn: str = "", platform: str = "", parent: str = "",
+              event_id: str = "", room: str = "") -> Claim:
+        """The origin of one turn, from what the agent's plugin saw (see this file's words)."""
+        agent, session_id, platform = str(agent), str(session_id or "")[:200], str(platform or "").lower()
+        now = self.clock()
+        got = self.registry.get(agent, session_id) if session_id else None
+        if got is not None:
+            return Claim(got[0], got[1])
+        if parent:
+            up = self._issued.get((agent, str(parent)[:200]))
+            if up is not None and now - up[2] <= RECLAIM_S and up[0] != "unknown":
+                return Claim(up[0], up[1])
+            return Claim("unknown", (), "parent_unknown")
+        if platform == "cron":
+            job = _CRON.fullmatch(session_id)
+            if job and _ID.fullmatch(job.group(1)):
+                return Claim(f"job:{job.group(1)}")
+            return Claim("unknown", (), "bad_job")
+        if event_id or room:
+            return self._matrix(agent, session_id, str(event_id), str(room))
+        return Claim("unknown", (), "no_event")
+
+    def _matrix(self, agent: str, session_id: str, event_id: str, room: str) -> Claim:
+        if not (_EVENT.fullmatch(event_id) and _ROOM.fullmatch(room) and session_id):
+            return Claim("unknown", (), "bad_event")
+        now, ek, sk = self.clock(), _digest(agent, event_id), _digest(agent, session_id)
+        with self._lock:
+            prior = self._claims.get(ek)
+        verdict = self._prior(prior, sk, now)
+        if verdict is not None:
+            return verdict
+        try:
+            ev = self.fetch(agent, room, event_id)
+        except RuntimeError:
+            return Claim("unknown", (), "no_login")
+        except Exception:
+            return Claim("unknown", (), "matrix_down")
+        if not isinstance(ev, dict) or ev.get("errcode") or not ev.get("sender"):
+            return Claim("unknown", (), "not_found" if isinstance(ev, dict) and ev.get("errcode") in ("M_NOT_FOUND", "M_FORBIDDEN") else "matrix_down")
+        ts = ev.get("origin_server_ts")
+        if ev.get("room_id") != room or isinstance(ts, bool) or not isinstance(ts, (int, float)) or ts / 1000.0 > now + 300:
+            return Claim("unknown", (), "bad_event")
+        if now - ts / 1000.0 > EVENT_MAX_AGE_S:
+            return Claim("unknown", (), "too_old")
+        sender = str(ev["sender"])
+        try:
+            who = self.people(agent).get(sender)
+        except Exception:                                   # the agent's definition could not be read: nobody is vouched for
+            who = None
+        if not who:
+            return Claim("agent") if _AGENT_ACCOUNT.fullmatch(sender) else Claim("unknown", (), "sender_not_person")
+        origin = f"person:{who}"
+        with self._lock:
+            prior = self._claims.get(ek)                   # another turn may have claimed it while the event was fetched
+            verdict = self._prior(prior, sk, now)
+            if verdict is not None:
+                return verdict
+            self._claims[ek] = {"s": sk, "at": now, "o": origin}
+            self._save()
+        return Claim(origin)
+
+    def _prior(self, prior: Optional[Mapping[str, Any]], session_key: str, now: float) -> Optional[Claim]:
+        """What an earlier claim of the same event settles: None when there was none."""
+        if prior is None:
+            return None
+        if prior["s"] != session_key:
+            return Claim("unknown", (), "replayed")
+        if now - prior["at"] > RECLAIM_S:
+            return Claim("unknown", (), "too_old")
+        return Claim(prior["o"])
+
+    # the ticket
+    def issue(self, agent: str, session_id: str = "", turn: str = "", platform: str = "", parent: str = "",
+              event_id: str = "", room: str = "", renewal: bool = False) -> Dict[str, Any]:
+        """``{"ticket", "exp", "kind"}`` for one turn, and one line in the observe log."""
+        return self.ticket(agent, self.claim(agent, session_id, turn, platform, parent, event_id, room), session_id, turn,
+                           platform, renewal)
+
+    def ticket(self, agent: str, got: Claim, session_id: str = "", turn: str = "", platform: str = "",
+               renewal: bool = False) -> Dict[str, Any]:
+        now = self.clock()
+        if session_id:
+            with self._lock:
+                if len(self._issued) > 1000:
+                    for k in sorted(self._issued, key=lambda k: self._issued[k][2])[:200]:
+                        self._issued.pop(k, None)
+                self._issued[(agent, str(session_id)[:200])] = (got.origin, got.may, now)
+        ticket = ot.sign(self.signing_key(), agent, got.origin, turn, got.may, now=now)
+        kind = ot.kind_of(got.origin)
+        self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
+                           "why": got.why, "renewal": renewal})
+        return {"ticket": ticket, "exp": int(now + ot.TTL_S), "kind": kind}
+
+
+# ── the gateway's own wiring ────────────────────────────────────────────────────────────────────────────────────────
+
+def of(app: Any) -> Origins:
+    """The app's :class:`Origins`, made when first asked (from the fast-home door's FastHome, which has the household's
+    definitions and the runtime)."""
+    got = app.get(KEY)
+    if got is not None:
+        return got
+    from gateway import agent_chat, households as hh, request_record, speaker_private
+    fast = app["fast_home"]
+    records = app.get(request_record.KEY)
+    folder = Path(records.path).parent if records is not None and getattr(records, "path", None) else voice_timing.home(fast.env)
+    matrix: Dict[str, Any] = {}
+
+    def people(agent: str) -> Dict[str, str]:
+        owners = agent_chat.owners_of(fast.definition(agent) or {})
+        return {mxid: user for user, mxid in hh.person_matrix_ids(fast.env).items() if owners is None or user in owners}
+
+    def fetch(agent: str, room: str, event_id: str) -> Dict[str, Any]:
+        if "m" not in matrix:
+            matrix["m"] = speaker_private.Matrix(fast.runtime_of())
+        q = lambda s: urllib.parse.quote(s, safe="")                  # noqa: E731
+        return matrix["m"].call(agent, f"/_matrix/client/v3/rooms/{q(room)}/event/{q(event_id)}")
+
+    app[KEY] = Origins(fast.env, folder, people, fetch)
+    return app[KEY]
+
+
+async def door(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
+    """``op: origin`` (gateway/fast_home_api.py ``handle_agent``, which has checked the agent's token): the ticket for
+    one turn. Blocking work (the chat server, the files) is done off the loop; a slow chat server gives ``unknown``."""
+    s = lambda k, n=200: str(body.get(k) or "")[:n]                     # noqa: E731
+    args = dict(session_id=s("session_id"), turn=s("turn", 64), platform=s("platform", 24), parent=s("parent_session_id"),
+                event_id=s("event_id", 260), room=s("room", 260), renewal=body.get("renew") is True)
+    origins = of(app)
+    deciding = asyncio.ensure_future(asyncio.to_thread(
+        origins.claim, agent, args["session_id"], args["turn"], args["platform"], args["parent"], args["event_id"], args["room"]))
+    deciding.add_done_callback(lambda f: f.cancelled() or f.exception())      # finished late, it still records its claim
+    try:
+        got = await asyncio.wait_for(asyncio.shield(deciding), MATRIX_WAIT_S)
+    except asyncio.TimeoutError:
+        logger.info("turn origin: the chat server was slow; the turn's ticket is unknown")
+        got = Claim("unknown", (), "matrix_down")
+    return await asyncio.to_thread(origins.ticket, agent, got, args["session_id"], args["turn"], args["platform"], args["renewal"])

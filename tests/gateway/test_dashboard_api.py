@@ -369,6 +369,17 @@ def test_accepting_a_reminder_or_shared_change_asks_the_agent_to_act(nb):
     assert "request 6" in p2 and "shared brain" in p2 and "household calendar" in p2 and s2 == "web-u-bela-noticeboard-6"
 
 
+def test_the_run_an_accept_starts_is_registered_as_accepted(nb, monkeypatch):
+    from gateway import turn_origin
+    fresh = turn_origin.Registry()
+    monkeypatch.setattr(turn_origin, "TURNS", fresh)
+    go, board, runs = nb
+    assert go("u-bela", "POST", "/api/v2/noticeboard/6/answer", {"decision": "accepted"})[1]["delegated"] is True
+    ((_, session),) = runs.runs
+    (agent,) = {a for a, s in fresh._by if s == session}
+    assert fresh.get(agent, session) == ("accepted:6", ())
+
+
 def test_a_second_accept_while_the_agent_does_it_is_refused_and_the_card_says_so(nb):
     # 1 Dec: Accept again after a reload started a second run, which could add the same calendar event twice.
     go, board, runs = nb

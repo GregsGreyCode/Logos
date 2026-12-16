@@ -1,0 +1,13 @@
+name: logos-origin
+label: Each turn gets a signed ticket saying why it runs, and the house, calendar, timer, routine and noticeboard calls carry it
+kind: standalone
+version: 1.0.0
+description: >
+  Logos asks which kind of start a turn is (a person writing in the chat, the house speaker, an accepted noticeboard
+  request, a routine, a timed job) and is given a signed ticket that is good for ten minutes and renewed while the turn
+  runs. The ticket goes on each call that changes the house, a calendar, a timer, a routine or an answer on the
+  noticeboard, in an argument the model cannot set (what it writes there is replaced). Nothing is refused for it yet: the
+  services take the ticket and ignore it, and Logos only logs which kind of start each turn was. Never blocks a call;
+  when Logos cannot be reached the turn goes on without a ticket.
+author: Logos
+provides_hooks: [post_gateway_admission, pre_llm_call, pre_tool_call]

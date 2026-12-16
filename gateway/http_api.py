@@ -442,6 +442,10 @@ async def _handle_chat(request: web.Request) -> web.StreamResponse:
         runs[run_id] = (agent_name, _started_by)       # who may stop it: _handle_chat_cancel
 
     hermes_session = _agent_chat.session_id_for(_started_by, str(session_id))
+    from gateway import turn_origin as _turn_origin      # the person at the dashboard is why this turn runs (gateway/turn_origin.py)
+    _who = _agent_chat.username_of(_auth_user, auth_db).strip().lower()
+    if _who:
+        _turn_origin.register_run(agent_name, hermes_session, f"person:{_who}")
 
     beat = asyncio.ensure_future(_agent_chat.keep_alive(resp.write))
     try:

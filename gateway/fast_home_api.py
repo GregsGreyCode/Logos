@@ -1564,6 +1564,12 @@ def _who_of(env: Mapping[str, str], user_id: str) -> str:
     return m.group(1) if m and not m.group(1).endswith("-agent") else ""
 
 
+def _without_ticket(body: Mapping[str, Any]) -> Dict[str, Any]:
+    """The body of a gated call (timers, routines) without the origin ticket the plugin sent with it
+    (gateway/origin_ticket.py): taken off at this one entry, so the services below never see it. Nothing checks it yet."""
+    return {k: v for k, v in body.items() if k != "origin"}
+
+
 async def handle_agent(request: Any) -> Any:
     """POST /api/v2/fast-home {agent, op, ...}: from an agent's logos-fast-home plugin."""
     from aiohttp import web
@@ -1583,7 +1589,7 @@ async def handle_agent(request: Any) -> Any:
         return web.json_response({"posts": await fast.wait_posts(agent, acks=acks)})
     if op == "timer":                     # the agent's set_timer / list_timers / cancel_timer (gateway/timers_api.py)
         from gateway import timers_api
-        return web.json_response(await timers_api.agent_op(request.app, agent, body))
+        return web.json_response(await timers_api.agent_op(request.app, agent, _without_ticket(body)))
     if op == "timer_claim":               # a chat reply that says a timer was set, with no timer tool (7 Dec)
         from gateway import timers_api
         return web.json_response(await timers_api.claim_in_chat(request.app, agent, body))
@@ -1592,7 +1598,10 @@ async def handle_agent(request: Any) -> Any:
         return web.json_response(await agent_music.agent_op(request.app, agent, body))
     if op == "routine":                # the agent's list / create / change / delete (gateway/routines_api.py)
         from gateway import routines_api
-        return web.json_response(await routines_api.agent_op(request.app, agent, body))
+        return web.json_response(await routines_api.agent_op(request.app, agent, _without_ticket(body)))
+    if op == "origin":                    # the plugin's ticket for one turn: why it runs (gateway/turn_origin.py); nothing checks it yet
+        from gateway import turn_origin
+        return web.json_response(await turn_origin.door(request.app, agent, body))
     if op == "try":
         text = str(body.get("text") or "")
         context = offer_context(agent, chat_id=str(body.get("chat_id") or "")) or f"chat:{agent}:"
