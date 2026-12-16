@@ -50,7 +50,8 @@ export function outboxGroup(d, { reconnect, openKey = '' }) {
     if (!alive) return;
     holder.dataset.drawn = '1';
     const drafts = (out && Array.isArray(out.drafts)) ? out.drafts : [];
-    const need = boxes.filter((m) => m.kind === 'outlook' && m.can_send === false && m.drafts_state === 'on');
+    // Nothing to reconnect for while Logos sends no email at all (sends_from_logos false: mail_service.SEND_FROM_LOGOS).
+    const need = d.sends_from_logos === false ? [] : boxes.filter((m) => m.kind === 'outlook' && m.can_send === false && m.drafts_state === 'on');
     const off = (out && Array.isArray(out.send_off)) ? out.send_off : [];
     if (!drafts.length && !need.length && !off.length) { holder.replaceChildren(); return; }
     const rows = drafts.map((x) => {

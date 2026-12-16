@@ -78,6 +78,12 @@ for (const [label, opts] of sizes) {
   ok(await page.getByRole('button', { name: 'Reconnect alex@hotmail.example to allow sending' }).count() === 1, `${label}: the Outlook mailbox that cannot send has "Reconnect to allow sending"`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing sideways`);
   await shot('list');
+  // While Logos sends no email at all (as it ships: mail_service.SEND_FROM_LOGOS off), nobody is asked to reconnect.
+  S.sends_from_logos = false;
+  await page.reload(); await page.waitForTimeout(1800);
+  ok(await page.locator('.mail-outbox-row').count() === 3 && await page.locator('.mail-send-reconnect-row').count() === 0, `${label}: no "Reconnect to allow sending" while Logos sends nothing`);
+  delete S.sends_from_logos;
+  await page.reload(); await page.waitForTimeout(1800);
 
   // Open one: what it says, who to, what it answers.
   await press(rows.nth(0).locator('.st-open')); await page.waitForTimeout(600);

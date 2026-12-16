@@ -229,6 +229,11 @@ def _health(rt) -> Dict[str, dict]:
         return {}
 
 
+def _sends_from_logos() -> bool:
+    from gateway import mail_service
+    return bool(mail_service.SEND_FROM_LOGOS)
+
+
 def _agent_name(rt, agent: Optional[str]) -> str:
     """What the person calls their agent ("Let Quill save drafts here")."""
     if not agent or rt is None:
@@ -257,6 +262,9 @@ async def handle_get(request: web.Request) -> web.Response:
     out: Dict[str, Any] = {
         "agent": agent, "outlook_ready": bool(outlook_app(env)), "is_admin": rbac.is_admin(user, "outlook_app"),
         "agent_name": _agent_name(rt, agent),
+        # Whether a draft can be sent from Logos at all (mail_service.SEND_FROM_LOGOS): off, the page never asks anyone
+        # to reconnect a mailbox "to allow sending".
+        "sends_from_logos": _sends_from_logos(),
         "mailboxes": [{"id": b["id"], "kind": b.get("kind"), "address": b.get("address"),
                        "exclude": b.get("exclude") or [], "health": health.get(b["id"]),
                        # E3 step 1: the switch, and whether the login may save drafts (else: reconnect)
