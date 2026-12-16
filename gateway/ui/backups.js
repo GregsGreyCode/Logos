@@ -10,7 +10,7 @@
 // page, or in the sheet of kept copies): only the screens that exist, and only as far as whoever looks may use them.
 import { h, api, getJSON, clockTime, loading, emptyState, sheet } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { group, setRow, actionRow, openRow, valueButton, blocks, slot } from './setting.js';
+import { group, setRow, actionRow, openRow, valueButton, choice, blocks, slot } from './setting.js';
 import { holdPlace } from './models.js';
 import { levelControl } from './settings.js';
 
@@ -52,34 +52,89 @@ export function backupsSummary() {
 }
 
 // Where the backup is kept, one row (16 Dec review: "Folder" and "Where" were two rows for one fact): what kind of
-// place, then the folder. The machine's own disk is a warning, kept in view.
+// place, then the folder, and Change (set.folder: the sheet that asks for another). The machine's own disk is a
+// warning, kept in view.
 const PLACE = { other_disk: 'On another disk in this machine', network: 'On a network share' };
-function whereRow(d) {
+function whereRow(d, set) {
   const how = h('a', { href: WHERE_DOCS, target: '_blank', rel: 'noopener' }, 'Where the backup goes: docs/backups.md');
   const cls = 'backups-where backups-folder', attrs = { 'data-where': d.where || '' };
+  const control = set ? valueButton({ value: 'Change', label: 'Folder', cls: 'backups-folder-open', onOpen: () => set.folder(d) }) : null;
   if (d.where === 'same_disk') {
     return setRow({ title: 'On this machine’s own disk: a disk failure loses Logos and its backup together.',
-      short: `${d.folder || ''}${d.folder ? ' · ' : ''}point it at another disk or a network share.`, cls: `st-warn ${cls}`, attrs,
-      more: ['Set LOGOS_BACKUP_DIR in ~/.logos/.env to a folder on another disk or a NAS share, or copy this folder off the machine each night (restic, the NAS).', how] });
+      short: `${d.folder || ''}${d.folder ? ' · ' : ''}point it at another disk or a network share.`, cls: `st-warn ${cls}`, attrs, control,
+      more: ['Change it to a folder on another disk or a NAS share, or copy this folder off the machine each night (restic, the NAS).', how] });
   }
-  return setRow({ title: 'Where', short: [PLACE[d.where], d.folder].filter(Boolean).join(' · '), cls, attrs,
+  return setRow({ title: 'Where', short: [PLACE[d.where], d.folder].filter(Boolean).join(' · '), cls, attrs, control,
     more: d.where === 'other_disk' ? ['A disk failure spares it, but not a fire, a theft or the machine itself: a copy off the machine is still worth having.', how] : null });
 }
 
+// The folder's sheet: the path as the server has it, tried there before it is saved (it must exist and take a file);
+// one on Logos's own disk is asked about once more.
+function folderSheet(d, save) {
+  const input = h('input', { type: 'text', id: 'bk-folder', value: d.folder || '', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off', placeholder: '/mnt/backups/logos' });
+  const msg = h('p', { class: 'when bk-folder-msg', role: 'status' });
+  let close = null, sure = false;
+  const go = h('button', { type: 'submit', class: 'btn' }, 'Save');
+  input.addEventListener('input', () => { sure = false; go.textContent = 'Save'; msg.textContent = ''; msg.classList.remove('bk-warn'); });
+  const form = h('form', { class: 'bk-folder-sheet stack', onsubmit: async (e) => {
+    e.preventDefault();
+    go.disabled = true; msg.textContent = 'Trying it…'; msg.classList.remove('bk-warn');
+    const out = await save({ folder: input.value, sure });
+    go.disabled = false;
+    if (out.ok) { close(); return; }
+    msg.textContent = out.message || 'That could not be saved just now.';
+    if (out.error === 'same_disk') { sure = true; go.textContent = 'Use it anyway'; msg.classList.add('bk-warn'); }
+  } },
+  h('label', { for: 'bk-folder', class: 'field-label' }, 'Folder on the server'), input, msg,
+  h('div', { class: 'row end' }, go));
+  close = sheet({ title: 'Where the backup is kept', body: form });
+  setTimeout(() => input.focus(), 50);
+}
+
+// The time of night's sheet (the server's clock).
+function timeSheet(d, save) {
+  const input = h('input', { type: 'time', id: 'bk-time', value: d.time || '01:30', step: '60', required: '' });
+  const msg = h('p', { class: 'when bk-time-msg', role: 'status' });
+  let close = null;
+  const go = h('button', { type: 'submit', class: 'btn' }, 'Save');
+  const form = h('form', { class: 'bk-time-sheet stack', onsubmit: async (e) => {
+    e.preventDefault();
+    if (!input.value) return;
+    go.disabled = true;
+    const out = await save({ time: input.value });
+    go.disabled = false;
+    if (out.ok) close(); else msg.textContent = out.message || 'That could not be saved just now.';
+  } },
+  h('label', { for: 'bk-time', class: 'field-label' }, 'Each night at'), input, msg,
+  h('div', { class: 'row end' }, go));
+  close = sheet({ title: 'When the backup runs', body: form });
+}
+const nights = (n) => (n === 1 ? '1 night' : `${n} nights`);
+
 // lastRow: the Last backup row with Back up now on it (the page's own, kept between redraws), when it can be run here.
 const lastWords = (d) => (d.last_ok ? `${at(d.last_ok)} · ${age(d.age_h || 0)} ago` : 'None yet');
-function glance(d, lastRow, msg) {
+function glance(d, lastRow, msg, set) {
   const shy = d.state === 'ok' && d.where === 'same_disk';    // works, but only here: the warning colour, not a red mark
   const rows = [
     setRow({ title: 'Nightly backup', short: stateWords(d), cls: `backups-state health-row-${MARK[d.state] ? MARK[d.state][0] : 'warn'}${shy ? ' backups-only-here' : ''}`,
       attrs: { 'data-state': d.state }, control: mark(d.state) }),
     d.installed && lastRow ? lastRow : setRow({ title: 'Last backup', short: lastWords(d), cls: 'backups-last' }),
   ];
-  if (d.next_run) rows.push(setRow({ title: 'Next run', short: at(d.next_run), cls: 'backups-next' }));
-  // One copy, in view (it sat behind the folder's ⓘ): nobody should count on last week's being there.
-  if (d.bytes) rows.push(setRow({ title: 'Size', short: `${size(d.bytes)} · one copy, replaced nightly`, cls: 'backups-size',
-    more: [`${d.files ? `${d.files} files. ` : ''}Keep older copies where this folder is copied to.`] }));
-  rows.push(whereRow(d));
+  // The time of night, set here (16 Dec); without the timer there is nothing to move.
+  if (d.next_run || d.installed) {
+    rows.push(setRow({ title: 'Next run', short: d.next_run ? at(d.next_run) : 'Not set', cls: 'backups-next',
+      control: set && d.installed && d.time ? valueButton({ value: d.time, label: 'Each night at', cls: 'backups-time-open', onOpen: () => set.time(d) }) : null }));
+  }
+  // How many nights are kept, in view and set here (one copy sat behind the folder's ⓘ): nobody should count on
+  // last week's being there when it is not.
+  const keep = d.keep || 1, have = d.copies || 0;
+  const kept = keep === 1 ? 'replaced each night' : `${Math.min(have, keep)} of ${keep} so far`;
+  if (set && (d.keeps || []).length) {
+    rows.push(setRow({ title: 'Nights kept', short: [d.bytes ? `${size(d.bytes)}${keep > 1 ? ' a night' : ''}` : '', kept].filter(Boolean).join(' · '), cls: 'backups-size backups-keep',
+      control: choice({ name: 'backups-keep', label: 'Nights kept', value: String(keep), onPick: (v) => set.keep(Number(v)),
+        options: d.keeps.map((n) => ({ value: String(n), label: nights(n) })) }) }));
+  } else if (d.bytes) rows.push(setRow({ title: 'Size', short: `${size(d.bytes)} · ${kept}`, cls: 'backups-size' }));
+  rows.push(whereRow(d, set));
   return group('', { label: 'Nightly backup', cls: 'backups-glance', after: msg }, ...rows);
 }
 
@@ -205,7 +260,7 @@ export function backupsPage(body) {
 
   function draw(d) {
     if (!alive) return;
-    holdPlace(body, () => { page.fill(glance(d, runBtn, msg)); extra.fill(machines(d)); foot.fill(restore()); });
+    holdPlace(body, () => { page.fill(glance(d, runBtn, msg, set)); extra.fill(machines(d)); foot.fill(restore()); });
     const running = !!d.running;
     runBtn.button.disabled = running || d.wait_s > 0;
     runBtn.querySelector('.st-short').textContent = running ? 'Running: a few minutes.'
@@ -226,6 +281,20 @@ export function backupsPage(body) {
       page.fill(group('', { label: 'Backups' }, emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })));
     });
   }
+  // What is set here: the time of night, the nights kept, the folder (PUT /api/v2/backups/settings answers the status).
+  async function save(change) {
+    const r = await api(`${PATH}/settings`, { method: 'PUT', body: change }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) return { ok: false, error: out.error, message: out.message };
+    msg.textContent = change.folder && !out.last_ok ? 'Saved. Nothing is in that folder yet: Back up now puts a copy there.' : 'Saved';
+    draw(out);
+    return { ok: true };
+  }
+  const set = {
+    time: (d) => timeSheet(d, save),
+    folder: (d) => folderSheet(d, save),
+    keep: async (n) => { const out = await save({ keep: n }); if (!out.ok) { msg.textContent = out.message || 'That could not be saved just now.'; load(); } },
+  };
   async function run() {
     msg.textContent = '';
     runBtn.button.disabled = true;

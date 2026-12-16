@@ -2,6 +2,7 @@
 made-up state only: no PC, no Docker, no model."""
 import hashlib
 import importlib.util
+import json
 import os
 import time
 from importlib.machinery import SourceFileLoader
@@ -183,3 +184,45 @@ def test_a_kept_copy_that_fails_its_check_is_left_out_not_the_backup(tmp_path, c
 def test_no_kept_copies_no_entries(tmp_path):
     backup = _script("logos-backup-export")
     assert backup.export_kept(tmp_path, tmp_path / "nobody") == []
+
+
+# ── nights kept (16 Dec; Settings › Backups) ────────────────────────────────────────────────
+
+def _night(base, name, day):
+    d = base / name
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({"finished": f"{day}T01:30:00Z"}))
+    return d
+
+
+def test_the_export_keeps_the_nights_asked_for_and_drops_the_oldest(tmp_path):
+    backup = _script("logos-backup-export")
+    tmp_path = tmp_path / "share"                                        # (the test folder has things of its own)
+    tmp_path.mkdir()
+    for day in ("2026-12-10", "2026-12-11", "2026-12-12"):
+        _night(tmp_path, day, day)
+    (tmp_path / "2026-01-01").mkdir()                                    # a day's name, but no manifest: not ours
+    (tmp_path / "photos").mkdir()
+    old = _night(tmp_path, ".old-1", "2026-12-13")
+    assert backup.keep_earlier(tmp_path, old, 3) == 3                    # latest and two days
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["2026-01-01", "2026-12-12", "2026-12-13", "photos"]
+    # one night: the copy replaced goes, and so do the days kept before
+    old = _night(tmp_path, ".old-2", "2026-12-14")
+    assert backup.keep_earlier(tmp_path, old, 1) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["2026-01-01", "photos"]
+    # a second run on one day replaces that day's; the first night of all has nothing to keep
+    _night(tmp_path, "2026-12-15", "2026-12-15")
+    (tmp_path / "2026-12-15" / "early").write_text("")
+    assert backup.keep_earlier(tmp_path, _night(tmp_path, ".old-3", "2026-12-15"), 7) == 2
+    assert not (tmp_path / "2026-12-15" / "early").exists() and not (tmp_path / ".old-3").exists()
+    assert backup.keep_earlier(tmp_path / "photos", None, 7) == 1
+
+
+def test_the_export_reads_what_the_page_set(tmp_path):
+    backup = _script("logos-backup-export")
+    assert backup.page_settings(tmp_path) == {}
+    (tmp_path / ".logos").mkdir()
+    (tmp_path / ".logos" / "backups.json").write_text(json.dumps({"folder": "/mnt/nas", "keep": 7, "time": "03:15"}))
+    assert backup.page_settings(tmp_path) == {"folder": "/mnt/nas", "keep": 7}
+    (tmp_path / ".logos" / "backups.json").write_text(json.dumps({"folder": "nas", "keep": 4}))
+    assert backup.page_settings(tmp_path) == {}

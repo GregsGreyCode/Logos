@@ -34,7 +34,8 @@ offsite, so losing the site costs at most a day of them:
 Everything else stays covered by the nightly VM backup only.
 
 Usage:  scripts/logos-backup-export [--dir DIR]
-  DIR defaults to $LOGOS_BACKUP_DIR, else ~/backup-export. The export replaces DIR/latest
+  DIR defaults to the folder set in Settings › Backups, else $LOGOS_BACKUP_DIR, else ~/backup-export
+  (--keep N: nights kept, as set there; 1 unless set). The export replaces DIR/latest
   atomically; restic keeps the history. It also writes DIR/logos_backup_export.prom for the
   node_exporter textfile collector (last success time and size). Exit status 0 = success.
 
@@ -281,9 +282,53 @@ def export(out: Path) -> dict:
     return {"finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "agents": agents, "files": files, "kept": kept}
 
 
+KEEPS = (1, 7, 30)
+DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def page_settings(home=None):
+    """What Settings › Backups has set (~/.logos/backups.json; gateway/backups.py read_settings): the folder and how
+    many nights are kept. Nothing when it is missing or broken."""
+    try:
+        raw = json.loads(((home or Path.home()) / ".logos" / "backups.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    if isinstance(raw, dict):
+        if isinstance(raw.get("folder"), str) and raw["folder"].strip().startswith("/"):
+            out["folder"] = raw["folder"].strip()
+        if raw.get("keep") in KEEPS:
+            out["keep"] = raw["keep"]
+    return out
+
+
+def keep_earlier(base, old, keep):
+    """The copy just replaced (``old``, or None): with more than one night kept it becomes the folder of its day
+    (2026-12-15, from its manifest; a second run on one day replaces that day's); then the oldest days go until
+    ``keep`` nights are left, ``latest`` among them. Only folders this export made (a day's name, a manifest inside)
+    are ever removed."""
+    if old is not None:
+        day = ""
+        try:
+            day = str(json.loads((old / "manifest.json").read_text()).get("finished") or "")[:10]
+        except (OSError, ValueError):
+            pass
+        if keep > 1 and DAY.match(day):
+            shutil.rmtree(base / day, ignore_errors=True)
+            old.rename(base / day)
+        else:
+            shutil.rmtree(old, ignore_errors=True)
+    days = sorted(d for d in base.iterdir() if DAY.match(d.name) and (d / "manifest.json").is_file())
+    for d in days[:max(0, len(days) - (keep - 1))]:
+        shutil.rmtree(d, ignore_errors=True)
+    return min(len(days), keep - 1) + 1
+
+
 def main(argv):
+    page = page_settings()
     base = Path(argv[argv.index("--dir") + 1] if "--dir" in argv else
-                os.environ.get("LOGOS_BACKUP_DIR") or Path.home() / "backup-export").expanduser()
+                page.get("folder") or os.environ.get("LOGOS_BACKUP_DIR") or Path.home() / "backup-export").expanduser()
+    keep = int(argv[argv.index("--keep") + 1]) if "--keep" in argv else page.get("keep", 1)
     base.mkdir(parents=True, exist_ok=True)
     # The helper container writes as root, which an NFS share maps to nobody. So it writes to a
     # local staging folder, and this script (the logos user) copies the result onto the share.
@@ -297,11 +342,12 @@ def main(argv):
         manifest = export(stage)
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
         shutil.copytree(stage, work)
-        old = base / "latest"
+        old, aside = base / "latest", None
         if old.exists():
-            old.rename(base / f".old-{os.getpid()}")
+            aside = base / f".old-{os.getpid()}"
+            old.rename(aside)
         work.rename(old)
-        shutil.rmtree(base / f".old-{os.getpid()}", ignore_errors=True)
+        nights = keep_earlier(base, aside, keep)
     except Exception as e:
         shutil.rmtree(work, ignore_errors=True)
         print(f"backup export FAILED: {e}", file=sys.stderr)
@@ -321,7 +367,7 @@ def main(argv):
     kept = [k for k in manifest.get("kept", []) if k.get("in_backup")]
     print(f"backup export: {len(manifest['files'])} files, {size / 1e6:.1f} MB in {base / 'latest'} "
           f"(agents: {', '.join(manifest['agents'])}; kept copies: {len(kept)}, "
-          f"{sum(k['bytes'] for k in kept) / 1e6:.1f} MB)")
+          f"{sum(k['bytes'] for k in kept) / 1e6:.1f} MB; nights kept: {nights} of {keep})")
     return 0
 
 

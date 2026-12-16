@@ -1257,7 +1257,7 @@ def _backups(state='ok'):
     d = {'state': 'ok', 'installed': True, 'running': False, 'last_ok': _NOW - 3 * 3600, 'age_h': 3.0, 'last_failed': None,
          'next_run': _NOW + 9 * 3600, 'folder': '/mnt/backup-share', 'bytes': 183_551_101, 'files': 20,
          'agents': ['bela', 'gary', 'household'], 'late_h': 26, 'failed_h': 50, 'machines': [], 'wait_s': 0,
-         'where': 'network'}
+         'where': 'network', 'time': '01:30', 'keep': 1, 'keeps': [1, 7, 30], 'copies': 1}
     if state == 'same_disk': d.update(where='same_disk', folder='/home/logos/backup-export')
     if state == 'other_disk': d.update(where='other_disk', folder='/media/usb-backup')
     if state == 'late': d.update(state='late', last_ok=_NOW - 30 * 3600, age_h=30.0)
@@ -2408,6 +2408,19 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(code, json.dumps(out).encode(), 'application/json')
         return self._pk_change('DELETE')
     def do_PUT(self):
+        if self.path.split('?')[0] == '/api/v2/backups/settings':     # 16 Dec: the time, the nights kept, the folder
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            BACKUPS.setdefault('puts', []).append(body)
+            if 'folder' in body:
+                f = (body.get('folder') or '').strip()
+                if not f.startswith('/'): return self.send(400, json.dumps({'error': 'bad_folder', 'message': "Type the folder's full path, starting with /."}).encode(), 'application/json')
+                if f == '/mnt/missing': return self.send(400, json.dumps({'error': 'bad_folder', 'message': 'That folder does not exist on the server.'}).encode(), 'application/json')
+                if f.startswith('/home/') and not body.get('sure'):
+                    return self.send(409, json.dumps({'error': 'same_disk', 'folder': f, 'message': 'That is on the disk Logos runs on: a disk failure loses Logos and its backup together.'}).encode(), 'application/json')
+                BACKUPS.update(folder=f, where='same_disk' if f.startswith('/home/') else 'network', state='never', last_ok=None, age_h=None, bytes=None, files=None, copies=0)
+            if 'time' in body: BACKUPS.update(time=body['time'], next_run=_NOW + 5 * 3600)
+            if 'keep' in body: BACKUPS.update(keep=body['keep'])
+            return self.send(200, json.dumps(BACKUPS).encode(), 'application/json')
         if self.path.split('?')[0] == '/api/v2/shopify':        # 12 Dec: Settings › Shopify; the secret is never answered
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             SHOPIFY['posts'].append({k: ('<secret>' if k == 'client_secret' and v else v) for k, v in body.items()})

@@ -547,3 +547,8 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 .mi-switch .st-control > .switch, .mi-backend .st-control > .switch { height: 44px; }
 .mi-switch .st-control > .switch .switch-track { inset: 8px 0; }
 .mi-backend .st-select { min-height: 44px; }
+
+/* Settings › Backups: the folder's sheet warns before a folder on Logos's own disk is saved (16 Dec). */
+.bk-folder-msg.bk-warn { color: var(--warn-ink); }
+.bk-folder-sheet input, .bk-time-sheet input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: inherit; }

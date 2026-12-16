@@ -45,7 +45,7 @@ Installed as a systemd user timer: `infra/systemd/logos-backup-export.{service,t
 ## Where the backup goes
 
 The backup folder must be off the disk Logos runs on. The default, `~/backup-export`, is on that disk: if the disk
-fails, Logos and its backup are lost together. Set `LOGOS_BACKUP_DIR=/path/to/folder` in `~/.logos/.env` to a NAS share
+fails, Logos and its backup are lost together. Change it in Settings › Backups (the Where row), or set `LOGOS_BACKUP_DIR=/path/to/folder` in `~/.logos/.env`, to a NAS share
 (NFS or SMB, mounted on the machine) or, at least, another disk; or leave the default and copy the folder off the
 machine each night (restic, the NAS's own sync).
 
@@ -94,6 +94,22 @@ a failed run from systemd. The Backups widget's alert, and a tap on the widget o
 **Back up now** starts the same service the timer does (`systemctl --user start --no-block logos-backup-export.service`),
 at most once every ten minutes and never while one runs; the page follows it until it is done or has failed. It replaces
 `latest` like the nightly run (one copy, no dated history).
+
+**Set on the page (16 Dec)**: three things, saved in `~/.logos/backups.json` (`PUT /api/v2/backups/settings`, for
+whoever manages Logos):
+
+- **The time of night** (the Next run row): a drop-in on the timer
+  (`~/.config/systemd/user/logos-backup-export.timer.d/logos-time.conf`), so an update, which replaces the timer's own
+  file, keeps it. The server's clock.
+- **Nights kept** (1, 7 or 30): with more than one, the export moves the copy it replaces to a folder named by its day
+  (`2026-12-15/` beside `latest/`) and removes the oldest; with one, `latest` is replaced as before. Only folders the
+  export made (a day's name with a `manifest.json` inside) are ever removed. Each night is a whole copy (about the
+  size the row shows).
+- **The folder** (Change on the Where row): a full path on the server. It is tried before it is saved: it must exist
+  (or its parent must: it is made), take a file, and not be inside `~/.logos`; a folder on the disk Logos runs on is
+  warned about and saved only when asked again. Logos does not mount a share: mount it on the server first. What was
+  in the old folder stays there; Back up now puts a copy in the new one. A folder set here comes before
+  `LOGOS_BACKUP_DIR`, which still works for an install that never set one on the page.
 
 **One alert**: the Backups widget's (Settings › Notifications › Homelab alerts › Backups, or the Alerts row on the
 page; Quiet until switched to Alert). Health's own alert leaves the Backups row out, so a failing backup alerts once.

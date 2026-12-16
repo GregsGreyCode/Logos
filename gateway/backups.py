@@ -29,6 +29,10 @@ backup: they carry mail sign-ins) and the 30-day copies kept of it (someone remo
 or a put back, gateway/agent_import.py), each with whether the backup has it (the manifest's ``kept``). Read only: the
 rows open the existing screens, as far as whoever asks may use them there.
 
+**Set on the page** (16 Dec; ``~/.logos/backups.json``, ``PUT /api/v2/backups/settings``): the folder (tried before it
+is saved), the time of night (a drop-in on the timer) and how many nights are kept (1, 7 or 30: the export moves the
+copy it replaces to a folder named by its day and drops the oldest).
+
 Restoring is done on the server (docs/backups.md, "Restoring"); the page only says so.
 """
 from __future__ import annotations
@@ -75,11 +79,143 @@ def rule(last_ok: Optional[float], now: float, last_run_failed: bool = False) ->
     return OK
 
 
-def folder(env: Optional[Mapping[str, str]] = None) -> Path:
-    """Where the export writes: LOGOS_BACKUP_DIR (the dashboard has ~/.logos/.env in its environment), else ~/backup-export."""
+# ── what is set on the page (16 Dec): the folder, the time of night, how many nights are kept ──
+#
+# ``~/.logos/backups.json`` ({"folder", "time", "keep"}; any may be missing). The page writes it; this module, the
+# export itself (scripts/logos-backup-export) and ``logos doctor`` read it. A folder set here comes before
+# LOGOS_BACKUP_DIR (the way it was set until then, still honoured); the time is put on the timer as a drop-in.
+
+SETTINGS = "backups.json"
+DEFAULT_TIME = "01:30"              # infra/systemd/logos-backup-export.timer
+KEEPS = (1, 7, 30)                  # nights kept: the newest as ``latest``, the others in folders named by their day
+_TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def settings_path(home: Optional[Path] = None) -> Path:
+    return (home or Path.home()) / ".logos" / SETTINGS
+
+
+def read_settings(home: Optional[Path] = None) -> Dict[str, Any]:
+    """What the page has set, cleaned: only what is valid is given."""
+    try:
+        raw = json.loads(settings_path(home).read_text())
+    except (OSError, ValueError):
+        return {}
+    out: Dict[str, Any] = {}
+    if isinstance(raw, dict):
+        if isinstance(raw.get("folder"), str) and raw["folder"].strip().startswith("/"):
+            out["folder"] = raw["folder"].strip()
+        if isinstance(raw.get("time"), str) and _TIME.match(raw["time"]):
+            out["time"] = raw["time"]
+        if raw.get("keep") in KEEPS:
+            out["keep"] = raw["keep"]
+    return out
+
+
+def write_settings(changes: Mapping[str, Any], home: Optional[Path] = None) -> Dict[str, Any]:
+    now = {**read_settings(home), **changes}
+    path = settings_path(home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(now, indent=1) + "\n")
+    os.replace(tmp, path)
+    return now
+
+
+def folder(env: Optional[Mapping[str, str]] = None, settings: Optional[Mapping[str, Any]] = None) -> Path:
+    """Where the export writes: the folder set on the page, else LOGOS_BACKUP_DIR (the dashboard has ~/.logos/.env in
+    its environment), else ~/backup-export. With an ``env`` given and no ``settings``, the file is not read (tests)."""
+    if settings is None:
+        settings = read_settings() if env is None else {}
     env = os.environ if env is None else env
-    value = str(env.get("LOGOS_BACKUP_DIR") or "").strip()
+    value = str(settings.get("folder") or env.get("LOGOS_BACKUP_DIR") or "").strip()
     return Path(value).expanduser() if value else Path.home() / "backup-export"
+
+
+def check_folder(text: str, data: Optional[Path] = None, timeout: float = 5.0) -> Dict[str, Any]:
+    """A folder typed on the page: {"folder", "where"} when the export can write there, else {"error": words}.
+    It must be a full path to a folder that exists (or whose parent does: it is made), that Logos can write to and
+    that is not inside Logos's own data. Tried in a thread with a time limit: a dead share must not hang the page."""
+    value = (text or "").strip()
+    if not value or any(ord(c) < 32 for c in value) or len(value) > 1024:
+        return {"error": "Type the folder's full path."}
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        return {"error": "Type the folder's full path, starting with /."}
+    path = Path(os.path.normpath(str(path)))
+    data = data or Path.home() / ".logos"
+    box: List[Dict[str, Any]] = []
+
+    def work() -> None:
+        try:
+            real, real_data = path.resolve(), data.resolve()
+            if real == real_data or real_data in real.parents:
+                box.append({"error": "That is inside Logos's own data: pick a folder outside it."})
+                return
+            if real == Path("/"):
+                box.append({"error": "Pick a folder, not the whole disk."})
+                return
+            if not path.exists():
+                if not path.parent.is_dir():
+                    box.append({"error": "That folder does not exist on the server."})
+                    return
+                path.mkdir(mode=0o700)
+            if not path.is_dir():
+                box.append({"error": "That is a file, not a folder."})
+                return
+            probe = path / f".logos-write-test-{os.getpid()}"
+            probe.write_text("")
+            probe.unlink()
+            box.append({"folder": str(path)})
+        except PermissionError:
+            box.append({"error": "Logos is not allowed to write there."})
+        except OSError as e:
+            box.append({"error": f"That folder cannot be used: {e.strerror or type(e).__name__}."})
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(timeout)
+    if not box:
+        return {"error": "That folder did not answer. Is the share mounted?"}
+    if "folder" in box[0]:
+        _WHERE.clear()
+        box[0]["where"] = where(path, data)
+    return box[0]
+
+
+# The time of night: a drop-in on the timer (it outlives an update, which replaces the timer's own file).
+DROPIN = "logos-time.conf"
+
+
+def timer_dropin(home: Optional[Path] = None) -> Path:
+    return (home or Path.home()) / ".config" / "systemd" / "user" / f"{TIMER}.d" / DROPIN
+
+
+def set_time(hhmm: str, home: Optional[Path] = None, run: Callable[[List[str]], int] = None) -> Optional[str]:
+    """Move the nightly run to ``hhmm`` (the server's clock). An error in words, or None."""
+    if not _TIME.match(hhmm or ""):
+        return "That is not a time."
+    run = run or (lambda argv: subprocess.run(argv, capture_output=True, timeout=20).returncode)
+    path = timer_dropin(home)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# Set in Settings › Backups (gateway/backups.py).\n[Timer]\nOnCalendar=\nOnCalendar=*-*-* {hhmm}:00\n")
+        if run(["systemctl", "--user", "daemon-reload"]) != 0 or run(["systemctl", "--user", "restart", TIMER]) != 0:
+            return "The time was saved, but the timer did not take it."
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"The time could not be set: {type(e).__name__}"
+    return None
+
+
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def copies(base: Path) -> int:
+    """How many nights are in the folder: ``latest`` and the earlier ones the export kept (folders named by their day)."""
+    try:
+        return sum(1 for d in base.iterdir() if (d.name == "latest" or _DAY.match(d.name)) and (d / "manifest.json").is_file())
+    except OSError:
+        return 0
 
 
 # ── where the folder is ──────────────────────────────────────────────────────────────────────
@@ -300,10 +436,13 @@ def next_run(run: Runner = _run) -> Optional[float]:
     return None
 
 
-def status(now: Optional[float] = None, env: Optional[Mapping[str, str]] = None, run: Runner = _run) -> Dict[str, Any]:
+def status(now: Optional[float] = None, env: Optional[Mapping[str, str]] = None, run: Runner = _run,
+           settings: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """Everything the page shows about Logos's own backup (no Proxmox rows: those are the widget's)."""
     now = time.time() if now is None else now
-    base = folder(env)
+    if settings is None:
+        settings = read_settings() if env is None else {}
+    base = folder(env, settings)
     prom, manifest, unit = read_prom(base), read_manifest(base), unit_state(run)
     last_ok = prom["last_ok"] or (manifest or {}).get("finished")
     failed_run = bool(unit and unit["result"] not in ("", "success") and unit["ended"]
@@ -315,7 +454,9 @@ def status(now: Optional[float] = None, env: Optional[Mapping[str, str]] = None,
             "last_failed": unit["ended"] if failed_run else None,
             "next_run": next_run(run), "folder": str(base), "where": where(base),
             "bytes": (manifest or {}).get("bytes") or prom["bytes"], "files": (manifest or {}).get("files"),
-            "agents": (manifest or {}).get("agents") or [], "late_h": LATE_H, "failed_h": FAILED_H}
+            "agents": (manifest or {}).get("agents") or [], "late_h": LATE_H, "failed_h": FAILED_H,
+            "time": settings.get("time") or DEFAULT_TIME, "keep": settings.get("keep") or 1, "keeps": list(KEEPS),
+            "copies": copies(base)}
 
 
 def widget_row(s: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -549,8 +690,55 @@ async def handle_run(request: Any) -> Any:
     return web.json_response({"started": True, "running": True}, status=202)
 
 
+@rbac.require_admin("health")
+async def handle_settings(request: Any) -> Any:
+    """PUT /api/v2/backups/settings — {"time": "HH:MM"}, {"keep": 1|7|30} or {"folder": "/path", "sure": bool}, one or
+    more. The folder is tried first (it must exist and take a file); one on Logos's own disk needs ``sure`` (409
+    ``same_disk`` otherwise, so the page can warn before it is saved). Answers the status, as GET does."""
+    from aiohttp import web
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return web.json_response({"error": "bad_request", "message": "Nothing to save."}, status=400)
+    home = request.app.get("backups_home")                   # tests
+    run = request.app.get("backups_run")
+    changes: Dict[str, Any] = {}
+    if "keep" in body:
+        if body["keep"] not in KEEPS:
+            return web.json_response({"error": "bad_keep", "message": "Keep 1, 7 or 30 nights."}, status=400)
+        changes["keep"] = body["keep"]
+    if "time" in body and not (isinstance(body["time"], str) and _TIME.match(body["time"])):
+        return web.json_response({"error": "bad_time", "message": "That is not a time."}, status=400)
+    if "folder" in body:
+        got = await asyncio.to_thread(check_folder, str(body.get("folder") or ""), (home / ".logos") if home else None)
+        if got.get("error"):
+            return web.json_response({"error": "bad_folder", "message": got["error"]}, status=400)
+        if got["where"] == SAME_DISK and not body.get("sure"):
+            return web.json_response({"error": "same_disk", "folder": got["folder"],
+                                      "message": "That is on the disk Logos runs on: a disk failure loses Logos and its backup together."}, status=409)
+        changes["folder"] = got["folder"]
+    if "time" in body:
+        err = await asyncio.to_thread(set_time, body["time"], home, run)
+        if err:
+            logger.warning("backups: %s", err)
+            return web.json_response({"error": "time_not_set", "message": err}, status=502)
+        changes["time"] = body["time"]
+    if not changes:
+        return web.json_response({"error": "bad_request", "message": "Nothing to save."}, status=400)
+    await asyncio.to_thread(write_settings, changes, home)
+    logger.info("backups: settings changed from the app (%s)", ", ".join(sorted(changes)))
+    if home:
+        return web.json_response({"saved": read_settings(home)})
+    out = with_asked(await asyncio.to_thread(status), request.app.get(ASKED), time.time())
+    out["machines"] = await machine_backups(request.app)
+    return web.json_response(out)
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/backups", handle_get)
     app.router.add_get("/api/v2/backups/agents", handle_agents)
     app.router.add_post("/api/v2/backups/run", require_csrf(handle_run))
+    app.router.add_put("/api/v2/backups/settings", require_csrf(handle_settings))

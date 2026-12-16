@@ -5,6 +5,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -33,12 +34,12 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   let text = await glance.innerText();
   ok(await page.locator('.backups-state').getAttribute('data-state') === 'ok' && /Fine/.test(text), `${n}: fine, with its mark`);
   ok(/Last backup/.test(text) && /3 h ago/.test(text), `${n}: when the last backup was`);
-  ok(/Next run/.test(text) && /at \d/.test(text) && !/today at \d+ [A-Z]/.test(text) && /Size/.test(text) && /184 MB · one copy, replaced nightly/.test(text), `${n}: next run, the size, and that it is one copy`);
+  ok(/Next run/.test(text) && /at \d/.test(text) && !/today at \d+ [A-Z]/.test(text) && /Nights kept/.test(text) && /184 MB · replaced each night/.test(text), `${n}: next run, the size, and that it is replaced each night`);
   ok(!/At a glance/.test(text) && await page.locator('.backups-glance h2').count() === 0, `${n}: no heading over the state`);
   ok(!/Agents included/.test(text), `${n}: agents are listed once, in the Agents section`);
   ok(/\/mnt\/backup-share/.test(text) && await page.locator('.backups-folder').count() === 1 && await page.locator('.backups-where').count() === 1
     && !/^Folder$/m.test(text), `${n}: where it is kept and the folder, one row`);
-  ok(await page.locator('.backups-folder input').count() === 0, `${n}: the folder cannot be edited`);
+  ok(await page.locator('.backups-folder input').count() === 0, `${n}: the folder is not typed into on the page itself`);
   ok(await page.locator('section.backups-machines').count() === 0, `${n}: no Machine backups without any`);
   const restore = page.locator('section.backups-restore');
   ok((await restore.innerText()).replace(/\s*›\s*/g, '').trim() === 'How to restore' && await restore.locator('h2').count() === 0, `${n}: restoring: one row, "How to restore"`);
@@ -64,7 +65,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   ok(shortColor === warnColor, `${n}: … in the warning colour (${shortColor})`);
   await where.locator('.st-info, button[aria-controls]').first().click(); await page.waitForTimeout(400);
   ok(await page.locator('a[href*="docs/backups.md#where-the-backup-goes"]').count() >= 1
-    && /LOGOS_BACKUP_DIR/.test(await page.locator('body').innerText()), `${n}: ⓘ says how, and links docs/backups.md`);
+    && /Change it to a folder on another disk/.test(await page.locator('body').innerText()), `${n}: ⓘ says how, and links docs/backups.md`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   ok((await where.boundingBox()).width <= w, `${n}: the warning fits the screen`);
   await page.screenshot({ path: `${OUT}/where-same_disk-${n}.png`, fullPage: false });
@@ -118,6 +119,43 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'w
   ok(/The backup failed/.test(await page.locator('.backups-msg').innerText()) && /The last run failed/.test(await glance.innerText()), `${n}: a run that fails says so`);
   await open('never');
   ok(await page.locator('.backups-run-btn').isVisible(), `${n}: never run: Back up now is offered`);
+
+  // Set on the page (16 Dec): the time of night, how many nights are kept, the folder
+  await open('ok');
+  const setPuts = async () => (await page.evaluate(() => fetch('/api/v2/backups').then((r) => r.json()))).puts || [];
+  const panel = page.locator('.pick-panel');
+  const timeBtn = page.locator('.backups-next .backups-time-open');
+  ok(/01:30/.test(await timeBtn.innerText()), `${n}: Next run shows the time of night (${(await timeBtn.innerText()).trim()})`);
+  await timeBtn.click(); await page.waitForTimeout(400);
+  ok(await panel.locator('input[type=time]').inputValue() === '01:30', `${n}: its sheet starts at the time now`);
+  await panel.locator('input[type=time]').fill('03:15'); await panel.getByRole('button', { name: 'Save' }).click();
+  ok(await until(async () => await panel.count() === 0 && /03:15/.test(await timeBtn.innerText())) && (await setPuts()).some((b) => b.time === '03:15')
+    && /Saved/.test(await page.locator('.backups-msg').innerText()), `${n}: a new time is saved, and shown`);
+
+  const keepRow = page.locator('.backups-keep');
+  ok(/Nights kept/.test(await keepRow.innerText()) && /184 MB · replaced each night/.test(await keepRow.innerText()), `${n}: Nights kept: one, replaced each night`);
+  if (mob) { await keepRow.locator('.st-pick').click(); await page.waitForTimeout(300); await page.getByRole('radio', { name: '7 nights' }).or(page.getByText('7 nights', { exact: true })).first().click(); }
+  else await keepRow.locator('select').selectOption('7');
+  ok(await until(async () => (await setPuts()).some((b) => b.keep === 7) && /184 MB a night · 1 of 7 so far/.test(await page.locator('.backups-keep').innerText())),
+    `${n}: seven nights kept: saved, and how many there are so far (${(await page.locator('.backups-keep').innerText()).replace(/\n/g, ' | ')})`);
+  if (mob) await page.keyboard.press('Escape');
+
+  const change = page.locator('.backups-where .backups-folder-open');
+  await change.click(); await page.waitForTimeout(400);
+  const folderIn = panel.locator('#bk-folder');
+  ok(await folderIn.inputValue() === '/mnt/backup-share', `${n}: Change opens the folder, as it is now`);
+  await folderIn.fill('/mnt/missing'); await panel.getByRole('button', { name: 'Save' }).click();
+  ok(await until(async () => /does not exist on the server/.test(await panel.locator('.bk-folder-msg').innerText())) && await panel.count() === 1, `${n}: a folder that is not there is refused, in words`);
+  await folderIn.fill('/home/logos/backups'); await panel.getByRole('button', { name: 'Save' }).click();
+  ok(await until(async () => /loses Logos and its backup together/.test(await panel.locator('.bk-folder-msg').innerText()))
+    && await panel.getByRole('button', { name: 'Use it anyway' }).count() === 1 && !(await setPuts()).some((b) => b.sure), `${n}: Logos's own disk: a warning first, nothing saved`);
+  await folderIn.fill('/mnt/nas/logos');
+  ok(await panel.getByRole('button', { name: 'Save' }).count() === 1, `${n}: typing again takes the warning back`);
+  await panel.getByRole('button', { name: 'Save' }).click();
+  ok(await until(async () => await panel.count() === 0 && /\/mnt\/nas\/logos/.test(await page.locator('.backups-where').innerText()))
+    && /Nothing is in that folder yet/.test(await page.locator('.backups-msg').innerText()), `${n}: another folder: saved, shown, and that nothing is there yet`);
+  ok((await page.locator('.backups-page').boundingBox()).width <= w && await page.evaluate(() => document.scrollingElement.scrollWidth <= innerWidth + 1), `${n}: it all fits the screen`);
+  await page.screenshot({ path: `${OUT}/settings-backups-set-${n}.png`, fullPage: false });
 
   // Alerts: the Backups widget's own line
   await open('ok');

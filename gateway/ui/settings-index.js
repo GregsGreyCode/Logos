@@ -172,7 +172,7 @@ export const ROWS = [
   {"p":"backups","t":"Nightly backup","s":"Fine"},
   {"p":"backups","t":"Last backup"},
   {"p":"backups","t":"Next run"},
-  {"p":"backups","t":"Size","m":"20 files. Keep older copies where this folder is copied to."},
+  {"p":"backups","t":"Nights kept"},
   {"p":"backups","t":"Where"},
   {"p":"backups","t":"A backup fails or is late","g":"Alerts","s":"A phone alert that opens this page."},
   {"p":"backups","t":"How to restore"},

@@ -327,8 +327,9 @@ There is no one-step installer yet. These are the steps the reference install us
      header): `logos-agents-revive.service` brings back agents a restart of the machine left in
      Error, and `logos-backup-export.service` with its `.timer` makes the nightly export for your
      backups ([docs/backups.md](docs/backups.md)). The backup folder must be off this machine's disk:
-     set `LOGOS_BACKUP_DIR` in `~/.logos/.env` to a NAS share or another disk (the default,
-     `~/backup-export`, is lost with the disk; Settings › Backups and `logos doctor` warn about it).
+     point it at a NAS share or another disk in Settings › Backups, where the time of night and how
+     many nights are kept are set too (the default, `~/backup-export`, is lost with the disk; the
+     page and `logos doctor` warn about it).
 6. Start the chat and calendar servers, before you make your account, so the setup page can give
    you an account on each: write `~/.config/logos/matrix.env` as [docs/matrix.md](docs/matrix.md)
    says, then

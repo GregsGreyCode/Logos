@@ -143,9 +143,10 @@ _CAPS = (
                "a Docmost space away from an agent.",
                ("GET /api/v2/homelab/connectors", "DELETE /api/v2/homelab/spaces/{agent}/{space}")),
     Capability("health", LOGOS, "See Logos's health checks (backups, model server, disk, agents) in Settings › Health "
-               "and run them again, and the nightly backup in Settings › Backups (and start it), with what of each agent it has.",
+               "and run them again, and the nightly backup in Settings › Backups (start it; set its folder, its time and the "
+               "nights kept), with what of each agent it has.",
                ("GET /api/v2/health", "POST /api/v2/health/run", "GET /api/v2/backups", "GET /api/v2/backups/agents",
-                "POST /api/v2/backups/run")),
+                "POST /api/v2/backups/run", "PUT /api/v2/backups/settings")),
     Capability("permissions_edit", HOUSEHOLD, "Change what each agent of the household may do in Settings › Permissions.",
                ("PUT /api/v2/permissions", "POST /api/v2/permissions/restart", "POST /api/v2/permissions/restart/cancel",
                 "POST /api/v2/permissions/discard")),

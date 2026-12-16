@@ -457,3 +457,114 @@ def test_the_agents_list_is_for_whoever_manages_logos(agents_app):
     (code, body), (code2, body2) = asyncio.run(run())
     assert code == 403 and body["error"] == "forbidden"
     assert code2 == 200 and body2 == {"agents": [], "may_people": True}
+
+
+# ── set on the page (16 Dec): the folder, the time of night, the nights kept ─────────────────
+
+def test_settings_are_read_clean_and_the_folder_set_on_the_page_comes_first(tmp_path):
+    assert b.read_settings(tmp_path) == {}
+    b.settings_path(tmp_path).parent.mkdir()
+    b.settings_path(tmp_path).write_text(json.dumps({"folder": "relative", "time": "25:00", "keep": 3, "x": 1}))
+    assert b.read_settings(tmp_path) == {}                               # nothing valid: nothing given
+    assert b.write_settings({"folder": "/mnt/nas", "time": "03:15", "keep": 7}, tmp_path)["keep"] == 7
+    assert b.read_settings(tmp_path) == {"folder": "/mnt/nas", "time": "03:15", "keep": 7}
+    assert b.write_settings({"keep": 30}, tmp_path) == {"folder": "/mnt/nas", "time": "03:15", "keep": 30}
+    assert str(b.folder({"LOGOS_BACKUP_DIR": "/mnt/x"}, {"folder": "/mnt/nas"})) == "/mnt/nas"
+    assert str(b.folder({"LOGOS_BACKUP_DIR": "/mnt/x"})) == "/mnt/x"   # an env given, no settings: the file is not read
+    s = b.status(NOW, {"LOGOS_BACKUP_DIR": str(tmp_path)}, lambda argv: "", {"time": "03:15", "keep": 7})
+    assert (s["time"], s["keep"], s["keeps"], s["copies"]) == ("03:15", 7, [1, 7, 30], 0)
+    s = b.status(NOW, {"LOGOS_BACKUP_DIR": str(tmp_path)}, lambda argv: "")
+    assert (s["time"], s["keep"]) == (b.DEFAULT_TIME, 1)
+
+
+def test_a_folder_is_tried_before_it_is_taken(tmp_path, monkeypatch):
+    monkeypatch.setattr(b, "where", lambda *a, **k: b.NETWORK)
+    data = tmp_path / ".logos"
+    data.mkdir()
+    assert "full path" in b.check_folder("", data)["error"]
+    assert "full path" in b.check_folder("backups/logos", data)["error"]
+    assert "does not exist" in b.check_folder(str(tmp_path / "no" / "such"), data)["error"]
+    assert "inside Logos" in b.check_folder(str(data / "backups"), data)["error"]
+    assert "whole disk" in b.check_folder("/", data)["error"]
+    (tmp_path / "file").write_text("x")
+    assert "a file" in b.check_folder(str(tmp_path / "file"), data)["error"]
+    good = b.check_folder(str(tmp_path / "share") + "/", data)           # its parent is there: it is made
+    assert good == {"folder": str(tmp_path / "share"), "where": b.NETWORK} and (tmp_path / "share").is_dir()
+    assert list((tmp_path / "share").iterdir()) == []                    # the file it tried with is gone
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        if not __import__("os").access(locked, __import__("os").W_OK):  # (root may write anywhere)
+            assert "not allowed" in b.check_folder(str(locked), data)["error"]
+    finally:
+        locked.chmod(0o700)
+
+
+def test_the_time_of_night_is_a_drop_in_on_the_timer(tmp_path):
+    ran = []
+    assert b.set_time("7:5", tmp_path, lambda argv: ran.append(argv) or 0) == "That is not a time."
+    assert b.set_time("03:15", tmp_path, lambda argv: ran.append(argv) or 0) is None
+    text = b.timer_dropin(tmp_path).read_text()
+    assert "[Timer]\nOnCalendar=\nOnCalendar=*-*-* 03:15:00\n" in text  # the first line clears the timer's own time
+    assert ran == [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "restart", b.TIMER]]
+    assert "did not take it" in b.set_time("04:00", tmp_path, lambda argv: 1)
+
+
+def test_copies_counts_latest_and_the_days_kept(tmp_path):
+    for name in ("latest", "2026-12-14", "2026-12-13", "notes", ".old-1"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.json").write_text("{}")
+    (tmp_path / "2026-12-12").mkdir()                                    # a day's name, but not one of ours
+    assert b.copies(tmp_path) == 3 and b.copies(tmp_path / "nothing") == 0
+
+
+@pytest.fixture
+def set_app(tmp_path, monkeypatch):
+    role = {"role": "admin"}
+    monkeypatch.setattr("gateway.dashboard_api._user", lambda request: {"role": role["role"], "username": "x", "id": "1"})
+    kind = {"where": b.NETWORK}
+    monkeypatch.setattr(b, "where", lambda *a, **k: kind["where"])
+    a = web.Application()
+    b.register(a)
+    ran = []
+    a["role"], a["backups_home"], a["backups_run"], a["ran"], a["kind"] = role, tmp_path, (lambda argv: ran.append(argv) or 0), ran, kind
+    return a
+
+
+def put(app, steps):
+    async def run():
+        out = []
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            for role, csrf, body in steps:
+                app["role"]["role"] = role
+                r = await c.put("/api/v2/backups/settings", json=body, headers={"X-CSRF-Token": "t"} if csrf else {})
+                out.append((r.status, await r.json(content_type=None) if r.content_type == "application/json" else None))
+        return out
+    return asyncio.run(run())
+
+
+def test_the_settings_are_for_whoever_manages_logos_and_only_what_is_valid_is_saved(set_app, tmp_path):
+    share = tmp_path / "share"
+    got = put(set_app, [("admin", False, {"keep": 7}), ("user", True, {"keep": 7}), ("admin", True, {"keep": 3}),
+                        ("admin", True, {"time": "late"}), ("admin", True, {}), ("admin", True, {"folder": "nas"}),
+                        ("admin", True, {"keep": 7, "time": "03:15", "folder": str(share)})])
+    assert [g[0] for g in got] == [403, 403, 400, 400, 400, 400, 200]
+    assert got[5][1]["error"] == "bad_folder" and "full path" in got[5][1]["message"]
+    assert got[6][1]["saved"] == {"folder": str(share), "time": "03:15", "keep": 7} == b.read_settings(tmp_path)
+    assert "03:15:00" in b.timer_dropin(tmp_path).read_text() and len(set_app["ran"]) == 2
+
+
+def test_a_folder_on_logoss_own_disk_is_asked_about_first(set_app, tmp_path):
+    set_app["kind"]["where"] = b.SAME_DISK
+    here = str(tmp_path / "here")
+    got = put(set_app, [("admin", True, {"folder": here}), ("admin", True, {"folder": here, "sure": True})])
+    assert got[0][0] == 409 and got[0][1]["error"] == "same_disk" and "loses Logos and its backup together" in got[0][1]["message"]
+    assert got[1][0] == 200 and b.read_settings(tmp_path) == {"folder": here}
+
+
+def test_a_time_the_timer_does_not_take_is_not_saved(set_app, tmp_path):
+    set_app["backups_run"] = lambda argv: 1
+    (code, body), = put(set_app, [("admin", True, {"time": "03:15", "keep": 7})])
+    assert code == 502 and body["error"] == "time_not_set" and b.read_settings(tmp_path) == {}

@@ -809,7 +809,8 @@ def check_disk(ctx: Context) -> List[Result]:
 
 
 def _backup_dir(ctx: Context) -> Path:
-    value = ctx.env.get("LOGOS_BACKUP_DIR", "")
+    from gateway import backups              # the folder set in Settings › Backups comes first, as for the export
+    value = backups.read_settings(_home(ctx)).get("folder") or ctx.env.get("LOGOS_BACKUP_DIR", "")
     if not value:
         try:
             for line in (_home(ctx) / ".logos" / ".env").read_text().splitlines():
