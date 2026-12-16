@@ -328,13 +328,15 @@ def test_every_issue_leaves_one_line_of_fixed_words(tmp_path):
     assert [(r["origin"], r.get("why", ""), r.get("renewal", False)) for r in rows] == [
         ("person", "", False), ("person", "", True), ("job", "", False), ("unknown", "replayed", False),
         ("unknown", "no_event", False)]
-    assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal", "job"} for r in rows)
+    assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal", "job", "whom", "session"} for r in rows)
+    assert rows[0]["whom"] == "gary" and rows[0]["session"] == "s1" and "whom" not in rows[3]      # who asked, never what
     assert rows[2]["job"] == "other"                                       # a job that is not one of Logos's own: no name
     text = (tmp_path / to.FILE).read_text()
-    for private in (EVENT, ROOM, GARY, "gary:", "person:", "j1", WORDS, "session"):
+    for private in (EVENT, ROOM, GARY, "gary:", "person:", WORDS):
         assert private not in text
     assert stat.S_IMODE((tmp_path / to.FILE).stat().st_mode) == 0o600
-    assert rows[0] == {"at": NOW, "agent": "gary", "origin": "person", "platform": "matrix", "turn": "turn-0001"}
+    assert rows[0] == {"at": NOW, "agent": "gary", "origin": "person", "platform": "matrix", "turn": "turn-0001",
+                       "whom": "gary", "session": "s1"}
     assert rows[4]["platform"] == ""                                       # a made-up platform word is not kept
 
 

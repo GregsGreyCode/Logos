@@ -102,7 +102,7 @@ agent has changed it since outside a person's own turn; with none otherwise. Thi
 - `origin-observe.jsonl` beside it, kept 14 days: for each ticket, the agent's name, the kind of origin, the platform,
   the turn id, when the origin is `unknown` one fixed word for why and, for a `job`, its name when it is one of Logos's own
   jobs (the managed jobs of `gateway/agent_runtime.py` and the voice probe), else the word `other`. The ticket itself says
-  `job:<name>`. Never a message, a person's name, a chat id or a free-text name.
+  `job:<name>`. It also keeps the session and who asked (the person's username, the speaker, the request or the routine). Never a message, a chat id or a free-text name.
 
 ## Seeing it: How turns start
 
