@@ -4787,7 +4787,7 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   html.in-setup .shell::before { display: none; }
   html.nav-icons .nav { position: fixed; top: 0; left: 0; height: 100vh; height: 100dvh; z-index: 44; overflow-x: hidden;
     flex: none !important; width: var(--rail-w); min-width: var(--rail-w); max-width: var(--rail-w); }
-  html.nav-icons .nav.open { width: var(--nav-w); min-width: var(--nav-w); max-width: var(--nav-w); box-shadow: 6px 0 28px rgba(0, 0, 0, .28); }
+  html.nav-icons .nav.open { width: var(--nav-w); min-width: var(--nav-w); max-width: var(--nav-w); box-shadow: none; }
   html.nav-icons .nav:not(.open) .nav-links a { position: relative; justify-content: center; gap: 0; padding: 0 !important; }
   html.nav-icons .nav:not(.open) .nav-label, html.nav-icons .nav:not(.open) .nav-links .beta-tag {
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -4804,10 +4804,17 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   [data-look="glass"].nav-icons .nav.open { background: var(--glass); }
   [data-look="broadsheet"].nav-icons .nav.open, [data-look="paper"].nav-icons .nav.open, [data-look="pop"].nav-icons .nav.open, [data-look="warm"].nav-icons .nav.open { background: var(--ground); }
   /* The rail is not dragged wider; the open menu is as wide as it is chosen to be. */
+  /* Beside the open menu the page fades into the ground, so the menu's edge is soft and what it covers is not cut
+     off sharp. It takes no clicks. */
+  html.nav-icons .shell::after { content: ""; position: fixed; top: 0; left: var(--nav-w, 216px); width: 180px; height: 100vh; height: 100dvh; z-index: 43;
+    pointer-events: none; opacity: 0; background: linear-gradient(to right, color-mix(in srgb, var(--ground) 82%, transparent), color-mix(in srgb, var(--ground) 40%, transparent) 35%, transparent); }
+  html.nav-icons:has(.nav.open) .shell::after { opacity: 1; }
+  html.in-setup .shell::after { display: none; }
   html.nav-icons .col-grip.for-nav { display: none; }
   html.nav-icons.rail-shown .col-grip.for-chats, html.nav-icons body:has(.chat.void > .void-groups) .col-grip.for-chats { left: calc(var(--rail-w) + var(--chats-w)); }
 }
 @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
   html.nav-icons .nav { transition: width .16s ease, min-width .16s ease, max-width .16s ease, box-shadow .16s ease; }
-  html[data-anim="off"].nav-icons .nav { transition: none; }
+  html.nav-icons .shell::after { transition: opacity .2s ease; }
+  html[data-anim="off"].nav-icons .nav, html[data-anim="off"].nav-icons .shell::after { transition: none; }
 }
