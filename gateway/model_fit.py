@@ -41,7 +41,7 @@ KV_BITS = {"f16": 16.0, "q8_0": 8.5, "q4_0": 4.5}
 KV_PER_TOKEN = 65_536                  # numbers kept per token when the file's own figures are not known
 OVERHEAD = GIB                         # working buffers, and the screen's share of the card
 
-# What an agent's window must hold (11 Dec; docs/model-metrics.md "Fixed prompt size"). The fixed prompt (rules, memory,
+# What an agent's window must hold (11 Dec; docs/models-page.md "Fixed prompt size"). The fixed prompt (rules, memory,
 # skills, tool descriptions) goes with every request; hermes summarises the conversation when a request passes its
 # trigger. Constants from the agent image (hermes 0.23.1, agent/context_compressor.py): MINIMUM_CONTEXT_LENGTH and the
 # small-window floor of 75%; ``COMPRESS_AT`` is the one Logos writes into every agent's config

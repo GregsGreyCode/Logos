@@ -1,4 +1,4 @@
-"""Model review tooling (docs/model-review.md): adding up repeated eval runs, the speed eval's parsing,
+"""Model review tooling (evals/README.md): adding up repeated eval runs, the speed eval's parsing,
 and putting saved results side by side. Made-up runs only: no model, no network."""
 import importlib.util
 import json

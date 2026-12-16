@@ -189,12 +189,11 @@ is refused as not found, Logos wakes it, once per play request:
 
 Needs the Echo in Home Assistant through the Alexa Media Player integration (community, installed with HACS). Never
 logged: what was asked for or played, only "wake tried", "woke" or "did not wake". Tested against stand-ins in
-`tests/unit/test_echo_wake.py`; **untried on a real Echo as of 11 Dec**.
+`tests/unit/test_echo_wake.py`.
 
-## Not tried for real yet, and not done
+## Not done
 
-- Built and tested against a stand-in for Spotify (8 Dec). The first real sign-in, search and play on an Echo are
-  still to do; Spotify's limits for apps in development mode (how many people, which playlists a search returns) are
+- Spotify's limits for apps in development mode (how many people, which playlists a search returns) are
   as its dashboard says on the day.
 - No area in Settings › Permissions yet: any agent that answers at the speaker can be asked for music.
 - In chat ("play some jazz" typed to an agent) it is not a quick command.

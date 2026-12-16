@@ -34,8 +34,8 @@ Cross-cutting:
 - **Auth**: `Authorization: Bearer <API_SERVER_KEY>`; failure is 401 with
   `error.code = "gateway_auth_failed"` (`api_server.py:1407-1411`, `:1413-1435`). The
   server refuses to start without a key of at least 16 characters
-  (`api_server.py:3906-3935`). `scripts/logos-agent` generates the key per agent
-  (`scripts/logos-agent:137`).
+  (`api_server.py:3906-3935`). Logos makes the key per agent when it is
+  created (`gateway/agent_runtime.py`, `API_SERVER_KEY`).
 - **Errors**: OpenAI-style envelope `{"error": {"message","type","param","code"}}`
   (`api_server.py:740-743`). Too many concurrent runs is 429 (`api_server.py:3565-3567`).
 - **Listen address**: port 8642 by default (`api_server.py:155`).
@@ -122,7 +122,30 @@ Built: one `openshell forward service <name> --target-port 8642` per agent, whic
 loopback port on the host and tunnels it over the OpenShell gateway's channel.
 `gateway/agent_links.py` (`AgentLinks`) keeps one forward process and one `HermesClient` per agent,
 starts them on first use and replaces them when they die (for example after the sandbox was
-recreated). See also [web-chat.md](web-chat.md).
+recreated).
 
 The options weighed before (a host port forward, or `openshell sandbox exec ... curl` per call) are
 in this file's git history.
+
+## The dashboard's own chat path (`/chat`)
+
+Everyday chat is Matrix, inside Logos (`gateway/ui/chat-mx.js`). `POST /chat` is the other, older path: it goes
+straight from the browser through the gateway to the agent, without the chat server, and is still used where a
+conversation is not a Matrix room (`gateway/ui/chat.js`, `gateway/ui/brain.js`).
+
+```
+browser  --POST /chat-->  gateway  --openshell forward service-->  hermes API (127.0.0.1:8642 in the sandbox)
+```
+
+1. **Agent list.** Every `agents/<name>.yaml` gets a row in the gateway's `agents` table, at boot and whenever the
+   list is requested. A definition with `dashboard: false` is left out. `owners: [username, ...]` makes an agent
+   visible only to those accounts; admins get no exception. Without `owners`, every signed-in user sees the agent.
+2. **Boot check.** At start the gateway logs, per agent, whether its sandbox is running and whether hermes answers
+   `/health`.
+3. **Turn.** `/chat` starts a hermes run and translates its events into the stream the page reads (`token`,
+   `thinking`, `tool_start`, `tool_end`, `done`, `error`). Code: `gateway/agent_chat.py`.
+4. **Stop.** `/chat/<run id>/cancel` stops the run. The text already shown is kept.
+
+Each such conversation is one hermes session named `web-<user id>-<chat id>`, so the agent keeps the history itself
+and two users can never continue each other's conversation. Matrix chats are different sessions of the same agent:
+memory and brain are shared, message history is not.

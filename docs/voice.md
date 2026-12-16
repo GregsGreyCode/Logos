@@ -927,8 +927,8 @@ its scheduled messages go; for Home, the room everyone in the household shares),
   Notifications › At the house speaker, as for the agent's own posts. The words are never logged.
 - A turn that sounded like a quick command but was not matched is counted (never its words): in the
   log, and as `logos_voice_quick_missed_total` on `/metrics`, to see which quick commands are worth
-  adding. Its words are kept only in the household's quick-commands library file, for Settings › Quick
-  commands › Heard but not understood (how often, when; at most 50, 30 days; one tap makes it a phrase
+  adding. Its words are kept only in the household's quick-commands library file, for Routines › Ready-made ›
+  Not understood (how often, when; at most 50, 30 days; one tap makes it a phrase
   of a command; docs/house.md).
 
 Why this way: the speaker turn runs through hermes's HTTP API, which cannot post in Matrix, and Logos
@@ -2144,7 +2144,7 @@ Home, what's on tomorrow?", clean, in room noise at 10 dB SNR, and 20 dB quieter
 - **Latency:** the detection arrives 0.39 s (median; 0.65 s p90) after the end of the name, in
   real time. (8 Dec: Home Assistant does *not* keep the audio from before the detection for speech-to-text, as this
   said; a question said straight after the name lost its start. See "A command said straight after the name".)
-- **Cost while it listens:** 3.4 % of one core (AMD Ryzen AI 9 HX 370) and 83 MB, streaming two
+- **Cost while it listens:** about 3 % of one laptop-class core and 83 MB, streaming two
   minutes of quiet room noise.
 
 #### What the speaker sends, and the second gain (3 Dec)
@@ -2191,7 +2191,7 @@ noted; wake word tuning therefore had no misses to work from. Fixed.
 
 ### The speaker learns (2 Dec, stage 1)
 
-The owner asked for the speaker to improve from the conversations it has and from the household's own
+The speaker can improve from the conversations it has and from the household's own
 voices. Stage 1 collects the data and makes the automatic fixes; nothing is retrained yet (stage 2, below).
 Code: `gateway/voice_learn.py` (clips, mistakes, household words, numbers), `gateway/wake_tune.py` (wake
 words), `gateway/stt.py` (`/learn`, `/clip`), `gateway/wake.py` (`events.json`).

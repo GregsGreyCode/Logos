@@ -56,7 +56,7 @@ longer read or written.
 
 ## Set up again
 
-Settings › Tips › **Set up again** (`#/setup/welcome`), for everyone: the whole thing from Welcome, showing what is
+Settings › What's new › Tips › **Set up again** (`#/setup/welcome`), for everyone: the whole thing from Welcome, showing what is
 chosen now. "Skip for now" reads "Close" on its pages and "Leave" on the bar.
 
 **It changes nothing by itself.** Going through with Next alone sends no PUT, POST or DELETE at all: no pref, no step,

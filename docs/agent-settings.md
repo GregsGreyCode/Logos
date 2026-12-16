@@ -158,7 +158,7 @@ confirms it in Logos. Nothing is renamed before that.
    with the wake word that would change) with **Confirm** and **Not now**, and a phone alert ("Something
    needs you" for people who chose private alerts). One question per agent (a new ask replaces the
    old), three asks a day at most, and a question nobody answers goes away after three days. Only the
-   agent's own people (`owners`) can answer; for the household agent either of them.
+   agent's own people (`owners`) can answer; for the household agent, any of them.
 4. **Confirm renames it everywhere at once** (`agent_rename.apply_live`), after checking the name again:
    - the overlay here (`display_name`, `speaker_name`, `speaker_wake: ["Hey <name>"]`), so this page,
      the dashboard and a restart all agree;
@@ -252,4 +252,4 @@ picking a size under the least has to be agreed to, with a warning that names th
 
 Every agent's hermes config (`config.yaml`, written by `agent_runtime.config_text`) holds `compression: {threshold: 0.8}`
 (`agent_runtime.COMPRESS_AT`): a conversation is summarised when a request passes 80 % of its context, and never under
-64,000 tokens. hermes's own default is 0.5; see `docs/model-metrics.md`, "Fixed prompt size".
+64,000 tokens. hermes's own default is 0.5; see `docs/models-page.md`, "Fixed prompt size".

@@ -151,7 +151,7 @@ already exist.
   (room name, avatar, topic). So a household admin sees Remove beside the household's people, never beside the agent
   (above them) or another household admin (the same level), and cannot change the room. The agent's own level is never
   changed; someone at exactly 50 who is no longer a household admin goes back to the room's default; other levels are
-  left alone. Kept in sync: at each gateway start (30 s in, idempotent), after Settings › Households changes who is a
+  left alone. Kept in sync: at each gateway start (30 s in, idempotent), after a change of who is a
   household admin or who is in which household, after People changes someone's role or household admin, removes or
   restores someone, and as a new household's group is made. Each change is in the audit log by username
   (`household_room_admin_level_set` / `_unset`, `household_room_rules_set`). `scripts/logos-matrix household-levels`

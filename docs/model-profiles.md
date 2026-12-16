@@ -106,6 +106,11 @@ it passes as it came. Thinking is never held back. Whole replies are healed the 
 
 Each healed reply's log line says `"healed": n` and has the fix in `"fixes"`; the page counts them per profile.
 
+## A new model
+
+A model is tested with what its own card asks for, not with what the current model needed. Before a new model is
+added to the candidates, read its card and give it a profile (or a line in one): its sampling figures above all.
+
 ## Fixes a review proposes (15 Dec)
 
 With Model improvement on ([model-improvement.md](model-improvement.md)), a reviewer reads each test night and proposes

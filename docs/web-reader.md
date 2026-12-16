@@ -104,7 +104,7 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
 
 - **Feature requests (story FR1):** the `file_request` tool (kind `feature` | `issue`, area
   `logos` | `homelab` | `other`, title, details) adds a dated entry at the bottom of the
-  "Requests from agents" page in Docmost (HomeLab → Logos), as the reader's own Docmost user
+  "Requests from agents" page in Docmost (in the space the reader's login may write to), as the reader's own Docmost user
   `Logos`. A Claude session moves each into the backlog or Outstanding Fixes and Changes.
   - One request, one entry: the same title from the same agent again within the hour
     (`SAME_REQUEST`) is not added a second time. Pictures that come with the repeat (a screenshot

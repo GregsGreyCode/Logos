@@ -1,9 +1,9 @@
 # People: adding and removing someone
 
-People › Add a person (backlog F38) does in one flow what used to be done by hand for each new person:
+People › Add a person does in one flow everything a new person needs:
 a dashboard account, an agent definition, `scripts/logos-agent up`, a Matrix account, `scripts/logos-calendar add-person`,
-and joining the household agent. Several households can share one Logos (decision D7): which household someone is in is
-set in Settings › Households ([households.md](households.md)).
+and joining the household agent. Several households can share one Logos: which household someone is in is
+chosen on their own page ([households.md](households.md)).
 
 Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `gateway/html/invite.html` and
 `gateway/html/reset.html` (the pages the person opens), `gateway/ui/people.js` (the screens). Tests: `tests/unit/test_people.py`, `tests/ui/checks/people_admin.mjs`.
@@ -93,7 +93,7 @@ On a person's page, under **Role and sign-in**:
 | What | Who may | Rules |
 |---|---|---|
 | **Logos admin / Member** (`PUT /api/v2/people/{username}/role` `{role}`) | Whoever manages Logos (`roles`) | Only someone who can sign in (not invited, not removed). Never the last Logos admin: making the only one an ordinary member is refused, themselves included ("make someone else a Logos admin first"). Takes effect at once: their open pages fetch a new session (`auth_db.renew_sessions`), so they keep working with the new role without signing in again. |
-| **Household admin** on or off (`PUT /api/v2/people/{username}/household-admin` `{on}`) | Whoever manages Logos, for anyone in a household; a household admin, for the people of their own household (`household_admins`, the household checked by the route) | The same change as Settings › Households (`households.set_admin`): only a person of that household; someone in no household cannot be one. A household admin can make another person of their household one, or stop being one themselves. |
+| **Household admin** on or off (`PUT /api/v2/people/{username}/household-admin` `{on}`) | Whoever manages Logos, for anyone in a household; a household admin, for the people of their own household (`household_admins`, the household checked by the route) | Made on the person's own page (`households.set_admin`): only a person of that household; someone in no household cannot be one. A household admin can make another person of their household one, or stop being one themselves. |
 | **Reset password** (`POST /api/v2/people/{username}/password-reset` `{days?}`) | Whoever manages Logos (`password_reset`) | Not for yourself (Settings › Your account), not for someone invited (make a new invitation link) or removed. |
 
 A **password reset** is a one-time link, like an invitation, so whoever manages Logos never knows the new password:

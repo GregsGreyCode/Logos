@@ -142,8 +142,8 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 
 With a Home Assistant Voice PE speaker, saying an agent's name wakes it, and it answers aloud in
 its own voice ([Piper](https://github.com/rhasspy/piper)), in English or French. A voice print
-tells people apart. The speaker firmware and Home Assistant add-on live in a separate private
-repository, so the speaker cannot be set up from this repository alone.
+tells people apart. The speaker firmware and Home Assistant add-on live in their own
+repository, [logos-voice-pe](https://github.com/GregsGreyCode/logos-voice-pe).
 
 - **Wake words** are each agent's own name. Rename an agent and the speaker answers to the new
   name at once, with nothing to train.
@@ -350,7 +350,7 @@ There is no one-step installer yet. These are the steps the reference install us
    Chats & devices offers **Make chat account**, and `scripts/logos-calendar add-person <username>`
    makes the calendar account. A short set-up follows the first sign-in: connect chat there if you
    like. "The AI computer" links a PC with a graphics card to run the model; with no such PC yet, or when
-   you set the model server by hand in step 8, press **Later** (Models › Model PC does it any time). The Calendar
+   you set the model server by hand in step 8, press **Later** (Models › Manage › Model PC does it any time). The Calendar
    screen works once the first agent is up (step 8).
 8. Tell each agent where your model server is, in an untracked `agents/<name>.local.yaml` (for
    example `agents/household.local.yaml`):
@@ -413,16 +413,16 @@ and self sign-up (nothing in the app turns that on).
 
 | Topic | Docs |
 | --- | --- |
-| Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md), [streaming.md](docs/streaming.md) (answers written as they come) |
+| Chat | [matrix.md](docs/matrix.md), [matrix-chat.md](docs/matrix-chat.md), [push.md](docs/push.md), [streaming.md](docs/streaming.md) (answers written as they come), [debug-details.md](docs/debug-details.md) |
 | People | [people.md](docs/people.md), [onboarding.md](docs/onboarding.md) (a new person's first-run setup), [households.md](docs/households.md), [roles.md](docs/roles.md) (who can do what), [permissions.md](docs/permissions.md) (what each agent may do), [passkeys.md](docs/passkeys.md) (fingerprint or face sign-in), [app-lock.md](docs/app-lock.md) (lock Logos on a device), [agent-settings.md](docs/agent-settings.md), [agent-export.md](docs/agent-export.md) (take an agent to another Logos) |
-| Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md), [try-household-flows.md](docs/try-household-flows.md) |
+| Daily life | [calendar.md](docs/calendar.md), [house.md](docs/house.md), [briefing.md](docs/briefing.md), [routines.md](docs/routines.md), [widgets.md](docs/widgets.md) |
 | Memory | [brain-tabs.md](docs/brain-tabs.md), [vault.md](docs/vault.md), [skills.md](docs/skills.md) |
 | Agents together | [noticeboard.md](docs/noticeboard.md), [subagents.md](docs/subagents.md) |
 | Voice | [voice.md](docs/voice.md), [music.md](docs/music.md) (music from your own Spotify) |
 | Outside world | [web-reader.md](docs/web-reader.md), [network-approvals.md](docs/network-approvals.md), [mail.md](docs/mail.md), [shopping.md](docs/shopping.md), [panels.md](docs/panels.md) (the side panel), [tables.md](docs/tables.md) (a restaurant table), [advisor.md](docs/advisor.md), [homelab-safety.md](docs/homelab-safety.md) and [home-connectors.md](docs/home-connectors.md) (the home network: a fixed menu, Jellyseerr, Docmost spaces) |
-| Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md), [model-pc.md](docs/model-pc.md), [model-review.md](docs/model-review.md), [model-testing-ground.md](docs/model-testing-ground.md) |
-| Running it | [updates.md](docs/updates.md), [whats-new.md](docs/whats-new.md), [doctor.md](docs/doctor.md) (health checks), [failure-digest.md](docs/failure-digest.md) (what failed and why), [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [model-metrics.md](docs/model-metrics.md) |
-| Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [project/REPO_STRUCTURE.md](docs/project/REPO_STRUCTURE.md), [ui-text.md](docs/ui-text.md) (words on screen), [messages.md](docs/messages.md), [opening.md](docs/opening.md) |
+| Models | [model-gateway.md](docs/model-gateway.md), [llama-swap.md](docs/llama-swap.md), [model-downtime.md](docs/model-downtime.md), [model-pc.md](docs/model-pc.md), [model-testing-ground.md](docs/model-testing-ground.md), [model-profiles.md](docs/model-profiles.md), [model-improvement.md](docs/model-improvement.md), [models-page.md](docs/models-page.md) (where the Models page's figures come from) |
+| Running it | [updates.md](docs/updates.md), [whats-new.md](docs/whats-new.md), [doctor.md](docs/doctor.md) (health checks), [failure-digest.md](docs/failure-digest.md) (what failed and why), [agent-jobs.md](docs/agent-jobs.md), [secrets.md](docs/secrets.md), [backups.md](docs/backups.md), [alerts.md](docs/alerts.md), [daily-changes.md](docs/daily-changes.md), [metrics.md](docs/metrics.md), [backlog.md](docs/backlog.md) (the `logos-backlog` tool) |
+| Design | [architecture/](docs/architecture/), [adr/](docs/adr/), [ui-text.md](docs/ui-text.md) (words on screen), [messages.md](docs/messages.md), [opening.md](docs/opening.md) |
 
 ## Tests
 

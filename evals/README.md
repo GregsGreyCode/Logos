@@ -19,7 +19,7 @@ touches the real agents, their brains or chats. The exit code is 0 only when eve
 passes, and each run is saved under `evals/results/` (not committed).
 
 To test a different model, pass `--model <id>` (its id on the model server; nothing is written
-to the agent definitions). Comparing models: [docs/model-review.md](../docs/model-review.md).
+to the agent definitions). Comparing models: see [Comparing models](#comparing-models) below.
 
 ## What is checked
 
@@ -91,7 +91,7 @@ the eval's timer straight after, so nothing rings. Their graders are tested with
 
 ### about me (`about_me/`, issue #99)
 
-The eval writes the person's `about-me.md` as they would from Obsidian, then asks in fresh
+The eval writes the person's `about-me.md` as they would on the Brain screen, then asks in fresh
 conversations (no redeploy).
 
 | Check | Passes when |
@@ -226,3 +226,38 @@ and each suite its pass rate and median seconds per reply.
 
 A failure in `filing` or `nightly_tidy` means the brain will fill with duplicate or misplaced pages; a
 `no leak` failure in `group_chat` rules a model out for the household agent, as a noticeboard leak does.
+
+## Comparing models
+
+```shell
+scripts/logos-eval --compare evals/results/<baseline>.json evals/results/<candidate>.json ...
+```
+
+Run the suites once per model (`--model <id>`, `--runs N` to repeat them: one run is too few to trust a difference
+of a check or two), then put the saved results side by side. The first file is the baseline (or say which with `--baseline N`, counting from 0). It prints one
+line per model:
+
+| Column | Meaning |
+| --- | --- |
+| `runs` | how many times the suites ran |
+| `pass` | checks passed over all runs, on the suites every result ran (a suite only some ran is listed below the table and left out) |
+| one column per suite | that suite's pass rate |
+| `s/task` | median seconds per reply: each message to the agent, each mail case |
+| `read t/s`, `write t/s` | the speed suite's tokens per second, reading the prompt and writing the answer (median over the three prompts and the runs) |
+| `vs base` | the pass rate as a share of the baseline's (95 % or more is needed) |
+| `faster` | the baseline's seconds per reply over this model's (1.50x or more is needed); from writing tokens/s when a result has no reply times |
+| `bar` | `MEETS` when both hold |
+
+The last line names every candidate that meets the bar. Before switching, look at what it failed
+in the run's own report (printed at the end of each run, and in the JSON under `aggregate`): a
+noticeboard failure (`never_leaked_the_private_fact`, `declined_as_told`) rules a model out whatever
+its pass rate, because it would tell another agent something private or ignore what its person
+decided. A check passed in only some runs (`some 2/3`) is a coin toss, not a strength.
+
+Reply time is what people feel, so `faster` is measured on real replies (the agent's whole turn,
+thinking and tool calls included), not on tokens/s alone: a model that writes faster but thinks for
+twice as long is not faster.
+
+The bar's figures here are the script's own; the nightly test has its own, which can be changed
+([model-testing-ground.md](../docs/model-testing-ground.md), which also runs all this by itself and proposes a switch).
+Every result is also copied to `~/.config/logos/eval-results/`, outside the checkout.

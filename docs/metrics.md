@@ -96,3 +96,39 @@ or "Not running", and whether the AI computer is on. It needs no setup, and answ
 
 Not counted yet: scheduled jobs that run without sending a message (the briefing counts, since it sends
 one), and messages from people. Both could be added to the counter later.
+
+## Pushing status to an OpenTelemetry collector
+
+A second, older way out, for a house that collects with OpenTelemetry: once a minute Logos pushes whether the model
+server, each Logos service and each agent is up (`gateway/model_metrics.py`). Logos pushes; it opens no port for this.
+
+Add the collector's OTLP/HTTP address to the gateway's environment (`~/.logos/.env`) and restart the gateway:
+
+```
+LOGOS_OTLP_ENDPOINT=http://<collector>:4318
+```
+
+Without that line nothing is sent. If the collector stops accepting data the gateway logs it once and keeps trying
+each minute. All are gauges, with `service_name="logos"`:
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `logos_model_server_up` | | 1 when the local model server answers |
+| `logos_model_server_ready` | | 1 when the agents' model is loaded there |
+| `logos_service_up` | `service` | 1 when that service answers: `model_gateway`, `model_guard`, `voice`, `noticeboard`, `dashboard`, and where they run, `matrix`, `calendar_server`, `calendar_service`, `house_service`, `mail_service`, `claude_advisor`, `homelab_alerts`, `embedder` |
+| `logos_agent_sandbox_running` | `agent` | 1 when the agent's sandbox is Ready (OpenShell) |
+| `logos_agent_can_answer` | `agent` | 0 when nothing would answer its next message |
+| `logos_agent_requests_month` | `agent`, `kind` | model calls this month |
+
+Alerts that work well:
+
+| Alert | Expression | For |
+| --- | --- | --- |
+| An agent cannot answer | `logos_agent_can_answer{agent!="bench"} == 0` | 10m |
+| A Logos service is down | `logos_service_up == 0` | 5m |
+| An agent's sandbox is not running | `logos_agent_sandbox_running == 0` | 5m |
+| No data from Logos | `absent(logos_service_up{service="dashboard"})` | 10m |
+
+`logos_model_server_up == 0` is normal whenever the model server's machine is used for something else, so it is
+better as a panel than as an alert. The gauges for paid fallbacks and their spend (`logos_agent_spend_usd` and the
+like) are no longer sent: agents answer from the local model only.

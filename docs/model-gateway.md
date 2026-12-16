@@ -177,7 +177,7 @@ each person about as soon and leaves the whole window to one conversation.
 Since 11 Dec the line of a named agent's chat (not the model test's) also has `shape`: the sizes, in characters, of the
 parts of its prompt (personality, rules, memory, skills, other, tool descriptions, conversation), the count of messages,
 pictures and tools, the tool descriptions' size per tool server, and the largest tools by name. Sizes and tool names only,
-never any of the prompt's words (`model_guard.prompt_shape`; `docs/model-metrics.md`, "Fixed prompt size").
+never any of the prompt's words (`model_guard.prompt_shape`; `docs/models-page.md`, "Fixed prompt size").
 
 ## When the model server is off
 
@@ -189,7 +189,7 @@ wait out a fifteen-minute timeout in silence. Three things prevent that:
 | --- | --- | --- |
 | Model guard (`logos-model-guard`, `gateway/model_guard.py`) | Sits between the gateway and the model server. If the server does not accept the connection, the guard tries again every 5 seconds for up to a minute, then refuses the call with a plain 503: "The local model server is switched off or busy". Otherwise traffic passes straight through, streamed. | up to 60 s |
 | Agents (hermes `agent.auto_recovery_cycles: 0`) | After the normal three attempts the agent tells the person the model is unavailable, with the guard's words, instead of retrying in the background for another eight minutes. This is what a Matrix message gets. | about 20 s |
-| Web chat | Checks the model server before handing the message to the agent. If it is off, the chat says so, gives the typed words back, and shows "Model server off" in the header and on the Agents screen. | 3 s |
+| Web chat | Checks the model server before handing the message to the agent. If it is off, the chat says so, gives the typed words back, and shows "AI computer off" in the header. | 3 s |
 
 Scheduled jobs that need the model fail the same way while it is off and run again at their
 next time. Voice notes are still turned into text, because that runs on this server.
@@ -225,8 +225,8 @@ budget:
 Then `scripts/logos-models up`. Agents do not need restarting: they keep asking the gateway for
 their local model, and the gateway does the rest.
 
-- **When it falls back.** Whenever the local model fails: the model guard's refusal while LM
-  Studio is off, a connection error, a timeout, an error reply. And again from one paid model to
+- **When it falls back.** Whenever the local model fails: the model guard's refusal while the model
+  server is off, a connection error, a timeout, an error reply. And again from one paid model to
   the next when a provider fails (5xx, 429) or has no budget left.
 - **Providers need a key.** An entry whose provider has no key in `models.env` is left out, so
   the chain can be written before the keys exist.

@@ -5,9 +5,9 @@ Logos has two admin roles, and everyone else is a member:
 - **Whoever manages Logos** (the *Logos admin*: the `admin` role). Runs the whole install: models,
   people, households, going back a version. They are also the household admin of every household, without being listed as one.
 - **Your household's admin** (a *household admin*). Manages one household: its agents, what they may do,
-  its speaker. Any household's admin can also install a Logos update (4 Dec). A Logos admin makes a member of a household its household admin in Settings › Households
-  (the "Household admin" switch under each person) or on their page in People; a household admin can make another
-  person of their own household one there too (4 Dec). Whoever manages Logos makes someone a Logos admin, or an
+  its speaker. Any household's admin can also install a Logos update. A Logos admin makes a member of a household its household admin
+  on that person's page (Household › the person); a household admin can make another
+  person of their own household one there too. Whoever manages Logos makes someone a Logos admin, or an
   ordinary member again, on their page in People (never the last Logos admin; docs/people.md). A household can have none, one or several; a household
   with none is managed by whoever manages Logos, as before.
 - **A member** (the `user` role, and no household admin): their own agents and settings.
@@ -37,7 +37,7 @@ Each capability is tagged with where it applies:
 - **logos**: the whole install: models, metrics, the servers widgets, people and households, going back a version.
   Whoever manages Logos only. A household admin is refused every one of them.
 - **admins**: something for the whole install that any admin may do: whoever manages Logos, and a household admin
-  of any household on it. One capability so far, `updates` (4 Dec): see what is new in Settings › Updates, press
+  of any household on it. Two capabilities: `shopify` (the table below), and `updates`: see what is new in Settings › Updates, press
   *Update now*, follow the steps and see the result, and be reminded when an update is ready. An update restarts
   agents in every household (the page says which, and for how long, before the button is pressed); who pressed it
   is kept with the update ("Started by"). A household admin does not get *Go back*, nor the update's log (it names

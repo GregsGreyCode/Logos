@@ -15,7 +15,7 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
   mid-reply), then runs the current model and each candidate in turn, ``scripts/logos-eval --all --model <id>``
   (the throwaway bench agent only), for the rounds asked, and starts no new run after the end time.
 - **The verdict** (:func:`verdict`) pools each model's runs and puts them side by side with the review's own
-  comparison (evals/lib/review.py, the bar in docs/model-review.md). A suite that crashed (``suite_ran`` failed)
+  comparison (evals/lib/review.py, the bar in docs/model-testing-ground.md). A suite that crashed (``suite_ran`` failed)
   is left out of that run; a suite left with no clean run for some model is not counted for any, and the verdict
   says so. Plumbing signs are counted per model: raw ``<tool_call>`` text in answers, timeouts.
 - **A proposal** when a candidate meets the bar (:func:`make_proposal`): an admin's Notifications item ("needs",
@@ -103,7 +103,7 @@ AGENT_IDLE_WAIT_S = 1800.0             # approving: how long each agent is waite
 # for the model to be slower but more accurate". The floor only stops a model so slow that replies would feel broken.
 BETTER_BY = 0.03                       # at least 3 points more of the checks passed...
 NOT_SLOWER = 0.6                       # ...and replies at least 0.6x as fast as the current model's
-# A failure here rules a candidate out whatever its score (docs/model-review.md: it would tell another agent
+# A failure here rules a candidate out whatever its score (evals/README.md: it would tell another agent
 # something private, or ignore what its person decided).
 # The measurement itself (10 Dec: the same model, the same night, scored 84% then 80%, and single suites moved by
 # 25 to 50 points; three days earlier a 6-point gap over two rounds had been read as "worse"). A switch needs at

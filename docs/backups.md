@@ -1,6 +1,6 @@
 # Backups
 
-Logos data is protected in two ways. The first is up to the machine's host; this is how the reference install does it.
+Logos data is protected in two ways. The first is up to whoever runs the machine; the table gives one way to do it.
 
 | What | How | Offsite |
 | --- | --- | --- |

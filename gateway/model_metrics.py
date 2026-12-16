@@ -1,4 +1,4 @@
-"""Model status and spend as metrics, pushed to an OpenTelemetry collector.
+"""Model and service status as metrics, pushed to an OpenTelemetry collector.
 
 The Models screen shows these figures to a person; this sends the same ones, once a
 minute, to a collector (OTLP over HTTP, JSON), so they can be graphed and alerted on
@@ -17,14 +17,11 @@ logos_model_server_ready                            1 when the agents' model is 
 logos_service_up                     service        1 when that Logos service answers
 logos_agent_sandbox_running          agent          1 when the agent's sandbox is Ready
 logos_agent_can_answer               agent          0 when nothing would answer its next message
-logos_agent_on_paid_fallback         agent          1 while a paid model would answer
-logos_agent_paid_fallback_seconds    agent          how long its answers have come from a paid model
-logos_agent_spend_usd                agent          paid spend this month
-logos_agent_limit_usd                agent          its monthly limit
-logos_agent_projected_usd            agent          projected spend at month end
 logos_agent_requests_month           agent, kind    model calls this month (kind: local, paid)
-logos_provider_spend_usd             provider       paid spend this month per provider
 ==================================== ============== ==========================================
+
+Agents answer from the local model only (``model_gateway.BRAIN_STAYS_LOCAL``), so the gauges for paid fallbacks and
+their spend went on 16 Dec 2026: they could only read 0.
 """
 from __future__ import annotations
 
@@ -39,7 +36,6 @@ INTERVAL_SECONDS = 60
 
 def points(overview: Mapping[str, Any], now: Optional[datetime] = None) -> List[tuple]:
     """``[(name, {label: value}, number)]`` from a Models overview (see ``dashboard_api.models_overview``)."""
-    now = now or datetime.now(timezone.utc)
     out: List[tuple] = []
     status = overview.get("status") or {}
     server = status.get("model_server")
@@ -55,26 +51,11 @@ def points(overview: Mapping[str, Any], now: Optional[datetime] = None) -> List[
         labels = {"agent": a["name"]}
         kind = (a.get("now") or {}).get("kind")
         out.append(("logos_agent_can_answer", labels, 0.0 if kind == "none" else 1.0))
-        out.append(("logos_agent_on_paid_fallback", labels, 1.0 if kind == "paid" else 0.0))
-        current = a.get("current") or {}
-        seconds = 0.0
-        if current.get("kind") == "paid" and current.get("since"):
-            try:
-                seconds = max((now - datetime.fromisoformat(current["since"])).total_seconds(), 0.0)
-            except ValueError:
-                seconds = 0.0
-        out.append(("logos_agent_paid_fallback_seconds", labels, seconds))
-        out.append(("logos_agent_spend_usd", labels, float(a.get("month_usd") or 0)))
-        out.append(("logos_agent_limit_usd", labels, float(a.get("limit_usd") or 0)))
-        out.append(("logos_agent_projected_usd", labels, float(a.get("projected_usd") or 0)))
         by_kind: Dict[str, float] = {"local": 0.0, "paid": 0.0}
         for m in a.get("models") or []:
             by_kind[m["kind"]] = by_kind.get(m["kind"], 0.0) + float(m.get("requests") or 0)
         for k, v in sorted(by_kind.items()):
             out.append(("logos_agent_requests_month", {**labels, "kind": k}, v))
-    for p in overview.get("providers") or []:
-        if p.get("kind") == "paid":
-            out.append(("logos_provider_spend_usd", {"provider": p["provider"]}, float(p.get("usd") or 0)))
     return out
 
 

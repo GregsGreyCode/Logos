@@ -273,7 +273,7 @@ would suit such cards better and is not on the shelf yet: add one as below, from
 ### The window these agents need (11 Dec)
 
 The household's agents carry a fixed prompt of roughly 25,000 to 55,000 tokens before any conversation
-(`docs/model-metrics.md`, "Fixed prompt size"). Logos works out from the largest of them the window they need
+(`docs/models-page.md`, "Fixed prompt size"). Logos works out from the largest of them the window they need
 (`model_stats.household_need`, `model_fit.window_need`) and `GET /api/v2/models/pc` gives it as `need`. With it:
 
 - Each shelf entry and each model on the PC gets `window_mark`: `small` (under the least window), `tight` (under the

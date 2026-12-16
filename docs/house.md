@@ -1,7 +1,7 @@
 # House: the lights and the lists, shared (in Home Assistant) and personal
 
-The household agent, and each person's own agent, can work the lights and their scenes (story H1). Home Assistant runs on its
-own VM on the home network and talks to the Hue Bridge. Logos does not replace it: schedules and automations stay in Home Assistant, and the
+The household agent, and each person's own agent, can work the lights and their scenes. Home Assistant runs on the
+home network and talks to the lights. Logos does not replace it: schedules and automations stay in Home Assistant, and the
 agent is one more way to ask.
 
 **Notes about this home.** `~/.config/logos/house-notes.md` on the machine (not in git, the
@@ -11,9 +11,8 @@ lights": quirks such as a light that is often off at the wall. Edit it, then red
 
 **Which agents.** `gateway/house_host.py` gives the service to any agent whose definition has
 `house: {enabled: true}`: the household agent (Home chat) and each person's own agent (their
-own chats), each with its own token. First decided household-only; on 19 Nov it was asked for
-direct light control from both people's own chats, so "turn the lights off" works wherever
-they ask. Every agent has the same limits below. Home Assistant's logbook shows the one
+own chats), each with its own token, so "turn the lights off" works wherever
+someone asks. Every agent has the same limits below. Home Assistant's logbook shows the one
 `logos-household` account for all of them (lights, switches and the robot vacuum alike); the
 service's log (`docker logs logos-house`) says which agent made each change.
 
@@ -126,13 +125,12 @@ without a model, before the agent sees them. Code: `gateway/fast_home.py` (the m
 `gateway/ui/quick-commands.js` (a command's own page, and the sheets and card below). Tests: `tests/unit/test_fast_home.py`,
 `tests/ui/checks/quick_commands.mjs`.
 
-7 Dec: the commands are listed in **Routines › When you say**, as rows whose "Household", beside the spoken
+The commands are listed in **Routines › When you say**, beside the spoken
 routines; what the agent does by itself and the household's own wordings of it ("countdown {time}") are in
-**Routines › Ready-made**. Later on 7 Dec Settings › Quick commands went: Settings keeps one row, "Commands and
-wordings · In Routines", and an old link to `#/settings/quick` lands in Routines › When you say. What was heard and
+**Routines › Ready-made**. An old link to `#/settings/quick` lands in Routines › When you say. What was heard and
 not understood, and the phrases left to the agent, are two lines at the end of Routines › Ready-made; the last
-quick commands done, with Undo, are a "Just done" card on your own agent's Activity page. The household's own
-on/off switch is gone: the one off switch is the agent's **Quick commands** cell in Settings › Permissions. A
+quick commands done, with Undo, are a "Just done" card on your own agent's Activity page. The one off switch is
+the agent's **Quick commands** cell in Settings › Permissions. A
 library file that still says `"enabled": false` is read as on. See [routines.md](routines.md#ready-made).
 
 **What a person sees and hears.** "Turn off the kitchen lights" at the speaker: the lights go off and the speaker

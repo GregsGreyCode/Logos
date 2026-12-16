@@ -938,7 +938,7 @@ def offered_tools(body: bytes) -> set:
 
 
 # ── what a prompt is made of (11 Dec) ───────────────────────────────────────
-# The log line of a named agent's chat request says how big the parts of its prompt are, in characters (docs/model-metrics.md,
+# The log line of a named agent's chat request says how big the parts of its prompt are, in characters (docs/models-page.md,
 # "Fixed prompt size"), so Logos can tell what an agent's fixed prompt is made of and how big a window it needs. Names and
 # numbers only, never a word of the prompt. The headers are hermes's own wording (agent image 0.23.1): a header it words
 # differently only moves characters into ``rules``; the total stays right.

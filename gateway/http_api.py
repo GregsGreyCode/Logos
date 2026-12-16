@@ -880,7 +880,7 @@ async def start_http_api(runner: Any, port: int = 8091) -> None:
         app.on_startup.append(_agents_boot_check)
 
         async def _model_metrics(_app: web.Application) -> None:
-            # Model status and spend, pushed to an OpenTelemetry collector once a minute
+            # Model and service status, pushed to an OpenTelemetry collector once a minute
             # (gateway/model_metrics.py). Off unless LOGOS_OTLP_ENDPOINT is set.
             from gateway import dashboard_api as _dash, model_metrics as _metrics
             endpoint = os.environ.get(_metrics.ENV, "").strip()

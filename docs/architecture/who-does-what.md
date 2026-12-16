@@ -181,7 +181,7 @@ Where it is shown:
   gives it the last records for its own speaker and chats. It can say which way a request went and
   why; it cannot say what was said, because the record does not hold it.
 - **For whoever manages Logos**: each speaker turn's `voice:` and `voice timing:` lines in the gateway
-  log, and Settings › Metrics › House speaker speed ([docs/voice.md](../voice.md)).
+  log, and Settings › Speaker › House speaker speed ([docs/voice.md](../voice.md)).
 
 ### What failed and why
 

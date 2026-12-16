@@ -1,9 +1,9 @@
 # Homelab alerts: what the household agent knows of the homelab's alerts
 
-The homelab's alerts (Mimir's Alertmanager) and job notices such as the weekly patcher's went only
-to the phone of whoever manages Logos through Pushover. The household agent now keeps a copy, so in the Home chat "is
-anything wrong with the homelab?" or "did the patching go through?" gets a real answer. Pushover
-is unchanged: this is a second receiver, not a replacement.
+A home network's alerts (any Alertmanager webhook) and job notices (a script's `curl`, for example a weekly
+patching job) usually go to one person's phone. The household agent can keep a copy, so in the Home chat "is
+anything wrong with the homelab?" or "did the patching go through?" gets a real answer. Whatever already
+receives the alerts is unchanged: this is a second receiver, not a replacement.
 
 **Which agents.** Only the household agent, with `homelab_alerts: {enabled: true}` in
 `agents/household.yaml`. `gateway/alerts_host.py` refuses it to any other agent (a person's own
@@ -27,14 +27,14 @@ agent never gets it, whatever its definition says).
   text, never post alerts to the group chat on its own.
 - Acting on the homelab is not done here: that goes only through the homelab gate, with each change
   approved by an admin (docs/homelab-safety.md, F27).
-- Not done (yet): waking the agent for a critical alert. Pushover already does that for whoever manages Logos;
+- Not done: waking the agent for a critical alert. The alerts' own receiver already reaches whoever manages Logos;
   posting into the Home chat on its own is a separate decision.
 
 ## Connecting the homelab
 
 `192.0.2.20` stands for the Logos machine's LAN address.
 
-Alertmanager (Mimir), next to the Pushover receiver; `continue: true` on the route keeps Pushover:
+Alertmanager, next to the receiver already there; `continue: true` on the route keeps that one:
 
 ```yaml
 receivers:

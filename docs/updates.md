@@ -82,8 +82,7 @@ minutes) and every 15 minutes while it stays open, so an app left open overnight
 morning. The very first time (nothing seen yet) it notes the running version and shows nothing: no
 history dump.
 
-**Switching it off.** Settings › Notifications › *Show what's new after updates* (default on), also at
-the foot of Settings › What's new. Kept with the login, like every other option.
+**Switching it off.** Settings › What's new › *Show what's new after updates* (default on). Kept with the login, like every other option.
 
 **What is remembered.** In `user_settings.ui_prefs`, so it follows the person between devices:
 `whats_new_seen` = `{"commit": <last version shown>, "shown": <day it last opened>, "visited": <day of the

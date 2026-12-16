@@ -1,4 +1,4 @@
-"""Model review: add up repeated eval runs, and put saved results side by side (docs/model-review.md).
+"""Model review: add up repeated eval runs, and put saved results side by side (evals/README.md, "Comparing models").
 
 No network and no model: `scripts/logos-eval` calls these with what the suites returned, and the unit
 tests (tests/unit/test_eval_review.py) with made-up runs.

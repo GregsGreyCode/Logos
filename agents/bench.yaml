@@ -1,5 +1,5 @@
 # Throwaway agent used by the evals (scripts/logos-eval). `scripts/logos-eval --model <id>` runs it
-# on another model without changing this file (docs/model-review.md).
+# on another model without changing this file (evals/README.md).
 name: bench
 dashboard: false                # benchmark runs only; not shown in the web dashboard
 display_name: Benchmark agent

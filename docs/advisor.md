@@ -79,7 +79,7 @@ before; the budget asks are posted in that admin's room.
 
 The advisor has its own Matrix account, `@advisor`, made on the first `up`, with one private,
 invite-only, unencrypted room per person called "Claude Advisor" (unencrypted by decision: it only ever
-holds text already approved for Claude, on our own server, reached over Tailscale). Each waiting
+holds text already approved for Claude, on the household's own server). Each waiting
 question is posted there once (a post that fails, say while the server restarts, is tried again a
 minute later): the exact text, the model, the most it can cost and the budget left.
 The person replies **send**, **no**, or **send haiku / sonnet / opus**; with several waiting, they
@@ -96,8 +96,8 @@ dashboard.
   (its own token in `~/.config/logos/advisor-dashboard-token`). Read-only, uid 1000, no
   capabilities, 256 MB, its own network.
 - **The key**: `~/.config/logos/advisor.env` on the server, one line `ANTHROPIC_API_KEY=...`, mode
-  0600, given to the container with `--env-file`. A key for Logos only, with a monthly spend limit
-  of $45 on the Anthropic account as a backstop. Without the file the advisor runs and says no key
+  0600, given to the container with `--env-file`. Best a key for Logos only, with a monthly spend limit
+  set on the Anthropic account as a backstop. Without the file the advisor runs and says no key
   is set up; nothing can be sent.
 - Agents opt in with `advisor: {enabled: true, person: alex}`; the sandbox rule `advisor` lets only
   the three tools through.

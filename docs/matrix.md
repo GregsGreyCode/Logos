@@ -70,7 +70,7 @@ matrix: {enabled: true, e2ee: required, allowed_users: []}
 ```
 
 Who may chat with it is filled in by Logos: a person's own agent allows its person, and the household agent
-its household's people (the first admin at setup, People › Add a person, Settings › Households). List someone
+its household's people (the first admin at setup, People › Add a person, the person's own page). List someone
 in the untracked `agents/<name>.local.yaml` (as `@name:example.org`) only for an agent you set up by hand.
 
 On its first `up`, the agent gets its own account, `@<name>-agent`. Its login is kept in the agent's home volume.
@@ -94,9 +94,9 @@ Use People › Add a person ([people.md](people.md)): it makes their chat accoun
 
 ## The household room
 
-The household agent talks to both people in one shared room.
+The household agent talks to the household's people in one shared room.
 
-1. Someone creates a group, for example "Household", in the Logos chat (Conversations › + New group).
+1. Someone creates a group, for example "Household", in the Logos chat (**+ New group**, in the Groups heading of the chats list).
 2. They add the other people and the household agent. The agent joins by itself.
 
 In the room it answers only when asked (`require_mention: true`, the household admin's choice of 4 Dec; until then it answered every message):

@@ -64,13 +64,13 @@ credential_placeholders: {house: true, mail: true}  # change single secrets over
 credential_placeholders: {all: false, voice: true}  # only these
 ```
 
-These are on by default because they were proven end to end on the dev machine: `matrix`,
+These are on by default, proven end to end: `matrix`,
 `model`, `noticeboard`, `voice`, `calendar`, `web`, `alert` (the alert one needs the dashboard to
 run E7 code too: an older one reads the token only from the request body).
 
 `changes`, `house`, `mail`, `advisor`, `speaker_say` and `homelab_alerts` use exactly the same mechanism but
-are off by default. Their services (the daily changes, Home Assistant, a real mailbox, the advisor, the
-speaker) do not run on the dev machine. Switch them on per agent after a check on the machine that
+are off by default: their services (the daily changes, Home Assistant, a real mailbox, the advisor, the
+speaker) are not on every install. Switch them on per agent after a check on the machine that
 runs them (see Rollout).
 
 A secret becomes a placeholder only when its switch is on *and* the agent's rendered policy has
@@ -135,7 +135,7 @@ sandboxes cannot reach them.
 | GitHub token (daily changes) | `github-changes-token` (hand-made: `chmod 600`) | The web reader volume (0600) | Make a new fine-grained read-only token, replace the file, `up` | Reading two repositories |
 | Docmost login | `docmost` (hand-made: `chmod 600`) | The web reader volume (0600) | Change it in Docmost and in the file, then `up` | The docs space |
 | SearXNG secret | `searxng-secret` | The SearXNG settings (0600) | Delete it and `up`; nothing else changes | Low (session signing in SearXNG) |
-| Widget credentials | `widgets.json` (0600) | The dashboard | At each service, then Settings › Widgets | Each homelab service's API |
+| Widget credentials | `widgets.json` (0600) | The dashboard | At each service, then Home › Edit › the widget's set-up | Each homelab service's API |
 | Model provider keys | `models.env` (hand-made) | Never passed while `BRAIN_STAYS_LOCAL` is on | At each provider | Paid API use |
 | Backups | `$LOGOS_BACKUP_DIR/latest` (files 0600 since E7) | restic, offsite | Not a secret to rotate; see "If a backup leaked" | The Matrix database (every account's sessions), dashboard password hashes, conversations |
 
@@ -170,8 +170,8 @@ scripts/logos-rotate <agent> matrix
 
 This signs in with the stored password and the agent's **existing device id**, so the device, its
 keys and its verified status stay. The server ends the old token. As a placeholder, the provider
-is updated and the running agent carries on: on the dev machine there was one sync retry, then it
-synced normally. Otherwise the agent is recreated.
+is updated and the running agent carries on (expect one sync retry, then it
+syncs normally). Otherwise the agent is recreated.
 
 If the password is lost, or might have leaked: reset it in the Matrix admin room
 (`scripts/logos-matrix` has the reset). Put the new one in `LOGOS_MATRIX_PASSWORD` in

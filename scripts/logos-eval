@@ -33,7 +33,7 @@ It recreates `bench` with empty volumes (unless --keep), then runs five suites:
 reports the pass rate of each check and suite and the median seconds per reply. --model ID runs the
 bench agent on that model instead of the one in agents/bench.yaml (nothing is written to the
 definitions). --compare puts saved results side by side against the first one (or --baseline N) and
-says which meet the bar for a faster model (docs/model-review.md).
+says which meet the bar for a faster model (evals/README.md, "Comparing models").
 
 For the nightly model test (docs/model-testing-ground.md): --via URL sends the suites that call the model
 directly through that address instead of the bench agent's own (the model guard's test door, so they wait

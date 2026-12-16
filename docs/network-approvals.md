@@ -29,13 +29,13 @@ say enough to judge it):
 - **One question for one site asked by several agents** within 10 minutes (`GROUP_S`): one card
   ("Juno and Household agent want to reach models.dev") and one phone alert per person, not one per
   agent. Each person sees only their own agents in it, and an answer decides only those
-  (`decide_group`): the household agent's question goes to both people as before, either can answer
+  (`decide_group`): the household agent's question goes to all its people, any of them can answer
   it, and Alex's answer on the card does not decide Robin's private agent. The audit log still has one
   line per agent.
 
 The question is under **Needs you** in Logos Notifications and comes as a phone alert. Only the
 agent's own people (`owners` in its definition) can answer; the household agent's questions go to
-both people, and either can answer.
+all its people, and any of them can answer.
 
 | Answer | What happens |
 |---|---|

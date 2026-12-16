@@ -2,10 +2,10 @@
 
 Without this, an agent's answer arrives as one message when the agent has finished. With it, the first words appear
 as soon as the model writes them and the message grows until the answer is whole. The local model thinks first and
-then writes about 13 tokens a second, so a long answer that used to appear all at once after a minute now starts
-after the thinking and fills in over that minute.
+then writes, so a long answer that used to appear all at once now starts
+after the thinking and fills in as it is written.
 
-Off for every agent unless switched on. A trial: see [How to try it on the dev agent](#how-to-try-it-on-the-dev-agent).
+Off for every agent unless switched on.
 
 ## The switch
 
@@ -150,50 +150,3 @@ is `tests/ui/checks/stream_smooth.mjs`.
 - **Other Matrix apps** show the answer as an edited message, with their own "edited" mark.
 - The agent's record of what it sent (for reactions, `logos-reactions`) is rewritten at each edit: a small file
   write every 1.5 s while an answer is written.
-
-## How to try it on the dev agent
-
-On the development machine, where the dev agent runs:
-
-1. Add one line to `agents/dev.local.yaml`:
-
-   ```yaml
-   streaming: true
-   ```
-
-2. Restart the dev agent:
-
-   ```
-   scripts/logos-agent up dev --no-model-load
-   ```
-
-3. Check what was written:
-
-   ```
-   scripts/logos-agent exec dev -- grep -A 5 '^streaming:' /opt/data/config.yaml
-   ```
-
-   It should show `enabled: true`, `edit_interval: 1.5` and `buffer_threshold: 1000000`.
-
-4. In the Logos chat with the dev agent, ask in turn:
-   - something with a short answer ("What is the capital of France?");
-   - something with a long answer that has a table and a code block ("Compare three ways to cook rice in a table,
-     then give me a shopping list in a code block");
-   - something that needs a tool ("What is on my calendar tomorrow?");
-   - a long answer, and press Stop half way;
-   - a long answer with the phone locked and Logos closed on it;
-   - a long answer, and scroll up while it is written;
-   - the same in a group with the dev agent, naming it.
-
-5. Look at:
-   - the words come steadily, a few at a time, in one message, with no flicker elsewhere on the page;
-   - "is thinking" shows while the model thinks and goes with the first words;
-   - no "edited" under the answer; the table and the code block read well while they are written;
-   - the phone: **one** alert per answer, when it is finished, with its opening words;
-   - with a tool: how many messages the answer became, and whether the words before the tool are wanted;
-   - the chats list and Notifications: one unread, saying the answer as it ended;
-   - the agent's log for edits refused or slowed by the chat server
-     (`scripts/logos-agent exec dev -- grep -i 'stream\|flood\|edit' /opt/data/logs/gateway.log | tail`);
-   - the chat server's disk use before and after a day of it.
-
-6. To switch it off: remove the line and run step 2 again.

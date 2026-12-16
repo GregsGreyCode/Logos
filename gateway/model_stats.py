@@ -66,7 +66,7 @@ MAX_GAP = 90.0               # two looks further apart than this: the time betwe
 SAVE_EVERY = 60.0
 NEAR = 0.85                  # a prompt this share of the window is "near the limit"
 WHO = ("person", "speaker", "scheduled", "sub")
-# The fixed prompt (11 Dec; docs/model-metrics.md "Fixed prompt size"): the guard logs the sizes of the parts of each named
+# The fixed prompt (11 Dec; docs/models-page.md "Fixed prompt size"): the guard logs the sizes of the parts of each named
 # agent's prompt; the server's own token count is shared out by them.
 CLEAN_TALK = 4096           # tokens of conversation at most for a sample to count as "the fixed part, measured"
 FLOOR_KINDS = ("person", "speaker", "scheduled")      # the kinds whose prompt the window must hold ("short", "sub" are shown, not counted)

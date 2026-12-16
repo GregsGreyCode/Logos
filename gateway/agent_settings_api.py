@@ -647,7 +647,7 @@ async def tell_people(app: Any, runtime: Any, name: str, owners: Optional[List[s
 # ── handlers ─────────────────────────────────────────────────────────────────────────────────
 
 async def floor_of(app: Any, name: str, definition: Mapping[str, Any]) -> Optional[dict]:
-    """What this agent's window must hold (docs/model-metrics.md, "Fixed prompt size"): {fixed, estimated, context_min,
+    """What this agent's window must hold (docs/models-page.md, "Fixed prompt size"): {fixed, estimated, context_min,
     context_comfortable, window_min, window_comfortable}, from the size of its own requests' fixed part; None when it
     is not known."""
     from gateway import model_fit, model_stats

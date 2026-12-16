@@ -36,7 +36,7 @@ each other, and behind people's chats. Since 4 Dec each agent has its own **time
   (a time that would pass midnight stays in its own hour).
 - **Morning briefings** keep the time each person chose. Only if two agents' briefings would go at exactly
   the same minute does the later slot's go 3 minutes later (its plain fallback 15 minutes after that).
-  Agents › Routines shows it: "Weekdays 07:00 (sent 07:03)".
+  The Routines page shows it: "Weekdays 07:00 (sent 07:03)".
 
 `thread-summaries` (every 15 minutes at the agent's minutes, no agent: it asks the model directly) writes a summary of
 each thread quiet for an hour with something new since its last one, at most three a run, into the agent's
@@ -52,7 +52,7 @@ which follow their job).
 
 ## An explicit time wins
 
-- A time someone chose in **Agents › Routines** (briefing, weekly digest, what changed) is kept as chosen.
+- A time someone chose on the **Routines** page (briefing, weekly digest, what changed) is kept as chosen.
 - In an agent's definition: `consolidation.schedule`, `digest.schedule`, `changes.daily|week|check`, and for
   the model jobs above, `lists-mirror` and `changes-check` a `schedules:` map (the other jobs, such as brain-commit,
   brain-index, model-watch and the briefings, do not read it):
@@ -67,12 +67,12 @@ which follow their job).
 
 ## Seeing it
 
-**Agents › (agent) › Routines** shows each job at the time it actually runs: the built-in cards (briefing,
-digest, what changed) with the slot already applied, and under *Agent managed routines* each job's
+The **Routines** page (one page for all agents, with a choice of whose) shows each job at the time it actually runs: the built-in ones (briefing,
+digest, what changed) with the slot already applied, and folded at the end of **At a time**, under *Logos's own jobs*, each upkeep job's
 schedule as hermes has it ("Every 15 minutes, from :05"). Inside a sandbox, `hermes cron list` shows the
 same.
 
-On that page these are the **At a time** group. Since 6 Dec it has a second group, **When you say**: routines
+On that page these are **At a time**. Beside it is **When you say**: routines
 that start with a phrase ("it's tea time": a timer, then a line said on the speaker), whose steps Logos does
 itself, at once. They are not scheduled jobs: see [routines.md](routines.md), which also says how the two fit
 together.

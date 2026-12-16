@@ -1,7 +1,7 @@
-# Households (F50: households with add-ons)
+# Households
 
-More households are joining this same Logos, each as a household of its own, rather than each running a separate
-install (decision D7; F39 is parked). A **household** is a group of people with:
+Several households can share one Logos, each as a household of its own, instead of each running a separate
+install. A **household** is a group of people with:
 
 - its own **household agent** (the agent with `role: household`, its own brain, chat room and speaker name);
 - its own **shared calendars**: Household, Other, Birthdays, Anniversaries;
@@ -11,8 +11,9 @@ install (decision D7; F39 is parked). A **household** is a group of people with:
 - **add-ons**: optional features switched on per household (Home Assistant, Lists, the house speaker and voice, email,
   calendar drafts, Home widgets).
 
-Settings › Households (whoever manages Logos only) lists the households, who is in each, and their agent, and makes a
-member their household's admin (the "Household admin" switch under each person; docs/roles.md).
+The **Household** page under Manage (`#/people`; below, "One page: Household") lists the households, who is in each,
+and their agent. Which household someone is in, and whether they are its admin, are chosen on that person's own page
+(docs/roles.md).
 
 Code: `gateway/households.py` (the data model), `gateway/households_api.py` (the endpoints),
 `gateway/ui/households.js` (the page). Tests: `tests/unit/test_households.py`, `tests/ui/checks/households.mjs`.
@@ -65,23 +66,23 @@ anything.
 
 ## What each part must respect
 
-| Part | Rule | Phase |
-|---|---|---|
-| Calendars | People see each other's own calendars (and busy times) only inside one household; a household's agent sees only its people's. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. | 1 (walls), 3 (per-household shared calendars) |
-| Household agent | One per household, made by **Set up** in Settings › Households. Its owners are the household's people; it answers only them in chat. | 2 |
-| Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. | 3 |
-| Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. | 2, 3 |
-| Lists | Each household's lists are its own: through Home Assistant when the household has it, else kept by Logos ("prepared"). | 3, 4 |
-| Voice | The house speaker belongs to one household (the first by default; see "The speaker's household" below): its button page, wake-word tuning and words are that household's, and only its people, its household admins and whoever manages Logos see them. Another household gets a speaker only with the Voice add-on and its own hardware. | 3, 4 |
-| Home, widgets, notifications, activity | A person sees the household agent and lists of their own household only; widgets are the household's add-on. | 3, 4 |
-| People admin | People › Add a person asks which household; "join the household agent" means that household's agent. | 3 |
+| Part | Rule |
+|---|---|
+| Calendars | People see each other's own calendars (and busy times) only inside one household; a household's agent sees only its people's. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. |
+| Household agent | One per household, made by **Set up** on the Household page. Its owners are the household's people; it answers only them in chat. |
+| Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. |
+| Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. |
+| Lists | Each household's lists are its own: through Home Assistant when the household has it, else kept by Logos ("prepared"). |
+| Voice | The house speaker belongs to one household (the first by default; see "The speaker's household" below): its button page, wake-word tuning and words are that household's, and only its people, its household admins and whoever manages Logos see them. Another household gets a speaker only with the Voice add-on and its own hardware. |
+| Home, widgets, notifications, activity | A person sees the household agent and lists of their own household only; widgets are the household's add-on. |
+| People admin | People › Add a person asks which household; "join the household agent" means that household's agent. |
 
 The rule is always the same function: `households.homes()` gives `{person: household id}`; two people may see each
 other's things only when theirs are equal. A person in no household sees only their own.
 
-## Add-ons (phase 4)
+## Add-ons
 
-Switches on each household's card in Settings › Households:
+Switches on each household's card on the Household page:
 
 | Add-on | What it switches |
 |---|---|
@@ -118,20 +119,9 @@ and a copy is written to the household agent's brain as `lists.md`, so it knows 
 to tell a person). Anyone in the household can make, change and delete them on the Lists screen (deleting asks
 first, with Undo); nobody outside it sees them. Moving them into Home Assistant later is by hand.
 
-## Phases
+## A household agent for another household
 
-1. **Data model, walls, Settings › Households.** The file and its migration; the page (list, new household, rename,
-   delete an empty one, move a person); calendar walls follow household membership (agents, phones, Calendar screen).
-2. **A household agent per household.** **Set up** on a household without one: a definition like
-   `agents/household.yaml` written outside the repo (`household-<id>`, `household_id: <id>`), its chat account and room,
-   the noticeboard, `up`.
-3. **Every part follows households.** Per-household shared calendars, lists, noticeboard routing, the household agent's
-   owners, Home and notifications, people admin.
-4. **Add-ons.** The switches, and each part checking them; Lists "prepared" without Home Assistant.
-
-## A household agent for another household (phase 2)
-
-On a household without one, **Set up** (Settings › Households; **Try again** after a failure) runs in the background and shows
+On a household without one, **Set up** (the Household page; **Try again** after a failure) runs in the background and shows
 its steps on the household's card (`gateway/household_agents.py`):
 
 1. **Its definition**, `~/.logos/people/agents/household-<id>.yaml` (0600): like `agents/household.yaml` (the household
@@ -154,7 +144,7 @@ out of a household stops being one of its agent's owners (and its chat stops ans
 known); someone moved in becomes one. Someone added from the dashboard
 goes into the household chosen, and that household's agent takes them.
 
-## Every part follows households (phase 3)
+## Every part follows households
 
 - **Calendars.** Each household has its own Household, Other, Birthdays and Anniversaries: the first under
   `/household/...` as always, another under `/household-<id>/...` (made by the calendar setup when the household has
@@ -165,7 +155,7 @@ goes into the household chosen, and that household's agent takes them.
   person's agent its person's) and agents of different households neither see nor write to each other; a shared change
   goes only to one's own household agent. Without the file its configuration is exactly as before.
 - **Home, Lists, chats, notifications, activity, widgets.** These show the agents a person may use, which is decided by
-  the agents' owners; household agents' owners follow the households (phase 2), so someone moved to another household
+  the agents' owners; household agents' owners follow the households, so someone moved to another household
   no longer sees the first household's agent, its lists, lights, chats, scheduled jobs or alerts.
 - **Brain.** The household brain is its household agent's own brain volume: one per household, nothing shared.
 - **Voice.** The house speaker belongs to one household: the first household's by default, another if set (below).
@@ -221,7 +211,7 @@ A removed person stays in the households file, so a restore puts them back where
 household-admin rights of theirs.
 
 A households file that is there and cannot be read (a slip in a hand edit) is not treated as no file: the walls stand
-with nobody inside any household (nobody sees across households; Settings › Households lists none, says why in a
+with nobody inside any household (nobody sees across households; the Household page lists none, says why in a
 notice that names the file and its copy, and offers no change), every change is refused with the reason, and nothing is written over the file. Mend it by hand, or put back `households.json.bak`
 beside it: the file as it was before the last change. Add-ons and the household agents' people are left as they are
 meanwhile.
@@ -232,9 +222,9 @@ No migration step: the file appears on the first admin change. A move applies to
 server's links and the calendar service's walls are rewritten in the background), then the two household agents
 involved are restarted where they run.
 
-## One page: Household (10 Dec 2026)
+## One page: Household
 
-Settings › Households and Manage › People were two pages about the same thing. They are one page now, **Household**
+People and households are one page, **Household**
 under Manage (`#/people`; an old `#/settings/households` link opens it), drawn by `gateway/ui/people.js` with the
 households' part from `gateway/ui/households.js`:
 
@@ -246,6 +236,6 @@ households' part from `gateway/ui/households.js`:
 
 With one household the page is called Household and the groups People and Household; with several, Households, and
 each group carries its household's name. Which household a person is in, and whether they are its admin, are chosen
-on the **person's own page** (Role and sign-in), no longer from a list. The sites the agents may reach are in
+on the **person's own page** (Role and sign-in). The sites the agents may reach are in
 Settings › Sites alone. A household admin sees their household's people and nothing to change about the household;
 a plain member is refused the page.

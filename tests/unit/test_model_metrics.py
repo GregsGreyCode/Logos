@@ -32,17 +32,11 @@ def test_points_cover_status_agents_and_providers():
     assert value(rows, "logos_service_up", service="calendar_service") == 1.0
     assert value(rows, "logos_agent_sandbox_running", agent="gary") == 1.0
     assert value(rows, "logos_agent_sandbox_running", agent="bela") == 0.0
-    assert value(rows, "logos_agent_on_paid_fallback", agent="gary") == 1.0
-    assert value(rows, "logos_agent_paid_fallback_seconds", agent="gary") == 7200.0
-    assert value(rows, "logos_agent_paid_fallback_seconds", agent="bela") == 0.0
     assert value(rows, "logos_agent_can_answer", agent="bela") == 0.0
     assert value(rows, "logos_agent_can_answer", agent="gary") == 1.0
-    assert value(rows, "logos_agent_spend_usd", agent="gary") == 1.25
-    assert value(rows, "logos_agent_projected_usd", agent="gary") == 4.5
     assert value(rows, "logos_agent_requests_month", agent="gary", kind="paid") == 42.0
     assert value(rows, "logos_agent_requests_month", agent="gary", kind="local") == 80.0
-    assert value(rows, "logos_provider_spend_usd", provider="anthropic") == 11.25
-    assert not [r for r in rows if r[0] == "logos_provider_spend_usd" and r[1] == {"provider": "lm-studio"}]
+    assert not [r for r in rows if "paid_fallback" in r[0] or r[0].endswith("_usd")]      # agents never use a paid model
 
 
 def test_payload_is_otlp_json_with_one_gauge_per_name():
@@ -50,9 +44,9 @@ def test_payload_is_otlp_json_with_one_gauge_per_name():
     resource = body["resourceMetrics"][0]
     assert {"key": "service.name", "value": {"stringValue": "logos"}} in resource["resource"]["attributes"]
     metrics = {m["name"]: m for m in resource["scopeMetrics"][0]["metrics"]}
-    spend = metrics["logos_agent_spend_usd"]["gauge"]["dataPoints"]
-    assert len(spend) == 2 and spend[0]["timeUnixNano"] == str(int(NOW.timestamp() * 1e9))
-    assert spend[0]["attributes"] == [{"key": "agent", "value": {"stringValue": "gary"}}] and spend[0]["asDouble"] == 1.25
+    can = metrics["logos_agent_can_answer"]["gauge"]["dataPoints"]
+    assert len(can) == 2 and can[0]["timeUnixNano"] == str(int(NOW.timestamp() * 1e9))
+    assert can[0]["attributes"] == [{"key": "agent", "value": {"stringValue": "gary"}}] and can[0]["asDouble"] == 1.0
     json.dumps(body)
 
 

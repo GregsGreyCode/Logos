@@ -1,4 +1,4 @@
-// The Models page's "Fixed prompt size" and "Largest tool descriptions" panels (Manage; 11 Dec, docs/model-metrics.md), fed by GET /api/v2/models/stats
+// The Models page's "Fixed prompt size" and "Largest tool descriptions" panels (Manage; 11 Dec, docs/models-page.md), fed by GET /api/v2/models/stats
 // (gateway/model_stats.py). The rest of what this file drew on 9 Dec (how replies went, who used the model, windows, busy
 // hours, tools, was it there, the GPU) is the Overview's charts now (models-dash.js).
 import { h } from './util.js';
