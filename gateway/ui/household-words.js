@@ -2,10 +2,12 @@
 // Logos puts them right in what the house speaker hears and in voice notes, and tells the agents
 // (gateway/household_words_api.py). People's and agents' own names join by themselves; anyone in the household
 // (each household its own list) can add what speech-to-text writes for them, or another word.
-// One line a word (3 Dec): the word and what it is written as; the line opens a sheet with all of it, Edit's
-// form and Remove. Add a word is a row with a small button, its form in a sheet too.
-// Known automatically (4 Dec): the names Logos already has (people, agents, birthdays, anniversaries, places in the
-// calendars), counted in a row that opens the list; a name changed wrongly can be left out there (and used again).
+// One line a word: the word and what it is written as; the line opens a sheet with all of it, Edit's
+// form and Remove. The page lists only what speech-to-text gets wrong: a person's or an agent's name with nothing
+// wrong is among the names known automatically. Add a word is a row with a small button, its form in a sheet too.
+// Names known automatically: the names Logos already has (people, agents, birthdays, anniversaries, places in the
+// calendars), counted in a row that opens the list; there a name gets what speech-to-text writes for it
+// ("Add what it writes"), or is left out when it is changed wrongly (and used again).
 // Words are also added from the chat: tap a word in a voice note's transcript, then Always (chat-fix.js).
 // Each household its own list (4 Dec, several households on one Logos): the page is the signed-in person's household's
 // and says which; whoever manages Logos (or another household's admin) chooses the household in a row at the top.
@@ -16,6 +18,8 @@ const PATH = '/api/v2/household-words';
 const FROM = { person: 'A person here', agent: 'An agent’s name' };
 const NAME_FROM = { person: 'A person here', agent: 'An agent', birthday: 'A birthday', anniversary: 'An anniversary', place: 'A place in a calendar' };
 
+// On the page: a word added here, or a name speech-to-text gets wrong.
+const listed = (e) => !e.source || (e.heard_as || []).length > 0;
 const splitHeard = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 export function householdWordsPage(body) {
@@ -24,38 +28,46 @@ export function householdWordsPage(body) {
   const whose = slot();
   const msg = h('p', { class: 'when', role: 'status' });
   const listOf = (...kids) => h('div', { class: 'rows hw-list' }, ...kids);
-  const list = slot(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
+  const list = slot(group('', { label: 'Household words', list: listOf(loading('rows', 3)) }));
   const add = actionRow({ title: 'Add a word', label: 'Add', btnCls: 'hw-add',
     onClick: () => { if (words) open({ heard_as: [] }, 'new'); } });
   add.button.disabled = true;           // until the household's words are in (7 Dec review)
-  const autoSlot = slot();
+  const autoSlot = slot(group('', { label: 'Add a word', after: msg }, add));
   body.replaceChildren(blocks(
     intro({ title: 'Household words', short: 'Names speech-to-text gets wrong, and what it writes.',
       more: 'Logos puts them right in what the speaker hears and in voice notes, and tells the agents. To add a word from a chat, tap it in what the agent heard, then Always.' }),
     ...whose.nodes,
     ...list.nodes,
-    group('', { label: 'Add a word', after: msg }, add),
     ...autoSlot.nodes));
 
   // Known automatically: how many, and the list in a sheet with Leave out / Use again on each.
   function drawAuto() {
-    if (!alive || !counts) return;
+    if (!alive) return;
+    if (!counts) { autoSlot.fill(group('', { label: 'Add a word', after: msg }, add)); return; }
     const n = counts.count || 0, out = counts.left_out || 0;
-    autoSlot.fill(group('Known automatically', { label: 'Names known automatically' },
-      openRow({ title: `Also known automatically: ${n} name${n === 1 ? '' : 's'}`, cls: 'hw-auto',
-        short: `From your household, calendars and birthdays${out ? ` · ${out} left out` : ''}`,
-        label: `Also known automatically: ${n} name${n === 1 ? '' : 's'} from your household, calendars and birthdays. See them`,
+    autoSlot.fill(group('', { label: 'Add a word, and the names known automatically', after: msg }, add,
+      openRow({ title: 'Names known automatically', cls: 'hw-auto', value: `${n}${out ? ` · ${out} left out` : ''}`,
+        label: `Names known automatically: ${n}, from your household, calendars and birthdays${out ? `; ${out} left out` : ''}. See them`,
         onOpen: () => openNames() })));
+  }
+  // What speech-to-text writes for a name known automatically: the name's own entry (a person's, an agent's), or a new word.
+  function fixName(name) {
+    if (!words) return;
+    if (closeNames) closeNames();
+    const i = words.findIndex((w) => w.word.toLowerCase() === name.toLowerCase());
+    msg.textContent = '';
+    if (i >= 0) open(words[i], i); else open({ word: name, heard_as: [] }, 'new');
   }
   async function openNames() {
     const box = h('div', { class: 'hw-names' }, loading('rows', 4));
     const note = h('p', { class: 'when hw-names-msg', role: 'status' });
-    closeNames = sheet({ title: 'Known automatically', body: [h('p', { class: 'when hw-names-intro' },
+    closeNames = sheet({ title: 'Names known automatically', body: [h('p', { class: 'when hw-names-intro' },
       'A near miss of one of these is written as the name. Leave one out if it is changed when it should not be.'), box, note],
     onClose: () => { closeNames = null; } });
     const fill = (d) => {
       const line = (x, out) => h('div', { class: 'st-row hw-name', 'data-name': x.name },
         h('span', { class: 'st-text' }, h('strong', { class: 'st-title' }, x.name), h('span', { class: 'when st-short' }, NAME_FROM[x.from] || '')),
+        out ? null : button('Add what it writes', () => fixName(x.name), { cls: 'hw-name-fix', attrs: { 'aria-label': `Add what speech-to-text writes for ${x.name}` } }),
         button(out ? 'Use again' : 'Leave out', (e) => change(x.name, !out, e.target), { cls: 'hw-name-btn', attrs: { 'aria-label': `${out ? 'Use again' : 'Leave out'}: ${x.name}` } }));
       const names = d.names || [], left = d.left_out || [];
       // replaceChildren writes a null as the word "null": only what there is
@@ -116,7 +128,7 @@ export function householdWordsPage(body) {
         btnAttrs: { 'aria-label': `Remove ${e.word}` },
         onClick: async (ev) => { ev.target.disabled = true; if (!await save(words.filter((_, j) => j !== i), `${e.word} removed.`)) ev.target.disabled = false; } })));
     }
-    const fs = formSheet({ title: isNew ? 'Add a word' : e.word, label: isNew ? 'Add a word' : `Edit ${e.word}`, cls: 'hw-sheet', focus: isNew ? word : heard,
+    const fs = formSheet({ title: isNew ? 'Add a word' : e.word, label: isNew ? 'Add a word' : `Edit ${e.word}`, cls: 'hw-sheet', focus: isNew && !e.word ? word : heard,
       body: h('div', { class: 'st-details' }, ...parts), onClose: () => { close = null; },
       onSave: async () => {
         const w = word.value.trim();
@@ -139,14 +151,10 @@ export function householdWordsPage(body) {
 
   function draw() {
     if (!words || !alive) return;
-    if (!words.length) {
-      list.fill(group('Words', { label: 'Household words', list: listOf(emptyState({ icon: 'chat', heading: 'No household words yet', text: 'Add a name speech-to-text gets wrong.' })) }));
-      return;
-    }
-    // A group each (3 Dec: a wide screen sets them side by side): the words added here, then people's and agents' names.
-    const sets = [['Words', (e) => !FROM[e.source]], ['People', (e) => e.source === 'person'], ['Agents', (e) => e.source === 'agent']]
-      .map(([title, is]) => [title, words.filter(is)]).filter(([, ws]) => ws.length);
-    list.fill(sets.map(([title, ws]) => group(title, { label: `Household words: ${title}`, list: listOf(...ws.map((e) => line(e, words.indexOf(e)))) })));
+    // One list: the words added here, and a person's or an agent's name once speech-to-text gets it wrong.
+    const shown = words.filter(listed);
+    list.fill(group('', { label: 'Household words', list: listOf(...(shown.length ? shown.map((e) => line(e, words.indexOf(e)))
+      : [emptyState({ icon: 'chat', heading: 'No household words yet', text: 'Add a name speech-to-text gets wrong.' })])) }));
   }
 
   // Whose list: a choice for whoever may open more than one household's, else the household's name (only when there
@@ -168,8 +176,8 @@ export function householdWordsPage(body) {
     if (close) { const c = close; close = null; c(); }
     if (closeNames) closeNames();
     add.button.disabled = true;
-    list.fill(group('Words', { label: 'Household words', list: listOf(loading('rows', 3)) }));
-    autoSlot.fill();
+    list.fill(group('', { label: 'Household words', list: listOf(loading('rows', 3)) }));
+    drawAuto();
     load();
   }
   function load() {
@@ -180,7 +188,7 @@ export function householdWordsPage(body) {
     }).catch(() => {
       if (!alive || want !== hid) return;
       words = null;
-      list.fill(group('Words', { label: 'Household words', list: listOf(h('p', { class: 'none' }, 'The words could not be loaded just now.')) }));
+      list.fill(group('', { label: 'Household words', list: listOf(h('p', { class: 'none' }, 'The words could not be loaded just now.')) }));
     });
   }
   load();
@@ -190,6 +198,6 @@ export function householdWordsPage(body) {
 // "3 words": the row's value in Settings.
 export async function householdWordsSummary() {
   const d = await getJSON(PATH);
-  const n = (d.words || []).length;
+  const n = (d.words || []).filter(listed).length;
   return n ? `${n} word${n === 1 ? '' : 's'}` : 'None yet';
 }

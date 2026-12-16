@@ -31,8 +31,8 @@ for (const phone of [true, false]) {
     }
     return r.fulfill({ json: { max: 100, words, names: { count: names.names.length, left_out: names.left_out.length } } });
   });
-  // Known automatically (4 Dec): three names, one of them can be left out and used again.
-  let names = { names: [{ name: 'Carnac', from: 'place' }, { name: 'Zélie', from: 'birthday' }, { name: 'Wren', from: 'agent' }], left_out: [] };
+  // Names known automatically: the people and agents, and names from the calendars; one can be left out and used again.
+  let names = { names: [{ name: 'Sam', from: 'person' }, { name: 'Quill', from: 'agent' }, { name: 'Carnac', from: 'place' }, { name: 'Zélie', from: 'birthday' }], left_out: [] };
   const namePosts = [];
   await page.route('**/api/v2/household-words/names', (r) => {
     if (r.request().method() === 'POST') {
@@ -49,22 +49,17 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   const row = page.locator('a.set-row[href="#/settings/words"]');
   ok(await row.count() === 1 && /Household words/.test(await row.textContent()), `${n}: a Household words row in Settings`);
-  ok(/3 words/.test(await row.locator('.set-value').textContent()), `${n}: it says how many`);
+  ok(/^1 word$/.test((await row.locator('.set-value').textContent()).trim()), `${n}: it says how many words speech-to-text gets wrong (a name with nothing wrong is not one)`);
   await tap(row); await page.waitForTimeout(1200);
   ok(page.url().endsWith('#/settings/words'), `${n}: the row opens its page`);
   const rows = page.locator('.hw-row');
-  ok(await rows.count() === 3, `${n}: one row per word`);
+  ok(await rows.count() === 1 && !/Nothing it gets wrong/.test(await page.locator('.settings-detail, .page').first().innerText()) && await page.locator('.st-h', { hasText: /^(Words|People|Agents)$/ }).count() === 0,
+    `${n}: one list, only what speech-to-text gets wrong`);
   const zoe = page.locator('.hw-row[data-word="Zoé"]');
   ok(/Written as Zoey, Joey/.test(await zoe.textContent()) && /Sam’s sister/.test(await zoe.textContent()), `${n}: what speech-to-text writes, and the note`);
-  ok(/A person here/.test(await page.locator('.hw-row[data-word="Sam"]').textContent())
-    && /An agent’s name/.test(await page.locator('.hw-row[data-word="Quill"]').textContent()), `${n}: people's and agents' names say where they come from`);
-  const removable = async (w) => {
-    await tap(page.locator(`.hw-row[data-word="${w}"] .st-open`)); await page.waitForTimeout(250);
-    const has = await page.locator('.pick-panel button', { hasText: 'Remove' }).count();
-    await tap(page.locator('.form-sheet .fs-cancel')); await page.waitForTimeout(250);
-    return has;
-  };
-  ok(await removable('Sam') === 0 && await removable('Zoé') === 1, `${n}: Remove only on words added by hand`);
+  await tap(zoe.locator('.st-open')); await page.waitForTimeout(250);
+  ok(await page.locator('.pick-panel button', { hasText: 'Remove' }).count() === 1, `${n}: a word added by hand can be removed`);
+  await tap(page.locator('.form-sheet .fs-cancel')); await page.waitForTimeout(250);
   if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
   const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   ok(wide, `${n}: no sideways scroll`);
@@ -72,11 +67,13 @@ for (const phone of [true, false]) {
 
   // Known automatically: how many, the list, leave one out, use it again.
   const autoRow = page.locator('.hw-auto');
-  ok(/Also known automatically: 3 names/.test(await autoRow.textContent()) && /From your household, calendars and birthdays/.test(await autoRow.textContent()),
-    `${n}: it says how many names are known automatically, and from where`);
+  ok(/^Names known automatically\s*4\s*›?$/.test((await autoRow.innerText()).trim()) && await page.locator('.st-h', { hasText: 'Known automatically' }).count() === 0,
+    `${n}: one row for the names known automatically, how many as its value (${(await autoRow.innerText()).trim()})`);
+  const addBox = await page.locator('.hw-add').boundingBox(), listBox = await rows.last().boundingBox(), autoBox = await autoRow.boundingBox();
+  ok(addBox.y > listBox.y && autoBox.y > addBox.y, `${n}: Add a word is under the list, the known names under it`);
   await tap(autoRow.locator('.st-open')); await page.waitForTimeout(400);
-  const namesSheet = page.locator('.pick-panel', { hasText: 'Known automatically' });
-  ok(await namesSheet.isVisible() && await namesSheet.locator('.hw-name').count() === 3, `${n}: the row opens the list of them`);
+  const namesSheet = page.locator('.pick-panel', { hasText: 'Names known automatically' });
+  ok(await namesSheet.isVisible() && await namesSheet.locator('.hw-name').count() === 4 && /A person here/.test(await namesSheet.locator('.hw-name[data-name="Sam"]').textContent()), `${n}: the row opens the list of them`);
   ok(/A birthday/.test(await namesSheet.locator('.hw-name[data-name="Zélie"]').textContent()), `${n}: each says where it comes from`);
   await page.screenshot({ path: `${OUT}/household-words-names-${n}.png` });
   ok(!/null/.test(await namesSheet.locator('.hw-names').innerText()), `${n}: with none left out, nothing is written where "Left out" would be`);
@@ -84,7 +81,7 @@ for (const phone of [true, false]) {
   ok(JSON.stringify(namePosts.at(-1)) === '{"name":"Carnac","leave_out":true}', `${n}: Leave out sends it`);
   ok(await namesSheet.locator('.hw-left-list .hw-name[data-name="Carnac"]').count() === 1 && /left out/.test(await namesSheet.locator('.hw-names-msg').textContent()),
     `${n}: it moves under Left out, and says so`);
-  ok(/Also known automatically: 2 names/.test(await autoRow.textContent()) && /1 left out/.test(await autoRow.textContent()), `${n}: the row counts it`);
+  ok(/3 · 1 left out/.test(await autoRow.textContent()) && await namesSheet.locator('.hw-left-list .hw-name-fix').count() === 0, `${n}: the row counts it, and a name left out is not put right`);
   await page.screenshot({ path: `${OUT}/household-words-names-left-${n}.png` });
   await tap(namesSheet.locator('.hw-name[data-name="Carnac"] button', { hasText: 'Use again' })); await page.waitForTimeout(400);
   ok(namePosts.at(-1).leave_out === false && await namesSheet.locator('.hw-left-list').count() === 0, `${n}: Use again puts it back`);
@@ -101,16 +98,30 @@ for (const phone of [true, false]) {
   await tap(add.locator('button[type="submit"]')); await page.waitForTimeout(500);
   const sent = puts.at(-1);
   ok(sent && sent.words[0].word === 'Anaïs' && JSON.stringify(sent.words[0].heard_as) === '["Annie Ice","Anise"]', `${n}: it saves the whole list, the new word first`);
-  ok(await page.locator('.hw-row').count() === 4 && /Speech-to-text uses it within a minute/.test(await page.locator('[role="status"].when').last().textContent()), `${n}: the new word is listed, and when it is used`);
+  ok(await page.locator('.hw-row').count() === 2 && /Speech-to-text uses it within a minute/.test(await page.locator('[role="status"].when').last().textContent()), `${n}: the new word is listed, and when it is used`);
 
-  // Edit a person's name: what speech-to-text writes for it.
-  await tap(page.locator('.hw-row[data-word="Sam"] .st-open')); await page.waitForTimeout(250);
+  // A person's name: what speech-to-text writes for it, from the names known automatically.
+  await tap(autoRow.locator('.st-open')); await page.waitForTimeout(400);
+  const fixBtn = namesSheet.locator('.hw-name[data-name="Sam"] .hw-name-fix'), outBtn = namesSheet.locator('.hw-name[data-name="Sam"] .hw-name-btn');
+  const [fb, ob, sb] = [await fixBtn.boundingBox(), await outBtn.boundingBox(), await namesSheet.boundingBox()];
+  ok((await fixBtn.innerText()).trim() === 'Add what it writes' && fb.x + fb.width <= ob.x + 1 && ob.x + ob.width <= sb.x + sb.width + 1 && fb.height < 60,
+    `${n}: each name has "Add what it writes" beside Leave out, inside the dialog`);
+  await page.screenshot({ path: `${OUT}/household-words-names-fix-${n}.png` });
+  await tap(fixBtn); await page.waitForTimeout(350);
+  ok(await namesSheet.count() === 0, `${n}: it closes the list and opens the name`);
   const edit = page.locator('form[aria-label="Edit Sam"]');
   ok(await edit.locator('input').nth(0).getAttribute('readonly') !== null, `${n}: a person's name itself is not changed here`);
   await edit.locator('input').nth(1).fill('Psalm');
   await tap(edit.locator('button[type="submit"]')); await page.waitForTimeout(500);
   ok(puts.at(-1).words.some((w) => w.word === 'Sam' && w.heard_as[0] === 'Psalm'), `${n}: Edit saves what it writes`);
-  ok(/Written as Psalm/.test(await page.locator('.hw-row[data-word="Sam"]').textContent()), `${n}: and shows it`);
+  ok(/Written as Psalm/.test(await page.locator('.hw-row[data-word="Sam"]').textContent()) && /A person here/.test(await page.locator('.hw-row[data-word="Sam"]').textContent()), `${n}: and the name joins the list, saying where it comes from`);
+  // A name from a calendar becomes a word of its own
+  await tap(autoRow.locator('.st-open')); await page.waitForTimeout(400);
+  await tap(namesSheet.locator('.hw-name[data-name="Zélie"] .hw-name-fix')); await page.waitForTimeout(350);
+  const zf = page.locator('form[aria-label="Add a word"]');
+  ok(await zf.locator('input').nth(0).inputValue() === 'Zélie', `${n}: a calendar's name opens as a new word, the name filled in`);
+  await tap(zf.locator('.fs-cancel')); await page.waitForTimeout(250);
+  if (await page.locator('.fs-discard').count()) { await tap(page.locator('.fs-discard button', { hasText: 'Discard' })); await page.waitForTimeout(250); }
 
   // A word already there is not added twice.
   await tap(page.locator('.hw-add')); await page.waitForTimeout(200);

@@ -132,7 +132,8 @@ the names and what speech-to-text writes instead; anyone in the household can ad
 has its own list** ([households.md](households.md#household-words)): the page is your household's (it says which when
 there are several); whoever manages Logos, or another household's admin, chooses the household at the top. Someone in no
 household (where there are households) has none. People's first names and the agents' own names (a single-word name, the
-name the speaker wakes to) of the household are on the list by themselves; you add what it gets wrong for them.
+name the speaker wakes to) of the household are known by themselves. The page lists only what speech-to-text gets
+wrong: such a name shows there once it has a "written as", added from the names known automatically.
 
 - **Put right afterwards, everywhere:** every transcript, from the house speaker (`logos-stt`, also the wake words'
   second check) and from voice notes and dictation (`logos-voice`), has each "written as" replaced by its word: whole
@@ -204,9 +205,10 @@ household words, within its 300 characters.
 
 The list is held in memory by the dashboard and `logos-stt` (sent with the words, `POST /words` `{"words", "names"}`),
 and in `logos-voice`'s `words.json` beside the words; never in a log (the log says how many). **Settings › Household
-words** shows "Also known automatically: N names from your household, calendars and birthdays"; it opens the list (only
-the names from your own household, if this Logos has several) where any name can be **left out** (and used again): kept
-as `exclude` in that household's file.
+words** has a row "Names known automatically" with how many; it opens the list (only the names from your own
+household, if this Logos has several) where a name gets what speech-to-text writes for it (**Add what it writes**: the
+name's own entry, or a new word for a name from a calendar) or is **left out** (and used again): kept as `exclude` in
+that household's file.
 
 ### Fixing a word from the chat
 
