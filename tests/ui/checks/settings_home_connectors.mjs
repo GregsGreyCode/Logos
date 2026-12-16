@@ -30,19 +30,24 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const jelly = await page.locator('section.hc-jellyseerr').innerText();
   ok(/Set up\s+Agents can search, and request films and series\./.test(jelly), `${n}: Jellyseerr is set up, in plain words`);
   ok(await page.locator('section.hc-jellyseerr .st-title', { hasText: /^Jellyseerr$/ }).count() === 0 && await page.locator('section.hc-docmost .st-title', { hasText: /^Docmost spaces$/ }).count() === 0, `${n}: a heading is not said again as its first row`);
-  // set up on the page: the address shows, a key or a password never does
-  ok(await page.locator('section.hc-jellyseerr input.hc-url').inputValue() === 'http://films.example' && await page.locator('section.hc-jellyseerr input.hc-key').inputValue() === '', `${n}: the address is shown, the key is not`);
-  ok(await page.locator('section.hc-jellyseerr input.hc-key').getAttribute('placeholder') === 'Saved: paste to replace' && await page.locator('section.hc-jellyseerr input.hc-key').getAttribute('type') === 'password', `${n}: a saved key says only that it is saved`);
-  ok(/Connection\s+Not tested/.test(jelly), `${n}: the connection is not tested until asked`);
-  await page.locator('section.hc-jellyseerr .hc-test button').click();
-  ok(await until(async () => /Connection\s+Connected\./.test(await page.locator('section.hc-jellyseerr').innerText())), `${n}: Test says it connects`);
-  await page.locator('section.hc-jellyseerr input.hc-url').fill('films.example'); await page.locator('section.hc-jellyseerr input.hc-url').blur();
-  ok(await until(async () => /http:\/\/ or https:\/\//.test(await page.locator('.hc-msg').innerText())), `${n}: an address without http:// is refused, with why`);
-  await page.locator('section.hc-jellyseerr input.hc-url').fill('http://down.example'); await page.locator('section.hc-jellyseerr input.hc-url').blur();
-  ok(await until(async () => /Connection\s+Not tested/.test(await page.locator('section.hc-jellyseerr').innerText()) && (await page.locator('.hc-msg').innerText()) === ''), `${n}: a changed address is saved, and is not tested yet`);
-  await page.locator('section.hc-jellyseerr .hc-test button').click();
-  ok(await until(async () => /It did not answer at that address\./.test(await page.locator('section.hc-jellyseerr').innerText())), `${n}: Test says when it does not answer`);
-  await page.locator('section.hc-jellyseerr input.hc-url').fill('http://films.example'); await page.locator('section.hc-jellyseerr input.hc-url').blur(); await page.waitForTimeout(500);
+  // set up on the page: the address shows, a key or a password never does; the fields are typed in one sheet
+  const J = 'section.hc-jellyseerr';
+  const save = async (fill) => { await page.locator(`${J} .hc-open`).click(); await page.waitForSelector('.hc-sheet'); await fill(); await page.locator('.hc-sheet .fs-save').click(); };
+  ok(/Address\s+http:\/\/films\.example/.test(jelly) && /Change/.test(await page.locator(`${J} .hc-open`).innerText()), `${n}: the address is shown, with Change`);
+  await page.locator(`${J} .hc-open`).click(); await page.waitForSelector('.hc-sheet');
+  ok(await page.locator('.hc-sheet input.hc-url').inputValue() === 'http://films.example' && await page.locator('.hc-sheet input.hc-key').inputValue() === ''
+    && await page.locator('.hc-sheet input.hc-key').getAttribute('placeholder') === 'Saved: paste to replace' && await page.locator('.hc-sheet input.hc-key').getAttribute('type') === 'password', `${n}: the sheet has the address; a saved key says only that it is saved`);
+  await page.locator('.hc-sheet .fs-cancel').click(); await page.waitForTimeout(300);
+  ok(/Connection test\s+Not tested/.test(jelly), `${n}: the connection is not tested until asked`);
+  await page.locator(`${J} .hc-test button`).click();
+  ok(await until(async () => /Connection test\s+Connected\./.test(await page.locator(J).innerText())), `${n}: Test says it connects`);
+  await save(() => page.locator('.hc-sheet input.hc-url').fill('films.example'));
+  ok(await until(async () => /http:\/\/ or https:\/\//.test(await page.locator('.hc-sheet .fs-msg').innerText())), `${n}: an address without http:// is refused, with why, in the sheet`);
+  await page.locator('.hc-sheet input.hc-url').fill('http://down.example'); await page.locator('.hc-sheet .fs-save').click();
+  ok(await until(async () => await page.locator('.hc-sheet').count() === 0 && /down\.example/.test(await page.locator(J).innerText()) && /Connection test\s+Not tested/.test(await page.locator(J).innerText())), `${n}: a changed address is saved, and is not tested yet`);
+  await page.locator(`${J} .hc-test button`).click();
+  ok(await until(async () => /It did not answer at that address\./.test(await page.locator(J).innerText())), `${n}: Test says when it does not answer`);
+  await save(() => page.locator('.hc-sheet input.hc-url').fill('http://films.example')); await page.waitForTimeout(600);
   ok(/Requests need no approval\. At most 10 a day for each agent/.test(jelly), `${n}: no approval, and the limit, stay in view`);
   ok(/Household agent today/.test(jelly) && /1 of 10 requests/.test(jelly), `${n}: how many the agent made today`);
   const recent = await page.locator('section.hc-recent').innerText();
@@ -92,14 +97,13 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Not working\s+The email and password are missing\./.test(await page.locator('section.hc-docmost').innerText()) && !/DOCMOST_/.test(await page.locator('section.hc-docmost').innerText()), `${n}: a wrong config says what is missing, without setting names`);
   ok(await page.locator('section.hc-agent').count() === 0 && await page.locator('section.hc-recent').count() === 0, `${n}: no agents and no requests are drawn then`);
   // set Jellyseerr up from nothing: the address, then the key
-  await page.locator('section.hc-jellyseerr input.hc-url').fill('http://films.example'); await page.locator('section.hc-jellyseerr input.hc-url').blur();
-  await page.waitForSelector('section.hc-jellyseerr .hc-test');
-  ok(/API key\s+Missing/.test(await page.locator('section.hc-jellyseerr').innerText()), `${n}: the address saved, the key still missing`);
-  await page.locator('section.hc-jellyseerr input.hc-key').fill('made-up-key-123'); await page.locator('section.hc-jellyseerr input.hc-key').blur();
-  ok(await until(async () => await page.locator('section.hc-jellyseerr .hc-status').getAttribute('data-set-up') === 'true'), `${n}: with the key it is set up, from the page`);
-  ok(!/made-up-key-123/.test(await page.locator('section.hc-jellyseerr').innerHTML()) && await page.locator('section.hc-jellyseerr input.hc-key').inputValue() === '', `${n}: the key is not shown again`);
-  const tall = await page.locator('section.hc-jellyseerr input.hc-field').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
-  ok(tall.every((x) => x >= 44), `${n}: the fields are 44 px tall (${tall.join(',')})`);
+  ok(/Set up/.test(await page.locator(`${J} .hc-open`).innerText()) && /Address\s+None yet/.test(await page.locator(J).innerText()), `${n}: nothing saved: "Set up"`);
+  await save(() => page.locator('.hc-sheet input.hc-url').fill('http://films.example'));
+  await page.waitForSelector(`${J} .hc-test`);
+  ok(/Missing: api key\./.test(await page.locator(J).innerText()), `${n}: the address saved, the key still missing`);
+  await save(() => page.locator('.hc-sheet input.hc-key').fill('made-up-key-123'));
+  ok(await until(async () => await page.locator(`${J} .hc-status`).getAttribute('data-set-up') === 'true'), `${n}: with the key it is set up, from the page`);
+  ok(!/made-up-key-123/.test(await page.locator('body').innerHTML()), `${n}: the key is not shown again`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/settings-home-connectors-unset-${n}.png`, fullPage: !mob });
   await page.goto(`${BASE}/api/v2/homelab/connectors?reset=1`);

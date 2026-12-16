@@ -1,11 +1,11 @@
 // Settings › Home connectors (7 Dec; gateway/home_connectors.py, docs/home-connectors.md): for whoever manages Logos.
 // Whether Jellyseerr and the Docmost spaces are set up on the server, what the agents requested lately, which Docmost
 // spaces each agent may read, and Take away for one. A connector is set up here: the fields it needs come from the
-// server (home_connectors.SETUP), each saved as it is changed; a key or a password is written and never shown again.
+// server (home_connectors.SETUP) and are typed in one sheet; a key or a password is written and never shown again.
 // Test calls the service once with what is saved. A new space is given by answering the agent's question in
 // Notifications.
-import { h, api, getJSON, when, loading, emptyState, ask } from './util.js';
-import { intro, group, setRow, actionRow, blocks, slot } from './setting.js';
+import { h, api, getJSON, when, loading, emptyState, ask, formSheet } from './util.js';
+import { intro, group, setRow, actionRow, blocks, slot, valueButton } from './setting.js';
 import { holdPlace } from './models.js';
 
 const PATH = '/api/v2/homelab/connectors';
@@ -25,7 +25,8 @@ export function homeConnectorsSummary() {
 const state = (c, on) => (c.set_up ? on : c.problem ? c.problem : '');
 const HINT = { url: 'http://…', list: 'Names, with commas between' };
 
-export function homeConnectorsPage(body) {
+export function homeConnectorsPage(body_) {
+  const body = body_;
   let alive = true;
   const msg = h('p', { class: 'when hc-msg', role: 'status' });
   const list = slot(loading('rows', 4));
@@ -62,34 +63,51 @@ export function homeConnectorsPage(body) {
         ...setup('docmost', dm)),
       ...(dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []));
   }
-  // A connector's own fields, each saved when it is changed, and Test (once something is saved).
+  // A connector's own fields: one row with its address, and a sheet that holds them all (text is typed in a sheet, as
+  // on every Settings page). Save sends what changed; an empty key or password keeps the one saved. Then Test.
   const tested = {};
+  const NAMES = { jellyseerr: 'Jellyseerr', docmost: 'Docmost' };
   function setup(name, c) {
     const fields = c.setup || [];
-    const rows = fields.map((f) => {
-      const secret = f.kind === 'secret';
-      const input = h('input', { type: secret ? 'password' : f.kind === 'url' ? 'url' : 'text', class: `st-input hc-field hc-${f.id}`, 'aria-label': f.label,
-        autocomplete: 'off', spellcheck: 'false', value: secret ? '' : (f.value || ''),
-        placeholder: secret ? (f.saved ? 'Saved: paste to replace' : '') : (HINT[f.kind] || '') });
-      input.addEventListener('change', async () => {
-        const v = input.value.trim();
-        if (secret && !v) return;
-        const r = await api(`${PATH}/${name}`, { method: 'PUT', body: { [f.id]: v } }).catch(() => null);
-        const out = r ? await r.json().catch(() => ({})) : {};
-        if (!r || !r.ok) { msg.textContent = out.error || 'That did not save just now.'; return; }
-        msg.textContent = ''; delete tested[name];
-        holdPlace(body, () => draw(out));
+    if (!fields.length) return [];
+    const any = fields.some((f) => (f.kind === 'secret' ? f.saved : f.value));
+    const url = (fields.find((f) => f.kind === 'url') || {}).value || '';
+    const missing = fields.filter((f) => !(f.kind === 'secret' ? f.saved : f.value)).map((f) => f.label.toLowerCase());
+    const open = valueButton({ value: any ? 'Change' : 'Set up', label: `${NAMES[name]} connection`, cls: `hc-open hc-open-${name}`, onOpen: () => {
+      const inputs = fields.map((f) => {
+        const secret = f.kind === 'secret', id = `hc-${name}-${f.id}`;
+        const input = h('input', { id, type: secret ? 'password' : 'text', inputmode: f.kind === 'url' ? 'url' : null, class: `hc-field hc-${f.id}`,
+          autocomplete: 'off', spellcheck: 'false', value: secret ? '' : (f.value || ''),
+          placeholder: secret ? (f.saved ? 'Saved: paste to replace' : '') : (HINT[f.kind] || '') });
+        return { f, input, nodes: [h('label', { for: id, class: 'field-label' }, f.label), input] };
       });
-      return setRow({ title: f.label, short: secret && !f.saved ? 'Missing' : '', control: input, cls: `hc-setup hc-setup-${f.id}`, attrs: { 'data-connector': name } });
-    });
-    if (!fields.some((f) => (f.kind === 'secret' ? f.saved : f.value))) return rows;
+      formSheet({ title: `${NAMES[name]} connection`, cls: 'hc-sheet', focus: inputs[0].input,
+        body: h('div', { class: 'settings-form form st-form' }, ...inputs.flatMap((x) => x.nodes)),
+        onSave: async () => {
+          const body = {};
+          for (const { f, input } of inputs) {
+            const v = input.value.trim();
+            if (f.kind === 'secret' ? v : v !== (f.value || '')) body[f.id] = v;
+          }
+          if (!Object.keys(body).length) return true;
+          const r = await api(`${PATH}/${name}`, { method: 'PUT', body }).catch(() => null);
+          const out = r ? await r.json().catch(() => ({})) : {};
+          if (!r || !r.ok) return out.error || 'That did not save just now.';
+          delete tested[name]; msg.textContent = '';
+          holdPlace(body_, () => draw(out));
+          return true;
+        } });
+    } });
+    const rows = [setRow({ title: 'Address', short: url || 'None yet', keep: any && missing.length ? [`Missing: ${missing.join(', ')}.`] : [],
+      control: open, cls: 'hc-setup', attrs: { 'data-connector': name } })];
+    if (!any) return rows;
     const t = tested[name];
-    rows.push(actionRow({ title: 'Connection', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
+    rows.push(actionRow({ title: 'Connection test', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
       attrs: { 'data-connector': name }, btnAttrs: { 'aria-label': `Test ${name === 'docmost' ? 'Docmost' : 'Jellyseerr'}` },
       onClick: async () => {
         const r = await api(`${PATH}/${name}/test`, { method: 'POST' }).catch(() => null);
         tested[name] = r && r.ok ? await r.json().catch(() => ({ ok: false, words: 'That could not be tested just now.' })) : { ok: false, words: 'That could not be tested just now.' };
-        if (last) holdPlace(body, () => draw(last));
+        if (last) holdPlace(body_, () => draw(last));
       } }));
     return rows;
   }

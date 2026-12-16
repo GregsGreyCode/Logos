@@ -130,7 +130,7 @@ export const ROWS = [
   {"p":"switches","t":"None chosen","s":"Nothing to save."},
   {"p":"connectors","s":"What the agents can use on the home network: Jellyseerr and Docmost.","k":"They never get an address or a key: Logos makes each call for them.","m":"The household agent and each person’s own agent. Turn it down or off for one agent in Settings › Permissions, under Home network. Jellyseerr: an agent can look up a film or series and request one; every request is listed here and in Notifications. Docmost: a space is approved for an agent in Notifications, by you, or for a person’s own agent by that person. You can take it away here.","i":1},
   {"p":"connectors","t":"Set up","g":"Jellyseerr","s":"Agents can search, and request films and series.","k":"Requests need no approval. At most 10 a day for each agent."},
-  {"p":"connectors","t":"Connection","g":"Jellyseerr","s":"Not tested"},
+  {"p":"connectors","t":"Connection test","g":"Jellyseerr","s":"Not tested"},
   {"p":"connectors","t":"No spaces","s":"It asks when someone wants one read."},
   {"p":"agent","s":"Shared: everyone it belongs to can change these.","i":1},
   {"p":"agent","t":"Personality","g":"Personality","s":"The default","m":"How {agent} talks and what it should keep in mind. The rules every agent follows (its brain, honesty, the tools it has) are added by Logos and stay the same."},

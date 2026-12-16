@@ -544,7 +544,6 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 .mi-model { width: min(18rem, 46vw); min-height: 44px; }
 .mi-cap { width: 5.5rem; min-height: 44px; }
 .mi-key-input { width: min(18rem, 46vw); min-height: 44px; }
-.hc-field { width: min(18rem, 46vw); min-height: 44px; }
 .mi-missing .st-short { color: var(--bad); }
 .mi-switch .st-control > .switch, .mi-backend .st-control > .switch { height: 44px; }
 .mi-switch .st-control > .switch .switch-track { inset: 8px 0; }

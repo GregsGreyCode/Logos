@@ -224,7 +224,7 @@ For whoever manages Logos (`homelab_approve`):
 - Jellyseerr and Docmost spaces: set up, not set up, or what is wrong, in plain words. "Set up" means what is
   saved reads well; only **Test** calls the service, once, and says whether it connects.
 - Each connector's own fields (`home_connectors.SETUP` declares them, and the page draws its form from that),
-  each saved as it is changed (`PUT /api/v2/homelab/connectors/{name}`, `POST …/{name}/test`). The address is
+  typed in one sheet for each connector and saved together (`PUT /api/v2/homelab/connectors/{name}`, `POST …/{name}/test`). The address is
   shown; a key or a password is written and never sent back. A change is in force at the next call. The web
   reader shares Docmost's login and reads it when it starts.
 - Every agent that has the connectors, the household agent and each person's own: the requests it
