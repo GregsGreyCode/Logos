@@ -135,7 +135,7 @@ await dp.locator('select[name="phone_layout"]').selectOption('own'); await dp.wa
 ok(store.phone_layout === 'own' && same(store.widget_phone, cloned), 'switched in Settings (on a desktop), the phone\'s list starts as its cloned view');
 // On a computer, Arrange Home is under "Your computer": Home's Edit there arranges the computer's Home.
 { const rows = await dp.$$eval('.settings-body .st-group', (gs) => gs.map((g) => [g.querySelector('.st-h')?.textContent, [...g.querySelectorAll('.st-title')].map((t) => t.textContent)]));
-  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Phone hand', 'The + button', 'A place on each page', 'Bottom bar']], ['Your computer', ['Arrange Home', 'Sidebar']]]), `the computer's Layout page: ${JSON.stringify(rows)}`); }
+  ok(JSON.stringify(rows) === JSON.stringify([['Your phone', ['Phone layout', 'Phone hand', 'The + button', 'A place on each page', 'Bottom bar']], ['Your computer', ['Arrange Home', 'Side menu', 'Sidebar']]]), `the computer's Layout page: ${JSON.stringify(rows)}`); }
 // ── 1 Dec: a change made on a phone that shows the desktop's layout gives it its own; the desktop stays ──
 {
   const st2 = { phone_layout: 'same' };

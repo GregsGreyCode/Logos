@@ -51,8 +51,12 @@ for (const size of ['desktop', 'phone']) {
     // (Requests by kind has its own, wider time steps and its own cursor.)
     ok(lit >= 6 && lit === charts - 1, `desktop: near an event, its line is drawn through every chart on the same time steps (${lit} of ${charts})`);
     ok(/·\s*\d\d:\d\d/.test(tip), `desktop: and the reading names it, with its time ("${tip}")`);
-    await page.mouse.move(at.x + 120, at.y); await page.waitForTimeout(200);
-    ok(await page.locator('.vz-chart .vz-cursor .vz-ev').count() === 0 && await page.locator('.vz-tip-ev').count() === 0, 'desktop: away from it, no event line and no event in the reading');
+    // Away: the point of the chart furthest from every event's tick (how wide the chart is decides where the ticks fall).
+    const away = await page.evaluate(() => { const panel = document.querySelector('[data-panel="wait"]'); const xs = [...panel.querySelectorAll('.vz-ev-tick')].map((t) => { const r = t.getBoundingClientRect(); return r.left + r.width / 2; }).sort((a, b) => a - b);
+      const c = (panel.querySelector('.vz-chart svg') || panel.querySelector('.vz-chart')).getBoundingClientRect(); const edges = [c.left + 60, ...xs, c.right - 20];
+      let best = 0, x = edges[0]; for (let i = 1; i < edges.length; i++) if (edges[i] - edges[i - 1] > best) { best = edges[i] - edges[i - 1]; x = (edges[i] + edges[i - 1]) / 2; } return { x, gap: Math.round(best) }; });
+    await page.mouse.move(away.x, at.y); await page.waitForTimeout(200);
+    ok(await page.locator('.vz-chart .vz-cursor .vz-ev').count() === 0 && await page.locator('.vz-tip-ev').count() === 0, `desktop: away from it, no event line and no event in the reading (${away.gap} px between events)`);
     await page.mouse.move(5, 5); await page.waitForTimeout(150);
   }
   ok(await page.locator('.md-panel').count() >= 15 && await page.locator('[data-panel="cost"]').count() === 1, `${size}: the panels, with Local vs cloud for an admin`);
