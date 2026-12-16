@@ -15,6 +15,7 @@ const WHY = { no_event: 'No message to check', bad_event: 'Message could not be 
   matrix_down: 'Chat server not reached', no_login: 'Agent not signed in to chat', replayed: 'Message already used by another turn',
   too_old: 'Message too old', sender_not_person: 'Sender is not one of its people', parent_unknown: 'Helper of a turn with no origin',
   bad_job: 'Job not recognised' };
+const HOW = { words: 'Same words', again: 'Sent again', reaction: 'A reaction', recent: 'Only a recent message' };
 const JOBS = { other: 'Other jobs', changed: 'Instructions changed' };
 
 const dotOf = (a) => h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' });
@@ -55,12 +56,14 @@ export function originsPage(body) {
     const kinds = (d.kinds || Object.keys(KINDS)).map((k) => [k, KINDS[k] || k]);
     const why = used(d, 'why', WHY);
     const names = Object.fromEntries(d.agents.flatMap((a) => Object.keys(a.jobs || {})).map((k) => [k, JOBS[k] || jobName(k, d.job_labels)]));
+    const how = ['words', 'again', 'reaction', 'recent'].filter((k) => d.agents.some((a) => ((a.how || {})[k] || 0) > 0)).map((k) => [k, HOW[k]]);
     const jobs = used(d, 'jobs', names);
     if (d.agents.some((a) => a.changed)) jobs.push(['changed', JOBS.changed]);
     box.fill(h('section', { class: 'perm-who st-content origins-who', 'aria-label': ORIGINS_NAME },
       section('Last 7 days', table('Turns in the last 7 days, by how they started', d, kinds, (a) => a.week)),
       section('Last 24 hours', table('Turns in the last 24 hours, by how they started', d, kinds, (a) => a.day)),
       why.length ? section('Starts that were not known', table('Why a start was not known, last 7 days', d, why, (a) => a.why)) : null,
+      how.length ? section('How a message was matched', table('How a message was matched, last 7 days', d, how, (a) => a.how)) : null,
       jobs.length ? section('Timed jobs', table('Timed jobs run, last 7 days', d, jobs, (a) => ({ ...a.jobs, changed: a.changed }))) : null));
   }).catch((e) => {
     if (alive) box.fill(h('p', { class: 'none' }, e && e.status === 403 ? 'Only your household’s admin or whoever manages Logos sees this.' : 'This could not be loaded just now.'));

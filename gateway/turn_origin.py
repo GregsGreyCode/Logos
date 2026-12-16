@@ -27,7 +27,8 @@ origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_t
 
 Every claim adds one line to ``origin-observe.jsonl`` beside the request records: the agent's name, the kind of origin, the
 platform, the turn id, a fixed word for why it was ``unknown`` and, for a job, its name when it is one of Logos's own
-(:func:`job_label`: ``other`` for any other). Never a message or a chat id.
+(:func:`job_label`: ``other`` for any other) and, for a person's chat turn, ``how`` (:data:`HOW`): how the plugin found the
+event that settled it. Never a message or a chat id.
 """
 from __future__ import annotations
 
@@ -67,6 +68,9 @@ KINDS = ("person", "speaker", "accepted", "routine", "job", "agent", "unknown")
 #: Why a turn was ``unknown``, in fixed words (the observe log keeps nothing else about it).
 WHY = ("no_event", "bad_event", "not_found", "matrix_down", "no_login", "replayed", "too_old", "sender_not_person",
        "parent_unknown", "bad_job")
+#: How the plugin found the event a person's chat turn was settled by: the session's last event again, a message whose words
+#: the turn holds, a person's reaction, or another recent unclaimed message. Shown on the origins page.
+HOW = ("again", "words", "reaction", "recent")
 #: Why a timed job was ``job:other`` and not one of Logos's own.
 JOB_WHY = ("no_record", "changed", "off_time")
 _AGENT = re.compile(r"[a-z0-9_-]{1,64}")
@@ -88,12 +92,14 @@ class Claim(NamedTuple):
     job: str = ""                   # a job's claimed name, when it is one of Logos's own (the log; never in the origin unless verified)
     verified: bool = False          # a job whose name and fingerprint match Logos's record (and whose time fits, when checked)
     timed: bool = False             # ... and the time was checked against the schedule
+    how: str = ""                   # a person's chat turn: how the plugin found the event that settled it (:data:`HOW`)
 
 
 class Candidate(NamedTuple):
     event: str
     room: str
     reaction: bool = False          # the event is a person's reaction (m.reaction), not a message
+    how: str = ""                   # how the plugin found it (:data:`HOW`); "" from an older plugin
 
 
 def job_label(name: Any) -> str:
@@ -182,6 +188,8 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
         out["whom"] = whom
     if _SESSION.fullmatch(session):
         out["session"] = session
+    if out["origin"] == "person" and row.get("how") in HOW:
+        out["how"] = row["how"]
     if row.get("renewal") is True:
         out["renewal"] = True
     return out
@@ -197,7 +205,7 @@ class Observed(voice_timing.Timings):
 def counts(rows: Any, agents: Any, now: Optional[float] = None) -> Dict[str, Any]:
     """The observe log as numbers for the Origins page (``GET /api/v2/permissions/origins``): for each of ``agents``
     (``[(name, display name)]``), the turns of the last day and week by kind, and for the week why turns were
-    ``unknown``, which of Logos's own jobs ran and how many of them ran with instructions that were not Logos's
+    ``unknown``, how the person turns' events were found (``how``), which of Logos's own jobs ran and how many of them ran with instructions that were not Logos's
     (``changed``: jobs, not turns). A turn counts once, as its last ticket said (a retry after an
     ``unknown`` start shows as what it became); a renewal is not a turn. Only counts: no turn id, no person."""
     now = time.time() if now is None else now
@@ -228,6 +236,7 @@ def counts(rows: Any, agents: Any, now: Optional[float] = None) -> Dict[str, Any
                     "week": tally(lambda r: r["origin"], mine),
                     "why": tally(lambda r: r.get("why", "") if r["origin"] == "unknown" else "", mine),
                     "jobs": tally(lambda r: r.get("job", "") if r["origin"] == "job" else "", mine),
+                    "how": tally(lambda r: r.get("how", "") if r["origin"] == "person" else "", mine),
                     "changed": len({r["named"] for r in mine if r["origin"] == "job" and r.get("why") == "changed" and r.get("named")})})
     return {"kinds": list(KINDS), "agents": out}
 
@@ -343,7 +352,7 @@ class Origins:
                 break
             got = self._verify(agent, session_id, c)
             if got.origin.startswith("person:"):
-                return got._replace(event=c.event)
+                return got._replace(event=c.event, how=c.how if c.how in HOW else "")
             if got.origin == "agent" and other is None:
                 other = got
             first = first or got
@@ -424,7 +433,7 @@ class Origins:
         self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
                            "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else "",
                            "verified": got.verified, "timed": got.timed, "named": got.job if got.why else "",
-                           "whom": got.origin.partition(":")[2], "session": session_id})
+                           "whom": got.origin.partition(":")[2], "session": session_id, "how": got.how})
         return {"ticket": ticket, "exp": int(now + ot.TTL_S), "kind": kind, **({"event": got.event} if got.event else {})}
 
 
@@ -483,5 +492,6 @@ def candidates(raw: Any) -> List[Candidate]:
     out: List[Candidate] = []
     for item in (raw if isinstance(raw, list) else [])[:MAX_CANDIDATES]:
         if isinstance(item, Mapping):
-            out.append(Candidate(str(item.get("event") or "")[:260], str(item.get("room") or "")[:260], item.get("reaction") is True))
+            out.append(Candidate(str(item.get("event") or "")[:260], str(item.get("room") or "")[:260], item.get("reaction") is True,
+                             str(item.get("how") or "")[:16]))
     return out

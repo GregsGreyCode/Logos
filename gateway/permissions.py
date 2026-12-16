@@ -20,7 +20,7 @@ Checked, Setting, Told; the weakest of its parts). docs/permissions.md has the s
 the areas and the plan for stages 2 and 3.
 
     GET /api/v2/permissions[?household=<id>]   {scale, agents, areas, admin, editable, household, households, changes}
-    GET /api/v2/permissions/origins            {kinds, job_labels, agents: [{name, display_name, day, week, why, jobs, changed}]}: counts only
+    GET /api/v2/permissions/origins            {kinds, job_labels, agents: [{name, display_name, day, week, why, jobs, how, changed}]}: counts only
     PUT /api/v2/permissions   {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
                               (admin only) -> the new grid, with what changed (``done``) for Undo
 

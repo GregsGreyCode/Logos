@@ -335,7 +335,7 @@ def test_every_issue_leaves_one_line_of_fixed_words(tmp_path):
         ("person", "", False), ("person", "", True), ("job", "no_record", False), ("unknown", "replayed", False),
         ("unknown", "no_event", False)]
     assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal", "job", "whom", "session", "verified",
-                          "timed", "named"} for r in rows)
+                          "timed", "named", "how"} for r in rows)
     assert rows[0]["whom"] == "gary" and rows[0]["session"] == "s1" and "whom" not in rows[3]      # who asked, never what
     assert rows[2]["job"] == "other"                                       # a job that is not one of Logos's own: no name
     text = (tmp_path / to.FILE).read_text()
@@ -623,7 +623,7 @@ def test_a_chat_turn_asks_for_the_event_it_answers_and_its_calls_carry_the_ticke
     assert op.turn_starts(session_id="s1", turn_id="t1", user_message=WORDS, platform="matrix") is None
     (ask,) = op.gw.asked
     assert ask == {"op": "origin", "session_id": "s1", "turn": "t1", "platform": "matrix", "parent_session_id": "",
-                   "events": [{"event": EVENT, "room": ROOM, "reaction": False}], "renew": False}
+                   "events": [{"event": EVENT, "room": ROOM, "reaction": False, "how": "words"}], "renew": False}
     assert WORDS not in json.dumps(ask) and GARY not in json.dumps(ask)
     assert tool(op) == {"action": "modify", "args": {"_origin": "ticket-1"}}
     assert tool(op, "mcp__house__set_lights", {"_origin": "mine"}) == {"action": "modify", "args": {"_origin": "ticket-1"}}
@@ -759,6 +759,29 @@ def test_the_plugin_offers_the_words_matched_message_first_then_the_others_and_t
     assert events_of(op) == ["$m3"]                                  # offered, never claimed on a guess: Logos decides
 
 
+def hows_of(op, n=-1):
+    return [e["how"] for e in op.gw.asked[n]["events"]]
+
+
+def test_each_candidate_says_how_it_was_found_and_a_renewal_keeps_it(op):
+    admit(op, event="$m1", text="first one")
+    admit(op, event="$m2", text="second one")
+    op.turn_starts(session_id="s1", turn_id="t1", user_message="second one", platform="matrix")
+    assert events_of(op) == ["$m2", "$m1"] and hows_of(op) == ["words", "recent"]
+    op.turn_starts(session_id="s1", turn_id="t2", user_message="second one", platform="matrix")      # sent again
+    assert events_of(op) == ["$m2", "$m1"] or events_of(op) == ["$m2"]
+    assert hows_of(op)[0] == "again"
+    op._turns[("s1", "t1")]["exp"] = time.time() + op.RENEW_S - 5
+    op._turns[("s1", "t1")]["asked"] -= 100
+    tool(op)
+    assert hows_of(op, -1) == ["words"]                                # the renewal names the event Logos picked, and how
+    from logos_note import note_reaction
+    note_reaction(ROOM, "$m3", "$reaction9")
+    admit(op, event="$m3", text="Explain that more.")
+    op.turn_starts(session_id="s2", turn_id="t3", user_message="Explain that more.", platform="matrix")
+    assert hows_of(op)[0] == "reaction"
+
+
 def test_a_message_logos_did_not_pick_stays_open_and_at_most_five_are_offered(op):
     op.gw.kind = "unknown"                                           # the gateway picked none of them
     for i in range(8):
@@ -799,11 +822,11 @@ def test_a_turn_a_reaction_started_offers_the_reactions_own_event(op):
     note_reaction(ROOM, "$agentmessage", "$reaction1")               # logos-reactions, just before it starts the turn
     admit(op, event="$agentmessage", text="Explain that more.")
     op.turn_starts(session_id="s1", turn_id="t1", user_message="Explain that more.", platform="matrix")
-    assert op.gw.asked[0]["events"] == [{"event": "$reaction1", "room": ROOM, "reaction": True}]
+    assert op.gw.asked[0]["events"] == [{"event": "$reaction1", "room": ROOM, "reaction": True, "how": "reaction"}]
     assert tool(op)["args"]["_origin"] == "ticket-1"
     admit(op, event="$again", text="Explain another thing.")         # no reaction behind: the message itself
     op.turn_starts(session_id="s1", turn_id="t2", user_message="Explain another thing.", platform="matrix")
-    assert op.gw.asked[1]["events"] == [{"event": "$again", "room": ROOM, "reaction": False}]
+    assert op.gw.asked[1]["events"] == [{"event": "$again", "room": ROOM, "reaction": False, "how": "words"}]
 
 
 def test_a_noted_reaction_is_taken_once_and_forgotten():
@@ -945,6 +968,32 @@ def test_a_reaction_is_a_persons_event_when_it_is_one_and_offered_as_one(tmp_pat
     assert o.claim("gary", "s3", "t", "matrix", events=cand("$msg", reaction=("$msg",))).why == "bad_event"   # a message offered as a reaction
     assert o.claim("gary", "s4", "t", "matrix", events=cand("$agentr", reaction=("$agentr",))) == to.Claim("agent")
     assert o.claim("gary", "s5", "t", "matrix", events=cand("$r1", reaction=("$r1",))).why == "replayed"   # one reaction, one turn
+
+
+def test_the_gateway_keeps_how_the_event_was_found_for_a_persons_turn_only(tmp_path):
+    o, chat, _ = origins(tmp_path)
+    chat.say("$a")
+    chat.say("$b", sender="@household-agent:example.org")
+    got = o.claim("gary", "s1", "t", "matrix", events=[to.Candidate("$a", ROOM, False, "recent")])
+    assert got == to.Claim("person:gary", event="$a", how="recent")
+    assert o.claim("gary", "s2", "t", "matrix", events=[to.Candidate("$b", ROOM, False, "words")]) == to.Claim("agent")
+    assert o.claim("gary", "s3", "t", "matrix", events=cand("$gone")).how == ""
+    assert to.candidates([{"event": "$a", "room": ROOM, "how": "words"}, {"event": "$c", "room": ROOM}]) == [
+        to.Candidate("$a", ROOM, False, "words"), to.Candidate("$c", ROOM)]
+    chat.say("$d")
+    o.issue("gary", "s4", "t4", "matrix", events=[to.Candidate("$d", ROOM, False, "again")])
+    o.issue("gary", "s5", "t5", "matrix", events=[to.Candidate("$gone", ROOM, False, "words")])
+    rows = [json.loads(l) for l in (tmp_path / to.FILE).read_text().splitlines()]
+    assert [r.get("how") for r in rows] == ["again", None]                      # a turn nobody vouched for has no "how"
+    assert to.clean({"origin": "person", "how": "recent"})["how"] == "recent"
+    assert "how" not in to.clean({"origin": "person", "how": "my message"}) and "how" not in to.clean({"origin": "speaker", "how": "words"})
+
+
+def test_the_counts_say_how_person_turns_were_matched(tmp_path):
+    rows = [to.clean({"at": NOW - 60 * i, "agent": "gary", "origin": o, "turn": f"t{i}", "how": h})
+            for i, (o, h) in enumerate([("person", "words"), ("person", "words"), ("person", "recent"), ("speaker", "words"), ("person", "")])]
+    out = to.counts(rows, [("gary", "Gary"), ("household", "House")], NOW)
+    assert out["agents"][0]["how"] == {"words": 2, "recent": 1} and out["agents"][1]["how"] == {}
 
 
 def test_the_door_takes_candidates_and_says_which_it_picked(tmp_path, monkeypatch):

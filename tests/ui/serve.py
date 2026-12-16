@@ -308,7 +308,8 @@ _ORIGIN_TURNS = (('gary', 'person', '', '', (1, 5, 30, 60)), ('gary', 'job', '',
                  ('household', 'job', '', 'morning-briefing', (20, 44, 68)), ('household', 'job', 'changed', 'other', (15,)), ('household', 'unknown', 'no_event', '', (12, 100)),
                  ('bela', 'person', '', '', (30,)), ('bela', 'agent', '', '', (31,)))
 _ORIGIN_ROWS = [{'at': _NOW - 3600 * h_, 'agent': a_, 'origin': o_, 'platform': 'matrix', 'turn': f'turn-{k_}-{i_}', 'why': w_, 'job': j_,
-                 'named': 'morning-briefing' if w_ == 'changed' else ''}
+                 'named': 'morning-briefing' if w_ == 'changed' else '',
+                 'how': ('words', 'words', 'recent', 'again', 'reaction')[i_ % 5] if o_ == 'person' and a_ != 'bela' else 'reaction' if o_ == 'person' else ''}
                 for k_, (a_, o_, w_, j_, hours) in enumerate(_ORIGIN_TURNS) for i_, h_ in enumerate(hours)]
 FAKE['/api/v2/permissions/origins'] = _to.counts([_to.clean(r) for r in _ORIGIN_ROWS], [(n, _PERM_AGENTS[n]['display_name']) for n in ('gary', 'household', 'bela')], _NOW)
 # As handle_origins adds them: the words for Logos's own jobs (dashboard_api.JOB_LABELS).
