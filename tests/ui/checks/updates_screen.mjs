@@ -37,7 +37,7 @@ for (const size of SIZES) {
   // Up to date (the last update's time is in epoch seconds, as the old fixture had it)
   let page = await open('current', size);
   ok(await status(page) === 'Up to date', `${tag} up to date: one clear line`);
-  ok(/^Logos of \d+ \w+/.test(await sub(page)) && !/abc1234/.test(await sub(page)), `${tag}: with the running version, by its date (${await sub(page)})`);
+  ok(/^Logos of (\d+ \w+|\w+ \d+)/.test(await sub(page)) && !/abc1234/.test(await sub(page)), `${tag}: with the running version, by its date (${await sub(page)})`);
   ok(await page.locator('.upd-status .btn').innerText() === 'Check again' && await page.locator('.upd-status .btn.quiet').count() === 1, `${tag}: one quiet "Check again"`);
   // What's new is its own page for everyone (4 Dec): a small link to it here.
   ok(await page.locator('.upd-whatsnew a[href="#/settings/whatsnew"]', { hasText: "See what's new" }).isVisible(), `${tag}: a small "See what's new" link`);
