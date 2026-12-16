@@ -42,7 +42,7 @@ RUN_AS = "10000:10000"
 MEMORY = "2g"                     # Parakeet v3 and CAM++ use about 900-950 MB loaded; a ceiling, not a reservation
 TOKEN_FILE = "stt.token"
 FILES = [Path(__file__).with_name("stt.py"), Path(__file__).with_name("voiceprint.py"),
-         Path(__file__).with_name("household_words.py"), Path(__file__).with_name("common-words.txt.gz")]
+         Path(__file__).with_name("household_words.py"), Path(__file__).with_name("stt_tail.py"), Path(__file__).with_name("common-words.txt.gz")]
 BUILD_DIR = Path(__file__).resolve().parent.parent / "infra" / "stt"
 
 

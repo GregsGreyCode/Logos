@@ -149,6 +149,13 @@ async def handle_complete(request: "Any") -> "Any":
     text = str(body.get("text") or "") if isinstance(body, dict) else ""
     if not text.strip():
         raise web.HTTPBadRequest(text='{"error":"text is required"}', content_type="application/json")
+    if isinstance(body, dict) and body.get("tail") is not None:
+        # 16 Dec, speaker test tv_end (gateway/voice_tv_end.py): the audio since a pause stayed clearly quiet, with a TV on
+        from gateway import voice_tv_end
+        done = await voice_tv_end.decide(request.app, text, body.get("tail"), body.get("device"))
+        if done:
+            logger.info("voice: the TV kept the speaker listening after the request: the listening can end")
+        return web.json_response({"complete": bool(done)})
     done = enabled() and await whole(request.app, text)
     if done:
         logger.info("voice: the words so far are a whole request: the listening can end")

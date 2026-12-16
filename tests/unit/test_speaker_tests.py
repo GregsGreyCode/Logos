@@ -37,8 +37,8 @@ def test_every_switch_has_a_group_a_label_a_tip_and_a_known_place():
     assert st.IDS == {s.id for s in st.SWITCHES if s.kind in ("switch", "timed")}
     assert "listen_again" not in st.IDS and "wake_sound" not in st.IDS
     # Before these tests: every change on, end-of-turn off (it never ran on the real speaker), the recording off.
-    assert not st.BY_ID["stt_end"].default and not st.BY_ID["unclear_capture"].default
-    assert all(s.default for s in st.SWITCHES if s.kind == "switch" and s.id != "stt_end")
+    assert not st.BY_ID["stt_end"].default and not st.BY_ID["tv_end"].default and not st.BY_ID["unclear_capture"].default
+    assert all(s.default for s in st.SWITCHES if s.kind == "switch" and s.id not in ("stt_end", "tv_end"))
 
 
 def test_a_switch_is_at_its_default_until_changed_and_a_flip_reads_at_once(env):
@@ -116,7 +116,7 @@ def test_the_wake_service_reads_its_switches_again_within_seconds(tmp_path):
 def test_speech_to_text_and_the_agents_get_theirs(env):
     flip("stt_trim", False, env)
     got = st.for_stt(env)
-    assert got == {"stt_trim": False, "stt_end": False, "gap_free_start": True, "capture_until": 0.0,
+    assert got == {"stt_trim": False, "stt_end": False, "tv_end": False, "gap_free_start": True, "capture_until": 0.0,
                    "tv_firm_trim": True, "tv_opening_voice": True, "tv_front_command": True}       # 16 Dec
     flip("time_and_date", False, env)
     assert st.for_agents(env) == {"turn_time_now": False, "failed_tool_no_claim": True, "voice_note_context": True}

@@ -85,6 +85,12 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("stt_end", "End listening at a whole request", "hearing", False, ("stt",),
            "At a pause, a whole request Logos does itself ends the listening. Needs the Logos integration's "
            "speech-to-text in Home Assistant. A setting in the speaker file, when there is one, wins over this."),
+    # 16 Dec: the riskiest of the TV changes, so it is off until someone turns it on and compares (gateway/voice_tv_end.py).
+    Switch("tv_end", "End listening early when a TV keeps it open", "hearing", False, ("stt", "logos"),
+           "With the TV on, once the request has ended and only something clearly quieter has followed for 2 s, the "
+           "listening stops there instead of when Home Assistant gives up (up to 15 s). A long question with a long "
+           "pause in it can be cut short. Needs the Logos integration's speech-to-text in Home Assistant, set to let "
+           "Logos end the listening."),
     # 8 Dec: "Alexa, turn on the balcony" in one breath reached speech-to-text as "Balcony.": Home Assistant gives it
     # only what comes after the wake (gateway/stt.py Fills, gateway/wake.py Ring).
     Switch("gap_free_start", "Hear a command said straight after the name", "hearing", True, ("wake", "stt"),

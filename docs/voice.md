@@ -773,6 +773,74 @@ the route with a stand-in house, the integration in a test Home Assistant (2026.
 server and with `logos-stt`'s own code without its models. Not on the real speaker, not through the
 installed Home Assistant, and not with a real TV.
 
+### A TV that keeps the speaker listening: Logos ends it (16 Dec, speaker test `tv_end`, off)
+
+**What you notice.** With the TV on, "turn on the balcony lights" or "what does this word mean?" is answered up to
+15 seconds late, because the TV's talk keeps Home Assistant listening. With this on, the listening ends about two
+seconds after your last word, when only something much quieter than you has followed. The ring goes from listening to
+thinking as it always does; nothing else on it changes. Off by default: it is the riskiest of the TV changes, so
+turn it on deliberately (Settings, Speaker, Tests, "End listening early when a TV keeps it open") and compare.
+
+**Why Logos can do this without touching the speaker's firmware.** Home Assistant's own speech to text reads nothing
+until all the audio has been sent, but the Logos integration's speech to text entity ("Logos ends the listening
+itself", above) reads while it sends. When such an entity returns its words, Home Assistant ends that stage, shows
+"thinking", and the speaker's own firmware closes the microphone on that event. Both are in Home Assistant's own
+code (`assist_pipeline` `speech_to_text`, ESPHome's `voice_assistant` on the "speech to text ended" event), so this
+does not lean on anything private. Home Assistant's "finished speaking" setting is no help here (relaxed, default and
+aggressive are 1.25, 0.7 and 0.25 s of silence): a TV is never silence to it, so a different setting changes
+nothing for the TV and only cuts people off the rest of the time.
+
+**When it ends the listening.** All of these, and the listening goes on exactly as today if any one fails:
+
+1. The switch is on, "Let Logos end the listening" is on in the integration, and the speaker's TV is on (read only, as
+   for "Speech that is not for the agent": not known counts as off).
+2. The request has ended by Logos's own measure: a pause of 0.4 s that is 20 dB under the request's loud level (the
+   pause "Logos ends the listening itself" uses; the words so far are made for it).
+3. Since the start of that pause everything has stayed at least 15 dB under the request (its loudest 0.2 s, the
+   trim's `TRIM_QUIETER_DB`) for 2 s (`TV_END_QUIET_S`, `gateway/stt_tail.py`). Anything louder in that time, the
+   person going on or the TV getting louder, drops that pause; the next one is looked for.
+4. Logos agrees (`gateway/voice_tv_end.py`, asked by the integration; the container's figure is checked again): the
+   words so far are more than the name alone, are not more than 35 (`WORDS_TV`), and do not end as if more is coming
+   ("... and", "... pour", a comma). The yes or no is all it says: it does nothing, answers nothing, and never
+   touches the TV.
+
+**The words.** The final words are made from the audio up to that pause alone (as when a whole request ends it), so
+the TV's talk is not in them and the voice print is not made from it.
+
+**Why 2 seconds, and why these.** Home Assistant's relaxed wait is 1.25 s of silence, and this household chose relaxed
+because shorter cut commands off. This rule also accepts a TV's speech as "not you", which silence detection does not,
+so it waits longer than relaxed: 2 s, and the container's pause must be 0.4 s of it. The 15 dB is the trim's own value
+(measured 6 Dec: a person going on 9 dB softer lost words in about one test in five at 12 dB, and in 10 of 119 at 15 dB). A longer wait costs time and
+saves little: the saving is already about 10 seconds. The route refuses a figure under 1.9 s (`TV_END_QUIET_MIN_S`).
+
+**Failure modes, and the guard for each.**
+
+| What goes wrong | Guard |
+| --- | --- |
+| You pause 2 s in the middle of a long question with the TV audible, then go on: the rest is not heard | The price of the rule, and why it is off by default. 2 s is longer than Home Assistant's relaxed wait; "... and", "... for", a comma at the end of the words so far are never ended |
+| The name, then a pause (you are about to speak) | The name alone is never ended |
+| The TV is about as loud as you, or less than 20 dB under | No pause is found: nothing is asked and Home Assistant decides, as today. This rule helps only with a TV that is clearly quieter than you; the speaker's own levelling narrows that gap, and it is not known how much until it is tried |
+| TV off, or Logos cannot read it | Not asked: the TV off is "off"; and a quiet room ends at Home Assistant's own 0.7 to 1.25 s before this does |
+| A speaker that cannot be told from another (two speakers, one TV each) | The integration names the one satellite that is listening; if it cannot, Logos uses the only speaker the house has, else says no |
+| Home Assistant, Logos or the network is slow or down | The integration waits 2 s for the answer, no answer is no, and the container sends each question at most three times a turn |
+| A container or a Logos from before this | Neither sends nor reads the new event or fields; either side can be updated first |
+
+**In the record.** The heard stage has `stopped: tv_quiet` ("stopped by Logos: only the TV was left after the
+request"), `listened` (seconds sent when it ended: the time it took), and `trimmed` (what arrived after the pause).
+Settings, Speaker, Tests then counts the requests made with `tv_end` on against those made with it off, as for the
+other switches. `docker logs logos-stt` says "ended here: quiet after the request". Never the words.
+
+**Time saved.** With a TV 20 dB under you: about 2.0 s after your last word, plus 0.1 to 0.3 s to make the words so
+far and the question to Logos (a few tens of ms on the home network), against up to 15 s. Measured here only on made-up
+sound (noise that swells like syllables), never on the real speaker with a real TV.
+
+**Switching it on.** The integration (0.6.0 or later) with its speech to text entity chosen as the voice assistant's
+speech to text and "Let Logos end the listening" on; then the test switch. `STT_END` is not needed. Off: the switch, or
+any of the integration's.
+
+**Not yet checked.** The real speaker with a real TV: how often a TV leaves a 20 dB gap, what the levelled microphone
+does to it, how often a real pause in a question is long enough to be cut. That is what the Tests page is for.
+
 ### A command said straight after the name (8 Dec, speaker test `gap_free_start`, on)
 
 "Alexa, turn on the balcony" said in one breath reached speech-to-text as "Balcony.", "Sun on balcony",
@@ -881,6 +949,7 @@ before the switches existed), where it applies and an ⓘ line.
 | Hearing | Drop the TV more firmly while it is on (`tv_firm_trim`): see "When a TV keeps the speaker listening" | on | speech-to-text |
 | Hearing | Keep the voice that said the name (`tv_opening_voice`): the same, TV on only | on | speech-to-text |
 | Hearing | End listening at a whole request (`stt_end`); `STT_END` in the speaker file wins | off | speech-to-text |
+| Hearing | End listening early when a TV keeps it open (`tv_end`) | off | speech-to-text, Logos |
 | Hearing | Say when speech had no words (`unclear_sorry`): "Sorry, I didn't catch that." | on | Logos |
 | Hearing | Keep unclear speech for 2 hours (`unclear_capture`, timed) | off | speech-to-text, wake |
 | Understanding | One unclear word before on or off is "turn" (`turn_guess`) | on | Logos |

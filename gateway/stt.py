@@ -94,6 +94,13 @@ try:                                     # mounted beside this file in the conta
 except ImportError:                      # the gateway's tests
     from gateway import voiceprint as vp
 try:
+    import stt_tail                      # type: ignore  (16 Dec, speaker test tv_end; absent from an older container)
+except ImportError:
+    try:
+        from gateway import stt_tail
+    except ImportError:
+        stt_tail = None                  # type: ignore
+try:
     import household_words as hw         # type: ignore
 except ImportError:
     try:
@@ -199,6 +206,8 @@ STREAM_EVENT = "logos-stream"  # client -> here, before the audio: "I read while
 HEARD_EVENT = "logos-heard"    # here -> client, at a pause: {"text": the words so far, "samples": how much audio}
 END_EVENT = "logos-end"        # client -> here, before the end of audio: {"why": "complete", "samples": as sent}
 STOP_EVENT = "logos-stop"      # here -> client: {"why": "limit"}, the listening limit below was reached
+TAIL_EVENT = "logos-tail"      # here -> client (speaker test tv_end): {"samples": as in logos-heard, "quiet": seconds}: since
+                               # that pause everything stayed clearly under the request (gateway/stt_tail.py)
 END_PAUSE_S = 0.4              # a pause is this long here: the gaps inside a sentence are mostly under 0.3 s
 END_TRIES = 3                  # the words so far are made at most this many times a turn. Each costs 0.11 to
                                # 0.16 s for 1 to 3 s of audio and 0.39 s for 8 s (measured 7 Dec in the image, 4
@@ -339,6 +348,10 @@ class Ears:
 
     def ending(self) -> bool:
         return self.end if self.end is not None else self.tests.get("stt_end", False) is True
+
+    def tailing(self) -> bool:
+        """Speaker test ``tv_end`` (16 Dec): report a pause that stays clearly quiet (gateway/stt_tail.py)."""
+        return stt_tail is not None and self.tests.get("tv_end", False) is True
 
     def filling(self) -> bool:
         """Gap-free start (8 Dec): the speaker test's switch, and a key to take the wake service's audio with."""
@@ -1166,6 +1179,10 @@ def make_handler(ears: Ears, heard: Heard):
             self.sent: set = set()                        # the "samples" of each logos-heard sent
             self.ended = ("", 0)                          # (why, samples) the client ended the turn with
             self.limited = False                          # logos-stop was sent
+            self.tail_ok = False                          # the client reads logos-tail (16 Dec, speaker test tv_end)
+            self.tail: Any = None                         # gateway/stt_tail.py TailWatch, while one is kept
+            self.tails: list = []                         # (samples, seconds) the watch found, not yet sent
+            self.tailed: set = set()                      # the "samples" of each logos-tail sent
             self.started = 0.0                            # when this request's audio started (epoch s), for its fill
             self.fill: Optional[dict] = None              # its fill from the wake service (gap-free start, 8 Dec)
             self.fill_looked = False
@@ -1215,6 +1232,24 @@ def make_handler(ears: Ears, heard: Heard):
                 await self.write_event(Event(HEARD_EVENT, {"text": text, "samples": samples}))
             print(f"at a pause: {samples / vp.RATE:.1f} s so far in {time.monotonic() - started:.2f} s", flush=True)
 
+        async def _tail_events(self, pcm: bytes) -> None:
+            """A pause that has stayed clearly quiet since (speaker test ``tv_end``): told to the client, once, and only
+            for a pause whose words so far were sent (the client needs them to ask; the end is then made from them)."""
+            try:
+                self.tails += self.tail.add(pcm)
+            except Exception as e:
+                print(f"tail: could not look ({type(e).__name__})", flush=True)
+                self.tail = None
+                return
+            for found in list(self.tails):
+                samples, quiet = found
+                if samples in self.sent:
+                    self.tails.remove(found)
+                    self.tailed.add(samples)
+                    await self.write_event(Event(TAIL_EVENT, {"samples": samples, "quiet": round(quiet, 2)}))
+                elif self.asking is None or self.asking.done():
+                    self.tails.remove(found)              # no words were made for that pause: nothing to ask about
+
         async def handle_event(self, event) -> bool:
             if Describe.is_type(event.type):
                 await self.write_event(info)
@@ -1224,6 +1259,7 @@ def make_handler(ears: Ears, heard: Heard):
                 return True
             if event.type == STREAM_EVENT:
                 self.reads = True
+                self.tail_ok = bool((event.data or {}).get("tail"))
                 return True
             if event.type == FILL_EVENT:
                 self._got_fill(event)
@@ -1244,10 +1280,14 @@ def make_handler(ears: Ears, heard: Heard):
                 s = AudioStart.from_event(event)
                 self.pcm, self.fmt = bytearray(), (s.rate, s.width, s.channels)
                 self.turn, self.sent, self.ended, self.limited = None, set(), ("", 0), False
+                self.tail, self.tails, self.tailed = None, [], set()
                 self.started, self.fill, self.fill_looked = time.time(), None, False
                 ending = ears.ending()
-                if self.reads and not self.check and self.fmt == (vp.RATE, 2, 1) and (ending or ears.limit_s):
-                    self.turn = Turn(tries=END_TRIES if ending else 0, limit_s=ears.limit_s)
+                tailing = self.tail_ok and ears.tailing()
+                if self.reads and not self.check and self.fmt == (vp.RATE, 2, 1) and (ending or tailing or ears.limit_s):
+                    self.turn = Turn(tries=END_TRIES if (ending or tailing) else 0, limit_s=ears.limit_s)
+                    if tailing:
+                        self.tail = stt_tail.TailWatch(Pauses(END_PAUSE_S), TRIM_FRAME_S, TRIM_KEEP_AFTER_S, TRIM_QUIETER_DB)
                 return True
             if AudioChunk.is_type(event.type):
                 c = AudioChunk.from_event(event)
@@ -1257,6 +1297,8 @@ def make_handler(ears: Ears, heard: Heard):
                     upto = self.turn.add(c.audio)
                     if upto and (self.asking is None or self.asking.done()):
                         self.asking = asyncio.ensure_future(self._so_far(bytes(self.pcm[:upto * 2]), upto, self._fill()))
+                    if self.tail is not None:
+                        await self._tail_events(c.audio)
                     if not self.limited and self.turn.over():
                         self.limited = True
                         await self.write_event(Event(STOP_EVENT, {"why": "limit"}))
@@ -1270,6 +1312,9 @@ def make_handler(ears: Ears, heard: Heard):
                 # at the listening limit.
                 why, upto = self.ended
                 stopped = ("complete" if why == "complete" and upto in self.sent else "limit" if self.limited else "")
+                tv = why == "tv_quiet" and upto in self.sent and upto in self.tailed     # 16 Dec: ended on the TV rule
+                if tv:
+                    stopped = "complete"                  # the words are made as for a whole request; the record says why
                 if self.check:
                     try:
                         text = await asyncio.to_thread(ears.words_only, pcm, *self.fmt)
@@ -1291,6 +1336,8 @@ def make_handler(ears: Ears, heard: Heard):
                 except Exception as e:
                     print(f"could not transcribe ({type(e).__name__})", flush=True)
                     text, emb, q = "", None, {}
+                if tv and q.get("listened"):
+                    q["stopped"] = "tv_quiet"
                 if text:
                     heard.add(text, emb, q, audio=speech)
                 seconds = len(pcm) / max(1, self.fmt[0] * self.fmt[1] * self.fmt[2])
@@ -1301,6 +1348,7 @@ def make_handler(ears: Ears, heard: Heard):
                                                   language="en").event())
                 dropped = f", the last {q['trimmed']} s dropped: {q.get('why')}" if q.get("trimmed") else ""
                 ended = {"complete": ", ended here: a whole request", "limit": ", ended here: the limit"}.get(stopped, "")
+                ended = ", ended here: quiet after the request" if tv else ended
                 # 8 Dec: the start of the command won back from the wake's audio (gap-free start); never the words
                 filled = (f" +{q['filled']:.1f} s from the wake" if q.get("fill") == "name" else
                           " (the wake's audio had no name in it)" if q.get("fill") == "none" else "")

@@ -32,7 +32,8 @@ timings (gateway/voice_timing.py, whose keeping this shares), owner-only::
   ``listened``: seconds of audio Home Assistant sent, ``stopped``: ``pause``, or ``limit`` when the audio ran to
   Home Assistant's limit of about 15 s (worked out from the length: Home Assistant decides when to stop and does
   not say why), or when Logos ended the listening itself (gateway/stt.py ``Turn``, 7 Dec): ``complete`` (the
-  words so far were a whole request Logos does itself) or ``limit`` (its own, shorter limit), ``trimmed``: seconds dropped from the end before the words were made, 0 when none, and ``why``:
+  words so far were a whole request Logos does itself), ``tv_quiet`` (16 Dec, speaker test ``tv_end``: the TV kept it
+  listening and what followed the request stayed 15 dB under it for 2 s) or ``limit`` (its own, shorter limit), ``trimmed``: seconds dropped from the end before the words were made, 0 when none, and ``why``:
   ``quieter`` or ``other_voice`` than the request; gateway/stt.py ``find_trim``; ``filled``, 8 Dec: seconds of the
   command's start put in front from the wake word service's audio, 0 when nothing was missing, absent when there was
   none to use; gateway/stt.py ``Fills``),
@@ -122,7 +123,7 @@ UNCLEAR, FILLER, NOTHING_SAID = "unclear", "filler", "nothing_said"
 TOO_LONG, AGENT_SAID_NOT_FOR_ME = "too_long", "agent_said_not_for_me"
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
-STOPPED = ("pause", "limit", "complete")
+STOPPED = ("pause", "limit", "complete", "tv_quiet")
 TRIM_WHY = ("quieter", "other_voice", "opening_voice")      # opening_voice: 16 Dec, the TV on (gateway/stt.py)
 _AGENT = re.compile(r"[a-z0-9_-]{1,64}")
 _DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
@@ -469,7 +470,8 @@ WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "fol
               "other": "Woken by Home Assistant's own wake word, or a follow-up"}
 MODEL_WORDS = {"on": "the AI computer was on", "off": "the AI computer was off", "unknown": ""}
 STOPPED_WORDS = {"pause": "stopped at a pause", "limit": "stopped at the limit",
-                 "complete": "stopped by Logos: the request was whole"}
+                 "complete": "stopped by Logos: the request was whole",
+                 "tv_quiet": "stopped by Logos: only the TV was left after the request"}
 TRIM_WORDS = {"quieter": "quieter than the request", "other_voice": "a different voice from the request",
               "opening_voice": "a different voice from the one that said the name"}
 
