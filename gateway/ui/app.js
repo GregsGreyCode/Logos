@@ -382,7 +382,7 @@ async function route() {
     const put = () => { if (mine === visit && Math.abs(window.scrollY - was) > 2 && window.scrollY < 4) window.scrollTo(0, was); };
     requestAnimationFrame(put); setTimeout(put, 350); setTimeout(put, 900);
   }
-  if (mine === visit && !setupTour.busy()) tips.show(tips.keyFor(name, rest), () => mine === visit);    // F41: first visit only (not over the set-up walkthrough's bar)
+  if (mine === visit && !setupTour.busy()) tips.show(tips.keyFor(name, rest), () => mine === visit, state.me.matrix_id);    // F41: first visit only (not over the set-up walkthrough's bar)
   if (mine === visit) setupTour.draw();
   if (mine === visit) cleanup = done; else if (done) done();
   setTimeout(warmScreens, 1500);

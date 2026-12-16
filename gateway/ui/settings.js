@@ -811,7 +811,7 @@ export function thisPhoneGroup(state) {
   async function show() {
     if (!state.me.matrix_id) { box.replaceChildren(setRow({ title: 'Phone notifications', short: 'Chat is not set up on this Logos.' }), privacy); return; }
     if (!mx.saved()) {
-      box.replaceChildren(openRow({ title: 'Phone notifications', short: 'Connect this device to your chats first.', href: '#/settings/matrix' }), privacy);
+      box.replaceChildren(openRow({ title: 'Phone notifications', short: 'Connect this device to your chats first.', href: `#/setup/chats?back=${encodeURIComponent(location.hash.split('?')[0])}` }), privacy);
       return;
     }
     const st = await push.status().catch(() => 'off');

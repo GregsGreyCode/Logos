@@ -194,8 +194,15 @@ const DRAW = { welcome, model, chats, yours, done };
 const titleOf = (step, me) => (step.id === 'welcome' && first(me.display_name) ? `Welcome, ${first(me.display_name)}` : step.name);
 
 // ── the screen ──────────────────────────────────────────────────────────────────────────────────
+// Where "Chats on this device" was opened from (#/setup/chats?back=<address>): an address of this page, not the set-up.
+function backTo() {
+  const q = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const to = q.get('back') || '';
+  return /^#\/(?!setup)/.test(to) ? to : '';
+}
 export async function setupView(root, [wanted], state) {
   const me = state.me;
+  const returnTo = wanted === 'chats' ? backTo() : '';
   let here = true;
   // Until it knows which steps this person has: the logo, breathing, as when Logos itself opens (11 Dec: an empty card
   // with grey lines stood there). The step's card comes when there is something to put in it.
@@ -205,7 +212,11 @@ export async function setupView(root, [wanted], state) {
   if (!page.isConnected) return null;
   const firstRun = tour.firstRun();
   // A run starts here: "Set up again" (#/setup/welcome) always from the first step; a new person where they left off.
-  if (!tour.running() || (wanted === 'welcome' && !firstRun)) {
+  // Chats on this device, opened from where it was needed by someone who already uses Logos: this one step, then back
+  // to that place (nothing of the set-up is begun or written).
+  const lone = !!returnTo && !firstRun && !tour.running() && !!me.matrix_id && !d.connected;
+  if (lone) tour.begin(['chats'], 'chats');
+  else if (!tour.running() || (wanted === 'welcome' && !firstRun)) {
     const ids = stepsFor(d, me);
     // (someone who left off at one of the Settings stops the walk used to make resumes at the list of them)
     const left = getPref('onboard_step', '');
@@ -225,24 +236,25 @@ export async function setupView(root, [wanted], state) {
   const to = (j) => { if (last) tour.begin(ids, step.id); tour.go(steps[j].id); };
 
   const leave = (hash) => { location.replace(hash); };
-  const skip = () => { tour.end('left'); leave('#/home'); };
+  const skip = () => { tour.end('left'); leave(lone ? returnTo : '#/home'); };
   const title = h('h1', { class: 'setup-title', id: 'setup-title', tabindex: '-1' }, titleOf(step, me));
   const progress = h('div', { class: 'setup-progress', role: 'progressbar', 'aria-label': 'Set-up', 'aria-valuemin': '1', 'aria-valuemax': String(n), 'aria-valuenow': String(i + 1),
     'aria-valuetext': `Step ${i + 1} of ${n}: ${step.name}` }, ...steps.map((s, j) => h('span', { class: j < i ? 'done' : j === i ? 'now' : '' })));
   // "Skip for now" for a new person; opened again from Settings it only closes.
   const skipBtn = h('button', { type: 'button', class: 'linkish setup-skip', onclick: skip }, firstRun ? 'Skip for now' : 'Close');
   const back = i > 0 ? h('button', { type: 'button', class: 'btn quiet setup-back', onclick: () => to(i - 1) }, 'Back') : null;
-  const next = last ? h('button', { type: 'button', class: 'btn setup-next setup-finish', onclick: () => leave('#/home') }, 'Open Home')
+  const next = lone ? h('button', { type: 'button', class: 'btn setup-next', onclick: () => leave(returnTo) }, d.connected ? 'Done' : 'Later')
+    : last ? h('button', { type: 'button', class: 'btn setup-next setup-finish', onclick: () => leave('#/home') }, 'Open Home')
     : h('button', { type: 'button', class: 'btn setup-next', onclick: () => to(i + 1) }, (step.id === 'chats' && !d.connected) || step.id === 'model' ? 'Later' : 'Next');
   const ctx = { d, state, alive: () => here && page.isConnected, retitle: () => { title.textContent = titleOf(step, state.me); },
-    onward: () => { if (here && page.isConnected && !last) { d.connected = true; to(i + 1); } },
+    onward: () => { if (lone && here && page.isConnected) { d.connected = true; leave(returnTo); } else if (here && page.isConnected && !last) { d.connected = true; to(i + 1); } },
     // The AI computer: "Later" until a model answers, then "Next" (13 Dec).
     ready: (yes) => { if (!last) next.textContent = yes ? 'Next' : 'Later'; } };
   const body = h('div', { class: `setup-body setup-${step.id}` }, ...DRAW[step.id](ctx));
   page.replaceChildren(h('div', { class: 'setup-col' },
-    h('header', { class: 'setup-top' }, h('img', { class: 'logo setup-logo', src: '/static/logo.svg', alt: 'Logos' }), progress, last ? h('span', { class: 'setup-skip' }) : skipBtn),
+    h('header', { class: 'setup-top' }, h('img', { class: 'logo setup-logo', src: '/static/logo.svg', alt: 'Logos' }), lone ? h('span') : progress, last && !lone ? h('span', { class: 'setup-skip' }) : skipBtn),
     h('section', { class: 'setup-main', 'aria-labelledby': 'setup-title' },
-      h('p', { class: 'when setup-count' }, `Step ${i + 1} of ${n}`), title, body),
+      lone ? null : h('p', { class: 'when setup-count' }, `Step ${i + 1} of ${n}`), title, body),
     h('footer', { class: 'setup-foot' }, back || h('span', {}), next)));
   page.removeAttribute('aria-busy');
   page.dataset.step = step.id;

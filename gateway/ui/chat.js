@@ -165,7 +165,10 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
         ? h('div', { class: 'connect-card' },
           h('h2', {}, 'Connect this browser to chat here'),
           h('p', {}, 'Once on each device.'),
-          h('a', { href: '#/settings/matrix', class: 'btn' }, 'Settings › Chats & devices'))
+          // Someone with a chat account is led through the set-up's "Chats on this device" page, which brings them back here.
+          state.me.matrix_id
+            ? h('a', { href: `#/setup/chats?back=${encodeURIComponent(location.hash.split('?')[0])}`, class: 'btn connect-setup' }, 'Connect this device')
+            : h('a', { href: '#/settings/matrix', class: 'btn' }, 'Settings › Chats & devices'))
         : h('div', { class: 'chat-insecure' }, notice({ icon: 'lock', heading: mx.NEEDS_HTTPS.replace(/\.$/, ''), text: mx.openHttps(isAdmin()) })),
       oldSection));
     getJSON(`/api/v2/agents/${agent.name}/conversations`).then(({ conversations }) => {

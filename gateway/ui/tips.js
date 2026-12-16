@@ -15,16 +15,23 @@
 // the newest message). With nothing to point at, the card stays in the corner as before; a phone is as it was.
 // deskText (and deskTitle) are a card's words on a computer, where they differ: a mouse clicks, right-clicks and drags,
 // it does not tap, hold or swipe.
+// chat: true is a set about talking to an agent (the Agents list, a chat, a group, Home's ask box): it waits for this
+// device's chat to be connected.
 // At most MAX_CARDS cards in one go: a set that does not fit waits for the next visit. Keys are only ever added:
 // one taken away or renamed would show its cards again to everyone.
-import { h } from './util.js';
+// Tips wait (they are not marked seen, so they show on the first visit after): while the person's set-up is unfinished
+// (pref onboarded "todo"), while they have no agent to talk to (/api/v2/agents is empty), and, for a set with chat: true
+// (what is about talking to an agent), while this device's chat is not connected (mx.saved(), the condition under which
+// the chat shows "connect this device" or "needs HTTPS or localhost").
+import { h, getJSON } from './util.js';
 import { getPref, setPref } from './prefs.js';
+import * as mx from './mx.js';
 
 const MAX_CARDS = 4;
 
 export const SETS = [
   // ---------------------------------------------------------------- Home
-  { key: 'home', screen: 'home', steps: [
+  { key: 'home', screen: 'home', chat: true, steps: [
     { title: 'Your day at a glance', text: 'Weather, your calendar, messages and lists. Tap anything to open it.', desk: '.home-widgets' },
     { title: 'Make it yours', deskText: 'Click Edit, top right, then drag a widget to move it. Point at a widget, or click it, for its controls: Compact or Full, and the bin.', text: 'Tap Edit Home, or press and hold a widget. Then tap a widget for its controls: up, down, Compact or Full, and the bin. Hold one to drag it.', at: '.home-edit-link, .home-edit-foot' },
     { title: 'Ask your agent', text: 'Type a question here, or tap the microphone and say it. It goes to your agent’s chat.', at: '.home-ask', must: true },
@@ -38,39 +45,39 @@ export const SETS = [
     { title: 'Dim with a slide', deskText: 'Click a room to switch it on or off. Drag along it to set how bright; it changes when you let go.', text: 'Tap a room to switch it on or off. Slide your finger along it to set how bright; it changes when you let go.', at: '.home-light', must: true },
   ] },
   // ---------------------------------------------------------------- Agents (the list of them)
-  { key: 'agents', screen: 'agents', steps: [
+  { key: 'agents', screen: 'agents', chat: true, steps: [
     { title: 'Your agents', text: 'Each mark is an agent. Tap one to open its chats.', at: '.agent-mark' },
     { title: 'Move your agents', text: 'Press and hold an agent until it lifts, then drag it where you like. Drop it on another and they swap places.', desk: '.agent-mark' },
     { title: 'Speak to one', text: 'Tap the small microphone on an agent and talk. Tap ■ and your words go to its chat.', at: '.mark-mic', must: true },
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-new' },
   ] },
-  { key: 'agents.more', screen: 'agents', later: true, steps: [
+  { key: 'agents.more', screen: 'agents', chat: true, later: true, steps: [
     { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group', must: true },
   ] },
-  { key: 'agents.2', screen: 'agents', news: true, steps: [
+  { key: 'agents.2', screen: 'agents', chat: true, news: true, steps: [
     { title: 'Hold moves, tap talks', text: 'Press and hold an agent to move it. To speak to one, tap the small microphone on it, talk, then tap ■ to send.', at: '.mark-mic' },
   ] },
   // ---------------------------------------------------------------- A chat with an agent
-  { key: 'chat', screen: 'chat', steps: [
+  { key: 'chat', screen: 'chat', chat: true, steps: [
     { title: 'Type or speak', text: 'Write a message, or tap the microphone and talk. Tap ■ to send it, or the bin to throw it away.', at: '.mic-btn' },
     { title: 'Tap a message', deskTitle: 'Click a message', deskText: 'Click a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg.tappable, .msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
-  { key: 'chat.phone', screen: 'chat', only: 'phone', steps: [
+  { key: 'chat.phone', screen: 'chat', chat: true, only: 'phone', steps: [
     { title: 'Back to everyone', text: 'Swipe right from the left side, or pinch, to return to all your agents. The ‹ does it too.', at: '.agent-back' },
   ] },
-  { key: 'chat.more', screen: 'chat', later: true, steps: [
+  { key: 'chat.more', screen: 'chat', chat: true, later: true, steps: [
     { title: 'Separate conversations', deskText: '+ New in your Chats list starts a new subject. Its first message is its title.', desk: '.mx-new', text: '+ New starts a conversation on one subject. Its first message becomes its title.', at: '.mx-chip.add, .mx-new' },
     { title: 'Stop an answer', text: 'While your agent is thinking and the box is empty, the send button becomes ■. Tap it to make the agent stop.', at: '.send-btn' },
     { title: 'Photos and files', text: 'The 📎 adds up to ten photos or files. They wait above the box. Add your message, then send them together.', at: '.mx-attach' },
   ] },
-  { key: 'chat.2', screen: 'chat', news: true, steps: [
+  { key: 'chat.2', screen: 'chat', chat: true, news: true, steps: [
     { title: 'Tap to record', text: 'A voice message is a tap, not a hold: tap the microphone, talk, then tap ■ to send it.', at: '.mic-btn' },
     { title: 'Tap a message', deskTitle: 'Click a message', deskText: 'Click a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg.tappable, .msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
   // ---------------------------------------------------------------- A group chat
-  { key: 'group', screen: 'group', steps: [
+  { key: 'group', screen: 'group', chat: true, steps: [
     { title: 'Ask an agent', text: 'Agents here answer only when asked. Tap an agent’s @ chip by the message box, or type @ and pick it.', at: '.mx-ask-chip' },
   ] },
   // ---------------------------------------------------------------- Notifications
@@ -191,10 +198,25 @@ export function place(mine, at) {
 }
 
 // The sets to show on this screen now, with their steps: {keys to remember, steps}.
-export function due(screen, has = shown) {
+// This device's chat is connected, or the person has no chat account to connect (matrix: their Matrix id, or '' for none).
+export const chatOn = (matrix) => !matrix || !!mx.saved();
+let hasAgent = false;
+// Does this person have an agent to talk to? (A household member whose only agent is the household's has one.)
+// Once yes, yes for this page; a failed look counts as no, and is asked again at the next screen.
+async function agentThere() {
+  if (hasAgent) return true;
+  const d = await getJSON('/api/v2/agents').catch(() => null);
+  hasAgent = !!(d && Array.isArray(d.agents) && d.agents.length);
+  return hasAgent;
+}
+export const setUp = () => getPref('onboarded', '') !== 'todo';
+
+export function due(screen, has = shown, chat = true) {
   const had = seen(), dev = device();
   const sets = SETS.filter((s) => s.screen === screen && !had.includes(s.key) && (!s.only || s.only === dev));
   const own = sets.find((s) => s.key === screen);
+  if (!chat && own && own.chat) return { keys: [], steps: [] };     // the screen's own set waits, and nothing is shown before it
+  if (!chat) sets.splice(0, sets.length, ...sets.filter((s) => !s.chat));
   const ownSeen = had.includes(screen) || !SETS.some((s) => s.key === screen);
   const order = (s) => (s.key === screen ? 0 : s.only ? 1 : s.news ? 2 : 3);      // corrections before the extras
   const keys = [], steps = [];
@@ -221,10 +243,11 @@ export function hide() {
 }
 
 // Shown once the screen has drawn; a screen left before then shows nothing.
-export function show(key, stillHere = () => true) {
+export function show(key, stillHere = () => true, matrix = '') {
   hide();
   if (!key || !SETS.some((s) => s.screen === key)) return;
-  if (!due(key, () => true).keys.length) return;                           // nothing left to show here: no card, no timer
+  if (!setUp()) return;                                                    // the set-up first
+  if (!due(key, () => true, chatOn(matrix)).keys.length) return;                           // nothing left to show here: no card, no timer
   let i = 0, steps = [], keys = [], saved = false, target = null, waiting = 0, was = '';
   const done = (all) => {
     if (saved) return;
@@ -287,10 +310,13 @@ export function show(key, stillHere = () => true) {
   mine.unbind = () => { clearInterval(watch); window.removeEventListener('scroll', follow, true); window.removeEventListener('resize', follow); };
   next.addEventListener('click', () => { if (i < steps.length - 1) { i += 1; draw(); } else { done(false); hide(); } });
   skip.addEventListener('click', () => { done(true); hide(); });
-  setTimeout(() => {                       // after the screen has drawn and settled
+  const agent = agentThere();
+  setTimeout(async () => {                 // after the screen has drawn and settled
     if (card !== mine) return;             // another screen's card by now: leave it be (6 Dec: this one's timer removed it)
-    if (!stillHere()) { hide(); return; }
-    ({ keys, steps } = due(key));
+    const yes = await agent;
+    if (card !== mine) return;
+    if (!stillHere() || !yes || !setUp()) { hide(); return; }
+    ({ keys, steps } = due(key, shown, chatOn(matrix)));
     if (!steps.length) { mine.unbind(); card = null; return; }   // 7 Dec review: its watch and listeners went on for good
     document.body.append(mine); draw();
   }, 700);
