@@ -8,7 +8,8 @@ origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_t
    step, the voice probe): the gateway registers the session id just before it starts the run (:func:`register_run`); the
    session's registered origin is the turn's.
 2. **A helper** (a sub-agent: ``parent_session_id``): its parent's origin, when the parent has one issued, else ``unknown``.
-3. **A timed job** (platform ``cron``; session id ``cron_<job id>_<time>``): ``job:<job id>``.
+3. **A timed job** (platform ``cron``): ``job:<its name>`` as the agent's runtime names the job running (``job:scheduled``
+   when it gives none). Only ever a job: what it says of itself can name it, never raise it.
 4. **A chat message** (Matrix: the plugin saw the event id, room and sender when hermes admitted it): the gateway fetches the
    event as the agent (``GET /rooms/{room}/event/{id}``), and it counts as a person's only when its sender is one of the
    agent's people (their chat ids; no guessing from the name), it is not older than :data:`EVENT_MAX_AGE_S`, and no other
@@ -203,7 +204,7 @@ class Origins:
             logger.info("turn origin: claims not kept (%s)", type(e).__name__)
 
     def claim(self, agent: str, session_id: str = "", turn: str = "", platform: str = "", parent: str = "",
-              event_id: str = "", room: str = "") -> Claim:
+              event_id: str = "", room: str = "", job: str = "") -> Claim:
         """The origin of one turn, from what the agent's plugin saw (see this file's words)."""
         agent, session_id, platform = str(agent), str(session_id or "")[:200], str(platform or "").lower()
         now = self.clock()
@@ -215,11 +216,9 @@ class Origins:
             if up is not None and now - up[2] <= RECLAIM_S and up[0] != "unknown":
                 return Claim(up[0], up[1])
             return Claim("unknown", (), "parent_unknown")
-        if platform == "cron":
-            job = _CRON.fullmatch(session_id)
-            if job and _ID.fullmatch(job.group(1)):
-                return Claim(f"job:{job.group(1)}")
-            return Claim("unknown", (), "bad_job")
+        if platform == "cron":                              # never more than a job, whatever it says of itself
+            name = next((j for j in (str(job or "")[:64], (_CRON.fullmatch(session_id) or [None, ""])[1]) if j and _ID.fullmatch(j)), "")
+            return Claim(f"job:{name or 'scheduled'}")
         if event_id or room:
             return self._matrix(agent, session_id, str(event_id), str(room))
         return Claim("unknown", (), "no_event")
@@ -275,9 +274,9 @@ class Origins:
 
     # the ticket
     def issue(self, agent: str, session_id: str = "", turn: str = "", platform: str = "", parent: str = "",
-              event_id: str = "", room: str = "", renewal: bool = False) -> Dict[str, Any]:
+              event_id: str = "", room: str = "", renewal: bool = False, job: str = "") -> Dict[str, Any]:
         """``{"ticket", "exp", "kind"}`` for one turn, and one line in the observe log."""
-        return self.ticket(agent, self.claim(agent, session_id, turn, platform, parent, event_id, room), session_id, turn,
+        return self.ticket(agent, self.claim(agent, session_id, turn, platform, parent, event_id, room, job), session_id, turn,
                            platform, renewal)
 
     def ticket(self, agent: str, got: Claim, session_id: str = "", turn: str = "", platform: str = "",
@@ -329,10 +328,10 @@ async def door(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     one turn. Blocking work (the chat server, the files) is done off the loop; a slow chat server gives ``unknown``."""
     s = lambda k, n=200: str(body.get(k) or "")[:n]                     # noqa: E731
     args = dict(session_id=s("session_id"), turn=s("turn", 64), platform=s("platform", 24), parent=s("parent_session_id"),
-                event_id=s("event_id", 260), room=s("room", 260), renewal=body.get("renew") is True)
+                event_id=s("event_id", 260), room=s("room", 260), renewal=body.get("renew") is True, job=s("job", 64))
     origins = of(app)
     deciding = asyncio.ensure_future(asyncio.to_thread(
-        origins.claim, agent, args["session_id"], args["turn"], args["platform"], args["parent"], args["event_id"], args["room"]))
+        origins.claim, agent, args["session_id"], args["turn"], args["platform"], args["parent"], args["event_id"], args["room"], args["job"]))
     deciding.add_done_callback(lambda f: f.cancelled() or f.exception())      # finished late, it still records its claim
     try:
         got = await asyncio.wait_for(asyncio.shield(deciding), MATRIX_WAIT_S)

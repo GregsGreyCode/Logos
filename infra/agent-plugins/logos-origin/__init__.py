@@ -189,7 +189,7 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
         if turn is None:
             return
         turn["asked"] = time.monotonic()
-        body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"],
+        body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"], "job": turn.get("job", ""),
                 "parent_session_id": turn["parent"], "event_id": turn["event"], "room": turn["room"], "renew": renew}
     out = _post(body)
     ticket = out.get("ticket")
@@ -201,6 +201,16 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
             turn.update(ticket=ticket, exp=float(out.get("exp") or 0), kind=str(out.get("kind") or ""), at=time.time())
 
 
+def _job() -> str:
+    """The name of the scheduled job this turn is a run of, as hermes knows it ("" outside one)."""
+    try:
+        from cron.execution_identity import current_cron_execution
+        now = current_cron_execution()
+        return re.sub(r"[^A-Za-z0-9_.:-]", "-", str(getattr(now, "job_name", "") or getattr(now, "job_id", "") or ""))[:64]
+    except Exception:
+        return ""
+
+
 def turn_starts(session_id=None, turn_id=None, user_message=None, platform=None, parent_session_id=None, **_):
     """``pre_llm_call``: note the turn and ask Logos for its ticket. Adds nothing to the turn."""
     try:
@@ -209,8 +219,9 @@ def turn_starts(session_id=None, turn_id=None, user_message=None, platform=None,
         sid, tid, platform = str(session_id), str(turn_id or ""), str(platform or "")
         parent = str(parent_session_id or "")
         found = _event_of(sid, user_message) if platform == "matrix" and not parent else {}
+        job = _job() if platform == "cron" else ""
         with _lock:
-            _turns[(sid, tid)] = {"platform": platform, "parent": parent, "event": found.get("event", ""),
+            _turns[(sid, tid)] = {"platform": platform, "parent": parent, "job": job, "event": found.get("event", ""),
                                   "room": found.get("room", ""), "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
             if len(_turns) > KEEP:
                 for k in sorted(_turns, key=lambda k: _turns[k]["asked"])[:len(_turns) - KEEP]:

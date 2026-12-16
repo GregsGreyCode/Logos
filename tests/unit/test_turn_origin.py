@@ -172,7 +172,9 @@ def test_a_cron_turn_is_a_job(tmp_path):
     o, chat, _ = origins(tmp_path)
     assert o.claim("gary", "cron_a1b2c3d4e5f6_20261216_090000", "t", "cron") == to.Claim("job:a1b2c3d4e5f6")
     assert o.claim("gary", "cron_my_job_name_20261216_090000", "t", "cron").origin == "job:my_job_name"
-    assert o.claim("gary", "not-a-cron-id", "t", "cron") == to.Claim("unknown", (), "bad_job")
+    assert o.claim("gary", "local-abc", "t", "cron") == to.Claim("job:scheduled")                  # no name given: still a job
+    assert o.claim("gary", "local-abc", "t", "cron", job="morning-briefing") == to.Claim("job:morning-briefing")
+    assert o.claim("gary", "local-abc", "t", "cron", job="person:gary x") == to.Claim("job:scheduled")   # a name cannot raise it
     assert o.claim("gary", "cron_a1b2_20261216_090000", "t", "matrix").origin == "unknown"     # only the cron platform is believed
     assert chat.asked == []
 
@@ -193,7 +195,7 @@ def test_a_helper_has_its_parents_origin(tmp_path):
     assert o.claim("gary", "child", "t2", "subagent", parent="nobody") == to.Claim("unknown", (), "parent_unknown")
     assert o.claim("bela", "child", "t2", "subagent", parent="parent").why == "parent_unknown"      # another agent's parent
     o.issue("gary", "cronparent", "t3", "cron")                                                      # a job's helper is a job's... 
-    assert o.claim("gary", "child2", "t", "subagent", parent="cronparent").origin == "unknown"        # (a parent session id is not cron_...)
+    assert o.claim("gary", "child2", "t", "subagent", parent="cronparent").origin == "job:scheduled"        # (a parent session id is not cron_...)
     o.issue("gary", "cron_j1_20261216_090000", "t4", "cron")
     assert o.claim("gary", "child3", "t", "subagent", parent="cron_j1_20261216_090000") == to.Claim("job:j1")
 
@@ -605,7 +607,7 @@ def test_a_chat_turn_asks_for_the_event_it_answers_and_its_calls_carry_the_ticke
     assert op.turn_starts(session_id="s1", turn_id="t1", user_message=WORDS, platform="matrix") is None
     (ask,) = op.gw.asked
     assert ask == {"op": "origin", "session_id": "s1", "turn": "t1", "platform": "matrix", "parent_session_id": "",
-                   "event_id": EVENT, "room": ROOM, "renew": False}
+                   "event_id": EVENT, "room": ROOM, "renew": False, "job": ""}
     assert WORDS not in json.dumps(ask) and GARY not in json.dumps(ask)
     assert tool(op) == {"action": "modify", "args": {"_origin": "ticket-1"}}
     assert tool(op, "mcp__house__set_lights", {"_origin": "mine"}) == {"action": "modify", "args": {"_origin": "ticket-1"}}
