@@ -93,6 +93,7 @@ PATH = "/api/v2/fast-home"
 SETTINGS_PATH = "/api/v2/quick-commands"
 TOKEN_ENV = "LOGOS_FAST_HOME_TOKEN"
 URL_ENV = "LOGOS_FAST_HOME_URL"
+SCOPE_ENV = "LOGOS_FAST_HOME_SCOPE"     # "origin": the agent reaches the door for its turn tickets only (uses_door without uses_quick)
 RECENT = 20                     # actions kept per household (Settings shows the last 10)
 POST_KEEP_S = 120.0             # a speaker exchange not picked up by the agent's plugin by then is dropped
 WAIT_S = 25.0                   # the plugin's long poll
@@ -157,6 +158,12 @@ def uses_quick(agent: Mapping[str, Any]) -> bool:
     can set timers, gateway/timers_api.py, through the same door)."""
     a = agent or {}
     return uses_fast_home(a) or (a.get("sandbox") is not False and a.get("timers") is not False)
+
+
+def uses_door(agent: Mapping[str, Any]) -> bool:
+    """Every agent in a sandbox reaches the door for its turn tickets (``op: origin``, docs/turn-origin.md); the rest of
+    the door is for :func:`uses_quick` agents only. An agent outside a sandbox (``sandbox: false``) has no door."""
+    return (agent or {}).get("sandbox") is not False
 
 
 def token_for(agent: str, env: Optional[Mapping[str, str]] = None, key: Optional[bytes] = None) -> str:
@@ -1565,8 +1572,9 @@ def _who_of(env: Mapping[str, str], user_id: str) -> str:
 
 
 def _without_ticket(body: Mapping[str, Any]) -> Dict[str, Any]:
-    """The body of a gated call (timers, routines) without the origin ticket the plugin sent with it
-    (gateway/origin_ticket.py): taken off at this one entry, so the services below never see it. Nothing checks it yet."""
+    """The body of a gated call (timers) without the origin ticket the plugin sent with it (gateway/origin_ticket.py):
+    taken off at this one entry, so the service below never sees it. Nothing checks it yet. Routines keep it: the
+    routines door reads it to record whether a person asked (gateway/routines_api.py ``asked_by_person``)."""
     return {k: v for k, v in body.items() if k != "origin"}
 
 
@@ -1583,6 +1591,8 @@ async def handle_agent(request: Any) -> Any:
     if not re.fullmatch(r"[a-z0-9_-]{1,64}", agent) or not valid(agent, token):
         return web.json_response({"error": "forbidden"}, status=403)
     fast: FastHome = request.app["fast_home"]
+    if op != "origin" and not uses_quick(await asyncio.to_thread(fast.definition, agent) if hasattr(fast, "definition") else {}):
+        return web.json_response({"error": "forbidden"}, status=403)         # a ticket is all the door gives an agent with no lights or timers
     if op == "wait":                      # "ack": the held turns the plugin posted (7 Dec review); absent: an older plugin
         acks = body.get("ack")
         acks = [str(a)[:40] for a in acks[:100]] if isinstance(acks, list) else None
@@ -1598,7 +1608,7 @@ async def handle_agent(request: Any) -> Any:
         return web.json_response(await agent_music.agent_op(request.app, agent, body))
     if op == "routine":                # the agent's list / create / change / delete (gateway/routines_api.py)
         from gateway import routines_api
-        return web.json_response(await routines_api.agent_op(request.app, agent, _without_ticket(body)))
+        return web.json_response(await routines_api.agent_op(request.app, agent, body))      # reads the ticket itself (who asked)
     if op == "origin":                    # the plugin's ticket for one turn: why it runs (gateway/turn_origin.py); nothing checks it yet
         from gateway import turn_origin
         return web.json_response(await turn_origin.door(request.app, agent, body))

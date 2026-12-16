@@ -85,6 +85,13 @@ def kind_of(origin: str) -> str:
     return str(origin or "unknown").split(":", 1)[0]
 
 
+def by_person(payload: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the ticket is a person's own ask: a person, the speaker or an accepted noticeboard request (None: no valid
+    ticket). Records a fact (a routine an agent made in such a turn); it refuses nothing."""
+    origin = str((payload or {}).get("origin") or "")
+    return kind_of(origin) in ALWAYS_OK and origin != kind_of(origin)
+
+
 def allows(payload: Optional[Mapping[str, Any]], family: str) -> str:
     """``"ok"`` or ``"refuse"`` for a call in ``family`` under this ticket (None: no valid ticket).
 

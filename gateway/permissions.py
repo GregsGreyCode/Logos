@@ -20,6 +20,7 @@ Checked, Setting, Told; the weakest of its parts). docs/permissions.md has the s
 the areas and the plan for stages 2 and 3.
 
     GET /api/v2/permissions[?household=<id>]   {scale, agents, areas, admin, editable, household, households, changes}
+    GET /api/v2/permissions/origins            {kinds, agents: [{name, display_name, day, week, why, jobs}]}: counts only
     PUT /api/v2/permissions   {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
                               (admin only) -> the new grid, with what changed (``done``) for Undo
 
@@ -2440,6 +2441,35 @@ async def handle(request: Any) -> Any:
     return web.json_response(out)
 
 
+async def handle_origins(request: Any) -> Any:
+    """GET /api/v2/permissions/origins: how each agent's turns started over the last week (docs/turn-origin.md), as
+    counts only: whoever manages Logos sees every agent, a household admin the agents of the households they manage;
+    anyone else is refused."""
+    from aiohttp import web
+    from gateway import agent_chat, households as hh, turn_origin
+    from gateway import dashboard_api as d
+    user = d._user(request)
+    managed = rbac.admin_households(user)               # None: every household (whoever manages Logos)
+    if managed is not None and not managed:
+        return web.json_response({"error": "forbidden", "message": "Only your household's admin or whoever manages Logos sees this."}, status=403)
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
+    if runtime is None:
+        return web.json_response({"error": "no_backend"}, status=503)
+    listed = await asyncio.to_thread(agent_chat.sync_definitions, runtime, d.auth_db)
+    agents = await asyncio.to_thread(load_agents, runtime)
+    if managed is None:
+        names = sorted(listed)
+    else:
+        homes = hh.homes(runtime.env, agents)
+        names = [n for n in sorted(listed) if n in agents and hh.agent_household(agents[n], homes) in managed]
+    try:
+        rows = await asyncio.to_thread(lambda: turn_origin.of(request.app).observed.recent(7))
+    except Exception:                                   # the door is not up (no fast-home): nothing was observed
+        rows = []
+    shown = [(n, str((agents.get(n) or {}).get("display_name") or n)) for n in names]
+    return web.json_response(turn_origin.counts(rows, shown))
+
+
 @rbac.require_admin("permissions_edit", body={"error": "forbidden",
                                               "message": "Only your household's admin or whoever manages Logos changes permissions."})
 async def handle_put(request: Any) -> Any:
@@ -2499,5 +2529,6 @@ def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/permissions", handle)
     app.router.add_put("/api/v2/permissions", require_csrf(handle_put))
+    app.router.add_get("/api/v2/permissions/origins", handle_origins)
     from gateway import permission_restart
     permission_restart.register(app)

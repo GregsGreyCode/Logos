@@ -298,6 +298,18 @@ def perm_put(body):
         if (e['agent'], e['cell']) in still: e['waits'] = still[(e['agent'], e['cell'])]
     return 200, {**out, 'done': done, 'applied': 'applied'}
 FAKE['/api/v2/permissions'] = perm_grid()
+# Settings › Permissions › How turns start (gateway/turn_origin.py counts): made-up turns of the last week, in the log's own words.
+from gateway import turn_origin as _to
+import time as _time
+_NOW = _time.time()
+_ORIGIN_TURNS = (('gary', 'person', '', '', (1, 5, 30, 60)), ('gary', 'job', '', 'consolidate', (3, 27)), ('gary', 'job', '', 'my-own-job', (50,)),
+                 ('gary', 'unknown', 'replayed', '', (2,)), ('gary', 'unknown', 'matrix_down', '', (40,)), ('gary', 'speaker', '', '', (6, 7)),
+                 ('household', 'person', '', '', (4, 8, 9, 70)), ('household', 'speaker', '', '', (1, 2, 3, 10, 80)), ('household', 'routine', '', '', (11,)),
+                 ('household', 'job', '', 'morning-briefing', (20, 44, 68)), ('household', 'unknown', 'no_event', '', (12, 100)),
+                 ('bela', 'person', '', '', (30,)), ('bela', 'agent', '', '', (31,)))
+_ORIGIN_ROWS = [{'at': _NOW - 3600 * h_, 'agent': a_, 'origin': o_, 'platform': 'matrix', 'turn': f'turn-{k_}-{i_}', 'why': w_, 'job': j_}
+                for k_, (a_, o_, w_, j_, hours) in enumerate(_ORIGIN_TURNS) for i_, h_ in enumerate(hours)]
+FAKE['/api/v2/permissions/origins'] = _to.counts([_to.clean(r) for r in _ORIGIN_ROWS], [(n, _PERM_AGENTS[n]['display_name']) for n in ('gary', 'household', 'bela')], _NOW)
 # Settings › Who can see what (4 Dec): the signed-in person's own setup, as gateway/visibility_api.py answers it, with
 # the real table of who can see what (gateway/visibility_facts.py COLUMNS × ROWS, standard library only).
 # The cells a setting decides come from gateway/visibility_live.py, worked out from a made-up configuration (the agents,

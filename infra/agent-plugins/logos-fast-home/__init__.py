@@ -264,18 +264,22 @@ MUSIC = {
 MUSIC_ARGS = ("action", "what", "kind", "by", "whose", "level")
 
 
+SCOPE_ENV = "LOGOS_FAST_HOME_SCOPE"      # "origin": the door is for logos-origin's turn tickets only; nothing here is offered
+
+
 def settings() -> dict:
-    got = {k: os.environ.get(k, "") for k in (TOKEN_ENV, URL_ENV, AGENT_ENV)}
-    if all(got.values()):
-        return got
-    try:
-        with open(os.path.join(HOME, ".env"), encoding="utf-8") as f:
-            for line in f:
-                k, _, v = line.strip().partition("=")
-                if k in got and not got[k]:
-                    got[k] = v
-    except OSError:
-        pass
+    got = {k: os.environ.get(k, "") for k in (TOKEN_ENV, URL_ENV, AGENT_ENV, SCOPE_ENV)}
+    if not all(got[k] for k in (TOKEN_ENV, URL_ENV, AGENT_ENV)):
+        try:
+            with open(os.path.join(HOME, ".env"), encoding="utf-8") as f:
+                for line in f:
+                    k, _, v = line.strip().partition("=")
+                    if k in got and not got[k]:
+                        got[k] = v
+        except OSError:
+            pass
+    if got.pop(SCOPE_ENV) == "origin":
+        return {k: "" for k in got}
     return got
 
 

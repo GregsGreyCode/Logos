@@ -51,6 +51,11 @@ The other cells are read only, and each says why.
   named only behind Technical details.
 - **Recent changes.** For whoever may change cells, once there is a change to show, one row under the table
   ("Recent changes", the count and when the latest was made) opens the list in a dialog.
+- **How turns start.** For the same people, a row under it opens `#/settings/permissions/origins`: for each agent, how many
+  of its turns started each way (a person, the speaker, a routine, a timed job, another agent, not known) over the last
+  7 days and 24 hours, why some starts were not known, and which of Logos's own jobs ran
+  ([turn-origin.md](turn-origin.md)). Counts only (`GET /api/v2/permissions/origins`: whoever manages Logos sees every
+  agent, a household admin their household's); nothing on it changes anything.
 - **Links.** A Settings search result, or a link to a cell
   (`#/settings/permissions?cell=calendar.own_write&agent=<name>`), opens the area's page and puts the focus on
   the cell.
@@ -68,6 +73,9 @@ GET /api/v2/permissions[?household=<id>]
      edit?: {options, default, changed, applies} | {reason}}}}]}], strengths,
      admin, editable, household, households: [{id, name}], changes: [{at, by, agent, cell, from, to}]}
     403 for a household the person may not see.
+GET /api/v2/permissions/origins
+    {kinds, agents: [{name, display_name, day: {kind: n}, week: {kind: n}, why: {word: n}, jobs: {name: n}}]}
+    403 for anyone who is not whoever manages Logos or a household admin.
 PUT /api/v2/permissions     {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
     Whoever manages Logos, or an admin of that household (`permissions_edit`); 403 otherwise; with the CSRF check. 400 for a level above the cell's
     ceiling, a cell that is not editable, or an agent of another household. The new grid, with `done`
