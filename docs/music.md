@@ -187,7 +187,7 @@ is refused as not found, Logos wakes it, once per play request:
 3. It looks at Spotify's list about every second, up to ten seconds, then starts what was asked for on the Echo
    (replacing what the Echo began itself). It never repeats.
 
-Needs the Echo in Home Assistant through the Alexa Media Player integration (community, installed with HACS). Never
+Needs the Echo in Home Assistant through the Alexa Media Player integration (community, installed from Home Assistant's Marketplace; HACS before Home Assistant 2026.11). Never
 logged: what was asked for or played, only "wake tried", "woke" or "did not wake". Tested against stand-ins in
 `tests/unit/test_echo_wake.py`.
 
