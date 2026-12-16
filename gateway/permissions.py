@@ -239,8 +239,8 @@ def _owners(a: Mapping[str, Any]) -> List[str]:
 # ── Email ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 MAIL_SERVICE = "mail service (gateway/mail_service.py), sandbox rule `mail`"
-NO_SEND = ("No agent can send email: the mail service gives agents no tool for it, and sends only what a person sends "
-           "from their own Logos screen (E3 step 2). This can never be raised.")
+NO_SEND = ("No agent can send email: the mail service gives agents no tool for it. A draft is sent by its person, from "
+           "their own mail app. This can never be raised.")
 NO_DELETE = ("The mail service has no tool or code that lets an agent delete, move or mark email. The one thing an agent "
              "can remove is a draft it saved itself and that hasn't been changed since, when it saves its new version "
              "(mail_save_draft `replaces`, 13 Dec); nothing else it does can remove or move an email.")
@@ -353,6 +353,11 @@ def _email_send(g: Agent, f: Facts) -> dict:
             or levels.get("email.draft") == "none"):
         return cell("none", "Cannot send email, and prepares nothing to send.", where, "the code", locked=True,
                     why=NO_SEND, parts=[READ_ONLY_LOGINS])
+    from gateway import mail_service
+    if not mail_service.SEND_FROM_LOGOS:        # nothing is sent from Logos for any mailbox: the draft waits in the mail app
+        return cell("suggest", "Prepares a reply as a draft in the mailbox; its person reads it and sends it from their "
+                    "own mail app. Logos sends nothing, and the agent can never send.",
+                    where, "the code", locked=True, why=NO_SEND, parts=[READ_ONLY_LOGINS])
     boxes = f.mailboxes(mail_host.person_of(g.a))
     cannot = sum(1 for b in boxes if not mail_host.may_send(b))
     note = (f"reconnect {cannot} mailbox{'es' if cannot != 1 else ''} to allow sending" if cannot else "")

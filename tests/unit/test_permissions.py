@@ -105,9 +105,9 @@ def test_email_a_persons_own_agent_reads_and_drafts_in_chat_and_no_agent_ever_se
         assert send["level"] == ("suggest" if agent == "alex" else "none") and send["locked"], agent
         assert "No agent can send" in send["lock_reason"] and "options" not in (send.get("edit") or {})
     send = g["email.send"]["alex"]
-    assert send["strength"] == "checked" and "presses Send" in send["allows"] and "never send" in send["allows"]
-    assert [x["strength"] for x in send["parts"]] == ["locked", "checked"]
-    assert "refuses every agent token" in send["parts"][1]["where"]
+    # Nothing is sent from Logos (mail_service.SEND_FROM_LOGOS off): the cell says the mail app, not a Send in Logos.
+    assert "own mail app" in send["allows"] and "never send" in send["allows"] and "Settings" not in send["allows"]
+    assert [x["strength"] for x in send["parts"]] == ["locked"] and not send.get("note")
 
 
 def test_save_drafts_follows_each_mailboxs_switch_and_the_table(env, tmp_path):
@@ -139,7 +139,7 @@ def test_save_drafts_follows_each_mailboxs_switch_and_the_table(env, tmp_path):
     assert cfg["agents"]["alex"]["drafts"] == "none"
     assert level(g, "email.delete", "alex") == "none" and g["email.delete"]["alex"]["locked"]
     send = g["email.send"]["alex"]
-    assert send["level"] == "suggest" and send["locked"] and send["note"] == "reconnect 1 mailbox to allow sending"
+    assert send["level"] == "suggest" and send["locked"] and not send["note"]      # nothing to reconnect: Logos sends nothing
     assert cell["level"] == "none"                         # drafting turned off: nothing to send either
     low_send = {ab["id"]: ab["cells"] for a in low["areas"] for ab in a["abilities"]}["email.send"]["alex"]
     assert low_send["level"] == "none" and low_send["locked"]
