@@ -109,7 +109,7 @@ export function aiDay(i) {
     text: one ? between(...spans[0]) : `${span(total)} in all`, detail: one ? '' : spans.map(([a, b]) => between(a, b)).join(', ') };
 }
 export function outages(items) {
-  const ai = items.filter((i) => i.kind === 'ai' && !i.spans && String(i.id || '').startsWith('ai:') && i.up !== undefined).sort((a, b) => a.ts - b.ts);
+  const ai = items.filter((i) => i.kind === 'ai' && !i.spans).sort((a, b) => a.ts - b.ts);
   const out = items.filter((i) => !ai.includes(i)).map((i) => (i.kind === 'ai' && i.spans ? aiDay(i) : i));
   for (let k = 0; k < ai.length; k++) {
     const e = ai[k], next = ai[k + 1];
