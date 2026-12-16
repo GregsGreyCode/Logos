@@ -2,10 +2,9 @@
 //   - a status card on top in each state: Not set up (Record your voice print), Learning (a ring of how far along,
 //     "What it heard"), Recognising you (a full ring, nothing to do); and "Not on yet" when speech to text is off;
 //   - the privacy line under it, always in view, and "How it works ›": a sheet on a phone, the side panel on a desktop;
-//   - four tabs (Voice print, Learning, Wake words, Household): one part shown at a time, by click or arrow keys;
+//   - two tabs (Voice print, Learning): one part shown at a time, by click or arrow keys;
 //     on a wide desktop (1920) no tabs, the four parts side by side in columns;
-//   - Wake words: each agent's names, your own agents' rows leading to their settings (to rename them);
-//   - Household: names and states only for someone who is not an admin;
+//   - the wake words are on Settings › Speaker: each agent's names, your own agents' rows leading to their settings;
 //   - little text in view, nothing wider than a phone, no page errors.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -58,9 +57,8 @@ const fits = (page) => page.$$eval('.settings-body *', (els) => els.every((e) =>
 for (const size of ['phone', 'desktop']) {
   let { ctx, page, errs } = await open(size, 'none');
   let c = await card(page).textContent();
-  ok(/Not set up/.test(c) && await card(page).getByRole('button', { name: 'Record your voice print' }).isVisible(), `${size}: not set up, with Record your voice print as the next thing to do`);
-  await card(page).getByRole('button', { name: 'Record your voice print' }).click(); await page.waitForTimeout(300);
-  ok(await page.locator('.voiceprint-rec').isVisible() && (await tab(page, 'Voice print').getAttribute('aria-selected')) === 'true', `${size}: it opens the recorder, under Voice print`);
+  ok(/Not set up/.test(c) && await card(page).locator('button:not(.st-info)').count() === 0 && await page.locator('.voiceprint-record').count() === 0, `${size}: not set up, with no button on the card and no row to open the recorder`);
+  ok(await page.locator('.voiceprint-rec').isVisible() && (await tab(page, 'Voice print').getAttribute('aria-selected')) === 'true', `${size}: the recorder is there, under Voice print: one way to record`);
   ok(errs.length === 0, `${size} not set up: no page errors ${errs.join('|')}`);
   if (size === 'phone') await page.screenshot({ path: `${OUT}/voice-page-none-phone.png`, fullPage: true });
   await ctx.close();
@@ -72,10 +70,14 @@ for (const size of ['phone', 'desktop']) {
   const ft = (await facts.textContent()) || '';
   ok(await facts.count() === 1 && /Recordings\s*\d+ of \d+/.test(ft) && /Different days\s*\d+ of \d+/.test(ft) && /Recognised/.test(ft) && /needs \d+% of the last \d+/.test(ft)
     && !/\d+% of the way/.test(c) && await card(page).locator('.vp-ring').count() === 0, `${size}: the server's counts beside its targets, no blended score (${ft.replace(/\s+/g, ' ').slice(0, 140)})`);
-  ok(await card(page).getByRole('button', { name: 'What it heard' }).isVisible(), `${size}: the next thing to do: what it heard`);
+  const tb = await card(page).locator('.st-title').boundingBox(), cb = await card(page).boundingBox(), fb = await card(page).locator('.vp-facts').boundingBox();
+  ok(tb.height < 40 && fb.y >= tb.y + tb.height && fb.width > cb.width * 0.6, `${size}: the card's title is one line, its counts under the words across the card (title ${Math.round(tb.height)} px high)`);
+  ok(await card(page).getByRole('button', { name: 'What it heard' }).count() === 0 && await page.locator('.vp-counts').count() === 0, `${size}: What it heard is once, under Learning; the counts once, on the card`);
   await page.route('**/api/v2/voiceprint/heard', (r) => r.fulfill({ json: { heard: [] } }));
-  await card(page).getByRole('button', { name: 'What it heard' }).click(); await page.waitForTimeout(500);
-  ok((await tab(page, 'Learning').getAttribute('aria-selected')) === 'true' && await page.locator('.voiceprint-heard-none').isVisible(), `${size}: it opens Learning and checks what the speaker heard`);
+  if (await tab(page, 'Learning').isVisible()) await tab(page, 'Learning').click();
+  await page.getByRole('button', { name: 'Check what it heard' }).click(); await page.waitForTimeout(500);
+  ok(await page.locator('.voiceprint-heard-none').isVisible(), `${size}: Learning checks what the speaker heard`);
+  await page.screenshot({ path: `${OUT}/voice-page-learning-${size}.png` });
   ok(errs.length === 0, `${size} learning: no page errors ${errs.join('|')}`);
   await ctx.close();
 
@@ -104,27 +106,29 @@ for (const size of ['phone', 'desktop']) {
     'phone: How it works opens a sheet with the long words');
   await how.locator('.pick-close').click(); await page.waitForTimeout(400);
   const names = await page.locator('.st-tabs [role="tab"]').allTextContents();
-  ok(JSON.stringify(names) === JSON.stringify(['Voice print', 'Learning', 'Wake words', 'Household']), `phone: four tabs (${names})`);
+  ok(JSON.stringify(names) === JSON.stringify(['Voice print', 'Learning']), `phone: two tabs, both about your voice (${names})`);
   const row = await page.locator('.st-tabs').evaluate((e) => ({ scroll: e.scrollWidth - e.clientWidth, right: e.getBoundingClientRect().right }));
-  ok(row.scroll <= 1 && row.right <= 412, `phone: the four tabs fit the screen (${JSON.stringify(row)})`);
+  ok(row.scroll <= 1 && row.right <= 412, `phone: the tabs fit the screen (${JSON.stringify(row)})`);
   const shown = () => page.$$eval('.st-pane', (ps) => ps.filter((p) => p.getClientRects().length).map((p) => p.dataset.tab));
   ok(JSON.stringify(await shown()) === '["print"]', 'phone: one part at a time, Voice print first');
-  await tab(page, 'Wake words').click(); await page.waitForTimeout(500);
-  ok(JSON.stringify(await shown()) === '["wake"]' && (await tab(page, 'Wake words').getAttribute('aria-selected')) === 'true', 'phone: a tab shows its part');
+  await tab(page, 'Learning').click(); await page.waitForTimeout(500);
+  ok(JSON.stringify(await shown()) === '["learning"]' && (await tab(page, 'Learning').getAttribute('aria-selected')) === 'true', 'phone: a tab shows its part');
+  await page.locator('.st-tabs [aria-selected="true"]').focus();
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(300);
+  ok(JSON.stringify(await shown()) === '["print"]', 'phone: the arrow keys move along the tabs');
+  ok(await page.locator('section[aria-label="People\'s voices"], section[aria-label="Guests"], section[aria-label="Wake words"]').count() === 0, 'phone: no wake words and no list of other people here');
+  // The wake words are the speaker's: Settings › Speaker
+  await page.goto(`${BASE}/#/settings/speaker`); await page.waitForSelector('section[aria-label="Wake words"] .vp-wake'); await page.waitForTimeout(400);
   const wake = page.locator('section[aria-label="Wake words"]');
   const mine = wake.locator('.vp-wake a.st-open');
   const wt = await wake.textContent();
-  ok(/“Hey Quill” or “Quill”/.test(wt) && /Household agent/.test(wt) && /“Hey Home”/.test(wt) && /“Hey Wren”/.test(wt), `phone: each agent's wake words (${wt.slice(0, 160)})`);
+  ok(/“Hey Quill” or “Quill”/.test(wt) && /Household agent/.test(wt) && /“Hey Home”/.test(wt) && /“Hey Wren”/.test(wt), `Speaker: each agent's wake words (${wt.slice(0, 160)})`);
   ok(await mine.count() === 2 && (await mine.first().getAttribute('href')) === '#/agents/quill/settings' && await wake.locator('.vp-wake:not(:has(a))').count() === 1,
-    'phone: your own agents lead to their settings (to rename them), not someone else\'s');
-  ok(await page.locator('section[aria-label="Wake word sensitivity"]').isHidden(), 'phone: no tuning for someone who is not an admin');
-  await page.locator('.st-tabs [aria-selected="true"]').focus();
-  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(300);
-  ok(JSON.stringify(await shown()) === '["household"]', 'phone: the arrow keys move along the tabs');
-  const ppl = await page.locator('section[aria-label="People\'s voices"]').textContent();
-  ok(/Alex/.test(ppl) && /Recognising/.test(ppl) && !/from the speaker/.test(ppl) && !/\bMe\b/.test(ppl), `phone: Household, names and states only, without you (${ppl})`);
-  ok(/A voice it does not know/.test(await page.locator('section[aria-label="Guests"]').textContent()), 'phone: and what a guest gets');
-  await page.screenshot({ path: `${OUT}/voice-page-household-phone.png`, fullPage: true });
+    'Speaker: your own agents lead to their settings (to rename them), not someone else\'s');
+  ok(await page.locator('section[aria-label="Wake word sensitivity"]').isHidden(), 'Speaker: no tuning for someone who is not an admin');
+  await wake.evaluate((e) => e.scrollIntoView({ block: 'center' })); await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/speaker-wake-words-phone.png` });
+  await page.goto(`${BASE}/#/settings/voice`); await page.waitForSelector('.vp-status .vp-state'); await page.waitForTimeout(800);
   await tab(page, 'Voice print').click(); await page.waitForTimeout(300);
   const n = await words(page);
   ok(n < 190, `phone: little text in view (${n} words; the learning card's counts add ~25, was about 341 before the redesign)`);
@@ -150,29 +154,24 @@ for (const size of ['phone', 'desktop']) {
   await ctx.close();
 }
 
-// Wide desktop (1920): no tabs; the four parts in columns.
+// Wide desktop (1920): no tabs; the two parts in columns.
 {
   const { ctx, page, errs } = await open('wide', 'learning');
   ok(await page.locator('.st-tabs').isHidden(), 'wide: no tabs');
   const panes = await page.$$eval('.st-pane', (ps) => ps.filter((p) => p.getClientRects().length).map((p) => ({ tab: p.dataset.tab, left: Math.round(p.getBoundingClientRect().left), w: Math.round(p.getBoundingClientRect().width) })));
-  ok(panes.length === 4 && new Set(panes.map((p) => p.left)).size >= 2 && panes.every((p) => p.w <= 560), `wide: the four parts side by side in columns (${JSON.stringify(panes)})`);
-  ok(await page.locator('.st-pane-h', { hasText: 'Wake words' }).isVisible(), 'wide: each part under its own heading');
+  ok(panes.length === 2 && new Set(panes.map((p) => p.left)).size >= 2 && panes.every((p) => p.w <= 560), `wide: the two parts side by side in columns (${JSON.stringify(panes)})`);
+  ok(await page.locator('.st-pane-h', { hasText: 'Learning' }).isVisible(), 'wide: each part under its own heading');
   ok(errs.length === 0, `wide: no page errors ${errs.join('|')}`);
   await page.screenshot({ path: `${OUT}/voice-page-wide.png`, fullPage: true });
   await ctx.close();
 }
 
-// Several households (4 Dec): whoever manages Logos sees each person's household, and whose speaker the tuning is.
+// Several households: whose speaker the tuning is, on Settings › Speaker.
 {
   const { ctx, page, errs } = await open('wide', 'learning');
-  await page.route('**/api/v2/voiceprint/people', (r) => r.fulfill({ json: { admin: true, people: [
-    { username: 'alex', display_name: 'Alex', state: 'active', speaker: 55, labelled: 55, days: 4, window: 50, hits: 50, held: 0, you: false, household: 'Household' },
-    { username: 'sam', display_name: 'Sam', state: 'learning', speaker: 3, labelled: 3, days: 1, window: 0, hits: 0, held: 0, you: false, household: 'The Rivers' }] } }));
   await page.route('**/api/v2/voice-learn/wake', (r) => r.fulfill({ json: { admin: true, household: 'household', household_name: 'Household',
     phrases: [{ phrase: 'Hey Home', agent: 'household', id: 'p0', base: 0.1, threshold: 0.1, boost: 1, lowest: 0.07, highest: 0.25, wakes: 3, misses: 0, false: 0, maybes: 0, why: null, recent: [] }] } }));
-  await page.reload(); await page.waitForTimeout(2000);
-  const ppl = await page.locator('section[aria-label="People\'s voices"]').textContent();
-  ok(/Alex.*Household/.test(ppl) && /Sam.*The Rivers/.test(ppl), `several households: each person's household named (${ppl.slice(0, 160)})`);
+  await page.goto(`${BASE}/#/settings/speaker`); await page.waitForSelector('section[aria-label="Wake word sensitivity"]:not([hidden])'); await page.waitForTimeout(300);
   ok(/The speaker belongs to Household\./.test(await page.locator('section[aria-label="Wake word sensitivity"]').textContent()), 'several households: whose speaker the tuning is');
   ok(errs.length === 0, `several households: no page errors ${errs.join('|')}`);
   await ctx.close();

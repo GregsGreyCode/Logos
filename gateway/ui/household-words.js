@@ -8,6 +8,9 @@
 // Names known automatically: the names Logos already has (people, agents, birthdays, anniversaries, places in the
 // calendars), counted in a row that opens the list; there a name gets what speech-to-text writes for it
 // ("Add what it writes"), or is left out when it is changed wrongly (and used again).
+// A word Logos learned by itself from someone's corrections (gateway/voice_learn.py) says "learned"; removing it also
+// tells the learning not to propose it again. Past eight rows the list, and the names known automatically, get a
+// search box.
 // Words are also added from the chat: tap a word in a voice note's transcript, then Always (chat-fix.js).
 // Each household its own list (4 Dec, several households on one Logos): the page is the signed-in person's household's
 // and says which; whoever manages Logos (or another household's admin) chooses the household in a row at the top.
@@ -15,6 +18,22 @@ import { h, api, getJSON, loading, emptyState, formSheet, sheet } from './util.j
 import { intro, group, actionRow, openRow, blocks, slot, button, setRow, choice } from './setting.js';
 
 const PATH = '/api/v2/household-words';
+const LEARN = '/api/v2/voice-learn';
+const SEARCH_FROM = 9;                 // a search box once a list is longer than a screen's worth
+
+// A search box over rows: each row is kept or hidden by its own text. Nothing for a short list.
+function searchBox(rows, label) {
+  if (rows.length < SEARCH_FROM) return null;
+  const none = h('p', { class: 'none hw-search-none', hidden: true }, 'Nothing by that name.');
+  const input = h('input', { type: 'search', class: 'hw-search-input', placeholder: 'Search', 'aria-label': label, autocomplete: 'off', spellcheck: 'false' });
+  input.addEventListener('input', () => {
+    const q = input.value.trim().toLowerCase();
+    let shown = 0;
+    for (const r of rows) { r.hidden = !!q && !r.textContent.toLowerCase().includes(q); if (!r.hidden) shown += 1; }
+    none.hidden = shown > 0;
+  });
+  return h('div', { class: 'hw-search' }, input, none);
+}
 const FROM = { person: 'A person here', agent: 'An agent’s name' };
 const NAME_FROM = { person: 'A person here', agent: 'An agent', birthday: 'A birthday', anniversary: 'An anniversary', place: 'A place in a calendar' };
 
@@ -23,7 +42,7 @@ const listed = (e) => !e.source || (e.heard_as || []).length > 0;
 const splitHeard = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
 export function householdWordsPage(body) {
-  let alive = true, words = null, close = null, counts = null, closeNames = null, hid = '';
+  let alive = true, words = null, close = null, counts = null, closeNames = null, hid = '', learned = new Map();
   const q = () => (hid ? `?household=${encodeURIComponent(hid)}` : '');
   const whose = slot();
   const msg = h('p', { class: 'when', role: 'status' });
@@ -71,8 +90,10 @@ export function householdWordsPage(body) {
         button(out ? 'Use again' : 'Leave out', (e) => change(x.name, !out, e.target), { cls: 'hw-name-btn', attrs: { 'aria-label': `${out ? 'Use again' : 'Leave out'}: ${x.name}` } }));
       const names = d.names || [], left = d.left_out || [];
       // replaceChildren writes a null as the word "null": only what there is
+      const nameRows = names.map((x) => line(x, false));
       box.replaceChildren(...[
-        names.length ? h('div', { class: 'rows hw-names-list' }, ...names.map((x) => line(x, false))) : h('p', { class: 'none' }, 'No names yet: they come from the people here, the agents and the calendars.'),
+        searchBox(nameRows, 'Search the names known automatically'),
+        names.length ? h('div', { class: 'rows hw-names-list' }, ...nameRows) : h('p', { class: 'none' }, 'No names yet: they come from the people here, the agents and the calendars.'),
         left.length ? h('h3', { class: 'st-h hw-left-h' }, 'Left out') : null,
         left.length ? h('div', { class: 'rows hw-left-list' }, ...left.map((x) => line(x, true))) : null].filter(Boolean));
       counts = { count: names.length, left_out: left.length };
@@ -114,7 +135,7 @@ export function householdWordsPage(body) {
     const noteIn = h('input', { id: id('note'), type: 'text', value: e.note || '', maxlength: 120, autocomplete: 'off', placeholder: 'Optional: who or what it is' });
     const parts = [];
     if (!isNew) {
-      const facts = [e.source && FROM[e.source], e.note].filter(Boolean).join(' · ');
+      const facts = [e.source && FROM[e.source], e.note, learned.has(e.word.toLowerCase()) && 'Learned from a correction'].filter(Boolean).join(' · ');
       if (facts) parts.push(h('p', { class: 'when' }, facts));
     }
     parts.push(h('div', { class: 'settings-form hw-form st-form' },
@@ -126,7 +147,19 @@ export function householdWordsPage(body) {
     if (!isNew && !e.source) {
       parts.push(group('', { label: 'Remove' }, actionRow({ title: 'Remove this word', short: 'Speech-to-text no longer changes it.', label: 'Remove', danger: true,
         btnAttrs: { 'aria-label': `Remove ${e.word}` },
-        onClick: async (ev) => { ev.target.disabled = true; if (!await save(words.filter((_, j) => j !== i), `${e.word} removed.`)) ev.target.disabled = false; } })));
+        onClick: async (ev) => {
+          ev.target.disabled = true;
+          const key = learned.get(e.word.toLowerCase());
+          if (key) {                    // a learned word: taken out, and not proposed again
+            const r = await api(`${LEARN}/words/${key}`, { method: 'DELETE' }).catch(() => null);
+            if (!r || !r.ok) { ev.target.disabled = false; msg.textContent = 'That did not work just now.'; return; }
+            if (close) { const c = close; close = null; c(); }
+            msg.textContent = `${e.word} removed.`;
+            load();
+            return;
+          }
+          if (!await save(words.filter((_, j) => j !== i), `${e.word} removed.`)) ev.target.disabled = false;
+        } })));
     }
     const fs = formSheet({ title: isNew ? 'Add a word' : e.word, label: isNew ? 'Add a word' : `Edit ${e.word}`, cls: 'hw-sheet', focus: isNew && !e.word ? word : heard,
       body: h('div', { class: 'st-details' }, ...parts), onClose: () => { close = null; },
@@ -145,15 +178,16 @@ export function householdWordsPage(body) {
 
   function line(e, i) {
     const heard = (e.heard_as || []).length ? `Written as ${e.heard_as.join(', ')}` : 'Nothing it gets wrong yet';
-    return openRow({ title: e.word, short: [heard, e.note, e.source && FROM[e.source]].filter(Boolean).join(' · '), cls: 'hw-row', attrs: { 'data-word': e.word },
+    return openRow({ title: e.word, short: [heard, e.note, e.source && FROM[e.source], learned.has(e.word.toLowerCase()) && 'learned'].filter(Boolean).join(' · '), cls: 'hw-row', attrs: { 'data-word': e.word },
       label: `${e.word}: ${heard}`, onOpen: () => { msg.textContent = ''; open(e, i); } });
   }
 
   function draw() {
     if (!words || !alive) return;
     // One list: the words added here, and a person's or an agent's name once speech-to-text gets it wrong.
-    const shown = words.filter(listed);
-    list.fill(group('', { label: 'Household words', list: listOf(...(shown.length ? shown.map((e) => line(e, words.indexOf(e)))
+    const shown = words.filter(listed), rows = shown.map((e) => line(e, words.indexOf(e)));
+    const find = searchBox(rows, 'Search the household words');
+    list.fill(group('', { label: 'Household words', list: listOf(...(shown.length ? [...(find ? [find] : []), ...rows]
       : [emptyState({ icon: 'chat', heading: 'No household words yet', text: 'Add a name speech-to-text gets wrong.' })])) }));
   }
 
@@ -182,8 +216,12 @@ export function householdWordsPage(body) {
   }
   function load() {
     const want = hid;
-    getJSON(`${PATH}${q()}`).then((d) => {
+    // The words learned from corrections are the signed-in person's household's: marked only on that list.
+    const learnt = want ? Promise.resolve(null) : getJSON(LEARN).catch(() => null);
+    getJSON(`${PATH}${q()}`).then(async (d) => {
+      const l = await learnt;
       if (!alive || want !== hid) return;
+      learned = new Map(((l && l.proposals) || []).map((w) => [String(w.word).toLowerCase(), w.key]));
       words = d.words || []; counts = d.names || null; add.button.disabled = false; drawWhose(d); draw(); drawAuto();
     }).catch(() => {
       if (!alive || want !== hid) return;

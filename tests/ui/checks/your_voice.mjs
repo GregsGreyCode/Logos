@@ -1,9 +1,9 @@
 // Settings › Your voice (Voice VO.2): record a voice print with the real recorder (Chrome's fake microphone),
 // see how good it is, test it (you, someone else), check what the house speaker heard, and delete it.
 // VO.3: it says whether it is still learning (with how far along) or recognising you; "That was me" / "Not me"
-// for the speaker's last 30 minutes; start learning again; an admin sees everyone's state, anyone else names and states.
-// 3 Dec (voice-page.js): where it is shows in the status card on top; the rest is in four tabs (Voice print, Learning,
-// Wake words, Household) on a phone and a laptop.
+// for the speaker's last 30 minutes; start learning again. Who else has a voice print is on the Household page (people_admin.mjs).
+// 3 Dec (voice-page.js): where it is shows in the status card on top; the rest is in two tabs (Voice print, Learning)
+// on a phone and a laptop.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -71,7 +71,8 @@ await row.tap(); await page.waitForTimeout(1500);
 ok(page.url().endsWith('#/settings/voice') && (await page.locator('#screen-name').textContent()) === 'Your voice', 'it opens its own page');
 const text = await page.locator('.settings-body').textContent();
 ok(/never the recording/.test(text) && /strong hint, not a lock/.test(text), 'it says only numbers are kept, and that it is a hint, not a lock');
-ok(/Not set up/.test(await page.locator('.vp-status').textContent()) && await page.getByRole('button', { name: 'Record your voice print' }).isVisible(), 'the card says it is not set up, with Record as the next thing to do');
+ok(/Not set up/.test(await page.locator('.vp-status').textContent()) && await page.locator('.vp-status button:not(.st-info)').count() === 0 && await page.locator('.voiceprint-record').count() === 0 && await page.locator('.voiceprint-rec .voice-mic, .voiceprint-rec button').first().isVisible(),
+  'the card says it is not set up, and the one way to record is the microphone under it');
 ok(/count slowly from twenty/.test(await page.locator('.voiceprint-prompt').textContent()), 'it shows what to read');
 ok(await page.locator('section[aria-label="Test it"]').isHidden() && await page.locator('section[aria-label="Delete your voice print"]').isHidden(), 'no test or delete before there is a voice print');
 
@@ -108,19 +109,17 @@ ok(st.posts.at(-1).step === 'enrol' && st.posts.at(-1).add === '1', 'recording a
 
 // At the speaker (the Learning tab).
 await tab(page, 'Learning');
-ok(/23 recordings on 2 days · recognised 19 of the last 20/.test(await page.locator('.vp-counts').textContent()), 'Learning: how far along, in a line');
+ok(await page.locator('.vp-counts').count() === 0 && /23 of 50/.test(await page.locator('.vp-status .vp-facts').textContent()) && /19 of the last 20/.test(await page.locator('.vp-status .vp-facts').textContent()), 'Learning: how far along is on the card, once');
 await page.getByRole('button', { name: 'Check what it heard', exact: true }).click(); await page.waitForTimeout(700);
 const heard = page.locator('.voiceprint-heard-row');
 const first = await heard.first().textContent();
 ok(await heard.count() === 2 && /held back: did not sound like you/.test(first) && /2\.2 s/.test(first) && /\d\d:\d\d/.test(first), `what the speaker heard, newest first, with time and length (${first})`);
 ok(/added to your voice/.test(await heard.nth(1).textContent()) && await heard.nth(1).locator('button', { hasText: 'Not me' }).count() === 1, 'one that was added can be taken out');
 await heard.first().locator('button', { hasText: 'That was me' }).click(); await page.waitForTimeout(600);
-ok(st.claimed === 1 && /Added/.test(await heard.first().textContent()) && /24 recordings/.test(await page.locator('.vp-counts').textContent()), '"That was me" adds a held-back one');
+ok(st.claimed === 1 && /Added/.test(await heard.first().textContent()) && /24 of 50/.test(await page.locator('.vp-status .vp-facts').textContent()), '"That was me" adds a held-back one');
 await heard.nth(1).locator('button', { hasText: 'Not me' }).click(); await page.waitForTimeout(600);
-ok(st.notme === 1 && /Taken out/.test(await heard.nth(1).textContent()) && /22 recordings/.test(await page.locator('.vp-counts').textContent()), '"Not me" takes one out');
-await tab(page, 'Household');
-const ppl0 = await page.locator('section[aria-label="People\'s voices"]').textContent();
-ok(/Alex/.test(ppl0) && /Recognising/.test(ppl0) && !/from the speaker/.test(ppl0) && !/Me/.test(ppl0), `anyone else sees only the others' names and states (${ppl0})`);
+ok(st.notme === 1 && /Taken out/.test(await heard.nth(1).textContent()) && /22 of 50/.test(await page.locator('.vp-status .vp-facts').textContent()), '"Not me" takes one out');
+ok(await page.getByRole('tab', { name: 'Household' }).count() === 0 && await page.locator('section[aria-label="People\'s voices"]').count() === 0, 'other people\'s voices are not on this page');
 const fits = await page.$$eval('.settings-body *', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 1));
 ok(fits, 'everything fits the phone\'s width');
 
@@ -142,8 +141,6 @@ ok((await page.locator('.settings-layout .set-row', { hasText: 'Your voice' }).l
 const act = await page.locator('.vp-status').textContent();
 ok(/Recognising you/.test(act) && /50 of the last 50 times/.test(act) && !/Learning your voice/.test(act), `recognising, with its numbers (${act})`);
 ok(await page.locator('.vp-status .vp-next').count() === 0, 'and nothing to do next');
-const ppl = await page.locator('section[aria-label="People\'s voices"]').textContent();
-ok(/Alex/.test(ppl) && /recognising/i.test(ppl) && /Sam/.test(ppl) && /learning/i.test(ppl) && /6 of the last 7/.test(ppl) && !/Me/.test(ppl), `an admin sees everyone else's state (${ppl})`);
 await page.screenshot({ path: `${OUT}/your-voice-desktop.png` });
 await page.getByRole('button', { name: 'Start learning again', exact: true }).click(); await page.waitForTimeout(400);
 await page.locator('.ask-panel button[type=submit]').click(); await page.waitForTimeout(600);

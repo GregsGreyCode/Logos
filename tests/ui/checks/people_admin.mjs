@@ -13,7 +13,14 @@ const fits = (page) => page.evaluate(() => document.scrollingElement.scrollWidth
 // Phone: the list, inviting someone, the link to send.
 let page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 page.on('pageerror', (e) => errs.push(e.message));
+// Whether the speaker knows someone's voice is on their line (it was a tab of Settings › Your voice)
+await page.route('**/api/v2/voiceprint/people', (r) => r.fulfill({ json: { people: [{ username: 'bela', display_name: 'Béla', state: 'active', you: false }] } }));
 await page.goto(`${BASE}/#/people`); await page.waitForTimeout(2500);
+{
+  const lines = await page.locator('.st-row.person-link').evaluateAll((els) => els.map((e) => [e.dataset.user, e.textContent]));
+  const ann = lines.find(([u]) => u === 'bela'), rest = lines.filter(([u]) => u !== 'bela');
+  ok(ann && /Speaker knows their voice/.test(ann[1]) && rest.length > 0 && rest.every(([, t]) => !/voice/i.test(t)), `a person with a voice print says so on their line, nobody else (${ann && ann[1]})`);
+}
 ok(await page.locator('section[aria-label="Invited"] .st-row', { hasText: 'Cléo' }).count() === 1, 'someone invited is listed under Invited');
 ok(/^Until /.test(await page.locator('section[aria-label="Invited"] .st-short').first().textContent()), 'with how long their link works');
 ok(/Restorable until/.test(await page.locator('section[aria-label="Removed"] .st-row', { hasText: 'Dan' }).textContent()), 'someone removed: restorable until a date');

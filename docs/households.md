@@ -169,7 +169,7 @@ install from before is unchanged. A value that names no household is ignored. Th
 
 - **button** (Settings › Speaker › The speaker's button): its people see it, its household admins (and whoever manages
   Logos) change it; another household's people get nothing (403), whatever household they are in;
-- **wake word tuning** (Settings › Your voice › Wake words): its household admins and whoever manages Logos, with the
+- **wake word tuning** (Settings › Speaker, Sensitivity): its household admins and whoever manages Logos, with the
   household's name;
 - **household words** go to the speaker's speech-to-text (gateway/household_words_api.py), and the words learned
   from the speaker join that household's list.
@@ -182,9 +182,9 @@ its household admins may open it from another household. The first household's l
 is exactly as before. Each agent is told its own household's words, voice notes are put right with the agent's
 household's words, the speaker with its household's, and the web reader's name filter takes every household's.
 
-Voice prints are per person: Settings › Your voice › Household lists the people of one's own household (and of the
-households one is a household admin of, with how far along each is); whoever manages Logos sees everyone, each with
-their household's name.
+Voice prints are per person: the Household page says on a person's line whether the speaker knows their voice or is
+learning it, for the people of one's own household (and of the households one is a household admin of); whoever
+manages Logos sees everyone.
   Another household's agent has no speaker name or wake word (see Add-ons).
 - **People admin.** With more than one household, People › Add a person asks which household (or none) instead of
   "Join the household agent"; joining another household restarts that household's agent if it runs here.

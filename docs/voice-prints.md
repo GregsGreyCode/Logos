@@ -84,13 +84,15 @@ A recording made on a phone does not sound like the same person across a room at
 
 ## Your voice (Settings)
 
-The page (`gateway/ui/voice-page.js`): a **status card** on top (Not set up, Learning with a ring of how far along it
-is, or Recognising you) with the one thing to do next as its button; the privacy line under it, always in view, and
-**How it works ›** (the long explanations: the side panel on a desktop, a sheet on a phone). Then four tabs: **Voice
-print** (record, quality, test, start learning again, delete), **Learning** (what the speaker heard, Help the speaker
-learn), **Wake words** (each agent's names, your own agents leading to their settings to rename them; an admin also
-their sensitivity) and **Household** (everyone else's state; what a guest gets). On a desktop 1500 px and wider there
-are no tabs: the four parts sit side by side in columns.
+The page (`gateway/ui/voice-page.js`): a **status card** on top (Not set up, Learning with its counts beside what it
+needs, or Recognising you); the privacy line under it, always in view, and **How it works ›** (the long explanations:
+the side panel on a desktop, a sheet on a phone). Then two tabs: **Voice print** (record, quality, test, start
+learning again, delete; not set up, the recorder itself) and **Learning** (what the speaker heard, Help the speaker
+learn). On a desktop 1500 px and wider there are no tabs: the two parts sit side by side in columns.
+
+The **wake words** are on Settings › Speaker (`gateway/ui/wake-words.js`): each agent's names, your own agents leading
+to their settings to rename them; whoever may tune them also their sensitivity. Whether the speaker knows someone
+else's voice is on their line on the **Household** page.
 
 To make a print: read all the words on the screen (about 25 seconds; it stops by itself at 45), tap ■. Then the page
 says, in plain words, where it is:
@@ -274,8 +276,8 @@ clips. Your correction of a clip also counts as misheard.
 Your corrections are compared word by word with what was heard ("call zoey" corrected to "call Zoé" shows "Zoé" heard as
 "zoey"). When the same mishearing shows up in two corrections, it is added to Settings › Household words by itself
 ([voice-notes.md](voice-notes.md#household-words)), so every speech-to-text path puts it right from then on. At most 20
-are added this way. They are listed under "Words it learned" with **Remove** (which takes it back out and stops it being
-proposed again).
+are added this way. On Settings › Household words such a word says "learned"; **Remove** there takes it back out and
+stops it being proposed again.
 
 ### Missed wake words
 
@@ -300,7 +302,7 @@ the agent's `speaker_wake` says, boost between 1.0 and 2.0 (the second check's i
 values go into `names.json`, which the wake service reads again (no restart). The tuning belongs to the speaker's
 household (`LOGOS_SPEAKER_HOUSEHOLD`, or `"speaker"` in the households file; else the household of the agent that
 answers it): its household admins (`voice_tuning`) and whoever manages Logos see each name's values, limits and recent
-misses in Settings › Your voice › Wake words (Sensitivity), and can reset them (audited); everyone else sees only the
+misses in Settings › Speaker (Sensitivity), and can reset them (audited); everyone else sees only the
 names.
 
 ### The numbers

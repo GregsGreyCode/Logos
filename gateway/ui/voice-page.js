@@ -5,12 +5,12 @@
 //   - a status card on top: Not set up / Learning (a ring: how far it is from switching on) / Recognising you, with the
 //     one next thing to do as its button; under it the privacy line, always in view, and "How it works ›" (a sheet
 //     with the long explanations);
-//   - four parts (setting.js tabs(): a row of tabs; on a wide desktop every part a block in the columns):
-//     Voice print (record, its quality, test it, start learning again, delete), Learning (what the speaker heard,
-//     "That was me" / "Not me", and Help the speaker learn: voice-learn.js), Wake words (the names each agent wakes
-//     to; an admin also their sensitivity) and Household (everyone's state; what a guest gets).
+//   - two parts (setting.js tabs(): a row of tabs; on a wide desktop every part a block in the columns):
+//     Voice print (record, its quality, test it, start learning again, delete) and Learning (what the speaker heard,
+//     "That was me" / "Not me", and Help the speaker learn: voice-learn.js).
+// The wake words are the speaker's (Settings › Speaker, wake-words.js); who else has a voice print is on Household.
 import { h, api, getJSON, loading, ask, sheet, hhName } from './util.js';
-import { setRow, group, actionRow, openRow, button, blocks, tabs, toggle, PANEL_MEDIA } from './setting.js';
+import { setRow, group, actionRow, button, blocks, tabs, toggle, PANEL_MEDIA } from './setting.js';
 import { createRecorder } from './voice.js';
 import { voiceLearn } from './voice-learn.js';
 
@@ -67,7 +67,7 @@ export function yourVoice(body) {
   const recForm = h('div', { class: 'st-form voiceprint-rec', hidden: true }, what, prompt,
     h('form', { class: 'voiceprint-form', onsubmit: (e) => e.preventDefault() }, rec.mic, rec.bar));
   const showRec = () => { recForm.hidden = false; };
-  const recordRow = actionRow({ title: 'Record my voice', short: 'About 25 seconds of reading aloud.', label: 'Record', cls: 'voiceprint-record',
+  const recordRow = actionRow({ title: 'Record more of my voice', short: 'A different room or distance helps.', label: 'Record', cls: 'voiceprint-record',
     onClick: () => { showRec(); rec.mic.focus(); } });
 
   // Voice print.
@@ -87,44 +87,27 @@ export function yourVoice(body) {
         if (!await ask({ title: 'Delete your voice print?', text: 'The house speaker will no longer recognise you. You can record it again at any time.', yes: 'Delete', danger: true })) return;
         const r = await api('/api/v2/voiceprint', { method: 'DELETE' }).catch(() => null);
         status.textContent = r && r.ok ? 'Your voice print was deleted.' : 'It could not be deleted just now.';
-        if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(countsRow, checkRow); showPrint({ summary: null }); }
+        if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(checkRow); showPrint({ summary: null }); }
       } }));
 
   // Learning: what the speaker heard, and Help the speaker learn (voice-learn.js).
-  const countsRow = setRow({ title: 'From the speaker', short: 'Nothing yet', cls: 'vp-counts' });
   const checkRow = actionRow({ title: 'What it heard', short: 'The last 30 minutes.', label: 'Check', btnAttrs: { 'aria-label': 'Check what it heard' },
     more: 'To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.',
     onClick: () => heard() });
   const heardList = h('div', { class: 'voiceprint-heard' });
-  const speakerBox = group('At the house speaker', { label: 'At the house speaker', list: heardList }, countsRow, checkRow);
+  const speakerBox = group('At the house speaker', { label: 'At the house speaker', list: heardList }, checkRow);
   const learnBox = h('section', { class: 'st-block', 'aria-label': 'Help the speaker learn' });
   // Voice notes (5 Dec): the notes you record in Logos teach it your voice too, as a set of their own.
   const notesList = h('div', { class: 'vp-notes' });
   const notesNote = h('p', { class: 'when', role: 'status' });
   const notesBox = group('In your voice notes', { label: 'In your voice notes', list: notesList, after: notesNote });
 
-  // Wake words: the names each agent wakes to; an admin also their sensitivity (voice-learn.js).
-  const wakeList = h('div', {}, loading('rows', 2));
-  const wakeNames = group('Agents', { label: 'Wake words', list: wakeList, note: 'Each agent wakes to its name. Rename it to change them.' });
-  const wakeBox = h('section', { class: 'st-block', 'aria-label': 'Wake word sensitivity', hidden: true });
-
-  // Household: everyone's state, and what a voice it does not know gets.
-  const peopleBox = group('People', { label: 'People\'s voices' }, loading('rows', 1));
-  const guestBox = group('Guests', { label: 'Guests' },
-    setRow({ title: 'A voice it does not know', short: h('span', {}, hhName(true), ' answers it as a guest: nothing private.'), cls: 'vp-guest',
-      more: h('p', {}, hhName(true), ' answers anyone. A voice it does not recognise as someone who lives here is treated as a guest: nobody\'s private details are shared. When it cannot tell who it is, it asks.') }),
-    setRow({ title: 'Your own agent', short: 'Once it knows your voice, it answers only you.', cls: 'vp-guest',
-      more: h('p', {}, 'Once your voice print is recognising you, your own agent at the speaker answers only you: anyone else gets a polite no and is pointed to ', hhName(), '. While it is still learning, it answers whoever says its name, and says nothing private out loud.') }));
-
   const parts = tabs({ label: 'Your voice', parts: [
     { id: 'print', name: 'Voice print', kids: [printGroup, testBox, deleteBox] },
-    { id: 'learning', name: 'Learning', kids: [speakerBox, notesBox, learnBox] },
-    { id: 'wake', name: 'Wake words', kids: [wakeNames, wakeBox] },
-    { id: 'household', name: 'Household', kids: [peopleBox, guestBox] }] });
+    { id: 'learning', name: 'Learning', kids: [speakerBox, notesBox, learnBox] }] });
 
   // What is kept, and that a recording could fool it, are never folded away (privacy): one line under the card. "How it
-  // works ›" opens the long words: in the side panel on a desktop that has one (shown there first, as a page's intro),
-  // else in a sheet.
+  // works ›" opens the long words: in the side panel on a desktop that has one, else in a sheet.
   const how = h('button', { type: 'button', class: 'st-more-btn vp-how', 'aria-haspopup': 'dialog' }, 'How it works ›');
   const privacy = setRow({ cls: 'st-intro vp-privacy', attrs: { 'data-st-title': 'How it works' },
     keep: 'Logos keeps numbers describing your voice, never the recording. It is a strong hint, not a lock: a recording of your voice could fool it.' });
@@ -141,7 +124,7 @@ export function yourVoice(body) {
   testBox.hidden = deleteBox.hidden = speakerBox.hidden = notesBox.hidden = true;
   body.replaceChildren(blocks({ cls: 'voice-page' }, h('div', { class: 'vp-head' }, card, privacy), parts.el, ...parts.panes));
 
-  const learn = voiceLearn(learnBox, wakeBox, { onPrint: (summary) => showPrint({ summary }), onWake: (d) => wakeWords(d) });
+  const learn = voiceLearn(learnBox, { onPrint: (summary) => showPrint({ summary }) });
   const quality = (q) => (q ? `I heard ${Number(q.speech || 0).toFixed(1)} s of speech${q.clipped ? ', too loud' : ''}, ${Number(q.snr || 0) >= 15 ? 'clean' : 'a little noisy'} (${Math.round(q.snr || 0)} dB).` : '');
   const times = (n) => `${n} time${n === 1 ? '' : 's'}`;
 
@@ -158,6 +141,7 @@ export function yourVoice(body) {
       h('p', {}, 'The voice notes you record in Logos teach it your voice as well (Learning › In your voice notes). They are counted on their own and do not count towards the speaker switching on.'),
       h('h3', { class: 'vp-how-h' }, 'Recognising you'),
       h('p', {}, 'Your own agent answers only you at the speaker, and ', hhName(), ' knows it is you who asked. If it gets worse, it goes back to learning and tells you.'),
+      h('p', {}, hhName(true), ' answers anyone. A voice it does not recognise as someone who lives here is treated as a guest: nobody\'s private details are shared. When it cannot tell who it is, it asks.'),
       h('h3', { class: 'vp-how-h' }, 'Helping it'),
       h('p', {}, 'Recording again in a different room or from further away helps. Under Learning, "That was me" and "Not me" put right what the speaker heard in the last 30 minutes.')];
   }
@@ -168,8 +152,7 @@ export function yourVoice(body) {
   function drawCard(s) {
     const rows = [];
     if (!s) {
-      const row = setRow({ title: 'Not set up', short: 'Record about 25 seconds of reading so the speaker knows you.', cls: 'vp-state voiceprint-state vp-none',
-        control: button('Record your voice print', () => { parts.select('print'); showRec(); rec.mic.focus(); recForm.scrollIntoView({ block: 'nearest' }); }, { cls: 'vp-next' }) });
+      const row = setRow({ title: 'Not set up', short: 'Record about 25 seconds of reading so the speaker knows you.', cls: 'vp-state voiceprint-state vp-none' });
       rows.push(row);
     } else {
       const pr = s.progress || { labelled: 0, window: 0, hits: 0, held: 0, missing: [] };
@@ -185,9 +168,8 @@ export function yourVoice(body) {
           keep: 'Until it switches on, your agent answers anyone, and nothing private is said out loud.',
           more: [`${plural(pr.labelled, 'recording')} from the speaker, ${lastN}. It switches on at ${Math.round(rulesOf.rate * 100)}%.`,
             ...(pr.missing && pr.missing.length ? [`Still needed: ${pr.missing.join('; ')}.`] : []),
-            'Every time you call your own agent by its name it learns a little more, from different distances and days. It tells you when it switches on.'],
-          control: button('What it heard', () => { parts.select('learning'); heard(); speakerBox.scrollIntoView({ block: 'nearest' }); }, { cls: 'vp-next' }) });
-      if (!active) row.querySelector('.st-main').append(factsList(pr, rulesOf));
+            'Every time you call your own agent by its name it learns a little more, from different distances and days. It tells you when it switches on.'] });
+      if (!active) row.append(factsList(pr, rulesOf));
       rows.push(row);
     }
     if (!on) rows.push(setRow({ title: 'Not on yet', short: 'Speech to text for the house speaker is not switched on here.', cls: 'vp-off' }));
@@ -241,9 +223,9 @@ export function yourVoice(body) {
     showNotes(s);
     testBox.hidden = deleteBox.hidden = speakerBox.hidden = !s;
     if (!s) {
-      printBox.replaceChildren(recordRow);
+      printBox.replaceChildren();          // not set up: the recorder itself, no row to open it
+      showRec();
       what.textContent = `Tap the microphone and read all of this aloud (about ${d.seconds || 25} seconds; it stops by itself at 45), then tap ■. A quiet room is best.`;
-      recordRow.querySelector('.st-title').textContent = 'Record my voice';
       add = false; label('Record my voice');
       return;
     }
@@ -274,10 +256,8 @@ export function yourVoice(body) {
           stateNote.textContent = r && r.ok ? 'It is learning your voice again.' : 'That did not work just now.';
           if (r && r.ok) showPrint({ summary: got.summary });
         } })] : []));
-    countsRow.querySelector('.st-short').textContent = `${plural(pr.labelled, 'recording')} on ${plural(pr.days || 0, 'day')}`
-      + `${pr.window ? ` · recognised ${pr.hits} of the last ${pr.window}` : ''}`;
-    what.textContent = 'Recording again adds to your voice print: a different room or distance helps.';
-    recordRow.querySelector('.st-title').textContent = 'Record more of my voice';
+    what.textContent = 'Recording again adds to your voice print.';
+    if (!add) recForm.hidden = true;       // just recorded: the recorder folds away behind its row
     add = true; label('Record more of my voice');
   }
 
@@ -288,8 +268,7 @@ export function yourVoice(body) {
     rulesOf = d.rules || rulesOf;
     fillHow();
     on = d.on !== false;
-    people(!!d.admin);
-    learn.load(d.admin);
+    learn.load();
     prompt.textContent = d.prompt || '';
     showPrint(d);
   }
@@ -318,12 +297,12 @@ export function yourVoice(body) {
   const clock = (at) => new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   // What the speaker heard: one row each, its time, how it scored, and That was me / Not me.
   async function heard() {
-    heardList.replaceChildren(countsRow, checkRow, loading('rows', 1));
+    heardList.replaceChildren(checkRow, loading('rows', 1));
     const d = await getJSON('/api/v2/voiceprint/heard').catch(() => ({ heard: [] }));
     if (!alive) return;
     const rows = d.heard || [];
-    if (!rows.length) { heardList.replaceChildren(countsRow, checkRow, setRow({ title: 'Nothing heard', short: d.problem || 'Nothing at the speaker in the last 30 minutes.', cls: 'voiceprint-heard-none' })); return; }
-    heardList.replaceChildren(countsRow, checkRow, ...rows.map((r) => {
+    if (!rows.length) { heardList.replaceChildren(checkRow, setRow({ title: 'Nothing heard', short: d.problem || 'Nothing at the speaker in the last 30 minutes.', cls: 'voiceprint-heard-none' })); return; }
+    heardList.replaceChildren(checkRow, ...rows.map((r) => {
       const what2 = r.added ? 'added to your voice' : r.held ? `held back: ${r.held}` : r.recognised ? 'recognised as you' : 'not recognised';
       const row = setRow({ title: clock(r.at || (Date.now() / 1000 - r.ago)), short: `${Number(r.speech || 0).toFixed(1)} s · scored ${r.score.toFixed(2)} · ${what2}`, cls: 'voiceprint-heard-row' });
       const fix = (claim) => button(claim ? 'That was me' : 'Not me', async (ev) => {
@@ -336,35 +315,6 @@ export function yourVoice(body) {
       row.querySelector('.st-main').append(h('div', { class: 'st-control' }, r.added ? fix(false) : fix(true)));
       return row;
     }));
-  }
-
-  // Everyone else's state: an admin sees how far along each one is, anyone else only the names and states.
-  async function people(admin) {
-    const d = await getJSON('/api/v2/voiceprint/people').catch(() => null);
-    if (!alive) return;
-    const all = (d && d.people) || [];
-    const others = all.filter((p) => !p.you);
-    const state = (p) => (p.state === 'active' ? 'Recognising' : 'Learning');
-    peopleBox.list.replaceChildren(...(others.length ? others.map((p) => setRow({ title: p.display_name, cls: 'voiceprint-person',
-      short: (admin && p.labelled != null ? `${state(p)} · ${p.labelled} from the speaker · ${p.window ? `${p.hits} of the last ${p.window}` : 'not tested yet'}` : state(p))
-        + (p.household ? ` · ${p.household}` : '') }))
-      : [setRow({ title: d ? 'No one else yet' : 'People\'s voices', short: d ? 'Nobody else here has a voice print.' : 'It could not be loaded just now.', cls: 'voiceprint-person-none' })]));
-  }
-
-  // The names each agent wakes to, one row an agent; your own agents' rows open their settings (to rename them).
-  async function wakeWords(d) {
-    const phrases = (d && d.phrases) || [];
-    const ag = await getJSON('/api/v2/agents').catch(() => ({}));
-    if (!alive) return;
-    const mine = new Map((ag.agents || []).map((a) => [a.name, a]));
-    const theirs = new Map((ag.others || []).map((a) => [a.name, a]));
-    const by = new Map();
-    for (const p of phrases) if (mine.has(p.agent) || theirs.has(p.agent)) by.set(p.agent, [...(by.get(p.agent) || []), p.phrase]);
-    const said = (ps) => ps.map((p) => `“${p}”`).join(' or ');
-    const rows = [...by].map(([name, ps]) => (mine.has(name)
-      ? openRow({ title: mine.get(name).display_name, short: said(ps), href: `#/agents/${encodeURIComponent(name)}/settings`, cls: 'vp-wake', label: `${mine.get(name).display_name}: ${said(ps)}. Rename it` })
-      : setRow({ title: theirs.get(name).display_name, short: said(ps), cls: 'vp-wake' })));
-    wakeList.replaceChildren(...(rows.length ? rows : [setRow({ title: d ? 'None yet' : 'Wake words', short: d ? 'No agent has a name for the speaker yet.' : 'They could not be loaded just now.', cls: 'vp-wake-none' })]));
   }
 
   load();

@@ -1,8 +1,8 @@
 // Settings › Your voice › Help the speaker learn (2 Dec): the opt-in switch (off by default, explained), the list of
 // what was kept (one line each: time, what was heard; its sheet has why, play, correct, Delete, Not me; Delete all
 // last), switching off offers to delete, the words it learned (removable), "How the speaker is doing" (behind ⓘ),
-// and for an admin the wake words' tuning (3 Dec: the same rows as every Settings page). Since 3 Dec (voice-page.js)
-// these are under Your voice's Learning tab, the tuning under its Wake words tab.
+// and for an admin the wake words' tuning (the same rows as every Settings page). These are under Your voice's
+// Learning tab; the tuning is on Settings › Speaker (wake-words.js); the words it learned are household words.
 import { createRequire } from 'module';
 import { mkdirSync, copyFileSync } from 'fs';
 const require = createRequire(import.meta.url);
@@ -96,7 +96,7 @@ let sh = await sheetOf(page, rows.first());
 const s0 = await sh.textContent();
 ok(/likely misheard: said again/.test(s0) && /woken by name/.test(s0) && /1\.8 s/.test(s0), `its sheet says why it is likely misheard, how it woke, how long (${s0.slice(0, 120)})`);
 ok(/call zoey/.test(await rows.nth(2).textContent()) && /call Zoé/.test(await rows.nth(2).textContent()), 'a corrected one shows what was really said');
-ok(await sec.locator('.vl-word', { hasText: 'Zoé' }).count() === 1, 'the words it learned are listed');
+ok(await sec.locator('.vl-word').count() === 0 && !/Words it learned/.test(await sec.textContent()), 'the words it learned are not here: they are household words');
 await shot(page, 'voice-learn-phone.png');
 const fits = await page.$$eval('section[aria-label="Help the speaker learn"] *', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth + 1));
 ok(fits, 'everything fits the phone\'s width');
@@ -117,11 +117,6 @@ sh = await sheetOf(page, rows.first());
 await sh.locator('button', { hasText: 'Not me' }).click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.notme === 1 && await rows.count() === 1 && /voice print was told/.test(await sec.textContent()), '"Not me" asks, deletes it and tells the voice print');
-await sec.locator('.vl-word button', { hasText: 'Remove' }).click(); await page.waitForTimeout(400);
-ok(st.removedWord === 1 && await sec.locator('.vl-word').count() === 0, 'a learned word can be removed');
-await tab(page, 'Wake words');
-ok(await page.locator('section[aria-label="Wake word sensitivity"]').isHidden(), 'only an admin sees the wake words\' tuning');
-await tab(page, 'Learning');
 
 // Switching off offers to delete what is kept.
 await sec.locator('.switch').click(); await page.waitForTimeout(300);
@@ -131,25 +126,26 @@ ok(st.puts.at(-1).on === false && st.puts.at(-1).delete === true && await rows.c
 ok(st.errs.length === 0, `no page errors on the phone ${st.errs.join('|')}`);
 await ctx.close();
 
-// Desktop, as an admin: the wake words.
+// Desktop, as an admin: the wake words' tuning, on Settings › Speaker.
 ({ page, ctx, st } = await open(false, true));
 st.on = true; await page.reload(); await page.waitForTimeout(2500);
-await tab(page, 'Wake words');
-const wk = page.locator('section[aria-label="Wake word sensitivity"]');
-const wt = await wk.textContent();
-ok(await wk.isVisible() && /Hey Juno/.test(wt) && /0\.08 \(set 0\.10\)/.test(wt) && /limits 0\.07–0\.25/.test(wt) && /4 missed/.test(wt), `an admin sees each name's strictness and limits (${wt.slice(0, 200)})`);
-ok(/said again · loudest -38 dBFS, room -61 dBFS, raised 12 dB/.test(wt) && /false wake/.test(wt), 'and the recent misses, as levels only');
-await tab(page, 'Learning');
 await page.locator('section[aria-label="Help the speaker learn"]').evaluate((e) => e.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(300);
 await shot(page, 'voice-learn-desktop.png', false);
-await tab(page, 'Wake words');
+ok(await page.getByRole('tab', { name: 'Wake words' }).count() === 0, 'Your voice has no Wake words tab');
+const PORT = process.env.PORT || 8779;
+await page.goto(`http://127.0.0.1:${PORT}/#/settings/speaker`); await page.waitForTimeout(2500);
+const wk = page.locator('section[aria-label="Wake word sensitivity"]');
+const wt = await wk.textContent();
+ok(await wk.isVisible() && /Hey Juno/.test(wt) && /0\.08 \(set 0\.10\)/.test(wt) && /limits 0\.07–0\.25/.test(wt) && /4 missed/.test(wt), `Speaker: an admin sees each name's strictness and limits (${wt.slice(0, 200)})`);
+ok(/said again · loudest -38 dBFS, room -61 dBFS, raised 12 dB/.test(wt) && /false wake/.test(wt), 'and the recent misses, as levels only');
 await wk.evaluate((e) => e.scrollIntoView({ block: 'start' }));
 await page.waitForTimeout(300);
 await shot(page, 'voice-learn-desktop-wake.png', false);
 await wk.locator('.st-row', { hasText: 'Reset tuning' }).locator('button.st-btn').click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.reset === 1, 'the tuning can be reset, after asking');
+await page.goto(`http://127.0.0.1:${PORT}/#/settings/voice`); await page.waitForTimeout(2500);
 await tab(page, 'Learning');
 await page.locator('section[aria-label="Help the speaker learn"] button', { hasText: 'Delete all' }).click(); await page.waitForTimeout(300);
 await confirm(page);

@@ -281,7 +281,8 @@ span.st-answer.st-answer { display: inline-flex; }
   .vp-status .vp-state > .st-main > .st-control { flex: 0 0 calc(100% - 70px); margin-left: 70px; justify-content: flex-start; }
 }
 /* The learning card's facts: the server's counts beside its targets (no blended score). */
-.vp-facts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: 0.85rem; color: var(--muted); }
+.vp-status .vp-state { flex-direction: column; align-items: stretch; }
+.vp-facts { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 3px; font-size: 0.85rem; color: var(--muted); }
 .vp-facts li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .vp-facts .vp-fact-label { color: var(--ink); font-weight: 600; }
 .vp-facts .vp-fact-mark { width: 1em; text-align: center; }

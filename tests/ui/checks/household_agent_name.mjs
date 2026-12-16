@@ -68,11 +68,12 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
   const perm = await main();
   ok(perm.includes(NAME) && !/Household agent/.test(perm), `${tag}: Permissions names it ${NAME}`);
 
-  // Settings › Your voice › Household: what a guest gets, from it, by name.
+  // Settings › Your voice › How it works: what a guest gets, from it, by name.
   await open(`#/settings/voice`, 2500);
-  await named('section[aria-label="Guests"]', `pointed to ${NAME}`);
-  const guest = await page.locator('section[aria-label="Guests"]').textContent().catch(() => '');
-  ok(guest.includes(`${NAME} answers it as a guest`) && guest.includes(`pointed to ${NAME}`) && stray(guest) === 0, `${tag}: Your voice: a guest is answered by ${NAME}`);
+  await page.getByRole('button', { name: 'How it works ›' }).click();
+  await named('.vp-how-text', `${NAME} answers anyone`);
+  const guest = (await page.locator('.vp-how-text').allTextContents()).join(' ');
+  ok(guest.includes(`${NAME} answers anyone`) && guest.includes('treated as a guest') && stray(guest) === 0, `${tag}: Your voice: a guest is answered by ${NAME}`);
 
   // Settings › Notifications › What an alert shows: the example alert is from it.
   await open(`#/settings/notifications`, 2000);

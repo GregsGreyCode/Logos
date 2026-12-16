@@ -16,6 +16,7 @@ import { updatesView } from './updates.js';
 import * as push from './push.js';
 import { yourVoice } from './voice-page.js';
 import { householdWordsPage, householdWordsSummary } from './household-words.js';
+import { wakeWordsGroups } from './wake-words.js';
 import { signInPage, signInSummary } from './signin.js';
 import { quickCommandsPage, quickTitle, quickListHref, QUICK_LIST_HREF } from './quick-commands.js';
 import { switchesPage, switchesSummary } from './switches.js';
@@ -1569,7 +1570,7 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerUsingLink(), speakerTestsLink(), msg));
+    ...top.nodes, ...box.nodes, ...wakeWordsGroups(), speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerUsingLink(), speakerTestsLink(), msg));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);

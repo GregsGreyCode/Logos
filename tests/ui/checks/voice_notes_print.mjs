@@ -73,7 +73,7 @@ for (const size of ['phone', 'desktop']) {
   await page.locator('.vp-notes-count .st-info').click().catch(() => {}); await page.waitForTimeout(300);     // folded away again
   const back = page.getByRole('tab', { name: 'Learning', exact: true });
   if (await back.count() && (await back.getAttribute('aria-selected')) !== 'true') { await back.click(); await page.waitForTimeout(300); }
-  ok(/11 recordings on 2 days/.test(await page.locator('.vp-counts').textContent()), `${size}: "From the speaker" still counts the speaker's own 11`);
+  ok(/Recordings\s*11 of/.test(await page.locator('.vp-status .vp-facts').innerText()), `${size}: the card still counts the speaker's own 11`);
   ok(await fits(page), `${size}: nothing wider than the screen`);
   // (A whole-page picture makes a desktop window taller for a moment, and the page then shows its first tab again.)
   await page.screenshot({ path: `${OUT}/voice-notes-print-${size}.png`, fullPage: size === 'phone' });

@@ -94,8 +94,11 @@ export async function peopleView(root, [who], state) {
   // What each person is to this Logos, and what needs you (9 Dec): a state that wants attention first, then their role
   // and their agent by name. Not the username (it is on the person's own page) and not "you".
   const role = (p) => (p.is_admin ? 'Admin' : (p.household_admin || []).length ? 'Household admin' : '');
+  let voices = new Map();
+  // Whether the house speaker knows their voice (gateway/voice_id.py): only for someone with a voice print.
+  const voiceOf = (p) => { const v = voices.get(p.username); return v ? (v.state === 'active' ? 'Speaker knows their voice' : 'Speaker is learning their voice') : ''; };
   const line = (p) => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name);
-    return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent'].filter(Boolean).join(' · '); };
+    return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent', voiceOf(p)].filter(Boolean).join(' · '); };
   const rowOf = (p) => personRow(p, line(p), !!STATE[p.state] || !(p.is_you || p.signed_in_before));
   // The rows of a household's members (households.js asks): each as this page knows them.
   const rowsOf = (members) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
@@ -113,11 +116,14 @@ export async function peopleView(root, [who], state) {
   }
 
   async function load() {
+    const said = getJSON('/api/v2/voiceprint/people').catch(() => null);
     try { d = await getJSON('/api/v2/people'); } catch (e) {
       everyone.list.replaceChildren(h('div', { class: 'notice' }, 'Could not load people.'));
       return;
     }
+    const v = await said;                                 // not there (no speaker): the lines say nothing of voices
     if (!alive) return;
+    voices = new Map(((v && v.people) || []).map((x) => [x.username, x]));
     if (part) part.redraw(); else draw();
     if (!d.is_admin) return;
     const invited = d.invited || [], removed = d.removed || [];

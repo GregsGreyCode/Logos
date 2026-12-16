@@ -128,7 +128,8 @@ A recording made by someone who has a voice print also teaches that print
 ## Household words
 
 Speech-to-text writes a name it does not know as a word it does ("Zoé" as "Zoey"). **Settings › Household words** keeps
-the names and what speech-to-text writes instead; anyone in the household can add, edit or remove one. **Each household
+the names and what speech-to-text writes instead; anyone in the household can add, edit or remove one. Past eight
+rows the list has a search box (so do the names known automatically). **Each household
 has its own list** ([households.md](households.md#household-words)): the page is your household's (it says which when
 there are several); whoever manages Logos, or another household's admin, chooses the household at the top. Someone in no
 household (where there are households) has none. People's first names and the agents' own names (a single-word name, the

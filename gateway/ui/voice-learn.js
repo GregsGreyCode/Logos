@@ -1,12 +1,11 @@
 // Settings › Your voice: "Help the speaker learn my voice" (2 Dec, gateway/voice_learn.py). Opt-in, per person: the
 // speaker keeps what it heard you say (only when it clearly recognised your voice), marks what it likely misheard,
 // and you can play, correct, delete ("Not me" also tells your voice print) or delete everything. Kept 90 days.
-// The wake words each agent answers to go to onWake (Settings › Your voice › Wake words); an admin also sees each
-// phrase's strictness now (its sensitivity), its bounds, and recent misses (levels only).
+// The words it learned from corrections are household words: Settings › Household words shows and removes them.
 // The same rows as every Settings page (3 Dec): one line a recording, opening a sheet with Play, Correct,
-// Delete and Not me; Delete all last, in red; the week's numbers and each wake word's tuning behind ⓘ.
+// Delete and Not me; Delete all last, in red; the week's numbers behind ⓘ.
 import { h, api, getJSON, loading, ask, sheet, formSheet } from './util.js';
-import { setRow, group, actionRow, openRow, button } from './setting.js';
+import { setRow, group, actionRow, openRow } from './setting.js';
 
 const BASE = '/api/v2/voice-learn';
 const when = (at) => new Date(at * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -24,11 +23,10 @@ export function doingLine(d) {
 // The same, short enough for one line.
 const doingShort = (d) => (d ? `${d.turns} said, ${d.misheard} likely misheard, ${d.wake_misses} missed wake word${d.wake_misses === 1 ? '' : 's'}` : '');
 
-export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
+export function voiceLearn(learnBox, { onPrint } = {}) {
   let alive = true, data = null, close = null;
   const msg = h('p', { class: 'when', role: 'status' });
   const list = h('div', { class: 'settings-choices vl-clips' });
-  const words = h('div', { class: 'vl-words' });
   const doingRow = h('div', { class: 'vl-doing-row' });
   const box = h('input', { type: 'checkbox', id: 'vl-on', role: 'switch' });
   box.addEventListener('change', () => toggle(box.checked));
@@ -53,7 +51,7 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
         d.available ? null : setRow({ title: 'Not on yet', short: 'Speech to text for the speaker is not switched on here.' }),
         doingRow),
       group('Kept recordings', { list, label: 'Kept recordings' }),
-      words, msg);
+      msg);
     draw();
   }
 
@@ -67,14 +65,6 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
       list.replaceChildren(...clips.map(row),
         actionRow({ title: 'Delete all', short: 'Every recording it kept of your voice.', label: 'Delete all', danger: true, onClick: () => removeAll() }));
     }
-    const ws = data.proposals || [];
-    words.replaceChildren(...(ws.length ? [group('Words it learned', { label: 'Words it learned', note: 'From your household’s corrections: speech-to-text now puts these right.' },
-      ...ws.map((w) => setRow({ title: w.word, short: `Was heard as “${w.heard_as}”`, cls: 'vl-word',
-        control: button('Remove', async (ev) => {
-          ev.target.disabled = true;
-          const r = await api(`${BASE}/words/${w.key}`, { method: 'DELETE' }).catch(() => null);
-          if (r && r.ok) { data.proposals = ws.filter((x) => x.key !== w.key); draw(); } else ev.target.disabled = false;
-        }, { danger: true, attrs: { 'aria-label': `Remove ${w.word}` } }) })))] : []));
   }
 
   // One recording: when, and what it heard (or what you said); the rest, and what can be done, in its sheet.
@@ -155,32 +145,8 @@ export function voiceLearn(learnBox, wakeBox, { onPrint, onWake } = {}) {
     if (r && r.ok) { data.clips = []; msg.textContent = 'All deleted.'; draw(); } else msg.textContent = 'That did not work just now.';
   }
 
-  async function wake(admin) {
-    const d = await getJSON(`${BASE}/wake`).catch(() => null);
-    if (!alive) return;
-    if (onWake) onWake(d);
-    // The tuning: an admin's, from a server that sends it.
-    if (!admin || !d || d.admin === false || !(d.phrases || []).length || d.phrases[0].threshold == null) return;
-    wakeBox.hidden = false;
-    const fmt = (x) => Number(x).toFixed(2);
-    wakeBox.replaceChildren(group('Sensitivity', { label: 'Wake word tuning', note: `Each name’s strictness: lower wakes more readily.${d.household_name ? ` The speaker belongs to ${d.household_name}.` : ''}` },
-      ...d.phrases.map((p) => setRow({ title: p.phrase, cls: 'vl-phrase',
-        short: `${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · ${p.wakes} wakes, ${p.misses} missed`,
-        more: [`Strictness ${fmt(p.threshold)}${p.threshold !== p.base ? ` (set ${fmt(p.base)})` : ''} · boost ${Number(p.boost).toFixed(2)} · limits ${fmt(p.lowest)}–${fmt(p.highest)}.`,
-          `Last 14 days: ${p.wakes} wakes, ${p.misses} missed, ${p.false} false, ${p.maybes} maybes.${p.why ? ` Last change: ${p.why}.` : ''}`,
-          ...(p.recent || []).slice(0, 3).map((r) => h('p', { class: 'vl-miss' },
-            `${when(r.at)} · ${{ retry: 'said again', words: 'name in the words', recheck: 'second listen', false: 'false wake' }[r.kind] || r.kind}`
-            + `${r.loud != null ? ` · loudest ${Math.round(r.loud)} dBFS, room ${Math.round(r.room)} dBFS, raised ${Math.round(r.gain)} dB` : ''}`)),
-          'Tuned a small step at a time from missed and false wakes, never from one alone, and never past its limits.'] })),
-      actionRow({ title: 'Reset tuning', short: 'Back to the strictness each agent sets.', label: 'Reset', onClick: async () => {
-        if (!await ask({ title: 'Back to the set values?', text: 'Every name goes back to the strictness its agent sets.', yes: 'Reset' })) return;
-        const r = await api(`${BASE}/wake/reset`, { method: 'POST' }).catch(() => null);
-        if (r && r.ok) wake(true);
-      } })));
-  }
-
   return {
-    load: (admin) => { load(); wake(admin); },
+    load: () => { load(); },
     destroy: () => { alive = false; shut(); },
   };
 }

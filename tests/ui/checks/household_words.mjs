@@ -183,4 +183,34 @@ for (const phone of [true, false]) {
   ok(errs.length === 0, `several households: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await page.close();
 }
+// A long list gets a search box; a word Logos learned from a correction says so, and removing it tells the learning.
+{
+  const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  const many = ['Zoé', 'Anaïs', 'Maëlle', 'Siobhan', 'Niamh', 'Aoife', 'Ysolde', 'Xanthe', 'Caoimhe', 'Thibault', 'Solène', 'Eilidh'].map((w) => ({ word: w, heard_as: [`${w.toLowerCase()}x`], note: '' }));
+  let words = many.slice(), gone = [];
+  await page.route(/\/api\/v2\/household-words(\?.*)?$/, (r) => r.fulfill({ json: { max: 100, words, names: { count: 12, left_out: 0 } } }));
+  await page.route('**/api/v2/household-words/names', (r) => r.fulfill({ json: { names: many.map((w) => ({ name: `${w.word}son`, from: 'birthday' })), left_out: [] } }));
+  await page.route('**/api/v2/voice-learn', (r) => r.fulfill({ json: { on: true, clips: [], proposals: [{ key: 'k-sio', word: 'Siobhan', heard_as: 'shivawn' }], rules: { days: 90 } } }));
+  await page.route('**/api/v2/voice-learn/words/*', (r) => { gone.push(r.request().url().split('/').pop()); words = words.filter((w) => w.word !== 'Siobhan'); return r.fulfill({ json: { ok: true } }); });
+  await page.goto(`${BASE}/#/settings/words`); await page.waitForSelector('.hw-row'); await page.waitForTimeout(500);
+  const find = page.locator('.hw-list .hw-search-input');
+  ok(await find.count() === 1 && await page.locator('.hw-row').count() === 12, 'twelve words: a search box over the list');
+  await find.fill('ao'); await page.waitForTimeout(200);
+  const left = await page.locator('.hw-row:visible').evaluateAll((els) => els.map((e) => e.dataset.word));
+  ok(JSON.stringify(left) === '["Aoife","Caoimhe"]', `it keeps the rows that match (${left})`);
+  await find.fill('qqq'); await page.waitForTimeout(200);
+  ok(await page.locator('.hw-row:visible').count() === 0 && await page.locator('.hw-search-none').isVisible(), 'and says when nothing matches');
+  await find.fill(''); await page.waitForTimeout(200);
+  await page.screenshot({ path: `${OUT}/household-words-search-phone.png` });
+  const sio = page.locator('.hw-row[data-word="Siobhan"]');
+  ok(/learned/.test(await sio.textContent()) && !/learned/.test(await page.locator('.hw-row[data-word="Zoé"]').textContent()), 'a word learned from a correction says "learned"');
+  await sio.locator('.st-open').tap(); await page.waitForTimeout(300);
+  await page.locator('.pick-panel button', { hasText: 'Remove' }).tap(); await page.waitForTimeout(700);
+  ok(JSON.stringify(gone) === '["k-sio"]' && await page.locator('.hw-row[data-word="Siobhan"]').count() === 0, `removing it tells the learning, so it is not proposed again (${gone})`);
+  await page.locator('.hw-auto .st-open').tap(); await page.waitForTimeout(500);
+  const nf = page.locator('.hw-names .hw-search-input');
+  await nf.fill('zoé'); await page.waitForTimeout(200);
+  ok(await page.locator('.hw-names .hw-name:visible').count() === 1, 'the names known automatically have the same search');
+  await page.close();
+}
 await browser.close();

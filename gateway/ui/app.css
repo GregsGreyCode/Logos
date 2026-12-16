@@ -4758,3 +4758,7 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 @media (min-width: 1100px) { .shell > .main { flex-basis: 0; } }
 .chat .log { overflow-x: hidden; }
 [data-chat="page"] .mx-turn.agent .msg.assistant:not(.person) > .mx-react-open { right: 6px; }
+
+/* Household words: the search box over a long list (and over the names known automatically). */
+.hw-search { padding: 4px 0 8px; }
+.hw-search-input { width: 100%; box-sizing: border-box; }
