@@ -1676,6 +1676,14 @@ async def handle_job_detail(request: web.Request) -> web.Response:
         logger.warning("job detail: %s: %s", name, e)
         return web.json_response({"error": "agent_unreachable", "message": "Could not reach the agent."}, status=503)
     sched = (raw or {}).get("schedule") or {}
+    if raw:                          # Logos's record of a job someone made (docs/turn-origin.md): what it is now, by id
+        try:
+            from gateway import job_records
+            await asyncio.to_thread(job_records.for_env(runtime.env).note_agent_job, name, job_id, job["name"], raw.get("prompt"),
+                                    sched.get("expr") or raw.get("schedule_display") or "", raw.get("timezone"),
+                                    raw.get("script"), raw.get("monitor_script"))
+        except Exception as e:
+            logger.info("job detail: record not kept (%s)", type(e).__name__)
     return web.json_response({
         "id": job_id, "name": job["name"], "active": job["active"], "last_run": job["last_run"], "last_ok": job["last_ok"],
         "prompt": str((raw or {}).get("prompt") or ""),

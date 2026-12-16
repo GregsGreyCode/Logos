@@ -8,8 +8,12 @@ origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_t
    step, the voice probe): the gateway registers the session id just before it starts the run (:func:`register_run`); the
    session's registered origin is the turn's.
 2. **A helper** (a sub-agent: ``parent_session_id``): its parent's origin, when the parent has one issued, else ``unknown``.
-3. **A timed job** (platform ``cron``): ``job:<its name>`` as the agent's runtime names the job running (``job:scheduled``
-   when it gives none). Only ever a job: what it says of itself can name it, never raise it.
+3. **A timed job** (platform ``cron``): ``job:<name>`` only when Logos's own record of that job for that agent
+   (gateway/job_records.py, written when ``up`` installs it) has the name **and** the fingerprint of the instructions the
+   plugin read from the job it is running, and the time fits the schedule (:func:`job_records.plausible`; a manual run
+   passes, a schedule that cannot be evaluated is not checked). Anything else is ``job:other`` with one fixed word why:
+   ``no_record``, ``changed`` (the name is Logos's, the instructions are not) or ``off_time``. Only ever a job: what it
+   says of itself can name it, never raise it. The evidence comes from inside the agent; see docs/turn-origin.md.
 4. **A chat message** (Matrix: the plugin saw the event id, room and sender when hermes admitted it) **or a reaction**
    (❓ or 🔁 on a message: the event of the reaction itself): the plugin sends the candidate events of the conversation
    (:data:`MAX_CANDIDATES` at most, the one whose words match first) and the gateway picks. It fetches each as the agent
@@ -39,6 +43,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
+from gateway import job_records
 from gateway import origin_ticket as ot
 from gateway import voice_timing
 
@@ -62,6 +67,8 @@ KINDS = ("person", "speaker", "accepted", "routine", "job", "agent", "unknown")
 #: Why a turn was ``unknown``, in fixed words (the observe log keeps nothing else about it).
 WHY = ("no_event", "bad_event", "not_found", "matrix_down", "no_login", "replayed", "too_old", "sender_not_person",
        "parent_unknown", "bad_job")
+#: Why a timed job was ``job:other`` and not one of Logos's own.
+JOB_WHY = ("no_record", "changed", "off_time")
 _AGENT = re.compile(r"[a-z0-9_-]{1,64}")
 _EVENT = re.compile(r"\$[A-Za-z0-9_+/=:.-]{1,200}")
 _ROOM = re.compile(r"![^\s/]{1,200}")
@@ -69,7 +76,7 @@ _DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
 _WORD = re.compile(r"[a-z_]{1,24}")
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _SESSION = re.compile(r"[A-Za-z0-9_.:@=+-]{1,120}")
-_CRON = re.compile(r"cron_(.+)_\d{8}_\d{6}")
+_HEX = re.compile(r"[0-9a-f]{64}")
 _AGENT_ACCOUNT = re.compile(r"@[a-z0-9_-]{1,64}-agent:[A-Za-z0-9_.:-]{1,100}")      # matrix_host: the account Logos made for an agent
 
 
@@ -78,6 +85,9 @@ class Claim(NamedTuple):
     may: Tuple[str, ...] = ()
     why: str = ""
     event: str = ""                 # the candidate event that settled it (for the plugin to mark taken)
+    job: str = ""                   # a job's claimed name, when it is one of Logos's own (the log; never in the origin unless verified)
+    verified: bool = False          # a job whose name and fingerprint match Logos's record (and whose time fits, when checked)
+    timed: bool = False             # ... and the time was checked against the schedule
 
 
 class Candidate(NamedTuple):
@@ -155,10 +165,16 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
         "origin": row.get("origin") if row.get("origin") in KINDS else "unknown",
         "platform": platform if _WORD.fullmatch(platform) else "",
         "turn": turn[:16] if _ID.fullmatch(turn[:16]) else ""}
-    if row.get("why") in WHY:
+    if row.get("why") in (JOB_WHY if out["origin"] == "job" else WHY):
         out["why"] = row["why"]
     if out["origin"] == "job":
         out["job"] = job_label(row.get("job"))
+        if row.get("verified") is True:
+            out["verified"] = True
+            if row.get("timed") is True:
+                out["timed"] = True
+        elif row.get("named") and job_label(row.get("named")) != "other":
+            out["named"] = job_label(row.get("named"))        # the job of Logos's own that did not match: which one
     # Who asked and in which session (the household's own record of its agents' turns; never what was said): the
     # person's username, the speaker, the noticeboard request or the routine, as the ticket's origin names it.
     whom, session = str(row.get("whom") or ""), str(row.get("session") or "")[:120]
@@ -181,7 +197,8 @@ class Observed(voice_timing.Timings):
 def counts(rows: Any, agents: Any, now: Optional[float] = None) -> Dict[str, Any]:
     """The observe log as numbers for the Origins page (``GET /api/v2/permissions/origins``): for each of ``agents``
     (``[(name, display name)]``), the turns of the last day and week by kind, and for the week why turns were
-    ``unknown`` and which of Logos's own jobs ran. A turn counts once, as its last ticket said (a retry after an
+    ``unknown``, which of Logos's own jobs ran and how many of them ran with instructions that were not Logos's
+    (``changed``: jobs, not turns). A turn counts once, as its last ticket said (a retry after an
     ``unknown`` start shows as what it became); a renewal is not a turn. Only counts: no turn id, no person."""
     now = time.time() if now is None else now
     last: Dict[Tuple[str, str], Mapping[str, Any]] = {}
@@ -210,7 +227,8 @@ def counts(rows: Any, agents: Any, now: Optional[float] = None) -> Dict[str, Any
                     "day": tally(lambda r: r["origin"], [r for r in mine if r["at"] >= now - 86400]),
                     "week": tally(lambda r: r["origin"], mine),
                     "why": tally(lambda r: r.get("why", "") if r["origin"] == "unknown" else "", mine),
-                    "jobs": tally(lambda r: r.get("job", "") if r["origin"] == "job" else "", mine)})
+                    "jobs": tally(lambda r: r.get("job", "") if r["origin"] == "job" else "", mine),
+                    "changed": len({r["named"] for r in mine if r["origin"] == "job" and r.get("why") == "changed" and r.get("named")})})
     return {"kinds": list(KINDS), "agents": out}
 
 
@@ -228,7 +246,7 @@ class Origins:
     def __init__(self, env: Mapping[str, str], folder: Path, people: Callable[[str], Dict[str, str]],
                  fetch: Callable[[str, str, str], Dict[str, Any]], key: Optional[Callable[[], bytes]] = None,
                  registry: Optional[Registry] = None, clock: Callable[[], float] = time.time,
-                 observed: Optional[Observed] = None) -> None:
+                 observed: Optional[Observed] = None, jobs: Optional[job_records.JobRecords] = None) -> None:
         self.env, self.people, self.fetch, self.clock = env, people, fetch, clock
         self.registry = registry or TURNS
         self._key = key
@@ -236,6 +254,7 @@ class Origins:
         self.path = Path(folder) / CLAIMS_FILE
         self.observed = observed if observed is not None else Observed(Path(folder) / FILE)
         self._lock = threading.Lock()
+        self.jobs = jobs if jobs is not None else job_records.JobRecords(folder, clock)
         self._issued: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...], float]] = {}     # (agent, session) -> its last turn's origin
         self._claims: Dict[str, Dict[str, Any]] = self._load()
 
@@ -274,9 +293,11 @@ class Origins:
             logger.info("turn origin: claims not kept (%s)", type(e).__name__)
 
     def claim(self, agent: str, session_id: str = "", turn: str = "", platform: str = "", parent: str = "",
-              event_id: str = "", room: str = "", job: str = "", events: Any = ()) -> Claim:
+              event_id: str = "", room: str = "", job: str = "", events: Any = (), evidence: Optional[Mapping[str, Any]] = None
+              ) -> Claim:
         """The origin of one turn, from what the agent's plugin saw (see this file's words). ``events``: the candidate
-        events (:class:`Candidate`); ``event_id`` and ``room`` alone are one candidate."""
+        events (:class:`Candidate`); ``event_id`` and ``room`` alone are one candidate. ``evidence``: for a timed job, what
+        the plugin read of the job it runs (``id``, ``fingerprint``, ``source``, ``scheduled``)."""
         agent, session_id, platform = str(agent), str(session_id or "")[:200], str(platform or "").lower()
         now = self.clock()
         got = self.registry.get(agent, session_id) if session_id else None
@@ -288,12 +309,26 @@ class Origins:
                 return Claim(up[0], up[1])
             return Claim("unknown", (), "parent_unknown")
         if platform == "cron":                              # never more than a job, whatever it says of itself
-            name = next((j for j in (str(job or "")[:64], (_CRON.fullmatch(session_id) or [None, ""])[1]) if j and _ID.fullmatch(j)), "")
-            return Claim(f"job:{name or 'scheduled'}")
+            return self._job(agent, str(job or "")[:64], evidence or {}, now)
         cands = [c for c in events if isinstance(c, Candidate)] or ([Candidate(str(event_id), str(room))] if event_id or room else [])
         if cands:
             return self._matrix(agent, session_id, cands)
         return Claim("unknown", (), "no_event")
+
+    def _job(self, agent: str, name: str, evidence: Mapping[str, Any], now: float) -> Claim:
+        """A timed job: ``job:<name>`` only for one of Logos's own that matches its record (see this file's words)."""
+        rec = self.jobs.own(agent, name) if _ID.fullmatch(name) else None
+        if rec is None:
+            return Claim("job:other", (), "no_record")
+        fp = str(evidence.get("fingerprint") or "")
+        if not _HEX.fullmatch(fp):                          # nothing to compare (an older plugin): not a match, not a change
+            return Claim("job:other", (), "no_record")
+        if fp != rec.get("fingerprint"):
+            return Claim("job:other", (), "changed", job=name)
+        ok, checked = job_records.plausible(rec, str(evidence.get("source") or ""), evidence.get("scheduled"), now)
+        if not ok:
+            return Claim("job:other", (), "off_time", job=name)
+        return Claim(f"job:{name}", job=name, verified=True, timed=checked)
 
     def _matrix(self, agent: str, session_id: str, cands: List[Candidate]) -> Claim:
         """The first candidate that is a person's, not claimed by another session; else (no guessing) what the first said."""
@@ -368,10 +403,11 @@ class Origins:
 
     # the ticket
     def issue(self, agent: str, session_id: str = "", turn: str = "", platform: str = "", parent: str = "",
-              event_id: str = "", room: str = "", renewal: bool = False, job: str = "", events: Any = ()) -> Dict[str, Any]:
+              event_id: str = "", room: str = "", renewal: bool = False, job: str = "", events: Any = (),
+              evidence: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
         """``{"ticket", "exp", "kind"}`` (and ``event``: the candidate that settled it) for one turn, and one line in the
         observe log."""
-        return self.ticket(agent, self.claim(agent, session_id, turn, platform, parent, event_id, room, job, events), session_id, turn,
+        return self.ticket(agent, self.claim(agent, session_id, turn, platform, parent, event_id, room, job, events, evidence), session_id, turn,
                            platform, renewal)
 
     def ticket(self, agent: str, got: Claim, session_id: str = "", turn: str = "", platform: str = "",
@@ -387,6 +423,7 @@ class Origins:
         kind = ot.kind_of(got.origin)
         self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
                            "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else "",
+                           "verified": got.verified, "timed": got.timed, "named": got.job if got.why else "",
                            "whom": got.origin.partition(":")[2], "session": session_id})
         return {"ticket": ticket, "exp": int(now + ot.TTL_S), "kind": kind, **({"event": got.event} if got.event else {})}
 
@@ -425,11 +462,13 @@ async def door(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     s = lambda k, n=200: str(body.get(k) or "")[:n]                     # noqa: E731
     args = dict(session_id=s("session_id"), turn=s("turn", 64), platform=s("platform", 24), parent=s("parent_session_id"),
                 event_id=s("event_id", 260), room=s("room", 260), renewal=body.get("renew") is True, job=s("job", 64),
-                events=candidates(body.get("events")))
+                events=candidates(body.get("events")),
+                evidence={"id": s("job_id", 64), "fingerprint": s("fingerprint", 64), "source": s("source", 24),
+                          "scheduled": s("scheduled_instant", 40)})
     origins = of(app)
     deciding = asyncio.ensure_future(asyncio.to_thread(
         origins.claim, agent, args["session_id"], args["turn"], args["platform"], args["parent"], args["event_id"], args["room"], args["job"],
-        args["events"]))
+        args["events"], args["evidence"]))
     deciding.add_done_callback(lambda f: f.cancelled() or f.exception())      # finished late, it still records its claim
     try:
         got = await asyncio.wait_for(asyncio.shield(deciding), MATRIX_WAIT_S)

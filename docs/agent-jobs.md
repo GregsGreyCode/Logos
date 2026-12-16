@@ -20,6 +20,15 @@ has its own **time slot** (`gateway/agent_slots.py`), and its model jobs run at 
   added to git (`agents/`), or the file's time for one added from the dashboard.
 - To move an agent to another slot, edit the file and run `scripts/logos-agent up <name>`.
 
+## Who holds what
+
+The schedule stays with each agent: hermes cron inside it runs every job at its time. Logos holds the authoritative
+**record** of each job (`gateway/job_records.py`): its name, a fingerprint of its instructions (prompt text and script
+names), its schedule as written and `made_by`. Logos's own jobs are `logos` records, written by `sbx` when a job is
+created, so every `up` refreshes them and drops those the agent no longer has. A job an agent or a person made has no
+`logos` record: a turn it runs is `job:other`, and the gateway keeps an `agent` record of it by id when the Routines page
+reads it. How a job's turn is recognised, what time is checked and the limits: [turn-origin.md](turn-origin.md#timed-jobs).
+
 ## What moves
 
 | Job | Uses the model | Default | Slot 0 / 1 / 2 |

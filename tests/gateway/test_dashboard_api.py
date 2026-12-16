@@ -640,7 +640,7 @@ class StatusRuntime(Runtime):
 
 
 @pytest.fixture
-def status(monkeypatch):
+def status(monkeypatch, tmp_path):
     class Db(FakeDb):
         def write_audit_log(self, *a, **k):
             pass
@@ -662,6 +662,7 @@ def status(monkeypatch):
                         lambda rt, db: {n: dashboard_api.agent_chat.owners_of(d) for n, d in DEFS.items()
                                         if d.get("dashboard") is not False})
     runtime = StatusRuntime()
+    runtime.env = {**runtime.env, "LOGOS_HOME": str(tmp_path)}          # the job records a page read leaves go here, never in a real home
 
     class B(Backend):
         pass
@@ -710,10 +711,14 @@ def test_only_the_persons_own_reminders_can_be_cancelled(status):
     assert rt.scripts[-1] == ("gary", "export HERMES_HOME=/opt/data; hermes cron remove ea3114aa4471")
 
 
-def test_a_routine_someone_asked_for_is_read_and_changed_on_the_page(status):
+def test_a_routine_someone_asked_for_is_read_and_changed_on_the_page(status, tmp_path):
     go, rt = status
     code, job = go("u-gary", "GET", "/api/v2/agents/gary/jobs/ea3114aa4471")
     assert code == 200 and job["prompt"] == "Book the table." and job["editable"] is True
+    from gateway import job_records                      # Logos keeps what it read of a job someone made, by id (docs/turn-origin.md)
+    got = job_records.JobRecords(tmp_path).agent_job("gary", "ea3114aa4471")
+    assert got["made_by"] == "agent" and got["fingerprint"] == job_records.fingerprint("Book the table.") and got["name"] == job["name"]
+    assert job_records.JobRecords(tmp_path).own("gary", "birthday") is None and "Book the table" not in (tmp_path / job_records.FILE).read_text()
     assert job["schedule"] == {"kind": "once", "expr": "", "run_at": "2026-11-27T09:00:00+00:00", "display": "once at 2026-11-27 09:00"}
     assert go("u-gary", "GET", "/api/v2/agents/gary/jobs/9339ebcb8dea")[0] == 400                 # Logos's own
     assert go("u-bela", "GET", "/api/v2/agents/gary/jobs/ea3114aa4471")[0] == 404                 # not her agent

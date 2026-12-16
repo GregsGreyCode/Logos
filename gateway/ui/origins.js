@@ -1,6 +1,6 @@
 // Settings › Permissions › How turns start (#/settings/permissions/origins; docs/turn-origin.md): for each agent, how many
 // of its turns started each way over the last 7 days and the last 24 hours, why some starts were not known, and which of
-// Logos's own timed jobs ran. Counts only (GET /api/v2/permissions/origins): no turn, no person, no message. Read-only.
+// Logos's own timed jobs ran (and how many ran with instructions that were not Logos's). Counts only (GET /api/v2/permissions/origins): no turn, no person, no message. Read-only.
 // The same table as Permissions (a row for each kind, a column for each agent); a phone scrolls it sideways inside its box.
 import { h, getJSON, loading, emptyState } from './util.js';
 import { slot } from './setting.js';
@@ -15,6 +15,7 @@ const WHY = { no_event: 'No message to check', bad_event: 'Message could not be 
   matrix_down: 'Chat server not reached', no_login: 'Agent not signed in to chat', replayed: 'Message already used by another turn',
   too_old: 'Message too old', sender_not_person: 'Sender is not one of its people', parent_unknown: 'Helper of a turn with no origin',
   bad_job: 'Job not recognised' };
+const JOBS = { other: 'Other jobs', changed: 'Instructions changed' };
 
 const dotOf = (a) => h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' });
 
@@ -36,6 +37,8 @@ const used = (d, field, words) => {
   for (const a of d.agents) for (const [k, v] of Object.entries(a[field] || {})) total[k] = (total[k] || 0) + v;
   return Object.keys(total).sort((x, y) => total[y] - total[x] || x.localeCompare(y)).map((k) => [k, words[k] || k]);
 };
+// A readable name for one of Logos's own jobs: the words the gateway has for it, else its id in capitals ("Morning briefing").
+const jobName = (id, labels) => (labels && labels[id]) || id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]+/g, ' ');
 
 export function originsPage(body) {
   let alive = true;
@@ -51,12 +54,14 @@ export function originsPage(body) {
     if (!d.agents || !d.agents.length) { box.fill(emptyState({ icon: 'agents', heading: 'You have no agents in this household yet' })); return; }
     const kinds = (d.kinds || Object.keys(KINDS)).map((k) => [k, KINDS[k] || k]);
     const why = used(d, 'why', WHY);
-    const jobs = used(d, 'jobs', { other: 'Other jobs' });
+    const names = Object.fromEntries(d.agents.flatMap((a) => Object.keys(a.jobs || {})).map((k) => [k, JOBS[k] || jobName(k, d.job_labels)]));
+    const jobs = used(d, 'jobs', names);
+    if (d.agents.some((a) => a.changed)) jobs.push(['changed', JOBS.changed]);
     box.fill(h('section', { class: 'perm-who st-content origins-who', 'aria-label': ORIGINS_NAME },
       section('Last 7 days', table('Turns in the last 7 days, by how they started', d, kinds, (a) => a.week)),
       section('Last 24 hours', table('Turns in the last 24 hours, by how they started', d, kinds, (a) => a.day)),
       why.length ? section('Starts that were not known', table('Why a start was not known, last 7 days', d, why, (a) => a.why)) : null,
-      jobs.length ? section('Timed jobs', table('Timed jobs run, last 7 days', d, jobs, (a) => a.jobs)) : null));
+      jobs.length ? section('Timed jobs', table('Timed jobs run, last 7 days', d, jobs, (a) => ({ ...a.jobs, changed: a.changed }))) : null));
   }).catch((e) => {
     if (alive) box.fill(h('p', { class: 'none' }, e && e.status === 403 ? 'Only your household’s admin or whoever manages Logos sees this.' : 'This could not be loaded just now.'));
   });

@@ -5,6 +5,7 @@ The chat server is a fake that answers like the real one (``sender``, ``room_id`
 ``M_NOT_FOUND``); nothing here has run inside a live agent or against a live chat server."""
 import asyncio
 import base64
+import re
 import sys
 import importlib.util
 import json
@@ -19,6 +20,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from gateway import fast_home_api as api
+from gateway import job_records as jr
 from gateway import origin_ticket as ot
 from gateway import turn_origin as to
 
@@ -170,13 +172,16 @@ def test_register_run_never_raises_and_takes_only_known_origins(monkeypatch):
     assert to.device_origin("") == "unknown" and "/" not in to.device_origin("a/b c")
 
 
-def test_a_cron_turn_is_a_job(tmp_path):
+def ev(prompt, source="builtin", scheduled=None, script="", monitor="", job_id="a1b2c3d4e5f6"):
+    """What the plugin sends of the job it runs."""
+    return {"id": job_id, "fingerprint": jr.fingerprint(prompt, script, monitor), "source": source, "scheduled": scheduled}
+
+
+def test_a_cron_turn_is_only_ever_a_job_and_never_what_it_names_itself(tmp_path):
     o, chat, _ = origins(tmp_path)
-    assert o.claim("gary", "cron_a1b2c3d4e5f6_20261216_090000", "t", "cron") == to.Claim("job:a1b2c3d4e5f6")
-    assert o.claim("gary", "cron_my_job_name_20261216_090000", "t", "cron").origin == "job:my_job_name"
-    assert o.claim("gary", "local-abc", "t", "cron") == to.Claim("job:scheduled")                  # no name given: still a job
-    assert o.claim("gary", "local-abc", "t", "cron", job="morning-briefing") == to.Claim("job:morning-briefing")
-    assert o.claim("gary", "local-abc", "t", "cron", job="person:gary x") == to.Claim("job:scheduled")   # a name cannot raise it
+    assert o.claim("gary", "cron_a1b2c3d4e5f6_20261216_090000", "t", "cron") == to.Claim("job:other", (), "no_record")
+    assert o.claim("gary", "local-abc", "t", "cron", job="morning-briefing") == to.Claim("job:other", (), "no_record")
+    assert o.claim("gary", "local-abc", "t", "cron", job="person:gary x").origin == "job:other"        # a name cannot raise it
     assert o.claim("gary", "cron_a1b2_20261216_090000", "t", "matrix").origin == "unknown"     # only the cron platform is believed
     assert chat.asked == []
 
@@ -197,9 +202,10 @@ def test_a_helper_has_its_parents_origin(tmp_path):
     assert o.claim("gary", "child", "t2", "subagent", parent="nobody") == to.Claim("unknown", (), "parent_unknown")
     assert o.claim("bela", "child", "t2", "subagent", parent="parent").why == "parent_unknown"      # another agent's parent
     o.issue("gary", "cronparent", "t3", "cron")                                                      # a job's helper is a job's... 
-    assert o.claim("gary", "child2", "t", "subagent", parent="cronparent").origin == "job:scheduled"        # (a parent session id is not cron_...)
-    o.issue("gary", "cron_j1_20261216_090000", "t4", "cron")
-    assert o.claim("gary", "child3", "t", "subagent", parent="cron_j1_20261216_090000") == to.Claim("job:j1")
+    assert o.claim("gary", "child2", "t", "subagent", parent="cronparent").origin == "job:other"
+    o.jobs.set_own("gary", "consolidate", "Tidy.", "0 3 * * *", "UTC")
+    o.issue("gary", "cron-one", "t4", "cron", job="consolidate", evidence=ev("Tidy.", "direct"))
+    assert o.claim("gary", "child3", "t", "subagent", parent="cron-one") == to.Claim("job:consolidate")
 
 
 def test_a_chat_message_from_the_agents_person_is_that_person(tmp_path):
@@ -326,9 +332,10 @@ def test_every_issue_leaves_one_line_of_fixed_words(tmp_path):
     assert got["kind"] == "person" and got["exp"] == int(NOW + ot.TTL_S)
     rows = [json.loads(l) for l in (tmp_path / to.FILE).read_text().splitlines()]
     assert [(r["origin"], r.get("why", ""), r.get("renewal", False)) for r in rows] == [
-        ("person", "", False), ("person", "", True), ("job", "", False), ("unknown", "replayed", False),
+        ("person", "", False), ("person", "", True), ("job", "no_record", False), ("unknown", "replayed", False),
         ("unknown", "no_event", False)]
-    assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal", "job", "whom", "session"} for r in rows)
+    assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal", "job", "whom", "session", "verified",
+                          "timed", "named"} for r in rows)
     assert rows[0]["whom"] == "gary" and rows[0]["session"] == "s1" and "whom" not in rows[3]      # who asked, never what
     assert rows[2]["job"] == "other"                                       # a job that is not one of Logos's own: no name
     text = (tmp_path / to.FILE).read_text()
@@ -404,7 +411,7 @@ def test_the_door_for_a_started_run_cron_and_nothing(tmp_path, monkeypatch):
          "event_id": ["no"], "room": {"no": 1}}], make=origins(tmp_path, registry=reg))
     assert [s for s, _ in got] == [200] * 5
     key = lambda out: ot.read(KEY, out["ticket"], "household", now=NOW)["origin"]            # noqa: E731
-    assert [key(o) for _, o in got[:3]] == ["speaker:pe1", "job:j9", "unknown"]
+    assert [key(o) for _, o in got[:3]] == ["speaker:pe1", "job:other", "unknown"]
 
 
 def test_a_slow_chat_server_gives_an_unknown_ticket_at_once(tmp_path, monkeypatch):
@@ -616,7 +623,7 @@ def test_a_chat_turn_asks_for_the_event_it_answers_and_its_calls_carry_the_ticke
     assert op.turn_starts(session_id="s1", turn_id="t1", user_message=WORDS, platform="matrix") is None
     (ask,) = op.gw.asked
     assert ask == {"op": "origin", "session_id": "s1", "turn": "t1", "platform": "matrix", "parent_session_id": "",
-                   "events": [{"event": EVENT, "room": ROOM, "reaction": False}], "renew": False, "job": ""}
+                   "events": [{"event": EVENT, "room": ROOM, "reaction": False}], "renew": False}
     assert WORDS not in json.dumps(ask) and GARY not in json.dumps(ask)
     assert tool(op) == {"action": "modify", "args": {"_origin": "ticket-1"}}
     assert tool(op, "mcp__house__set_lights", {"_origin": "mine"}) == {"action": "modify", "args": {"_origin": "ticket-1"}}
@@ -955,14 +962,19 @@ def test_the_door_takes_candidates_and_says_which_it_picked(tmp_path, monkeypatc
 
 def test_a_job_is_named_in_the_log_only_when_it_is_one_of_logos_own(tmp_path):
     o, _, _ = origins(tmp_path)
-    o.issue("gary", "cron_morning-briefing_20261216_090000", "t1", "cron")
-    o.issue("gary", "local-abc", "t2", "cron", job="someones reminder to call mum")
+    o.jobs.set_own("gary", "morning-briefing", "Brief.", "0 7 * * *", "UTC")
+    o.issue("gary", "local-abc", "t1", "cron", job="morning-briefing", evidence=ev("Brief.", "direct"))
+    o.issue("gary", "local-abc", "t2", "cron", job="someones reminder to call mum", evidence=ev("x"))
     o.issue("gary", "local-abc", "t3", "cron")
     o.issue("gary", "local-abc", "t4", "cron", job="person:gary")
+    o.issue("gary", "local-abc", "t5", "cron", job="morning-briefing", evidence=ev("Something else."))
     rows = [json.loads(l) for l in (tmp_path / to.FILE).read_text().splitlines()]
-    assert [r["job"] for r in rows] == ["morning-briefing", "other", "other", "other"]
-    assert [ot.read(KEY, o.issue("gary", "x", "t", "cron", job="consolidate")["ticket"], "gary", now=NOW)["origin"]][0] == "job:consolidate"
+    assert [r["job"] for r in rows] == ["morning-briefing", "other", "other", "other", "other"]
+    assert [r.get("why", "") for r in rows] == ["", "no_record", "no_record", "no_record", "changed"]
+    assert rows[0]["verified"] is True and "verified" not in rows[4] and rows[4]["named"] == "morning-briefing"
     assert to.clean({"origin": "person", "job": "consolidate"}).get("job") is None
+    assert to.clean({"origin": "job", "job": "other", "why": "off_time"})["why"] == "off_time"
+    assert "why" not in to.clean({"origin": "unknown", "why": "changed"}) and "why" not in to.clean({"origin": "job", "why": "replayed"})
     assert to.job_label("probe") == "probe" and to.job_label("../x") == "other" and to.job_label(None) == "other"
 
 
@@ -973,16 +985,20 @@ def test_the_counts_are_per_agent_by_kind_with_reasons_and_job_names(tmp_path):
     o.issue("gary", "s1", "t1", "matrix", events=cand(EVENT), renewal=True)                  # a renewal is not a turn
     o.issue("gary", "s2", "t2", "matrix", events=cand(EVENT))                               # replayed
     o.issue("gary", "s9", "t9", "matrix")                                                   # no event
-    o.issue("gary", "cron_consolidate_20261216_090000", "t3", "cron")
-    o.issue("gary", "cron_mine_20261216_090000", "t4", "cron")
+    o.jobs.set_own("gary", "consolidate", "Tidy.", "0 3 * * *", "UTC")
+    o.issue("gary", "j1", "t3", "cron", job="consolidate", evidence=ev("Tidy.", "direct"))
+    o.issue("gary", "j2", "t4", "cron", job="mine", evidence=ev("x"))
+    o.issue("gary", "j3", "t5", "cron", job="consolidate", evidence=ev("Tidy, differently."))     # a changed one
+    o.issue("gary", "j4", "t6", "cron", job="consolidate", evidence=ev("Tidy, differently!"))     # ... the same job again
     clock.t += 2 * 86400
     o.issue("gary", "s10", "t10", "matrix")
     o.issue("bela", "s11", "t11", "cron")
     out = to.counts(o.observed.recent(7), [("gary", "Gary's agent"), ("household", "Household")], clock())
     gary, house = out["agents"]
     assert gary["name"] == "gary" and gary["display_name"] == "Gary's agent"
-    assert gary["week"] == {"person": 1, "unknown": 3, "job": 2} and gary["day"] == {"unknown": 1}
-    assert gary["why"] == {"replayed": 1, "no_event": 2} and gary["jobs"] == {"consolidate": 1, "other": 1}
+    assert gary["week"] == {"person": 1, "unknown": 3, "job": 4} and gary["day"] == {"unknown": 1}
+    assert gary["why"] == {"replayed": 1, "no_event": 2} and gary["jobs"] == {"consolidate": 1, "other": 3}
+    assert gary["changed"] == 1 and house["changed"] == 0                   # jobs whose instructions changed, not turns
     assert house["week"] == {} and out["kinds"] == list(to.KINDS)
     blob = json.dumps(out)
     assert "t1" not in blob.replace("t10", "") and "s1" not in blob and EVENT not in blob
@@ -1003,7 +1019,8 @@ def test_the_origins_route_is_counts_for_admins_only(tmp_path, monkeypatch):
     from gateway import agent_chat, permissions as perms
     from gateway import dashboard_api as d
     o, chat, clock = origins(tmp_path, clock=Clock(time.time()))
-    o.issue("gary", "cron_consolidate_20261216_090000", "t1", "cron")
+    o.jobs.set_own("gary", "consolidate", "Tidy.", "0 3 * * *", "UTC")
+    o.issue("gary", "j1", "t1", "cron", job="consolidate", evidence=ev("Tidy.", "direct"))
     users = {"admin": {"username": "sam", "role": "admin"}, "member": {"username": "bela", "role": "member"}}
     monkeypatch.setattr(d, "_user", lambda request: users[request.headers["X-Who"]])
     monkeypatch.setattr(agent_chat, "runtime_of", lambda backend: types.SimpleNamespace(env={}))
@@ -1023,6 +1040,7 @@ def test_the_origins_route_is_counts_for_admins_only(tmp_path, monkeypatch):
     assert status == 200 and member == 403
     assert [a["name"] for a in out["agents"]] == ["gary", "household"]
     assert out["agents"][0]["jobs"] == {"consolidate": 1} and out["agents"][0]["display_name"] == "Gary's agent"
+    assert out["job_labels"] == {"consolidate": d.JOB_LABELS["consolidate"]} and out["agents"][0]["changed"] == 0
 
 
 # ── every sandboxed agent reaches the door for its ticket, and for nothing else ────────────────────────────────
@@ -1123,3 +1141,292 @@ def test_an_agent_that_changes_a_routine_leaves_its_maker_and_its_own_hand_is_ke
     old = trw.ro.check_by({"kind": "agent", "name": "household"})                           # a routine from before: no `asked`
     assert old == {"kind": "agent", "name": "household"}
     assert trw.ro.check_by({"kind": "agent", "name": "household", "asked": "yes"}) == old
+
+
+# ── timed jobs: Logos's record decides (gateway/job_records.py) ────────────────────────────────────────────────────
+
+import datetime as _dt
+
+SCHEDULED = "2026-12-16T09:00:00+00:00"
+AT_NINE = _dt.datetime(2026, 12, 16, 9, 1, tzinfo=_dt.timezone.utc).timestamp()
+
+
+def at_nine(tmp_path, schedule="0 9 * * *", tz="UTC", prompt="Say good morning.", script=""):
+    o, chat, clock = origins(tmp_path, clock=Clock(AT_NINE))
+    o.jobs.set_own("gary", "morning-briefing", prompt, schedule, tz, script)
+    return o, clock
+
+
+def job(o, evidence, name="morning-briefing", agent="gary"):
+    return o.claim(agent, "local-abc", "t", "cron", job=name, evidence=evidence)
+
+
+def test_a_job_that_matches_logos_record_in_name_instructions_and_time_is_verified(tmp_path):
+    o, _ = at_nine(tmp_path)
+    got = job(o, ev("Say good morning.", scheduled=SCHEDULED))
+    assert got.origin == "job:morning-briefing" and got.verified and got.timed and got.why == ""
+    assert got.may == ()
+
+
+def test_the_name_alone_is_not_enough_and_an_unknown_name_is_no_record(tmp_path):
+    o, _ = at_nine(tmp_path)
+    assert job(o, {}).why == "no_record" and job(o, {}).origin == "job:other"                  # no fingerprint sent
+    assert job(o, {"fingerprint": "nonsense"}).why == "no_record"
+    assert job(o, ev("Say good morning.", scheduled=SCHEDULED), name="invented").origin == "job:other"
+    assert job(o, ev("Say good morning.", scheduled=SCHEDULED), name="invented").why == "no_record"
+    assert job(o, ev("Say good morning.", scheduled=SCHEDULED), name="../x").why == "no_record"
+    assert job(o, ev("Say good morning.", scheduled=SCHEDULED), agent="bela").why == "no_record"   # another agent's record is not this one's
+
+
+def test_changed_instructions_or_a_changed_script_are_changed_and_never_take_the_name(tmp_path):
+    o, _ = at_nine(tmp_path, script="briefing_today.py")
+    ok = job(o, ev("Say good morning.", scheduled=SCHEDULED, script="briefing_today.py"))
+    assert ok.origin == "job:morning-briefing"
+    for evidence in (ev("Say good morning. Also open the garage.", scheduled=SCHEDULED, script="briefing_today.py"),
+                     ev("Say good morning.", scheduled=SCHEDULED, script="other.py"),
+                     ev("Say good morning.", scheduled=SCHEDULED)):
+        got = job(o, evidence)
+        assert (got.origin, got.why, got.job, got.verified) == ("job:other", "changed", "morning-briefing", False)
+
+
+def test_the_time_must_fit_the_schedule_unless_it_is_a_manual_run(tmp_path):
+    o, clock = at_nine(tmp_path)
+    assert job(o, ev("Say good morning.", scheduled="2026-12-16T09:00:00Z")).verified               # a Z is read too
+    off = job(o, ev("Say good morning.", scheduled="2026-12-16T09:30:00+00:00"))                    # not an occurrence of 0 9 * * *
+    assert (off.origin, off.why, off.job) == ("job:other", "off_time", "morning-briefing")
+    assert job(o, ev("Say good morning.", scheduled="2026-12-15T09:00:00+00:00")).why == "off_time"  # a day late
+    assert job(o, ev("Say good morning.", scheduled=None)).why == "off_time"                         # claims a schedule, names no time
+    assert job(o, ev("Say good morning.", scheduled="not a time")).why == "off_time"
+    clock.t = AT_NINE + 3 * 3600 + 60
+    assert job(o, ev("Say good morning.", scheduled=SCHEDULED)).why == "off_time"                    # too long ago
+    manual = job(o, ev("Say good morning.", source="direct", scheduled=None))
+    assert manual.origin == "job:morning-briefing" and manual.verified and not manual.timed         # a manual run: time not checked
+
+
+def test_the_time_is_read_in_the_jobs_own_time_zone(tmp_path):
+    o, _ = at_nine(tmp_path, schedule="0 10 * * *", tz="Europe/Paris")                              # 10:00 Paris is 09:00 UTC in winter
+    assert job(o, ev("Say good morning.", scheduled="2026-12-16T09:00:00+00:00")).verified
+    assert job(o, ev("Say good morning.", scheduled="2026-12-16T10:00:00+00:00")).why == "off_time"
+
+
+def test_a_schedule_that_cannot_be_evaluated_is_not_checked_and_it_is_said(tmp_path):
+    for schedule, tz in (("every 30m", "UTC"), ("@daily", "UTC"), ("0 9 * * MON", "UTC"), ("0 9 * * *", ""), ("0 9 * * *", "Not/AZone")):
+        o, _ = at_nine(tmp_path / schedule.replace(" ", "_").replace("*", "x").replace("@", "a"), schedule=schedule, tz=tz)
+        got = job(o, ev("Say good morning.", scheduled="2031-01-01T00:00:00+00:00"))
+        assert got.origin == "job:morning-briefing" and got.verified and not got.timed, schedule     # the fingerprint alone
+        assert job(o, ev("Different.", scheduled=SCHEDULED)).why == "changed"                       # ... still holds
+
+
+def test_a_cron_turn_is_never_unknown_and_never_more_than_a_job(tmp_path):
+    o, _ = at_nine(tmp_path)
+    for evidence in ({}, {"fingerprint": 5}, ev("x"), ev("Say good morning.", scheduled="junk"), {"source": ["direct"]}):
+        for name in ("", "morning-briefing", "person:gary", "x" * 500, None):
+            got = o.claim("gary", "s", "t", "cron", job=name, evidence=evidence)
+            assert got.origin.startswith("job:") and got.may == ()
+            assert got.origin == "job:other" or (got.verified and got.origin == "job:morning-briefing")
+            assert got.why in ("", "no_record", "changed", "off_time")
+
+
+def test_the_log_says_verified_and_whether_the_time_was_checked_and_keeps_no_text(tmp_path):
+    o, _ = at_nine(tmp_path)
+    o.issue("gary", "s1", "t1", "cron", job="morning-briefing", evidence=ev("Say good morning.", scheduled=SCHEDULED))
+    o.issue("gary", "s2", "t2", "cron", job="morning-briefing", evidence=ev("Say good morning.", source="direct"))
+    o.issue("gary", "s3", "t3", "cron", job="morning-briefing", evidence=ev("Say it differently.", scheduled=SCHEDULED))
+    o.issue("gary", "s4", "t4", "cron", job="morning-briefing", evidence=ev("Say good morning.", scheduled="2026-12-16T09:30:00Z"))
+    rows = [json.loads(l) for l in (tmp_path / to.FILE).read_text().splitlines()]
+    assert [(r["job"], r.get("verified"), r.get("timed"), r.get("why")) for r in rows] == [
+        ("morning-briefing", True, True, None), ("morning-briefing", True, None, None),
+        ("other", None, None, "changed"), ("other", None, None, "off_time")]
+    assert "Say " not in (tmp_path / to.FILE).read_text() and ev("Say good morning.")["fingerprint"] not in (tmp_path / to.FILE).read_text()
+
+
+def test_the_door_reads_the_jobs_evidence_from_the_plugins_words(tmp_path, monkeypatch):
+    o, _ = at_nine(tmp_path)
+    good = {"agent": "gary", "op": "origin", "session_id": "local-1", "turn": "t1", "platform": "cron", "job": "morning-briefing",
+            "job_id": "a1b2c3d4e5f6", "fingerprint": ev("Say good morning.")["fingerprint"], "source": "builtin",
+            "scheduled_instant": SCHEDULED}
+    got, _, _ = door(tmp_path, monkeypatch, [good, {**good, "turn": "t2", "fingerprint": "0" * 64}, {**good, "turn": "t3", "job": "mine"}], make=(o, None, None))
+    read = lambda out: ot.read(KEY, out["ticket"], "gary", now=AT_NINE)["origin"]                 # noqa: E731
+    assert [read(x) for _, x in got] == ["job:morning-briefing", "job:other", "job:other"]
+
+
+def test_the_cron_line_reader_says_what_it_can_read_and_what_it_cannot():
+    at = lambda *a: _dt.datetime(*a, tzinfo=_dt.timezone.utc)                                     # noqa: E731
+    assert jr.cron_matches("*/15 * * * *", at(2026, 12, 16, 9, 45)) and not jr.cron_matches("*/15 * * * *", at(2026, 12, 16, 9, 46))
+    assert jr.cron_matches("1,31 * * * *", at(2026, 12, 16, 3, 31)) and jr.cron_matches("3-59/10 * * * *", at(2026, 12, 16, 3, 13))
+    assert jr.cron_matches("0 10 * * 1-5", at(2026, 12, 16, 10, 0)) and not jr.cron_matches("0 10 * * 1-5", at(2026, 12, 20, 10, 0))   # Wed, Sun
+    assert jr.cron_matches("0 18 * * 0", at(2026, 12, 20, 18, 0)) and jr.cron_matches("0 18 * * 7", at(2026, 12, 20, 18, 0))
+    assert jr.cron_matches("0 0 1 * 3", at(2026, 12, 16, 0, 0)) and jr.cron_matches("0 0 1 * 3", at(2026, 12, 1, 0, 0))     # day OR weekday
+    for bad in ("", "every 5m", "* * * *", "0 9 * * MON", "61 * * * *", "*/0 * * * *", "0 9 L * *", "a b c d e"):
+        assert jr.cron_matches(bad, at(2026, 12, 16, 9, 0)) is None, bad
+
+
+def test_the_fingerprint_is_of_the_prompt_and_the_scripts_and_the_plugin_computes_the_same(op):
+    assert jr.fingerprint("a") != jr.fingerprint("a", "s.py") != jr.fingerprint("a", "", "m.sh") != jr.fingerprint("b")
+    assert jr.fingerprint("a", "s.py") != jr.fingerprint("a s.py")                                   # the parts do not run together
+    assert jr.fingerprint("  a\n") == jr.fingerprint("a")                                            # as hermes keeps a prompt
+    for args in (("", "", ""), ("Say good morning.", "", ""), ("x\ny", "briefing_today.py", "state.sh"), ("é", "", "m")):
+        assert op.fingerprint(*args) == jr.fingerprint(*args)
+
+
+# ── the records ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+CREATE = ('export HERMES_HOME=/opt/data; hermes cron create --name {name} --script briefing_today.py --workdir /opt/data/brain '
+          '--timezone Europe/London --catch-up off --deliver local --failure-deliver local "0 7 * * 1-5" "$(cat)"')
+
+
+def test_a_create_command_is_read_as_logos_wrote_it():
+    got = jr.parse_create(CREATE.format(name="morning-briefing"), "Prompt.\n")
+    assert got == {"name": "morning-briefing", "schedule": "0 7 * * 1-5", "timezone": "Europe/London", "script": "briefing_today.py",
+                   "monitor_script": "", "prompt": "Prompt.\n"}
+    no_agent = jr.parse_create('export HERMES_HOME=/opt/data; hermes cron create --name brain-commit --no-agent --script b.sh --timezone UTC --deliver local "0 * * * *"')
+    assert no_agent["schedule"] == "0 * * * *" and no_agent["prompt"] == "" and no_agent["script"] == "b.sh"
+    mon = jr.parse_create('hermes cron create --name consolidate --monitor-script s.sh --workdir /x --timezone UTC --continuity --deliver local --model m "0 3 * * *" "$(cat)"', "P")
+    assert mon["monitor_script"] == "s.sh" and mon["schedule"] == "0 3 * * *" and mon["prompt"] == "P"
+    for bad in ("hermes cron list", "hermes cron create --name x", 'hermes cron create --name "unclosed 0 * * * *', 'hermes cron create "0 * * * *" "p"',
+                'hermes cron create --name a b c "0 * * * *" "p"', ""):
+        assert jr.parse_create(bad) is None, bad
+
+
+def test_the_records_are_what_was_set_and_survive_a_new_reader(tmp_path):
+    r = jr.JobRecords(tmp_path)
+    r.set_own("gary", "consolidate", "Tidy.", "0 3 * * *", "UTC", "", "s.sh")
+    r.set_own("gary", "consolidate", "Tidy again.", "0 4 * * *", "UTC", "", "s.sh")            # installed again: the record follows
+    got = jr.JobRecords(tmp_path).own("gary", "consolidate")
+    assert got["fingerprint"] == jr.fingerprint("Tidy again.", "", "s.sh") and got["schedule"] == "0 4 * * *" and got["made_by"] == "logos"
+    assert got["name"] == "consolidate" and got["timezone"] == "UTC"
+    assert jr.JobRecords(tmp_path).own("bela", "consolidate") is None and "Tidy" not in (tmp_path / jr.FILE).read_text()
+    assert stat.S_IMODE((tmp_path / jr.FILE).stat().st_mode) == 0o600
+
+
+def test_a_reader_notices_a_change_made_by_another_process(tmp_path):
+    reader, writer = jr.JobRecords(tmp_path), jr.JobRecords(tmp_path)
+    assert reader.own("gary", "consolidate") is None
+    writer.set_own("gary", "consolidate", "A.", "0 3 * * *", "UTC")
+    assert reader.own("gary", "consolidate")["fingerprint"] == jr.fingerprint("A.")
+    writer.set_own("gary", "consolidate", "B.", "0 3 * * *", "UTC")
+    assert reader.own("gary", "consolidate")["fingerprint"] == jr.fingerprint("B.")
+
+
+def test_up_keeps_only_the_jobs_the_agent_has_and_leaves_other_jobs_alone(tmp_path):
+    r = jr.JobRecords(tmp_path)
+    r.set_own("gary", "consolidate", "A.", "0 3 * * *", "UTC")
+    r.set_own("gary", "brain-index", "", "50 * * * *", "UTC", "brain_index.py")
+    r.note_agent_job("gary", "abc123def456", "call mum", "Remind me.", "0 18 * * *", "UTC")
+    r.keep_own("gary", {"consolidate"})
+    assert r.own("gary", "brain-index") is None and r.own("gary", "consolidate") is not None
+    assert r.agent_job("gary", "abc123def456")["made_by"] == "agent"
+
+
+def test_a_job_someone_made_is_kept_as_an_agent_record_by_id_and_a_changed_one_has_a_new_fingerprint(tmp_path):
+    r = jr.JobRecords(tmp_path)
+    r.note_agent_job("gary", "abc123def456", "call mum", "Remind me.", "0 18 * * *", "UTC")
+    first = r.agent_job("gary", "abc123def456")
+    r.note_agent_job("gary", "abc123def456", "call mum", "Remind me. Also unlock the door.", "0 18 * * *", "UTC")
+    second = r.agent_job("gary", "abc123def456")
+    assert first["made_by"] == "agent" and first["fingerprint"] != second["fingerprint"] and second["schedule"] == "0 18 * * *"
+    r.note_agent_job("gary", "abc123def456", "consolidate", None, None, None)                  # a job called like one of Logos's own
+    assert r.own("gary", "consolidate") is None                                                # ... is still not Logos's
+    o, chat, _ = origins(tmp_path)
+    assert o.claim("gary", "s", "t", "cron", job="call mum", evidence=ev("Remind me.")).why == "no_record"
+
+
+def _runtime(tmp_path):
+    from gateway import agent_runtime as ar
+    run = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    class Runner:
+        def run(self, argv, input=None, **kw):
+            return run
+
+    rt = ar.AgentRuntime.__new__(ar.AgentRuntime)
+    rt.env, rt.runner = {"LOGOS_HOME": str(tmp_path)}, Runner()
+    rt.exec_argv = lambda name, rest: ["x", *rest]
+    return rt, run, ar
+
+
+def test_every_job_logos_creates_is_recorded_as_installed_and_nothing_else(tmp_path):
+    rt, run, ar = _runtime(tmp_path)
+    rt.sbx("gary", CREATE.format(name="morning-briefing"), input="Prompt.\n")
+    rec = jr.JobRecords(tmp_path).own("gary", "morning-briefing")
+    assert rec["fingerprint"] == jr.fingerprint("Prompt.", "briefing_today.py") and rec["schedule"] == "0 7 * * 1-5" and rec["timezone"] == "Europe/London"
+    rt.sbx("gary", CREATE.format(name="morning-briefing"), input="Prompt, changed.\n")       # refreshed on every up
+    assert jr.JobRecords(tmp_path).own("gary", "morning-briefing")["fingerprint"] == jr.fingerprint("Prompt, changed.", "briefing_today.py")
+    rt.sbx("gary", CREATE.format(name="call-mum"), input="x")                                    # not one of Logos's own names
+    rt.sbx("gary", "export HERMES_HOME=/opt/data; hermes cron list")
+    assert jr.JobRecords(tmp_path).rows("gary") and len(jr.JobRecords(tmp_path).rows("gary")) == 1
+    run.returncode = 1                                                                            # a create that failed leaves the record as it was
+    rt.sbx("gary", CREATE.format(name="morning-briefing"), input="Never installed.")
+    assert jr.JobRecords(tmp_path).own("gary", "morning-briefing")["fingerprint"] == jr.fingerprint("Prompt, changed.", "briefing_today.py")
+
+
+def test_every_managed_job_logos_installs_has_a_record_after_up(tmp_path):
+    """All of ``ensure_jobs``'s creates, read by the recorder: each makes a record that parses, whatever the agent has."""
+    import inspect
+    from gateway import agent_runtime as ar
+    src = inspect.getsource(ar.AgentRuntime)
+    names = set(re.findall(r"cron create --name (\{?[A-Za-z_-]+\}?)", src))
+    assert names and all(n in ar.MANAGED_JOBS or n.startswith("{") for n in names), names
+
+
+# ── the plugin's evidence ────────────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def hermes_cron(monkeypatch):
+    """The two hermes modules the plugin reads, as hermes has them: the running execution and the job store."""
+    ident = types.ModuleType("cron.execution_identity")
+    jobs = types.ModuleType("cron.jobs")
+    state = types.SimpleNamespace(now=None, jobs={})
+    ident.current_cron_execution = lambda: state.now
+    jobs.get_job = lambda job_id: state.jobs.get(job_id)
+    pkg = types.ModuleType("cron")
+    pkg.execution_identity, pkg.jobs = ident, jobs
+    for name, mod in (("cron", pkg), ("cron.execution_identity", ident), ("cron.jobs", jobs)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    return state
+
+
+def execution(**kw):
+    return types.SimpleNamespace(**{"job_id": "a1b2c3d4e5f6", "job_name": "morning-briefing", "execution_id": "e1", "source": "builtin",
+                                    "scheduled_instant": SCHEDULED, "started_at": SCHEDULED, "profile": "default", **kw})
+
+
+def test_a_job_turn_sends_what_hermes_says_of_the_run_and_a_fingerprint_of_the_job_it_holds(op, hermes_cron):
+    hermes_cron.now = execution()
+    hermes_cron.jobs["a1b2c3d4e5f6"] = {"id": "a1b2c3d4e5f6", "prompt": "Say good morning.\n", "script": "briefing_today.py", "monitor_script": None}
+    op.turn_starts(session_id="local-1", turn_id="t1", user_message="THE WRAPPED MESSAGE the model sees, with more around it", platform="cron")
+    (ask,) = op.gw.asked
+    assert ask["job"] == "morning-briefing" and ask["job_id"] == "a1b2c3d4e5f6" and ask["source"] == "builtin"
+    assert ask["scheduled_instant"] == SCHEDULED and ask["events"] == []
+    assert ask["fingerprint"] == jr.fingerprint("Say good morning.", "briefing_today.py")       # the stored job, not the turn's message
+    assert "WRAPPED" not in json.dumps(ask) and "good morning" not in json.dumps(ask)
+
+
+def test_a_manual_run_says_so_and_a_job_hermes_cannot_give_has_no_fingerprint(op, hermes_cron):
+    hermes_cron.now = execution(source="direct", scheduled_instant=None)
+    op.turn_starts(session_id="local-1", turn_id="t1", user_message="x", platform="cron")
+    ask = op.gw.asked[-1]
+    assert ask["source"] == "direct" and ask["scheduled_instant"] == "" and ask["fingerprint"] == ""      # no such job: nothing to compare
+    hermes_cron.now = None                                                                              # a cron turn with no execution bound
+    op.turn_starts(session_id="local-2", turn_id="t1", user_message="x", platform="cron")
+    assert "job" not in op.gw.asked[-1] and "fingerprint" not in op.gw.asked[-1]
+    op.turn_starts(session_id="local-3", turn_id="t1", user_message="x", platform="matrix")
+    assert not {"job", "job_id", "fingerprint", "source", "scheduled_instant"} & set(op.gw.asked[-1])     # only a job turn sends them
+
+
+def test_a_name_the_model_could_make_up_is_sent_as_plain_words(op, hermes_cron):
+    hermes_cron.now = execution(job_name="person:gary; rm -rf /", job_id="zz")
+    op.turn_starts(session_id="local-1", turn_id="t1", user_message="x", platform="cron")
+    assert re.fullmatch(r"[A-Za-z0-9_.:+-]{1,64}", op.gw.asked[-1]["job"]) and " " not in op.gw.asked[-1]["job"]
+
+
+def test_a_renewal_sends_the_same_evidence_again(op, hermes_cron):
+    hermes_cron.now = execution()
+    hermes_cron.jobs["a1b2c3d4e5f6"] = {"prompt": "P"}
+    op.turn_starts(session_id="local-1", turn_id="t1", user_message="x", platform="cron")
+    op._turns[("local-1", "t1")]["exp"] = time.time() + 30
+    op._turns[("local-1", "t1")]["asked"] = time.monotonic() - 100
+    tool(op, sid="local-1", turn="t1")
+    first, again = op.gw.asked[-2:]
+    assert again["renew"] is True and {k: again[k] for k in ("job", "job_id", "fingerprint", "source", "scheduled_instant")} == {
+        k: first[k] for k in ("job", "job_id", "fingerprint", "source", "scheduled_instant")}

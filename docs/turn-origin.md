@@ -29,7 +29,8 @@ service holds only that key, never the alert key and never an agent's token.
 | `speaker:assist_satellite.kitchen` | when someone speaks to the house speaker | Logos started the run itself and registered its session. Anyone in the room counts as the person, for everything: a guest or the TV included. |
 | `accepted:12` | when a person presses Accept on noticeboard request 12 and the agent is asked to do it | Logos started the run itself, after the person's Accept. |
 | `routine:a1b2` | the last step of a routine that waited for the model | Logos started the run itself. The routine's `may` is every family when a person made the routine, or an agent made it in a turn a person started (see "Who made a routine"); none otherwise. |
-| `job:<id>` | a timed job (the briefing, the mail check, a reminder), hermes's own scheduler | Only the platform and the session id (`cron_<job id>_<time>`), which the agent's own plugin reports. Nothing more than a job is granted. |
+| `job:<name>` | one of Logos's own timed jobs (the briefing, the mail check), hermes's own scheduler | Logos's record of the job (see "Timed jobs"): its name and the fingerprint of its instructions match, and the time fits. Nothing more than a job is granted. |
+| `job:other` | any other timed job: one an agent or a person made, one whose instructions changed, one that ran at a time its schedule does not give | Nothing: the name it gave is not believed. The log says why with one word. |
 | `agent` | a message from another agent's chat account | The sender of the chat event. |
 | `unknown` | anything else | A chat message nobody can vouch for, a replayed message, a helper whose parent has no origin, a chat server that cannot be reached. |
 
@@ -37,7 +38,7 @@ A helper (a sub-agent) has the origin of the parent turn that started it. A mess
 does not start one: the running turn keeps its ticket.
 
 What a ticket is worth to a service (`allows` in `gateway/origin_ticket.py`): `person`, `speaker` and `accepted` are ok
-for every family; `routine` only for the families in its `may`; `job`, `agent`, `unknown` and no ticket are refused.
+for every family; `routine` only for the families in its `may`; `job` (verified or `other`), `agent`, `unknown` and no ticket are refused.
 Nothing calls `allows` yet.
 
 ## How a turn gets its ticket
@@ -48,7 +49,8 @@ The agent's plugin `logos-origin` (`infra/agent-plugins/logos-origin`) does thre
    answers nothing, so the message goes on as before.
 2. At the start of a turn (`pre_llm_call`) it asks Logos for a ticket on the door the sandbox may reach
    (`op: origin`, the same door as quick commands), sending the session, the turn, the platform, a helper's parent, and
-   the **candidate events** of the conversation. Logos decides the origin from what it can check itself.
+   the **candidate events** of the conversation; for a timed job instead, the evidence below. Logos decides the origin from
+   what it can check itself.
 3. On each call that changes something (`pre_tool_call`) it puts the ticket in the call's `_origin` argument,
    **replacing whatever the model wrote there**. With no ticket it sets `_origin` to the empty string, so a model cannot
    supply one. If Logos cannot be reached the turn goes on without a ticket. hermes keeps the model's own call in the
@@ -93,22 +95,68 @@ a person's change at the page takes `touched` off. A routine from before has no 
 parked routine step then runs with every family when a person made the routine at the page or `asked` is true, and no
 agent has changed it since outside a person's own turn; with none otherwise. This records a fact; nothing is refused for it.
 
+## Timed jobs
+
+The schedule stays with the agents (hermes cron, inside each agent); Logos holds the authoritative record of each job
+(`gateway/job_records.py`, `job-records.json` beside the other files). For each agent and job: its name, a **fingerprint**
+(sha256) of its instructions (the prompt text, and the names of its pre-run and monitor scripts), its schedule as written
+and time zone, and `made_by`:
+
+- `logos`: one of Logos's own jobs. `sbx` in `gateway/agent_runtime.py` is the one place a job is created (every
+  `hermes cron create`); it writes the record from the command it runs, so the record is what was installed. `up` creates
+  each job again, so every record is refreshed, and ends by dropping the records of Logos's jobs the agent no longer has.
+  A command that cannot be read with certainty leaves no record, and its job is then `job:other`.
+- `agent`: a job an agent or a person made, kept by id when the gateway sees it (the Routines page reads one job's
+  definition from the agent's `jobs.json` when it is opened: name, schedule, fingerprint). The gateway cannot list them all
+  cheaply, so only jobs opened on the page are known. No approval is attached to a record yet: a later step can attach one
+  to (job id, fingerprint).
+
+**The evidence.** At the start of a job's turn the plugin sends: `job` (hermes's name for the job), `job_id`,
+`fingerprint`, `source` (`builtin`: the ticker, `direct`: a manual run) and `scheduled_instant` (the occurrence the run
+was started for). The name, id, source and instant come from `cron.execution_identity.current_cron_execution()`, hermes's
+own record of the run. The fingerprint is of the job definition hermes stores for that id (`cron.jobs.get_job`: its stored
+`prompt`, `script` and `monitor_script`), never the turn's message, which has the script's output and other wrapping
+around the prompt. A job whose definition cannot be read sends no fingerprint.
+
+**The decision** (`Origins.claim`, platform `cron`; never `unknown`, never more than a job):
+
+| Result | When |
+| --- | --- |
+| `job:<name>` | Logos has a `logos` record of that name for that agent, the fingerprint equals the record's, and the time is plausible. The log row says `verified`, and `timed` when the time was checked. |
+| `job:other`, `no_record` | No `logos` record of that name for that agent, or no fingerprint was sent. |
+| `job:other`, `changed` | A record of that name exists and the fingerprint differs: the job's instructions or script are not what Logos installed. |
+| `job:other`, `off_time` | The fingerprint matches but the time does not (below). |
+
+**Time.** A manual run (`source` `direct`) has no scheduled time and passes unchecked. Any other run must name an
+occurrence of the job's schedule, in the job's time zone, no more than three hours before the turn (a job can wait behind
+people's chats for the one model, and hermes catches a missed run up) and no more than two minutes ahead. Only what the
+standard library can evaluate is checked: a five-field cron line of numbers, `*`, lists, ranges and steps, with a time zone
+the machine knows. For any other schedule (an interval, a name such as `MON`, `@daily`, a missing time zone) the time is not
+checked, only the fingerprint, and the log row has no `timed`. A job caught up later than three hours reads `off_time`.
+
+The log gets fixed words only; the name of a job that did not match is kept (as `named`) only when it is one of
+Logos's own, so the page can count jobs whose instructions changed.
+
 ## What Logos keeps
 
 - `origin-claims.json` beside the request records: for each claimed chat event a hash, the hash of the session that
   claimed it, when, and the origin. It refuses a second session the same event for 24 hours. The same session may claim
   it again for 12 hours: a long turn's new ticket, or a message that waited while the model server was off and is sent
   again. No chat id, session id or message is in the file.
+- `job-records.json` beside it: Logos's record of each agent's jobs (above): names, fingerprints, schedules, time zones. No
+  prompt text.
 - `origin-observe.jsonl` beside it, kept 14 days: for each ticket, the agent's name, the kind of origin, the platform,
-  the turn id, when the origin is `unknown` one fixed word for why and, for a `job`, its name when it is one of Logos's own
-  jobs (the managed jobs of `gateway/agent_runtime.py` and the voice probe), else the word `other`. The ticket itself says
-  `job:<name>`. It also keeps the session and who asked (the person's username, the speaker, the request or the routine). Never a message, a chat id or a free-text name.
+  the turn id, when the origin is `unknown` one fixed word for why and, for a `job`, its name when it matched Logos's record
+  (else the word `other`), whether it was `verified` and whether its time was `timed` (checked), and for `job:other` one
+  of `no_record`, `changed`, `off_time` (with `named`, the name of Logos's own job whose instructions changed). The ticket
+  itself says `job:<name>` or `job:other`. It also keeps the session and who asked (the person's username, the speaker, the request or the routine). Never a message, a chat id or a free-text name.
 
 ## Seeing it: How turns start
 
 Settings › Permissions › **How turns start** (`#/settings/permissions/origins`), for whoever manages Logos and a household's
 admin (their household's agents): for each agent the turns of the last 7 days and of the last 24 hours by kind, why some
-were `unknown`, and which of Logos's own jobs ran. A turn counts once, as its last ticket said; a renewal is not a turn.
+were `unknown`, and which timed jobs ran: Logos's own by name, **Other jobs**, and **Instructions changed**, the number of
+Logos's own jobs that ran with instructions that were not the ones it installed. A turn counts once, as its last ticket said; a renewal is not a turn.
 Counts only, from `GET /api/v2/permissions/origins`: no turn id, no person.
 
 ## Limits. Read these.
@@ -119,13 +167,23 @@ Counts only, from `GET /api/v2/permissions/origins`: no turn id, no person.
 - A turn a person started is the person's, whatever it reads next. "Summarise my inbox" followed by an email that says
   "start the vacuum" has a `person` ticket. The web check (`web-confirm.md`) narrows this for the web only.
 - Timed jobs get `job` and no more, even a job a person asked for. Which jobs may do what is not decided by the ticket.
+- The job evidence comes from inside the agent. A model that deliberately runs code in its agent could present an approved
+  job's name and fingerprint. The record stops a changed or invented job being taken for one of Logos's own; it does not
+  stop a determined attacker.
+- The fingerprint covers the prompt and the names of the scripts, not what a script does when it runs, and not the text a
+  person adds to one manual run.
+- Only jobs Logos installs have a record from the start; a job someone made is `job:other` and is known to the gateway
+  only after its page has been opened. Nothing is held or refused for any of this.
+- The time check is an extra limit on a claim the agent itself supplies; it does not run for manual runs, and not for
+  schedules the standard library cannot evaluate.
 - A re-sent message whose conversation started a new session, or whose agent restarted, in between is `unknown`: the
   plugin no longer knows the message. A reaction turn is `unknown` when the reaction's event id could not be learned.
 - A message that joins a running turn is not checked at all; the turn's ticket stands.
 - The speaker is anyone in the room.
 - Anyone signed in on a person's devices counts as the person.
 - When the chat server is slow or down, a chat turn's ticket is `unknown`; the plugin asks again at its next gated call.
-- A timed job's id is hermes's, not its name. The log names a job only when the runtime gave a name that is one of Logos's own.
+- An agent whose jobs have not been installed by an `up` that writes records has none: its jobs read `no_record` until
+  `up` runs.
 - Every agent in a sandbox reaches the door for its tickets, with the lights and timers only those that have them: an agent
   without them is given the door for `op: origin` alone (`LOGOS_FAST_HOME_SCOPE=origin`, and the door refuses it every other
   op). An agent outside a sandbox has no door and no ticket.

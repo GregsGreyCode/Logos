@@ -9,7 +9,11 @@ Three hooks, none of which ever blocks or raises:
   reach, the same as logos-fast-home), sending the session and turn, the platform, the parent session of a helper, and for
   a chat turn the candidate events of the conversation (at most :data:`MAX_CANDIDATES`: the one whose words match the
   turn first, then the others not yet taken). Logos checks each event itself, as the agent, picks the first that is one
-  of the agent's people's, and decides the origin; the plugin guesses nothing and only reports what it saw.
+  of the agent's people's, and decides the origin; the plugin guesses nothing and only reports what it saw. For a
+  scheduled job (platform ``cron``) what it reports is the job's id and name, the fingerprint of the instructions it
+  is running (:func:`fingerprint` of the job as hermes holds it, ``cron.jobs.get_job``: the stored prompt and script
+  names, not the turn's message, which has more around it), where the run came from (``source``) and the occurrence it
+  was started for (``scheduled_instant``). Logos compares them with its own record of the job.
 - ``pre_tool_call``: on the calls that change things (:data:`MCP_GATED`, :data:`PLUGIN_GATED`) puts the ticket in the
   call's ``_origin`` argument, **replacing whatever the model wrote there**; with no ticket it sets ``_origin`` to "" so a
   model cannot supply one. A turn that outlasts its ticket asks for a new one (the same session and turn); a turn whose
@@ -19,6 +23,7 @@ The services take the argument off and ignore it. Nothing here logs a message.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -210,7 +215,7 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
         turn["asked"] = time.monotonic()
         # The event Logos picked before is the only one asked about again; until one was picked, every candidate.
         events = [{"event": turn["event"], "room": turn["room"], "reaction": turn["reaction"]}] if turn["event"] else list(turn["cands"])
-        body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"], "job": turn.get("job", ""),
+        body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"], **(turn.get("job") or {}),
                 "parent_session_id": turn["parent"], "events": events, "renew": renew}
     out = _post(body)
     ticket = out.get("ticket")
@@ -224,14 +229,40 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
                 _took(session_id, turn, out["event"])
 
 
-def _job() -> str:
-    """The name of the scheduled job this turn is a run of, as hermes knows it ("" outside one)."""
+def fingerprint(prompt="", script="", monitor_script="") -> str:
+    """sha256 of a job's instructions: its prompt (stripped, as hermes keeps it) and the names of its scripts. The same
+    as gateway/job_records.py ``fingerprint`` (a test holds them together)."""
+    parts = [str(prompt or "").strip(), str(script or "").strip(), str(monitor_script or "").strip()]
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def _word(value, n=64) -> str:
+    return re.sub(r"[^A-Za-z0-9_.:+-]", "-", str(value or ""))[:n]
+
+
+def _job() -> dict:
+    """What hermes says of the scheduled run this turn is: ``{"job", "job_id", "fingerprint", "source", "scheduled_instant"}``
+    ({} outside one). The name, id, source and instant are the runtime's own record of the run
+    (``cron.execution_identity``); the fingerprint is of the job definition hermes holds for that id (``cron.jobs.get_job``),
+    "" when it cannot be read. Never raises."""
     try:
         from cron.execution_identity import current_cron_execution
         now = current_cron_execution()
-        return re.sub(r"[^A-Za-z0-9_.:-]", "-", str(getattr(now, "job_name", "") or getattr(now, "job_id", "") or ""))[:64]
     except Exception:
-        return ""
+        return {}
+    if now is None:
+        return {}
+    job_id = str(getattr(now, "job_id", "") or "")
+    got = ""
+    try:
+        from cron.jobs import get_job
+        job = get_job(job_id) or {}
+        if job:
+            got = fingerprint(job.get("prompt"), job.get("script"), job.get("monitor_script"))
+    except Exception:
+        got = ""
+    return {"job": _word(getattr(now, "job_name", "") or job_id), "job_id": _word(job_id), "fingerprint": got,
+            "source": _word(getattr(now, "source", ""), 24), "scheduled_instant": str(getattr(now, "scheduled_instant", "") or "")[:40]}
 
 
 def turn_starts(session_id=None, turn_id=None, user_message=None, platform=None, parent_session_id=None, **_):
@@ -242,7 +273,7 @@ def turn_starts(session_id=None, turn_id=None, user_message=None, platform=None,
         sid, tid, platform = str(session_id), str(turn_id or ""), str(platform or "")
         parent = str(parent_session_id or "")
         cands, hit = _candidates(sid, user_message) if platform == "matrix" and not parent else ([], [])
-        job = _job() if platform == "cron" else ""
+        job = _job() if platform == "cron" else {}
         with _lock:
             _turns[(sid, tid)] = {"platform": platform, "parent": parent, "job": job, "cands": cands, "hit": hit, "event": "",
                                   "room": "", "reaction": False, "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
@@ -262,7 +293,7 @@ def ticket_for(session_id: str, turn_id: str) -> str:
     with _lock:
         turn = _turns.get(key)
         if turn is None:                      # a turn whose start was not seen: Logos is told only what is known
-            turn = _turns[key] = {"platform": "", "parent": "", "job": "", "cands": [], "hit": [], "event": "", "room": "",
+            turn = _turns[key] = {"platform": "", "parent": "", "job": {}, "cands": [], "hit": [], "event": "", "room": "",
                                   "reaction": False, "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
         left = turn["exp"] - now
         waited = time.monotonic() - turn["asked"] > RETRY_UNKNOWN_S          # never one wait after another on every call

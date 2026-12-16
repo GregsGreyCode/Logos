@@ -1608,7 +1608,27 @@ class AgentRuntime:
             for jid in replacing.pop(made.group(1), []):
                 self.runner.run(self.exec_argv(name, ["sh", "-c", f"{HERMES} cron remove {jid}"]))
         p = self.runner.run(self.exec_argv(name, ["sh", "-c", script]), input=input)
+        if p.returncode == 0 and "cron create" in script:
+            self.record_job(name, script, input)
         return ANSI.sub("", p.stdout + p.stderr)
+
+    def job_records(self):
+        """Logos's record of each agent's jobs (gateway/job_records.py), beside the other origin files."""
+        home = Path(self.env.get("LOGOS_HOME") or Path(self.env.get("HOME") or Path.home()) / ".logos")
+        return _sibling("job_records").JobRecords(home)
+
+    def record_job(self, name: str, script: str, input: Optional[str] = None) -> None:
+        """The one place Logos makes a job (every ``hermes cron create`` goes through :meth:`sbx`): its record is written as
+        installed, so it matches what runs. A job that cannot be read with certainty gets no record (and is then taken for
+        another's: it is never taken for Logos's own by mistake). Never raises."""
+        try:
+            jr = _sibling("job_records")
+            job = jr.parse_create(script, input)
+            if job is not None and job["name"] in MANAGED_JOBS:
+                self.job_records().set_own(name, job["name"], job["prompt"], job["schedule"], job["timezone"], job["script"],
+                                           job["monitor_script"])
+        except Exception as e:
+            print(f"warning: a job record was not kept ({type(e).__name__})", file=sys.stderr)
 
     def logs(self, name: str, lines: int = 100, errors: bool = False) -> str:
         """The end of the agent's hermes log (``logs/agent.log`` in its home volume; ``errors``: ``logs/errors.log``),
@@ -1879,6 +1899,10 @@ class AgentRuntime:
         # that conversation and the agent knows what a reply is about (4 Dec; carry_monitor_state.py says why).
         self.sbx(name, f"{HERMES_PY} origin")
         have = self.job_ids(name)
+        try:
+            self.job_records().keep_own(name, set(have) | {j for j in (paused or ())})
+        except Exception as e:
+            print(f"warning: job records not tidied ({type(e).__name__})", file=sys.stderr)
         print("jobs: " + ", ".join(sorted(have)) if have else "warning: no cron jobs registered")
         if paused:
             print("jobs paused in Settings › Permissions: " + ", ".join(sorted(paused)))

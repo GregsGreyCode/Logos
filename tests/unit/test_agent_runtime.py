@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import time
 
 import yaml
@@ -1127,6 +1128,43 @@ network_policies:
         (urgent,) = [c for c in created if "noticeboard-urgent" in c]
         assert "--no-agent --script noticeboard_urgent.py" in urgent and "--deliver matrix" in urgent
         assert "LOGOS_NOTICEBOARD_POLL_URL=http://172.17.0.1:8092" in r.env_file(agent, "logos-home-alpha")
+
+    def test_up_records_every_job_it_installs_as_logos_own_and_drops_the_ones_the_agent_no_longer_has(self, repo):
+        """The gateway's record of an agent's jobs (gateway/job_records.py) is what `up` installed, written at the one place
+        a job is created and tidied at the end of `up`."""
+        from gateway import job_records as jr
+        runner = FakeRunner()
+        r = rt(repo, runner)
+        agent = {**r.load("alpha"), "matrix": {"enabled": True}, "noticeboard": True, "calendar": {"enabled": True, "person": "sam"},
+                 "mail": {"enabled": True, "person": "sam", "calendar": True}}
+        records = jr.JobRecords(repo / ".logos")
+        records.set_own("alpha", "thread-summaries-gone", "old", "* * * * *", "UTC")
+        records.set_own("alpha", "changes-logos", "retired job", "* * * * *", "UTC")
+        records.note_agent_job("alpha", "abc123def456", "call mum", "Remind me.", "0 18 * * *", "UTC")
+        made = []
+        orig = r.job_ids
+        r.job_ids = lambda name: {**orig(name), **{j: "0" * 12 for j in made}}
+        sbx = r.sbx
+
+        def watch(name, script, input=None):
+            out = sbx(name, script, input)
+            m = re.search(r"cron create --name (\S+)", script)
+            if m:
+                made.append(m.group(1))
+            return out
+        r.sbx = watch
+        r.ensure_jobs("alpha", agent, "logos-home-alpha")
+        assert made and set(made) <= set(art.MANAGED_JOBS)
+        fresh = jr.JobRecords(repo / ".logos")
+        for cmd, prompt in [(c[-1], i) for c, i in zip(runner.calls, runner.inputs) if "cron create" in c[-1]]:
+            job = jr.parse_create(cmd, prompt)
+            rec = fresh.own("alpha", job["name"])
+            assert rec["fingerprint"] == jr.fingerprint(job["prompt"], job["script"], job["monitor_script"]), job["name"]
+            assert rec["schedule"] == job["schedule"] and rec["made_by"] == "logos" and job["schedule"].count(" ") == 4
+        assert fresh.own("alpha", "consolidate")["fingerprint"] == jr.fingerprint(
+            next(i for c, i in zip(runner.calls, runner.inputs) if "--name consolidate " in c[-1]), "", "brain_inbox_state.sh")
+        assert fresh.own("alpha", "thread-summaries-gone") is None and fresh.own("alpha", "changes-logos") is None
+        assert fresh.agent_job("alpha", "abc123def456")["made_by"] == "agent"                       # not Logos's to tidy
 
     def test_plan_kinds_job_for_a_person_and_the_household_never_without_a_calendar(self, repo):
         """2 Dec: an event saved without what kind of plan gets one from its agent, quietly."""
