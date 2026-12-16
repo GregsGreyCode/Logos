@@ -1,14 +1,14 @@
 """logos-origin: why a turn is running, as a signed ticket on the calls that change things (docs/turn-origin.md).
 
-Three hooks, none of which ever blocks or raises:
+Three hooks, none of which raises. They wait for Logos's answer, up to :data:`TIMEOUT` for each ask:
 
 - ``post_gateway_admission``: remembers each chat message hermes lets in (its Matrix event id, the room and who sent it), by
   conversation; for a turn a reaction started (logos-reactions), the reaction's own event stands for the message. It
   answers nothing, so a message goes on exactly as before.
 - ``pre_llm_call``: at the start of a turn asks Logos for the turn's ticket (``op: origin`` on the one door the sandbox may
   reach, the same as logos-fast-home), sending the session and turn, the platform, the parent session of a helper, and for
-  a chat turn the candidate events of the conversation (at most :data:`MAX_CANDIDATES`: the one whose words match the
-  turn first, then the others not yet taken). Logos checks each event itself, as the agent, picks the first that is one
+  a chat turn the candidate events of the conversation (at most :data:`MAX_CANDIDATES`: the session's last one again when the turn
+  re-sends it, then the ones whose words match the turn, then the others not taken). Logos checks each event itself, as the agent, picks the first that is one
   of the agent's people's, and decides the origin; the plugin guesses nothing and only reports what it saw. For a
   scheduled job (platform ``cron``) what it reports is the job's id and name, the fingerprint of the instructions it
   is running (:func:`fingerprint` of the job as hermes holds it, ``cron.jobs.get_job``: the stored prompt and script
@@ -17,7 +17,7 @@ Three hooks, none of which ever blocks or raises:
 - ``pre_tool_call``: on the calls that change things (:data:`MCP_GATED`, :data:`PLUGIN_GATED`) puts the ticket in the
   call's ``_origin`` argument, **replacing whatever the model wrote there**; with no ticket it sets ``_origin`` to "" so a
   model cannot supply one. A turn that outlasts its ticket asks for a new one (the same session and turn); a turn whose
-  ticket was ``unknown`` because Logos could not tell yet asks again now and then.
+  ticket was ``unknown``, or has none, asks again after :data:`RETRY_UNKNOWN_S`, at the next gated call.
 
 The services take the argument off and ignore it. Nothing here logs a message.
 """
@@ -166,7 +166,7 @@ def _candidates(session_id: str, user_message) -> tuple:
     """The admitted messages this turn may answer, for Logos to check: ``([{"event", "room", "reaction", "how"}], [events whose
     words the turn holds])``; ``how`` is one fixed word for how it was found: ``again`` (the session's last one), ``reaction``
     (a person's reaction), ``words`` (its words match the turn) or ``recent`` (the rest). First the session's last one again when the turn re-sends it (an outage's retry), then the messages
-    whose words the turn begins with or holds, newest first, then the others not yet taken and recent, oldest first; at most
+    whose words the turn begins with or holds, newest first, then the others not taken and recent, oldest first; at most
     :data:`MAX_CANDIDATES`. Nothing is taken here: Logos says which one it was (:func:`_took`). Empty when there is none."""
     key, now = _key(user_message), time.time()
     conv = session_key(session_id)
@@ -189,7 +189,7 @@ def _candidates(session_id: str, user_message) -> tuple:
 
 def _took(session_id: str, turn: dict, event: str) -> None:
     """Logos picked ``event`` of the candidates: it is taken (with the other messages the turn's words matched, as a batch
-    of one request), and a re-send of the turn's words later is the same event. Call with the lock held."""
+    of one request), and a re-send of the turn's words is the same event. Call with the lock held."""
     pick = next((c for c in turn["cands"] if c["event"] == event), None)
     if pick is None:
         return
@@ -216,7 +216,7 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
         if turn is None:
             return
         turn["asked"] = time.monotonic()
-        # The event Logos picked before is the only one asked about again; until one was picked, every candidate.
+        # The event Logos picked before is the only one asked about again; before one is picked, every candidate.
         events = [{"event": turn["event"], "room": turn["room"], "reaction": turn["reaction"], "how": turn["how"]}] if turn["event"] else list(turn["cands"])
         body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"], **(turn.get("job") or {}),
                 "parent_session_id": turn["parent"], "events": events, "renew": renew}

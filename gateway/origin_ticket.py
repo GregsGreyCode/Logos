@@ -1,8 +1,9 @@
-"""The origin ticket: why a turn is running, signed by the gateway, checked by the services (docs/turn-origin.md).
+"""The origin ticket: why a turn is running, signed by the gateway (docs/turn-origin.md).
 
-Standard library only: like ``gateway/noticeboard.py`` it is mounted into the service containers, which check a gated
-tool call's ticket with :func:`read` and :func:`allows`. Today nothing checks (the services take the ticket and drop it);
-the gateway issues and logs them (gateway/turn_origin.py).
+Standard library only: like ``gateway/noticeboard.py`` it is mounted into the service containers, so a service could read
+a gated tool call's ticket with :func:`read` and :func:`allows`. No service does: they take the ticket off and drop it. The
+routines door reads it (``routines_api.asked_by_person``) to record whether a person asked. The gateway issues and logs
+tickets (gateway/turn_origin.py).
 
 A ticket is ``urlsafe base64(compact JSON {agent, origin, turn, may, exp}) + "." + hex HMAC-SHA256`` of that first part.
 
@@ -30,7 +31,7 @@ DOMAIN = b"origin-ticket"
 TTL_S = 600                 # 10 minutes: a ticket seen in the agent's tool call is no good much longer than a turn is
 RENEW_S = 120               # the agent's plugin asks again when this little is left (a slow local model: turns run long)
 
-#: Families of action a ticket's origin may be checked against; a service names the family of the tool called.
+#: Families of action a routine ticket's ``may`` can hold, and the families :func:`allows` takes.
 FAMILIES = ("lights", "scenes", "switches", "vacuum", "lists", "calendar", "timers", "routines", "noticeboard")
 
 #: Every origin that is some person asking, or accepting, for every family (docs/turn-origin.md).

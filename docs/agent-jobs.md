@@ -25,7 +25,7 @@ has its own **time slot** (`gateway/agent_slots.py`), and its model jobs run at 
 The schedule stays with each agent: hermes cron inside it runs every job at its time. Logos holds the authoritative
 **record** of each job (`gateway/job_records.py`): its name, a fingerprint of its instructions (prompt text and script
 names), its schedule as written and `made_by`. Logos holds the record of its own jobs (`MANAGED_JOBS`): `logos` records,
-written by `sbx` when it creates a job, so every `up` refreshes them and drops those the agent no longer has. A job an agent
+written by `sbx` when it creates a job, so every `up` refreshes them and drops those the agent does not have (the records of its paused jobs stay). A job an agent
 or a person made has no `logos` record: a turn it runs is `job:other`, and the gateway notes an `agent` record of it by id
 only when someone opens that job's detail, at most 200 per agent. How a job's turn is recognised, what time is checked and the limits: [turn-origin.md](turn-origin.md#timed-jobs).
 

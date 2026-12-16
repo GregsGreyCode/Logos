@@ -33,7 +33,7 @@ def without_notes(text) -> str:
 # ── the one thing the plugins pass each other: which reaction started a turn ──────────────────────────────────────
 # logos-reactions starts a turn from a person's reaction (❓ or 🔁) and notes the reaction's own event id here just before;
 # logos-origin takes it when hermes admits that turn, so Logos checks the reaction (whose sender is the person) and not the
-# message it was on (the agent's own, or the person's older one). Nothing is kept for long and nothing has words in it.
+# message it was on (the agent's own, or the person's own). Nothing is kept for long and nothing has words in it.
 
 _REACTIONS: dict = {}
 _REACTIONS_LOCK = threading.Lock()

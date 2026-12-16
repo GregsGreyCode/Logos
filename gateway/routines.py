@@ -544,7 +544,7 @@ class Store:
     def change(self, aid: str, body: Any, by: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
         """What ``body`` names is changed; the rest stays, who made it too. ``by`` (an agent's change) is kept as
         ``touched``: the last agent's hand on it and whether a person's own turn was behind that; a person's change
-        (no ``by``) takes it off. KeyError when it is no longer there."""
+        (no ``by``) takes it off. KeyError when it is not there."""
         with _lock:
             rows = self.all()
             old = next((a for a in rows if a["id"] == aid), None)

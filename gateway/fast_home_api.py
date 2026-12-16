@@ -1573,7 +1573,7 @@ def _who_of(env: Mapping[str, str], user_id: str) -> str:
 
 def _without_ticket(body: Mapping[str, Any]) -> Dict[str, Any]:
     """The body of a gated call (timers) without the origin ticket the plugin sent with it (gateway/origin_ticket.py):
-    taken off at this one entry, so the service below never sees it. Nothing checks it yet. Routines keep it: the
+    taken off at this one entry, so the service below never sees it. Nothing checks it. Routines keep it: the
     routines door reads it to record whether a person asked (gateway/routines_api.py ``asked_by_person``)."""
     return {k: v for k, v in body.items() if k != "origin"}
 
@@ -1609,7 +1609,7 @@ async def handle_agent(request: Any) -> Any:
     if op == "routine":                # the agent's list / create / change / delete (gateway/routines_api.py)
         from gateway import routines_api
         return web.json_response(await routines_api.agent_op(request.app, agent, body))      # reads the ticket itself (who asked)
-    if op == "origin":                    # the plugin's ticket for one turn: why it runs (gateway/turn_origin.py); nothing checks it yet
+    if op == "origin":                    # the plugin's ticket for one turn: why it runs (gateway/turn_origin.py); nothing checks it
         from gateway import turn_origin
         return web.json_response(await turn_origin.door(request.app, agent, body))
     if op == "try":
