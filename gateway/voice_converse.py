@@ -60,7 +60,7 @@ from typing import Any, Mapping, Optional
 
 from gateway.stt import NOTHING_HEARD, UNCLEAR as UNCLEAR_HEARD
 from gateway import (fast_home, impostor, speaker_front, speaker_gate, misheard, presence, speaker_privacy, speaker_tests, speaker_tv, speaker_voice, speech_lang,
-                     voice_id, voice_learn, wake_host)
+                     turn_origin, voice_id, voice_learn, wake_host)
 
 logger = logging.getLogger(__name__)
 
@@ -1188,6 +1188,7 @@ async def handle_converse(request: "Any") -> "Any":
     woken = wake_host.agent_for(str(body.get("conversation_id") or ""))
     agent = woken or os.environ.get("LOGOS_VOICE_AGENT") or DEFAULT_AGENT
     session_id = session_for(agent, device)
+    turn_origin.register_run(agent, session_id, turn_origin.device_origin(device))     # the tickets' origin: the speaker (gateway/turn_origin.py)
     started = time.monotonic()
     # Follow-ups in a row on this speaker without its wake word: a fresh one starts over. Where the speaker wakes
     # to the agents' names, a turn without one is answered only as the follow-up the last answer asked for: soon
@@ -1981,6 +1982,7 @@ async def handle_converse(request: "Any") -> "Any":
         if family:
             instructions = afresh(family, words)
             session_id, seen = session_for(agent, device), new_seen()
+            turn_origin.register_run(agent, session_id, turn_origin.device_origin(device))
             speaker_privacy.TURNS.start(agent, session_id, watch)
             outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                            seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
@@ -2041,6 +2043,7 @@ async def handle_converse(request: "Any") -> "Any":
     if family:
         instructions = afresh(family, words)
         session_id, seen = session_for(agent, device), new_seen()
+        turn_origin.register_run(agent, session_id, turn_origin.device_origin(device))
         speaker_privacy.TURNS.start(agent, session_id, watch)
         await send(filler_for(lang, True), True)                 # "Let me think."
         try:
@@ -2154,6 +2157,7 @@ async def run_probe(app: "Any", agent: Optional[str] = None) -> None:
         pass
     model = model_of(definition)
     session_id = f"voice-probe-{_SAFE.sub('-', agent)}-{datetime.now():%Y%m%d-%H%M%S}"
+    turn_origin.register_run(agent, session_id, "job:probe")        # not a person: the probe asks two fixed questions
     for turn, question in zip(("first", "followup"), PROBE):
         t0 = time.monotonic()
         outcome, _ = await collect(client, question, session_id=session_id, wait=180.0)

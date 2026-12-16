@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Mapping, Optional
 from aiohttp import web
 
 import gateway.auth.db as auth_db
-from gateway import agent_chat
+from gateway import agent_chat, turn_origin
 from gateway import households
 from gateway.auth import rbac
 from gateway.agent_links import AgentLinkError
@@ -2178,8 +2178,9 @@ async def handle_noticeboard_answer(request: web.Request) -> web.Response:
     if delegate:
         try:
             client = await _client(request, m["to"])
-            await client.start_run(delegation_prompt(m, person),
-                                   session_id=agent_chat.session_id_for(user["id"], f"noticeboard-{mid}"))
+            session = agent_chat.session_id_for(user["id"], f"noticeboard-{mid}")
+            turn_origin.register_run(m["to"], session, f"accepted:{mid}")     # the person's Accept is why this turn runs
+            await client.start_run(delegation_prompt(m, person), session_id=session)
         except HermesError as e:
             await asyncio.to_thread(auth_db.release_noticeboard_run, [mid])     # nothing started: Accept may be tried again
             logger.warning("noticeboard: could not ask %s to act: %s", m["to"], e)

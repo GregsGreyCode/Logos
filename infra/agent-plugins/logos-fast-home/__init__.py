@@ -537,9 +537,16 @@ def undo(args, **_kw) -> str:
                        "Tell them there was nothing to put back."})
 
 
+def _ticket(args) -> dict:
+    """The origin ticket the logos-origin plugin put on this call (``_origin``, always its own: what the model wrote
+    there is overwritten), as the door's ``origin`` field; nothing when there is none. Logos does not check it yet."""
+    t = (args or {}).get("_origin")
+    return {"origin": t} if isinstance(t, str) and 0 < len(t) <= 2000 else {}
+
+
 def _timer(action: str, args) -> str:
-    args = {k: v for k, v in (args or {}).items() if k in ("duration", "seconds", "label", "at", "id", "all")}
-    out = _post({"op": "timer", "action": action, **args})
+    sent = {k: v for k, v in (args or {}).items() if k in ("duration", "seconds", "label", "at", "id", "all")}
+    out = _post({"op": "timer", "action": action, **sent, **_ticket(args)})
     if not out:
         return json.dumps({"done": False, "tell": "Logos did not answer, so no timer was changed. Say so."})
     return json.dumps(out)
@@ -558,8 +565,8 @@ def cancel_timer(args, **_kw) -> str:
 
 
 def _routine(action: str, args) -> str:
-    args = {k: v for k, v in (args or {}).items() if k in ("id", "name", "enabled", "phrases", "steps")}
-    out = _post({"op": "routine", "action": action, **args})
+    sent = {k: v for k, v in (args or {}).items() if k in ("id", "name", "enabled", "phrases", "steps")}
+    out = _post({"op": "routine", "action": action, **sent, **_ticket(args)})
     if not out:
         return json.dumps({"done": False, "tell": "Logos did not answer, so no routine was made or changed. Say so."})
     return json.dumps(out)
@@ -582,7 +589,7 @@ def change_routine(args, **_kw) -> str:
 
 
 def delete_routine(args, **_kw) -> str:
-    return _routine("delete", {"id": (args or {}).get("id")})
+    return _routine("delete", {"id": (args or {}).get("id"), "_origin": (args or {}).get("_origin")})
 
 
 def recent_requests(args, **_kw) -> str:

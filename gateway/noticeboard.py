@@ -560,7 +560,9 @@ def handle_rpc(board: Board, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
         result = {"tools": TOOLS}
     elif method == "tools/call":
         params = req.get("params") or {}
-        args = params.get("arguments") or {}
+        # The origin ticket the agent's logos-origin plugin puts on a gated call (gateway/origin_ticket.py): not an argument of
+        # any tool, so taken off here, at the one entry, before anything reads the arguments. Nothing checks it yet.
+        args = {k: v for k, v in (params.get("arguments") or {}).items() if k != "_origin"}
         try:
             if params.get("name") == "send_message":
                 payload = board.send(agent, args.get("to"), args.get("kind"), args.get("text"),

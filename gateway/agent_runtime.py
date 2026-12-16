@@ -95,7 +95,7 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
                  "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel",
-                 "logos-buy-cards")
+                 "logos-buy-cards", "logos-origin")
 # After reading the web, an action with outside effect waits for the person's yes (10 Dec;
 # docs/web-confirm.md). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
 # with the web tools whose definition or Settings page does not say ``web_confirm: false`` (:func:`web_confirm`).
