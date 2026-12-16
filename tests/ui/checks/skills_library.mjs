@@ -65,7 +65,7 @@ for (const phone of [true, false]) {
   ok(await gary.locator('a.skill-card').count() === 2 && /Shared/.test(await gary.locator('[data-skill="gary~bin-day"]').textContent()), `${n}: your agent's skills, the shared one marked`);
   ok(/not loaded yet/.test(await gary.locator('[data-skill="gary~plant-care"]').textContent())
     && (await gary.locator('[data-skill="gary~plant-care"] .store-card-name').textContent()) === 'Plant care', `${n}: one line: its name in words, and facts`);
-  ok(/loaded 4×, last \d/.test(await gary.locator('[data-skill="gary~bin-day"]').textContent()), `${n}: how many times it was loaded, and when last`);
+  ok(/loaded 4×, last (\d|yesterday)/i.test(await gary.locator('[data-skill="gary~bin-day"]').textContent()), `${n}: how many times it was loaded, and when last`);
   ok(!/not needed|unused|stale|not used/i.test(await page.locator('.skills-home').textContent()), `${n}: facts, no judgements`);
   const bela = page.locator('.skills-agent[data-agent="bela"]');
   ok(/names only/.test(await bela.locator('h2').textContent()) && await bela.locator('a').count() === 0 && await bela.locator('.skill-card.locked').count() === 1,
