@@ -15,7 +15,7 @@ for (const [w, hgt, mob, n] of [[1440, 900, false, 'desktop'], [412, 915, true, 
     await page.goto(`${BASE}#/settings/appearance`); await page.waitForTimeout(1800);
     // 3 Dec (the household admin: rows of one shape): the colours are rows like every setting, in view on both, each opening its swatches.
     const rows = await page.locator('.colours-group .colour-row').count();
-    if (mode === 'light') ok(rows >= 3 && await page.locator('.colours-group').isVisible(), `${n}: the colours are rows in view on the Appearance page (${rows})`);
+    if (mode === 'light') ok(rows === 2 && await page.locator('.colours-group').isVisible(), `${n}: the app's two colours are rows in view on the Appearance page (an agent's colour is on its own page) (${rows})`);
     if (!mob) {
       const inner = await page.locator('.set-search input').evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));
       const outer = await page.locator('.set-search').evaluate((e) => parseFloat(getComputedStyle(e).borderTopWidth));

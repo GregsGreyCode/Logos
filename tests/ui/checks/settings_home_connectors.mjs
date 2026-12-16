@@ -49,7 +49,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await until(async () => /It did not answer at that address\./.test(await page.locator(J).innerText())), `${n}: Test says when it does not answer`);
   await save(() => page.locator('.hc-sheet input.hc-url').fill('http://films.example')); await page.waitForTimeout(600);
   ok(/Requests need no approval\. At most 10 a day for each agent/.test(jelly), `${n}: no approval, and the limit, stay in view`);
-  ok(/Household agent today/.test(jelly) && /1 of 10 requests/.test(jelly), `${n}: how many the agent made today`);
+  ok(/Film requests today\s+1 of 10/.test(await page.locator('section.hc-agent[data-agent="household"]').innerText()), `${n}: how many the agent made today, in its own group`);
   const recent = await page.locator('section.hc-recent').innerText();
   ok(/The Made-up Film \(2021\)/.test(recent) && /Household agent, for Bela \(as it says\)/.test(recent), `${n}: a request: its title, the agent, who it says asked`);
   ok(await page.locator('.hc-request').count() === 3, `${n}: the three requests are listed`);
@@ -59,8 +59,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const bela = page.locator('section.hc-agent[data-agent="bela"]');
   ok(/Recipes/.test(await bela.innerText()) && /Approved by bela/.test(await bela.innerText()), `${n}: a person's agent's space, approved by its person`);
   const mine = page.locator('section.hc-agent[data-agent="gary"]');
-  ok(/Lowered to Read in Settings › Permissions/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered in Permissions says so`);
-  ok(/Béla's agent today/.test(jelly) && /Gary's agent today/.test(jelly), `${n}: each agent's requests today`);
+  ok(/Access\s+Searches, and reads spaces it already has/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered to looking says so, as its Access`);
+  ok(await page.locator('section.hc-agent .hc-access').count() === 3 && await page.locator('section.hc-agent .hc-today').count() === 3, `${n}: each agent's access and requests today`);
   const dm = await page.locator('section.hc-docmost').innerText();
   ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /until you approve a space for one\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
   const agent = page.locator('section.hc-agent[data-agent="household"]');
@@ -87,6 +87,27 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await bela.locator('.hc-space').count() === 1, `${n}: another agent's space is untouched`);
   ok(/Household agent can no longer read Holiday plans\./.test(await page.locator('.hc-msg').innerText()), `${n}: and the page says so`);
   await page.screenshot({ path: `${OUT}/settings-home-connectors-after-${n}.png`, fullPage: !mob });
+
+  // An agent's access is set here (the same cell as Settings › Permissions); the household agent cannot be raised past looking
+  const hcAsked = async () => (await fetch(`${BASE}/api/v2/homelab/connectors?asked=1`)).json();
+  const pickAccess = async (who, value, label) => {
+    const c = page.locator(`section.hc-agent[data-agent="${who}"] .hc-access [data-choice="hc-access-${who}"]`);
+    if (mob) { await c.click(); await page.locator('.st-option', { hasText: label }).click(); } else await c.selectOption(value);
+  };
+  await pickAccess('bela', 'none', 'No access');
+  ok(await until(async () => (await hcAsked()).some((x) => x[0] === 'access' && x[1].agent === 'bela' && x[1].level === 'none' && x[1].cell === 'network.connectors' && x[1].household === 'household')), `${n}: an agent's access is saved as its Permissions cell`);
+  ok(await until(async () => /Access\s+The connectors refuse it/.test(await page.locator('section.hc-agent[data-agent="bela"]').innerText())), `${n}: and the row says what it may do now`);
+  if (!mob) ok(await page.locator('section.hc-agent[data-agent="household"] .hc-access option').count() === 2, `${n}: an agent whose definition only looks is not offered more`);
+  // The daily limit, in the connector's sheet
+  await page.locator('section.hc-jellyseerr .hc-open').click(); await page.waitForSelector('.hc-sheet');
+  await page.locator('.hc-sheet input.hc-per_day').fill('4'); await page.locator('.hc-sheet .fs-save').click();
+  ok(await until(async () => /At most 4 a day for each agent/.test(await page.locator('section.hc-jellyseerr').innerText()) && /of 4/.test(await page.locator('section.hc-agent[data-agent="gary"]').innerText())), `${n}: the requests a day are set on the page`);
+  // Stop offering spaces asks first, and keeps the login
+  await page.locator('section.hc-docmost .hc-remove button').click(); await page.waitForTimeout(300);
+  ok(/can no longer see or read any Docmost space/.test(await page.locator('.ask-layer').innerText()), `${n}: Stop offering spaces asks first`);
+  await page.locator('.ask-layer button', { hasText: 'Stop offering spaces' }).click();
+  ok(await until(async () => await page.locator('section.hc-docmost .hc-status').getAttribute('data-set-up') === 'false' && await page.locator('section.hc-docmost .hc-remove').count() === 0), `${n}: then no space is on offer, and there is nothing more to stop`);
+  ok(/Address\s+http:\/\/notes\.example/.test(await page.locator('section.hc-docmost').innerText()), `${n}: its login stays`);
 
   // Nothing set up, and a config that is wrong
   await page.goto(`${BASE}/api/v2/homelab/connectors?unset=1`);

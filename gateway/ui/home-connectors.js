@@ -5,7 +5,7 @@
 // Test calls the service once with what is saved. A new space is given by answering the agent's question in
 // Notifications.
 import { h, api, getJSON, when, loading, emptyState, ask, formSheet } from './util.js';
-import { intro, group, setRow, actionRow, blocks, slot, valueButton } from './setting.js';
+import { intro, group, setRow, actionRow, blocks, slot, valueButton, choice } from './setting.js';
 import { holdPlace } from './models.js';
 
 const PATH = '/api/v2/homelab/connectors';
@@ -39,29 +39,38 @@ export function homeConnectorsPage(body_) {
     const recent = (j.recent || []).map((r) => setRow({ title: r.title, cls: 'hc-request',
       // Who it was for: a person's own agent has one person (known); the household agent can only say who asked.
       short: `${r.who}${r.asked_by ? (r.known ? `, for ${r.asked_by}` : `, for ${r.asked_by} (as it says)`) : ''} · ${when(r.ts)}` }));
-    const LOWERED = { none: 'Turned off for it in Settings › Permissions.', read: 'Lowered to Read in Settings › Permissions: it cannot request or ask.' };
-    const spaces = agents.map((a) => group(a.display_name, { label: `${a.display_name}: Docmost spaces`, cls: 'hc-agent', attrs: { 'data-agent': a.name },
-      note: [LOWERED[a.lowered], a.waiting.length ? `Asked for ${a.waiting.join(', ')}: answer in Notifications.` : ''].filter(Boolean).join(' ') },
-    ...(a.spaces.length ? a.spaces.map((s) => actionRow({ title: s.name, cls: 'hc-space', attrs: { 'data-space': s.id },
+    // Each agent: what it may do with the connectors (the same cell as Settings › Permissions, Home network), its film
+    // requests today, and the Docmost spaces approved for it.
+    const LEVELS = [{ value: 'tell', label: 'Look, request and ask', short: 'Requests films; asks for spaces' },
+      { value: 'read', label: 'Look only', short: 'Searches, and reads spaces it already has' }, { value: 'none', label: 'No access', short: 'The connectors refuse it' }];
+    const spaces = agents.map((a) => group(a.display_name, { label: `${a.display_name}: connectors`, cls: 'hc-agent', attrs: { 'data-agent': a.name },
+      note: a.waiting.length ? `Asked for ${a.waiting.join(', ')}: answer in Notifications.` : '' },
+    a.top ? setRow({ title: 'Access', short: (LEVELS.find((l) => l.value === a.level) || {}).short || '', cls: 'hc-access',
+      control: choice({ name: `hc-access-${a.name}`, label: `${a.display_name}: access`, value: a.level,
+        options: LEVELS.filter((l) => l.value !== 'tell' || a.top === 'tell'), onPick: (v) => setAccess(a, v) }) }) : null,
+    j.set_up ? setRow({ title: 'Film requests today', short: `${a.requests_today} of ${j.per_day}`, cls: 'hc-today' }) : null,
+    ...(!dm.set_up && !a.spaces.length ? [] : a.spaces.length ? a.spaces.map((s) => actionRow({ title: s.name, cls: 'hc-space', attrs: { 'data-space': s.id },
       short: `Can read every page of it. Approved by ${s.by || 'an admin'}${s.ts ? ` · ${when(s.ts)}` : ''}`,
       label: 'Take away', danger: true, btnAttrs: { 'aria-label': `Take ${s.name} away from ${a.display_name}` },
       onClick: () => takeAway(a, s) }))
       : [setRow({ title: 'No spaces', short: 'It asks when someone wants one read.', cls: 'hc-none' })])));
+    const remove = (name, c, on) => (on ? actionRow({ title: c.remove, label: c.remove, danger: true, cls: 'hc-remove', attrs: { 'data-connector': name },
+      short: name === 'docmost' ? 'The login stays; no space is on offer.' : 'Its address and key are deleted.',
+      btnAttrs: { 'aria-label': `${c.remove}: ${NAMES[name]}` }, onClick: () => disconnect(name, c) }) : null);
     list.fill(
       group('Jellyseerr', { label: 'Jellyseerr', cls: 'hc-jellyseerr' },
         setRow({ title: j.set_up ? 'Set up' : j.problem ? 'Not working' : 'Not set up', cls: `hc-status${j.problem && !j.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!j.set_up) },
           short: state(j, 'Agents can search, and request films and series.'),
           keep: j.set_up ? [`Requests need no approval. At most ${j.per_day} a day for each agent.`] : [] }),
-        ...setup('jellyseerr', j),
-        ...agents.map((a) => setRow({ title: `${a.display_name} today`, short: `${a.requests_today} of ${j.per_day} requests`, cls: 'hc-today' }))),
+        ...setup('jellyseerr', j), remove('jellyseerr', j, (j.setup || []).some((f) => (f.kind === 'secret' ? f.saved : f.kind !== 'number' && f.value)))),
       j.set_up || recent.length ? group('Latest requests', { label: 'Latest requests', cls: 'hc-recent' },
         ...(recent.length ? recent : [setRow({ title: 'None yet', short: 'What the agents request shows here.', cls: 'hc-none' })])) : null,
       group('Docmost spaces', { label: 'Docmost spaces', cls: 'hc-docmost' },
         setRow({ title: dm.set_up ? 'Set up' : dm.problem ? 'Not working' : 'Not set up', cls: `hc-status${dm.problem && !dm.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!dm.set_up) },
           short: state(dm, `On offer: ${(dm.offered || []).join(', ')}.`),
           keep: dm.set_up ? ['Agents see these names only, until you approve a space for one. Read only.'] : [] }),
-        ...setup('docmost', dm)),
-      ...(dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []));
+        ...setup('docmost', dm), remove('docmost', dm, (dm.offered || []).length > 0)),
+      ...(j.set_up || dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []));
   }
   // A connector's own fields: one row with its address, and a sheet that holds them all (text is typed in a sheet, as
   // on every Settings page). Save sends what changed; an empty key or password keeps the one saved. Then Test.
@@ -70,13 +79,14 @@ export function homeConnectorsPage(body_) {
   function setup(name, c) {
     const fields = c.setup || [];
     if (!fields.length) return [];
-    const any = fields.some((f) => (f.kind === 'secret' ? f.saved : f.value));
+    const any = fields.some((f) => (f.kind === 'secret' ? f.saved : f.kind !== 'number' && f.value));
     const url = (fields.find((f) => f.kind === 'url') || {}).value || '';
-    const missing = fields.filter((f) => !(f.kind === 'secret' ? f.saved : f.value)).map((f) => f.label.toLowerCase());
+    const missing = fields.filter((f) => f.kind !== 'number' && !(f.kind === 'secret' ? f.saved : f.value)).map((f) => f.label.toLowerCase());
     const open = valueButton({ value: any ? 'Change' : 'Set up', label: `${NAMES[name]} connection`, cls: `hc-open hc-open-${name}`, onOpen: () => {
       const inputs = fields.map((f) => {
         const secret = f.kind === 'secret', id = `hc-${name}-${f.id}`;
-        const input = h('input', { id, type: secret ? 'password' : 'text', inputmode: f.kind === 'url' ? 'url' : null, class: `hc-field hc-${f.id}`,
+        const input = h('input', { id, type: secret ? 'password' : f.kind === 'number' ? 'number' : 'text', inputmode: f.kind === 'url' ? 'url' : null, class: `hc-field hc-${f.id}`,
+          ...(f.kind === 'number' ? { min: String(f.least), max: String(f.most), step: '1' } : {}),
           autocomplete: 'off', spellcheck: 'false', value: secret ? '' : (f.value || ''),
           placeholder: secret ? (f.saved ? 'Saved: paste to replace' : '') : (HINT[f.kind] || '') });
         return { f, input, nodes: [h('label', { for: id, class: 'field-label' }, f.label), input] };
@@ -111,6 +121,20 @@ export function homeConnectorsPage(body_) {
       } }));
     return rows;
   }
+  async function setAccess(a, level) {
+    const r = await api('/api/v2/permissions', { method: 'PUT', body: { household: a.household || undefined, agent: a.name, cell: 'network.connectors', level } }).catch(() => null);
+    const out = r ? await r.json().catch(() => ({})) : {};
+    msg.textContent = r && r.ok ? '' : (out.message || 'That did not save just now.');
+    load();
+  }
+  async function disconnect(name, c) {
+    if (!await ask({ title: `${c.remove}?`, text: name === 'docmost' ? 'The agents can no longer see or read any Docmost space, at once.' : 'The agents can no longer search or request in Jellyseerr, at once. Its address and key are deleted from Logos.', yes: c.remove, danger: true })) return;
+    const r = await api(`${PATH}/${name}`, { method: 'DELETE' }).catch(() => null);
+    if (!r || !r.ok) { msg.textContent = 'That could not be done just now.'; return; }
+    delete tested[name]; msg.textContent = '';
+    const out = await r.json().catch(() => null);
+    if (out) holdPlace(body_, () => draw(out)); else load();
+  }
   async function takeAway(a, s) {
     if (!await ask({ title: `Take ${s.name} away?`, text: `${a.display_name} can no longer read the Docmost space ${s.name}, at once. It can ask again.`, yes: 'Take away', danger: true })) return;
     const r = await api(`/api/v2/homelab/spaces/${encodeURIComponent(a.name)}/${encodeURIComponent(s.id)}`, { method: 'DELETE' }).catch(() => null);
@@ -125,7 +149,7 @@ export function homeConnectorsPage(body_) {
   body.replaceChildren(blocks({ cls: 'hc-page' },
     intro({ title: 'Home connectors', short: 'What the agents can use on the home network: Jellyseerr and Docmost.',
       keep: ['They never get an address or a key: Logos makes each call for them.'],
-      more: ['The household agent and each person’s own agent. Turn it down or off for one agent in Settings › Permissions, under Home network.',
+      more: ['The household agent and each person’s own agent. Each agent’s Access here is the same setting as Settings › Permissions, Home network.',
         'Jellyseerr: an agent can look up a film or series and request one; every request is listed here and in Notifications.',
         'Docmost: a space is approved for an agent in Notifications, by you, or for a person’s own agent by that person. You can take it away here.'] }),
     ...list.nodes, msg));

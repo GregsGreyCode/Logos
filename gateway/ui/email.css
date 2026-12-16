@@ -62,6 +62,11 @@
 .em-reply-h { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .em-ask { border-color: var(--line); }
 .em-ask-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.em-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.em-acts > .em-own-go { justify-self: auto; }
+.em-foot-acts { display: flex; gap: 8px; }
+.em-foot-acts > .btn { flex: 1 1 0; min-height: 44px; width: auto; }
+.em-ask.open .em-foot-acts > .em-no-reply { display: none; }
 .em-how { flex: 1 1 220px; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); color: var(--ink); font: inherit; }
 .em-ask-go { min-height: 44px; }
 

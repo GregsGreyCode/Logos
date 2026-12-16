@@ -57,7 +57,8 @@ logger = logging.getLogger(__name__)
 
 # A household asks for a handful of titles on a busy evening. Ten a day leaves room for that and stops an agent
 # that went round in a loop long before it fills the disk. Tries that failed count too.
-REQUESTS_PER_DAY = 10
+REQUESTS_PER_DAY = 10                      # unless Settings › Home connectors says another number (PER_DAY_KEY)
+PER_DAY_KEY = "JELLYSEERR_REQUESTS_PER_DAY"
 LOOKS_PER_HOUR = 30                        # Jellyseerr searches and lists, per agent
 DOCMOST_READS_PER_HOUR = 60                # Docmost lists, searches and page parts, per agent
 CANDIDATE_KEEP_S = 3600                    # a search result can be requested for an hour
@@ -258,7 +259,7 @@ def jelly_request(env: Mapping[str, str], agent: str, agent_def: Mapping[str, An
                 "tell": f"Nothing to do: {_name(c)} is already {c['status']}. Tell your person so."}, None, {}
     asked_by = agent_def.asker(args)
     with _REQUESTING:
-        over = _over(env, agent, action, JELLY_TRIES, REQUESTS_PER_DAY, 86400, now, JELLY_REQUEST_LIMIT)
+        over = _over(env, agent, action, JELLY_TRIES, per_day(env), 86400, now, JELLY_REQUEST_LIMIT)
         if over:
             return over
         try:
@@ -714,11 +715,12 @@ def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float]
     waiting = [r for r in data["requests"].values() if r.get("kind") == "space" and now - float(r.get("ts") or 0) < hg.ASK_KEEP_S]
     names = {**{a: a for a in data["grants"]}, **agents}        # an agent that no longer uses the gate keeps its row
     return {
-        "jellyseerr": {**_plain_status(js.status(env)), "setup": setup_view(env, "jellyseerr"), "per_day": REQUESTS_PER_DAY,
+        "jellyseerr": {**_plain_status(js.status(env)), "setup": setup_view(env, "jellyseerr"), "per_day": per_day(env),
+                       "remove": SETUP["jellyseerr"]["remove"]["label"],
                        "recent": [{"ts": l["ts"], "agent": l["agent"], "who": names.get(l["agent"], l["agent"]),
                                    "title": str(l.get("label") or "").replace("Request in Jellyseerr: ", ""),
                                    "asked_by": l.get("for", ""), "known": bool(l.get("for_known"))} for l in sorted(made, key=lambda l: -float(l["ts"]))[:10]]},
-        "docmost": {**_plain_status(docmost_status(env)), "setup": setup_view(env, "docmost")},
+        "docmost": {**_plain_status(docmost_status(env)), "setup": setup_view(env, "docmost"), "remove": SETUP["docmost"]["remove"]["label"]},
         "agents": [{"name": a, "display_name": shown, "requests_today": tries.get(a, 0), "lowered": (off or {}).get(a, ""),
                     "spaces": sorted(({"id": sid, "name": g.get("name") or sid, "by": g.get("by", ""), "ts": g.get("ts", 0)}
                                       for sid, g in (data["grants"].get(a) or {}).items()), key=lambda s: s["name"]),
@@ -739,8 +741,12 @@ def _jelly_file() -> str:
 SETUP: Dict[str, Dict[str, Any]] = {
     "jellyseerr": {"file": _jelly_file, "fields": [
         {"id": "url", "key": "JELLYSEERR_URL", "label": "Address", "kind": "url"},
-        {"id": "key", "key": "JELLYSEERR_API_KEY", "label": "API key", "kind": "secret"}]},
-    "docmost": {"file": lambda: DOCMOST_FILE, "fields": [
+        {"id": "key", "key": "JELLYSEERR_API_KEY", "label": "API key", "kind": "secret"},
+        {"id": "per_day", "key": PER_DAY_KEY, "label": "Requests a day, for each agent", "kind": "number", "least": 1, "most": 50,
+         "usual": REQUESTS_PER_DAY}],
+        # Disconnect: its file goes (nothing else is kept in it).
+        "remove": {"label": "Disconnect", "keys": None}},
+    "docmost": {"file": lambda: DOCMOST_FILE, "remove": {"label": "Stop offering spaces", "keys": ["DOCMOST_SPACES"]}, "fields": [
         {"id": "url", "key": "DOCMOST_URL", "label": "Address", "kind": "url"},
         {"id": "email", "key": "DOCMOST_EMAIL", "label": "Email", "kind": "text"},
         {"id": "password", "key": "DOCMOST_PASSWORD", "label": "Password", "kind": "secret"},
@@ -773,6 +779,47 @@ def _env_pairs(lines: List[str]) -> Dict[str, str]:
     return dict(l.strip().split("=", 1) for l in lines if "=" in l and not l.strip().startswith("#"))
 
 
+def per_day(env: Mapping[str, str]) -> int:
+    """How many Jellyseerr requests an agent may make in a day: the number saved on the page, or REQUESTS_PER_DAY."""
+    try:
+        n = int(_env_pairs(_env_lines(hg.config_dir(env) / js.CONFIG_FILE)).get(PER_DAY_KEY, "").strip())
+    except ValueError:
+        return REQUESTS_PER_DAY
+    return n if 1 <= n <= 50 else REQUESTS_PER_DAY
+
+
+def remove_setup(env: Mapping[str, str], name: str) -> None:
+    """Disconnect: the connector's file goes, or (a file shared with something else) only the lines named."""
+    path, keys = _setup_path(env, name), SETUP[name]["remove"]["keys"]
+    if keys is None:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
+    lines = _env_lines(path)
+    keep = [l for l in lines if l.strip().startswith("#") or l.split("=", 1)[0].strip() not in keys]
+    if keep != lines:
+        _write_env(path, keep)
+
+
+def _write_env(path: Path, lines: List[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def setup_view(env: Mapping[str, str], name: str) -> List[Dict[str, Any]]:
     """The connector's fields for the page: each with its value, or for a secret only whether one is saved."""
     got = _env_pairs(_env_lines(_setup_path(env, name)))
@@ -780,6 +827,9 @@ def setup_view(env: Mapping[str, str], name: str) -> List[Dict[str, Any]]:
     for f in SETUP[name]["fields"]:
         value = got.get(f["key"], "").strip()
         row = {"id": f["id"], "label": f["label"], "kind": f["kind"]}
+        if f["kind"] == "number":
+            out.append({**row, "value": value if value.isdigit() else str(f["usual"]), "least": f["least"], "most": f["most"]})
+            continue
         out.append({**row, "saved": bool(value)} if f["kind"] == "secret" else {**row, "value": value})
     return out
 
@@ -805,6 +855,9 @@ def clean_setup(name: str, body: Any) -> Dict[str, str]:
             if v and (parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password
                       or parts.query or parts.fragment):
                 raise BadArgs("The address starts with http:// or https://, with no login in it.")
+        elif f["kind"] == "number":
+            if not v.isdigit() or not f["least"] <= int(v) <= f["most"]:
+                raise BadArgs(f"{f['label']}: a number from {f['least']} to {f['most']}.")
         elif f["kind"] == "list":
             v = ", ".join(dict.fromkeys(" ".join(x.split()) for x in v.split(",") if x.strip()))
         if "#" in v[:1]:
@@ -820,20 +873,7 @@ def save_setup(env: Mapping[str, str], name: str, body: Any) -> None:
     new = clean_setup(name, body)
     path = _setup_path(env, name)
     keep = [l for l in _env_lines(path) if l.strip().startswith("#") or l.split("=", 1)[0].strip() not in new]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        with os.fdopen(fd, "w") as fh:
-            fh.write("\n".join(keep + [f"{k}={v}" for k, v in new.items() if v]) + "\n")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _write_env(path, keep + [f"{k}={v}" for k, v in new.items() if v])
 
 
 def test_setup(env: Mapping[str, str], name: str, now: Optional[float] = None) -> Dict[str, Any]:
@@ -874,7 +914,7 @@ def test_setup(env: Mapping[str, str], name: str, now: Optional[float] = None) -
 
 @rbac.require_admin("homelab_approve")
 async def handle_setup(request: Any) -> Any:
-    """PUT /api/v2/homelab/connectors/{name} {field: value}: save it. POST …/{name}/test: try it."""
+    """PUT /api/v2/homelab/connectors/{name} {field: value}: save it. POST …/{name}/test: try it. DELETE: disconnect."""
     import asyncio
     from aiohttp import web
     runtime = hg._runtime(request.app)
@@ -885,6 +925,13 @@ async def handle_setup(request: Any) -> Any:
         return web.json_response({"error": "not_found"}, status=404)
     if request.method == "POST":
         return web.json_response(await asyncio.to_thread(test_setup, runtime.env, name))
+    from gateway.dashboard_api import _user
+    if request.method == "DELETE":
+        await asyncio.to_thread(remove_setup, runtime.env, name)
+        with _MEMORY:
+            _BOOKS.clear()
+        hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_removed", "action": name})
+        return await handle_view(request)
     try:
         body = await request.json()
     except ValueError:
@@ -895,7 +942,6 @@ async def handle_setup(request: Any) -> Any:
         return web.json_response({"error": str(e)}, status=400)
     with _MEMORY:
         _BOOKS.clear()                                 # a changed login: the old session goes
-    from gateway.dashboard_api import _user
     hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_setup", "action": name})
     return await handle_view(request)
 
@@ -911,7 +957,8 @@ async def handle_view(request: Any) -> Any:
 
     def gather() -> Dict[str, Any]:
         from gateway import permission_table
-        agents, off = {}, {}
+        from gateway import permissions
+        agents, off, top, households = {}, {}, {}, {}
         for name in runtime.defined():
             try:
                 a = runtime.load(name)
@@ -919,10 +966,20 @@ async def handle_view(request: Any) -> Any:
                 continue
             if hg.uses_connectors(a):
                 agents[name] = str(a.get("display_name") or name)
+                top[name] = "tell" if hg.may_ask(a) else "read"
+                try:
+                    households[name] = str(permissions.agent_household(runtime.env, a) or "")
+                except Exception:
+                    households[name] = ""
                 level = permission_table.level_of(runtime.env, name, hg.CONNECTORS_CELL)
                 if level in ("none", "read"):
                     off[name] = level
-        return view(runtime.env, agents, off=off)
+        out = view(runtime.env, agents, off=off)
+        for row in out["agents"]:                      # what it may do now, and the most its definition gives it
+            row["top"] = top.get(row["name"], "")
+            row["household"] = households.get(row["name"], "")
+            row["level"] = off.get(row["name"]) or top.get(row["name"], "")
+        return out
     return web.json_response(await asyncio.to_thread(gather))
 
 
@@ -951,4 +1008,5 @@ def register(app: Any) -> None:
     app.router.add_get("/api/v2/homelab/connectors", handle_view)
     app.router.add_put("/api/v2/homelab/connectors/{name}", require_csrf(handle_setup))
     app.router.add_post("/api/v2/homelab/connectors/{name}/test", require_csrf(handle_setup))
+    app.router.add_delete("/api/v2/homelab/connectors/{name}", require_csrf(handle_setup))
     app.router.add_delete("/api/v2/homelab/spaces/{agent}/{space}", require_csrf(handle_revoke))

@@ -7,7 +7,7 @@ import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet, isAdm
 import { agentBar } from './agents-void.js';
 import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, block, OVERRULED } from './setting.js';
 import { reveal } from './settings-search.js';
-import { yourMessages } from './settings.js';
+import { yourMessages, agentColourRow } from './settings.js';
 import { glanceRow } from './activity.js';
 
 const n = (x) => Number(x || 0).toLocaleString();
@@ -377,7 +377,10 @@ export async function agentSettingsView(root, name) {
   chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
   // Its own block (11 Dec): the tiles are tall, and beside the other rows they made one column seven times the others.
-  const look = group('Chat look', { label: 'Chat look', cls: 'agent-look', after: lookNote }, ...yourMessages(lookNote, 'Only in this agent’s chat.', name, { inSheet: true }));
+  // Its colour, here too (it was only in Settings › Appearance › Colours, and looked for here): for those who may change it.
+  const mine = agents.find((a) => a.name === name);
+  const look = group('Chat look', { label: 'Chat look', cls: 'agent-look', after: lookNote },
+    ...(mine ? [agentColourRow(mine, lookNote, 'Colour')] : []), ...yourMessages(lookNote, 'Only in this agent’s chat.', name, { inSheet: true }));
   // Day and night (16 Dec; they were lines in the agent's files): its clock, the hour a new conversation starts and
   // the nightly tidy-up of its brain. Sent to whoever manages Logos only; in use after the restart. (The raw
   // definition that stood here, several files' worth of yaml to read, is gone: what matters of it has a control.)

@@ -87,7 +87,7 @@ for (const [label, opts] of sizes) {
   // An email with no draft: ask the agent for one.
   await press(page.locator('[data-item="c/aaaa0001:m2"] .em-open'));
   await page.waitForSelector('.em-read .em-ask');
-  ok(/Ask Quill to draft a reply/.test(await page.locator('.em-ask').textContent()) && await page.locator('.em-read .em-msg[open]').count() === 1, `${label}: an email without a draft: read it, and ask the agent for a reply`);
+  ok(!/Ask Quill to draft a reply/.test(await page.locator('.em-ask').textContent()) && /draft a reply/.test(await page.locator('.em-how').getAttribute('aria-label')) && await page.locator('.em-ask .em-ask-go').count() === 1 && await page.locator('.em-read .em-msg[open]').count() === 1, `${label}: an email without a draft: read it, and ask the agent for a reply`);
   if (phone) { await press(page.locator('.em-back')); await page.waitForSelector('.em-item'); }
   // Inbox: everything recent, the ones that need nothing too.
   await press(page.locator('.em-tab[data-tab="inbox"]'));

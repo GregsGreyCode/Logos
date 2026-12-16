@@ -310,8 +310,8 @@ export function emailView(root, rest) {
     // Write it yourself: a button of words, or on a phone with an agent to ask, a pencil in the one row of the bar.
     const phone = !wide(), inRow = phone && d.agent && !c.draft;
     const ownBtn = c.can_write && last ? h('button', { type: 'button', class: inRow ? 'icon-btn em-own-go' : 'btn quiet em-own-go', ...(inRow ? { 'aria-label': 'Write it yourself', title: 'Write it yourself' } : {}),
-      onclick: (e) => { const f = own(), bar = e.currentTarget.closest('.em-reply'); bar?.classList.add('writing');
-        if (inRow && bar) bar.append(f); else e.currentTarget.replaceWith(f);
+      onclick: (e) => { const f = own(), bar = e.currentTarget.closest('.em-reply'), acts = e.currentTarget.closest('.em-acts'); bar?.classList.add('writing');
+        if (inRow && bar) bar.append(f); else if (acts) { e.currentTarget.hidden = true; acts.after(f); } else e.currentTarget.replaceWith(f);
         f.querySelector('textarea').focus(); } }, inRow ? icon(ICONS.pencil) : 'Write it yourself') : null;
     // Logos thinks it needs a reply and you say it does not, or the other way back (9 Dec: "you can't unmark
     // emails"). Kept in Logos only; a later email in the conversation is weighed afresh.
@@ -332,8 +332,12 @@ export function emailView(root, rest) {
         // 14 Dec: the label with its ×, as in the list (a tick read as "done", not "not needed").
         : h('span', { class: `em-chip ${row.suggestion === 'failed' ? 'bad' : row.suggestion === 'maybe' ? 'maybe' : 'need'} has-x` },
           h('span', {}, row.suggestion === 'failed' ? 'Not delivered' : row.suggestion === 'maybe' ? 'May need a reply' : 'Needs a reply'), h('span', { class: 'em-x', 'aria-hidden': 'true' }, '\u00d7'))) : words);
-    const needTool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply')
-      : ['reply', 'maybe', 'failed'].includes(row.suggestion) && !c.draft ? needs(false, 'Dismiss', 'No reply needed') : null;
+    // "No reply needed" is the third way to answer (16 Dec: with Draft a reply and Write it yourself, in place of a small
+    // Dismiss beside the subject): a button of words in the reply bar. Beside the subject only the way back stays.
+    const canDismiss = ['reply', 'maybe', 'failed'].includes(row.suggestion) && !c.draft;
+    const noBtn = () => h('button', { type: 'button', class: 'btn quiet em-needs em-needs-no em-no-reply', onclick: (e) => flag(false, e.currentTarget) }, 'No reply needed');
+    let noReply = canDismiss ? noBtn() : null;
+    const needTool = row.set_aside ? needs(true, 'Mark as needing a reply', 'Mark as needing a reply') : null;
     // Mark as read (11 Dec): read in the mailbox too, so the mail app agrees. There only while it is unread.
     const readBtn = row.unread ? h('button', { type: 'button', class: `${phone ? 'icon-btn' : 'btn quiet small'} em-mark-read`, ...(phone ? { 'aria-label': 'Mark as read' } : {}), title: 'Mark as read (in your mailbox too)',
       onclick: async (e) => { const b = e.currentTarget; b.disabled = true;
@@ -349,28 +353,34 @@ export function emailView(root, rest) {
       const f = c.failed, msg = h('p', { class: 'when em-msg-line', role: 'status' });
       const again = h('button', { type: 'button', class: 'btn em-again', onclick: () => write(f.reply_to
         ? { id: f.reply_to, text: f.text, ...(f.cc ? { reply_all: true } : {}) } : { to: f.to, cc: f.cc, subject: f.subject, text: f.text, inbox: c.inbox }, msg, again) }, 'Send again');
-      reply = h('div', { class: 'em-reply em-ask em-failed' }, h('p', { class: 'em-failed-what' }, `Not delivered to ${f.to || 'them'}`), again, ownBtn, msg);      // or write something else
+      reply = h('div', { class: 'em-reply em-ask em-failed' }, h('p', { class: 'em-failed-what' }, `Not delivered to ${f.to || 'them'}`), again, ownBtn, noReply, msg);      // or write something else
+      noReply = null;
 
     }
-    else if (!(d.agent && last)) reply = more ? h('div', { class: 'em-reply em-ask' }, h('p', { class: 'em-reply-h' }, 'Reply'), allBtn, more) : null;
+    else if (!(d.agent && last)) { reply = more || noReply ? h('div', { class: 'em-reply em-ask' }, allBtn, h('div', { class: 'em-acts' }, more, noReply)) : null; noReply = null; }
     else {
-      const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `What should ${who} say?` : 'What to say (optional)', maxlength: '300', autocomplete: 'off' });
+      const how = h('input', { type: 'text', class: 'em-how', id: 'em-how', placeholder: phone ? `What should ${who} say?` : `What should ${who} say? (optional)`, maxlength: '300', autocomplete: 'off',
+        'aria-label': `Ask ${who} to draft a reply: what to say` });
       const askIt = (e) => { e.preventDefault();
         handOver(d.agent, `Draft a reply to the email from ${last.from || last.address}: "${c.subject || 'no subject'}".${others.length ? (toAll ? ' Reply to everyone on it (reply all).' : ' Reply to the sender only, not the others on it.') : ''}${how.value.trim() ? ` Say: ${how.value.trim()}` : ''}`);
         location.hash = `#/chat/${d.agent}`; };
-      const askRow = h('form', { class: 'em-ask-row', onsubmit: askIt }, how, inRow ? ownBtn : null, h('button', { type: 'submit', class: 'btn em-ask-go', ...(phone ? { 'aria-label': 'Draft a reply' } : {}) }, phone ? 'Draft' : 'Draft a reply'));
-      const askLabel = h('label', { class: 'em-reply-h', for: 'em-how' }, `Ask ${who} to draft a reply`);
-      reply = h('div', { class: 'em-reply em-ask' }, askLabel, allBtn, askRow, more);
+      // A computer: what to say, then the three ways to answer in one row. A phone: the box, the pencil and Draft in one row.
+      const draftBtn = h('button', { type: 'submit', class: 'btn em-ask-go', form: 'em-ask-form', ...(phone ? { 'aria-label': 'Draft a reply' } : {}) }, phone ? 'Draft' : 'Draft a reply');
+      const askRow = h('form', { class: 'em-ask-row', id: 'em-ask-form', onsubmit: askIt }, how, inRow ? ownBtn : null, phone ? draftBtn : null);
+      reply = h('div', { class: 'em-reply em-ask' }, allBtn, askRow, phone ? null : h('div', { class: 'em-acts' }, draftBtn, more, noReply));
       // On a phone (12 Dec) the answer is one Reply button at the foot; it opens the switch, the box, the pencil and Draft,
       // and the same button closes them. A fresh screen (back, or a draft made) starts closed again.
       if (phone) {
-        const bodyBox = h('div', { class: 'em-ask-body', id: 'em-ask-body', hidden: '' }, ...[askLabel, allBtn, askRow, more].filter(Boolean));
+        const bodyBox = h('div', { class: 'em-ask-body', id: 'em-ask-body', hidden: '' }, ...[allBtn, askRow, more].filter(Boolean));
         const toggle = h('button', { type: 'button', class: 'btn em-reply-open', 'aria-expanded': 'false', 'aria-controls': 'em-ask-body', onclick: () => {
           const on = bodyBox.hidden; bodyBox.hidden = !on; reply.classList.toggle('open', on);
           toggle.setAttribute('aria-expanded', String(on)); toggle.textContent = on ? 'Close' : 'Reply'; if (on) how.focus(); } }, 'Reply');
-        reply.replaceChildren(toggle, bodyBox);
+        reply.replaceChildren(h('div', { class: 'em-foot-acts' }, toggle, noReply), bodyBox);
       }
+      noReply = null;
     }
+    // Nothing to answer with (no agent, no writing) or a draft is open: the button still has a place, by itself.
+    if (noReply && !reply) reply = h('div', { class: 'em-reply em-ask' }, h('div', { class: 'em-acts' }, noReply));
     // On a phone (10 Dec: four folded emails filled the screen and the one opened was cut off) the earlier emails are
     // one row until pressed, so the newest starts under the subject.
     const earlier = phone && cards.length > 1 ? h('button', { type: 'button', class: 'em-earlier', 'aria-expanded': 'false', onclick: (e) => {

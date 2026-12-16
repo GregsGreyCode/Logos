@@ -276,8 +276,9 @@ How it is kept safe:
   reads, the newest open, the quoted copies of earlier ones cut off ("Show quoted text" shows the whole email);
   links in an email can be pressed. Under it the draft that answers it, in the same
   editor as the sheet (`draftPane` in `mail-outbox.js`): change, discard, Open Outlook / Open Gmail. With no draft:
-  "Ask <agent> to draft a reply", with a line for what to say, which asks the person's agent in its chat, and
-  "Write it yourself".
+  a line for what the agent should say and up to three buttons: **Draft a reply** (asks the person's agent in its
+  chat), **Write it yourself**, and, when Logos thinks the email needs a reply, **No reply needed** (it leaves
+  Needs you; "Mark as needing a reply" beside the subject takes it back).
 - **The draft**: To, then Subject, then the text. Cc waits behind a button at the end of To's row and gets its line
   under To when pressed (it is there from the start when the draft has someone in Cc); To and Cc can be changed
   (`PUT …/outbox/{key}` with `to`, `cc`). The sheet opened from the chat or a notification also has a

@@ -32,6 +32,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   ok(page.url().endsWith('#/agents/gary/settings'), `${label}: it opens #/agents/gary/settings`);
   const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));
   ok(heads.join('|') === 'Personality|Model|Day and night|Changes|Chat|Chat look', `${label}: six sections (Day and night for whoever manages Logos), no Apply section (${heads})`);
+  ok(await page.locator('.agent-look .colour-row .st-title', { hasText: /^Colour$/ }).count() === 1, `${label}: the agent's colour is set here, in Chat look`);
   // Changes (4 Dec): who changed what, and when; the latest in view, the rest in a sheet.
   ok(/Stopped · .* · by Robin/.test(await page.locator('.agent-changes .st-short').innerText()), `${label}: the latest change, by whom`);
   await page.locator('.agent-changes .st-open').click(); await page.waitForTimeout(400);

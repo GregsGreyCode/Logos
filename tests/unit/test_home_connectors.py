@@ -875,3 +875,27 @@ def test_a_config_problem_is_said_without_setting_names():
     assert hc.plain_problem("JELLYSEERR_API_KEY is missing") == "The API key is missing."
     assert "http://" in hc.plain_problem("JELLYSEERR_URL must be http:// or https:// with a host and no login")
     assert hc.plain_problem("") == ""
+
+
+def test_the_daily_limit_is_set_on_the_page_and_a_connector_can_be_disconnected(env, jelly, docmost):
+    assert hc.per_day(env) == hc.REQUESTS_PER_DAY
+    limit = {f["id"]: f for f in hc.setup_view(env, "jellyseerr")}["per_day"]
+    assert limit["value"] == str(hc.REQUESTS_PER_DAY) and (limit["least"], limit["most"]) == (1, 50)
+    hc.save_setup(env, "jellyseerr", {"per_day": "2"})
+    assert hc.per_day(env) == 2 and js.status(env)["set_up"]
+    for _ in range(2):
+        ask(env, "jellyseerr", "search", {"title": "made-up"})
+        assert ask(env, "jellyseerr", "request", {"id": "movie:11"})[0].get("done") is True
+    ask(env, "jellyseerr", "search", {"title": "made-up"})
+    refused = ask(env, "jellyseerr", "request", {"id": "movie:11"})[0]
+    assert refused.get("done") is False                                  # the third of a day of two
+    for bad in ("0", "51", "many", "-1"):
+        with pytest.raises(hc.BadArgs):
+            hc.save_setup(env, "jellyseerr", {"per_day": bad})
+    # Disconnect: Jellyseerr's file goes; Docmost keeps its login (the web reader's too) and offers no space
+    hc.remove_setup(env, "jellyseerr")
+    assert not (hg.config_dir(env) / js.CONFIG_FILE).exists() and not js.status(env)["set_up"]
+    hc.remove_setup(env, "jellyseerr")                                   # twice is fine
+    hc.remove_setup(env, "docmost")
+    text = (hg.config_dir(env) / hc.DOCMOST_FILE).read_text()
+    assert "DOCMOST_SPACES" not in text and "DOCMOST_PASSWORD=" in text and not hc.docmost_status(env)["set_up"]

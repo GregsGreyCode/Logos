@@ -201,12 +201,7 @@ export function yourMessages(note, short = 'In a chat with an agent.', agent = n
 function appearance() {
   const { looksBox, modeBox, note } = lookControls();
   const cNote = savedNote(), mNote = savedNote(), chatNote = savedNote();
-  const agentsList = loading('rows', 2);
-  // Agent colours: the same for everyone. You set those you may use (your own, the household's).
-  getJSON('/api/v2/agents').then((d) => {
-    // Agents you cannot recolour are not listed (9 Dec: "should we even mention it?"): nothing to choose there.
-    agentsList.replaceWith(...(d.agents || []).map((a) => agentColourRow(a, cNote)));
-  }).catch(() => agentsList.replaceWith(setRow({ title: 'Agent colours', short: 'They could not be listed just now.' })));
+  // An agent's colour is on its own settings page (Chat look): Appearance is about the app.
   const motion = getPref('motion', 'calm'), names = getPref('names', 'always');
   const pickMotion = (v) => { setMotion(v, null); say(mNote, setPref('motion', v)); };
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
@@ -222,8 +217,7 @@ function appearance() {
     // The looks stay pictures to choose from (3 Dec: "genuinely visual"), under the same heading as every group.
     h('section', { class: 'st-group look-group', 'aria-label': 'Look' }, h('h2', { class: 'st-h' }, 'Look'), looksBox, modeBox, note),
     group('Colours', { cls: 'colours-group', after: cNote },
-      ...ownColourRows(cNote),
-      agentsList),
+      ...ownColourRows(cNote)),
     // How your own messages look beside an agent's answer (9 Dec; answers are always laid out as a page now).
     // One Chat section (11 Dec, the owner: "in appearance we have chat twice?"): how your messages look, the size of
     // the words, then the rows that were a second "Chat" at the foot of the page.

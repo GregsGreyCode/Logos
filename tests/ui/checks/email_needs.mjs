@@ -31,7 +31,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, 
   await open();
   // A desktop: "Dismiss"; a phone (14 Dec): the label with its ×, under the subject.
   const nw = (await page.locator('.em-needs').textContent()).trim(), na = await page.locator('.em-needs').getAttribute('aria-label') || '';
-  ok(nw === 'Dismiss' || (/\u00d7$/.test(nw) && /a reply: remove, no reply needed$/.test(na)), `${label}: opened, it offers "Dismiss" (10 Dec), on a phone an \u00d7 on the label (${nw})`);
+  ok(nw === 'No reply needed' && na === '' && await page.locator('.em-reply .em-needs-no').count() === 1 && await page.locator('.em-head .em-needs-no').count() === 0, `${label}: opened, "No reply needed" is a button of words with the other ways to answer, not beside the subject (${nw})`);
   await press(page.locator('.em-needs'));
   await page.waitForFunction(() => !document.querySelector('.em-needs-no')); await page.waitForTimeout(500);
   ok(posts.length === 1 && posts[0].needs === false, `${label}: that is kept (${JSON.stringify(posts)})`);

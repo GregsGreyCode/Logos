@@ -51,8 +51,8 @@ await page.screenshot({ path: `${process.argv[2]}/email-phone-list.png` });
 await page.locator('.em-item .em-open').tap(); await page.waitForSelector('.em-msg[open]'); await page.waitForTimeout(1200);
 const t = await box('.em-title'), hd = await box('.em-head');
 ok(!/^RE:/i.test(await page.locator('.em-title').innerText()) && t.h <= 80 && t.w >= W - 130 && hd.h <= 125, `the subject: no "RE:", three lines at most across the screen (${Math.round(t.w)} × ${Math.round(t.h)} px; the head ${Math.round(hd.h)} px)`);
-const nd = await box('.em-head .em-needs');
-ok(await page.locator('.em-sub').count() === 0 && /^(Needs|May need) a reply: remove/.test(await page.locator('.em-head .em-needs').getAttribute('aria-label')) && nd.h >= 36 && nd.t >= t.b - 1 && /(Needs|need) a reply/.test(await page.locator('.em-head .em-needs').innerText()), 'nothing under it but the label with its × (one inbox: not its address)');
+// 16 Dec: "No reply needed" is a button of words at the foot, beside Reply (it was an × on a label under the subject).
+ok(await page.locator('.em-sub').count() === 0 && await page.locator('.em-head .em-needs').count() === 0 && (await page.locator('.em-foot-acts .em-needs-no').innerText()).trim() === 'No reply needed', 'nothing under the subject; No reply needed is a button at the foot');
 const early = await box('.em-earlier'), newest = await box('.em-msg[open]');
 ok((await page.locator('.em-earlier').innerText()).trim() === '4 earlier emails' && await page.locator('.em-msg:visible').count() === 1 && early.t >= hd.b - 1 && newest.t <= early.b + 2 && newest.t < 300,
   `the earlier emails are one row and the newest starts under it (at ${Math.round(newest.t)} px)`);
@@ -61,12 +61,12 @@ await page.locator('.em-msg[open] .em-msg-who').tap();
 ok(/robin@shop\.example/.test(await page.locator('.em-msg[open] .em-msg-to').innerText()) && await page.locator('.em-msg[open] .em-text').isVisible(), 'a press on the name shows it, the email still open');
 await page.locator('.em-msg[open] .em-msg-who').tap();
 const bar0 = await box('.em-reply.docked');
-ok(await page.locator('.em-reply-open').isVisible() && await page.locator('.em-ask-go').isHidden() && bar0.h <= 80, `the reply starts as one Reply button (${Math.round(bar0.h)} px)`);
+ok(await page.locator('.em-reply-open').isVisible() && await page.locator('.em-foot-acts .em-needs-no').isVisible() && await page.locator('.em-ask-go').isHidden() && bar0.h <= 80, `the reply starts as Reply and No reply needed, one row (${Math.round(bar0.h)} px)`);
 await page.locator('.em-reply-open').tap(); await page.waitForTimeout(250);
 const bar = await box('.em-reply.docked'), nav = await box('.tabbar');
 ok(bar.l <= 0.5 && bar.r >= W - 0.5 && bar.b <= nav.t + 1 && bar.b >= nav.t - 2 && bar.t > 844 / 2 && await page.locator('.em-ask-go').isVisible(), `the ways to answer are a bar at the foot of the screen, on the tab bar (${Math.round(bar.t)} to ${Math.round(bar.b)}, tab bar at ${Math.round(nav.t)})`);
 ok(bar.h <= 120 && await page.locator('.em-ask-row .em-own-go').getAttribute('aria-label') === 'Write it yourself' && (await page.locator('.em-ask-go').innerText()).trim() === 'Draft' && /Quill/.test(await page.locator('.em-how').getAttribute('placeholder'))
-  && await page.locator('.em-reply .em-needs').count() === 0, `opened: what to say to Quill, a pencil to write it yourself, Draft (${Math.round(bar.h)} px)`);
+  && await page.locator('.em-reply .em-needs').isHidden(), `opened: what to say to Quill, a pencil to write it yourself, Draft (${Math.round(bar.h)} px)`);
 const lastCard = page.locator('.em-msg').last();
 ok(await lastCard.locator('.em-text').isVisible() && !(await lastCard.locator('.em-frame').isVisible()) && /actioned for payment/.test(await lastCard.locator('.em-text').innerText())
   && !/Order line/.test(await lastCard.locator('.em-text').innerText()), 'the newest email opens as its own words, not the quoted emails under them');

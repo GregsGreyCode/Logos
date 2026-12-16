@@ -1303,7 +1303,8 @@ def _hc_fields(name, on):
     # as home_connectors.setup_view: a secret says only whether one is saved
     if name == 'jellyseerr':
         return [{'id': 'url', 'label': 'Address', 'kind': 'url', 'value': 'http://films.example' if on else ''},
-                {'id': 'key', 'label': 'API key', 'kind': 'secret', 'saved': on}]
+                {'id': 'key', 'label': 'API key', 'kind': 'secret', 'saved': on},
+                {'id': 'per_day', 'label': 'Requests a day, for each agent', 'kind': 'number', 'value': '10', 'least': 1, 'most': 50}]
     return [{'id': 'url', 'label': 'Address', 'kind': 'url', 'value': 'http://notes.example' if on else ''},
             {'id': 'email', 'label': 'Email', 'kind': 'text', 'value': 'logos@notes.example' if on else ''},
             {'id': 'password', 'label': 'Password', 'kind': 'secret', 'saved': False},
@@ -1316,6 +1317,14 @@ HC_ASKED = []
 def connectors_setup(method, name, body, test):
     if name not in ('jellyseerr', 'docmost'): return 404, {'error': 'not_found'}
     c = CONNECTORS[name]
+    if method == 'DELETE':
+        HC_ASKED.append(['delete', name])
+        if name == 'jellyseerr': c.update(set_up=False, setup=_hc_fields('jellyseerr', False), recent=[])
+        else:
+            c.update(set_up=False, offered=[])
+            for f in c['setup']:
+                if f['id'] == 'spaces': f['value'] = ''
+        return 200, CONNECTORS
     if test:
         HC_ASKED.append(['test', name])
         f = {x['id']: x for x in c['setup']}
@@ -1330,21 +1339,22 @@ def connectors_setup(method, name, body, test):
                 return 400, {'error': 'The address starts with http:// or https://, with no login in it.'}
             if f['kind'] == 'secret': f['saved'] = f['saved'] or bool(v)
             else: f['value'] = v
+            if f['id'] == 'per_day': c['per_day'] = int(v)
     f = {x['id']: x for x in c['setup']}
     done = all(x.get('saved') if x['kind'] == 'secret' else x.get('value') for x in c['setup'])
     c.update(set_up=done, problem='')
     if name == 'docmost': c['offered'] = [s.strip() for s in f['spaces']['value'].split(',') if s.strip()] if done else []
     return 200, CONNECTORS
 def _connectors():
-    return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'setup': _hc_fields('jellyseerr', True), 'recent': [
+    return {'jellyseerr': {'set_up': True, 'problem': '', 'per_day': 10, 'remove': 'Disconnect', 'setup': _hc_fields('jellyseerr', True), 'recent': [
               {'ts': _NOW - 1800, 'agent': 'household', 'who': 'Household agent', 'title': 'The Made-up Film (2021)', 'asked_by': 'Bela', 'known': False},
               {'ts': _NOW - 4000, 'agent': 'bela', 'who': "Béla's agent", 'title': 'Another Made-up Film (2024)', 'asked_by': 'bela', 'known': True},
               {'ts': _NOW - 90000, 'agent': 'household', 'who': 'Household agent', 'title': 'A Made-up Series (2019)', 'asked_by': '', 'known': False}]},
-            'docmost': {'set_up': True, 'problem': '', 'offered': ['House notes', 'Holiday plans', 'Recipes'], 'setup': _hc_fields('docmost', True)},
-            'agents': [{'name': 'bela', 'display_name': "Béla's agent", 'requests_today': 1, 'waiting': [], 'lowered': '',
+            'docmost': {'set_up': True, 'problem': '', 'offered': ['House notes', 'Holiday plans', 'Recipes'], 'remove': 'Stop offering spaces', 'setup': _hc_fields('docmost', True)},
+            'agents': [{'name': 'bela', 'display_name': "Béla's agent", 'requests_today': 1, 'waiting': [], 'lowered': '', 'level': 'tell', 'top': 'tell', 'household': 'household',
                         'spaces': [{'id': 's-recipes', 'name': 'Recipes', 'by': 'bela', 'ts': _NOW - 3600}]},
-                       {'name': 'gary', 'display_name': "Gary's agent", 'requests_today': 0, 'waiting': [], 'lowered': 'read', 'spaces': []},
-                       {'name': 'household', 'display_name': 'Household agent', 'requests_today': 1, 'waiting': ['Recipes'], 'lowered': '',
+                       {'name': 'gary', 'display_name': "Gary's agent", 'requests_today': 0, 'waiting': [], 'lowered': 'read', 'level': 'read', 'top': 'tell', 'household': 'household', 'spaces': []},
+                       {'name': 'household', 'display_name': 'Household agent', 'requests_today': 1, 'waiting': ['Recipes'], 'lowered': '', 'level': 'read', 'top': 'read', 'household': 'household',
                         'spaces': [{'id': 's-notes', 'name': 'House notes', 'by': 'gary', 'ts': _NOW - 86400 * 3},
                                    {'id': 's-plans', 'name': 'Holiday plans', 'by': 'gary', 'ts': _NOW - 7200}]}]}
 CONNECTORS = _connectors()
@@ -2147,8 +2157,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/homelab/connectors':
             if 'reset=1' in self.path: CONNECTORS.clear(); CONNECTORS.update(_connectors())
             if 'unset=1' in self.path:
-                CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': [], 'setup': _hc_fields('jellyseerr', False)}, agents=[],
-                                  docmost={'set_up': False, 'problem': 'The email and password are missing.', 'offered': [], 'setup': _hc_fields('docmost', False)})
+                CONNECTORS.update(jellyseerr={'set_up': False, 'problem': '', 'per_day': 10, 'recent': [], 'remove': 'Disconnect', 'setup': _hc_fields('jellyseerr', False)}, agents=[],
+                                  docmost={'set_up': False, 'problem': 'The email and password are missing.', 'offered': [], 'remove': 'Stop offering spaces', 'setup': _hc_fields('docmost', False)})
             if 'asked=1' in self.path: return self.send(200, json.dumps(HC_ASKED).encode(), 'application/json')
             return self.send(200, json.dumps(CONNECTORS).encode(), 'application/json')
         if p == '/api/v2/backups/agents':
@@ -2454,6 +2464,9 @@ class H(http.server.BaseHTTPRequestHandler):
         code, out = passkeys_api(method, p, body, self.pk_origin()); return self.send(code, json.dumps(out).encode(), 'application/json')
     def do_PATCH(self): return self._pk_change('PATCH')
     def do_DELETE(self):
+        _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)', self.path.split('?')[0])
+        if _m:
+            code, out = connectors_setup('DELETE', _m.group(1), {}, False); return self.send(code, json.dumps(out).encode(), 'application/json')
         if self.path.startswith('/api/v2/agents/gary/brain/page'):          # Brain tabs (13 Dec): delete a page
             import urllib.parse as _u
             code, out = BRAIN.delete(self.path.split('?')[0], {k: v[0] for k, v in _u.parse_qs(self.path.partition('?')[2]).items()})
@@ -2464,6 +2477,16 @@ class H(http.server.BaseHTTPRequestHandler):
         if _m:      # Settings › Home connectors: save a connector's set-up, or test it
             _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             code, out = connectors_setup('PUT', _m.group(1), _b, bool(_m.group(2))); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.path.split('?')[0] == '/api/v2/permissions' and self.headers.get('X-Hc') != 'no':
+            _raw = self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}'
+            _b = json.loads(_raw)
+            if _b.get('cell') == 'network.connectors' and 'changes' not in _b:      # Home connectors: an agent's Access
+                HC_ASKED.append(['access', _b])
+                for a in CONNECTORS['agents']:
+                    if a['name'] == _b.get('agent'): a.update(level=_b.get('level'), lowered='' if _b.get('level') == a['top'] else _b.get('level'))
+                return self.send(200, b'{"done": []}', 'application/json')
+            import io as _io
+            self.rfile = _io.BytesIO(_raw)                     # the Permissions page's own save: read again below
         if self.path.split('?')[0] == '/api/v2/backups/settings':     # 16 Dec: the time, the nights kept, the folder
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
             BACKUPS.setdefault('puts', []).append(body)
