@@ -543,7 +543,7 @@ def undo(args, **_kw) -> str:
 
 def _ticket(args) -> dict:
     """The origin ticket the logos-origin plugin put on this call (``_origin``, always its own: what the model wrote
-    there is overwritten), as the door's ``origin`` field; nothing when there is none. Logos does not check it yet."""
+    there is overwritten), as the door's ``origin`` field; nothing when there is none. Nothing checks it."""
     t = (args or {}).get("_origin")
     return {"origin": t} if isinstance(t, str) and 0 < len(t) <= 2000 else {}
 

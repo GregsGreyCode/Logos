@@ -48,7 +48,7 @@ would be refused. Nothing calls `allows`.
 The agent's plugin `logos-origin` (`infra/agent-plugins/logos-origin`) does three small things, and holds a turn only as long as the waits below:
 
 1. When hermes lets a chat message in (`post_gateway_admission`) it notes the message's event id, room and sender. It
-   answers nothing, so the message goes on as before.
+   answers nothing, so the message goes on unchanged.
 2. At the start of a turn (`pre_llm_call`) it asks Logos for a ticket on the door the sandbox may reach
    (`op: origin`, the same door as quick commands), sending the session, the turn, the platform, a helper's parent, and
    the **candidate events** of the conversation; for a timed job instead, the evidence below. Logos decides the origin from
@@ -60,8 +60,8 @@ The agent's plugin `logos-origin` (`infra/agent-plugins/logos-origin`) does thre
    ticket back (read in `logos-agent:0.23.1`; the repo cannot show it).
 
 The waits: the plugin waits up to its `TIMEOUT` (5 s) for each ask. The gateway gives up on the chat server at
-`MATRIX_WAIT_S` (8 s), which is longer than the plugin's wait, so a slow chat server can mean no ticket at all (`_origin`
-empty) as well as `unknown`. An `unknown` ticket, or none, is asked for again after `RETRY_UNKNOWN_S` (15 s), at the next
+`MATRIX_WAIT_S` (8 s), which is longer than the plugin's wait, so a slow chat server means no ticket at all (`_origin`
+empty) from 5 s on. `unknown` comes from a quick failure (`matrix_down`, `no_login`, `not_found`). An `unknown` ticket, or none, is asked for again after `RETRY_UNKNOWN_S` (15 s), at the next
 gated call.
 
 The calls that carry it: the house (`set_lights`, `activate_scene`, `set_switches`, `clean_rooms`, `vacuum_control`, the
@@ -78,11 +78,11 @@ the routines' door reads it (who made the routine, below).
 The plugin does not decide which admitted message a turn answers; it offers candidates and Logos picks. The candidates are
 the conversation's admitted events not taken, at most five: the session's last event again when the turn re-sends
 it, then the messages whose words the turn holds (newest first), then the others from the last half hour (oldest first).
-The plugin tags each with how it was found, one of `again` (the session's last event), `reaction` (a person's reaction,
-whichever group it was found in), `words` or `recent` (the rest). Logos fetches them in that order, as the agent, and the first that verifies as one of the agent's people and is not
+The plugin tags each with how it was found, one of `again` (the session's last event), `reaction` (a person's reaction found in the `words` or `recent` group; one found as the
+session's last event is tagged `again`), `words` or `recent` (the rest). Logos fetches them in that order, as the agent, and the first that verifies as one of the agent's people and is not
 claimed by another session is the turn's; it says which, and the plugin marks that one taken and asks about it alone, with
-its tag, when it renews. For a turn it gives a `person` origin from a chat event, the gateway keeps the tag of the event it
-picked in the observe log as `how`; a candidate without a tag (an older plugin) is accepted as before and leaves no `how`.
+its tag, when it renews. For a `person` turn settled by a chat event, the gateway keeps the picked event's tag in the observe log as `how`.
+A candidate with no tag is accepted and leaves no `how`.
 Because the rest are accepted, a turn that no message started can take a person's unrelated message from the last 30
 minutes as its start; the page counts how often a turn was matched that way (`recent`). When none verifies nothing is guessed: the turn is `agent` if a candidate came from an agent's account,
 else `unknown` with the first candidate's reason. At most five chat-server fetches for each ask; an `unknown` ticket is
@@ -98,9 +98,9 @@ is an `m.reaction` whose sender is one of the agent's people. When the reaction'
 - 🔁 or 🔄 on the person's own message sends it again under an id with `#again-` in it, which the gateway's event pattern
   rejects, so the turn is `unknown` (`bad_event`).
 
-A turn hermes re-sends after the model server was off (`/retry` from `logos-waitlist`) has the same words as before, so
+A turn hermes re-sends after the model server was off (`/retry` from `logos-waitlist`) has the same words as when first sent, so
 its candidate is the session's last event, which the same session may claim again. If the agent restarted in between, the
-plugin no longer knows the message and the turn is `unknown`.
+plugin does not know the message and the turn is `unknown`.
 
 ## Who made a routine
 
@@ -118,11 +118,12 @@ agent has changed it since outside a person's own turn (`touched` has `asked` tr
 The schedule stays with the agents (hermes cron, inside each agent); Logos holds the authoritative record of each job
 (`gateway/job_records.py`, `job-records.json` beside the other files). For each agent and job: its name, a **fingerprint**
 (sha256) of its instructions (the prompt text, and the names of its pre-run and monitor scripts), its schedule as written
-and time zone, and `made_by`:
+and time zone, the `script` and `monitor_script` names, `made_by` and `at` (when the record was written); an `agent` record
+also holds the job's `id`:
 
 - `logos`: one of Logos's own jobs (`MANAGED_JOBS` in `gateway/agent_runtime.py`). `sbx` there is the one place Logos
   creates a job (every `hermes cron create` it runs); it writes the record from the command it runs, so the record is what was installed. `up` creates
-  each job again, so every record is refreshed, and ends by dropping the records of Logos's jobs the agent no longer has.
+  each job again, so every record is refreshed, and ends by dropping the records of Logos's jobs the agent does not have, except those of its paused jobs, which stay.
   A command that cannot be read with certainty leaves no record, and its job is then `job:other`.
 - `agent`: a job an agent or a person made, kept by id when someone opens that job's detail (the Routines page reads one
   job's definition from the agent's `jobs.json`: name, schedule, fingerprint). Only jobs opened on the page are known, and
@@ -154,8 +155,8 @@ checked, only the fingerprint, and the log row has no `timed`. A job caught up m
 When a run that is not manual has no `scheduled_instant`, or one that cannot be read, the job is `off_time` whatever its
 schedule (`job_records.plausible`).
 
-The log gets fixed words only; the name of a job that did not match is kept (as `named`) only when it is one of
-Logos's own, so the page can count jobs whose instructions changed.
+The log gets fixed words only. For a job turn with a reason word (`no_record`, `changed`, `off_time`), the job's name is
+kept as `named` when it is one of Logos's own. The page counts only the `changed` ones, as jobs whose instructions changed.
 
 ## What Logos keeps
 
@@ -163,20 +164,27 @@ Logos's own, so the page can count jobs whose instructions changed.
   claimed it, when, and the origin. It refuses a second session the same event for 24 hours. The same session may claim
   it again for 12 hours: a long turn's new ticket, or a message that waited while the model server was off and is sent
   again. No chat id, session id or message is in the file.
-- `job-records.json` beside it: Logos's record of each agent's jobs (above): names, fingerprints, schedules, time zones. No
-  prompt text.
-- `origin-observe.jsonl` beside it, kept 14 days: for each ticket, the agent's name, the kind of origin, the platform,
-  the turn id, the session id (`session`), when the origin is `unknown` one fixed word for why and, for a `job`, its name when it matched Logos's record
-  (else the word `other`), whether it was `verified` and whether its time was `timed` (checked), and for `job:other` one
-  of `no_record`, `changed`, `off_time` (with `named`, the name of Logos's own job whose instructions changed, kept
-  whenever a job turn has a reason word: `changed` and `off_time`). For a `person` turn settled by a chat event, `how`: one of
-  `again`, `words`, `reaction`, `recent`. The session id is kept only when it fits `_SESSION` and is cut at 120 characters.
+- `job-records.json` beside it: Logos's record of each agent's jobs (above): names, fingerprints, schedules, time zones,
+  script names, `made_by`, `at`, and the `id` of an `agent` record. No prompt text.
+- `origin-observe.jsonl` beside it, kept 14 days. Each row holds only these fields (`turn_origin.clean`): `at` (when),
+  `agent` (the agent's name), `origin` (the kind), `platform`, `turn` (the turn id) and, when they apply:
+  `why`: one fixed word for why a turn is `unknown`, or for a `job:other` one of `no_record`, `changed`, `off_time`;
+  `job` (a job turn only): its name when it is one of Logos's own, else the word `other`. A `job:probe` row keeps
+  `job: "probe"` though it matches no record (`job_label`);
+  `verified` and `timed` (a job turn): whether the job matched Logos's record and whether its time was checked;
+  `named` (an unmatched job turn): the name of Logos's own job, kept whenever the row has a reason word;
+  `whom`: who asked (the person's username, the speaker, the request or the routine; `person`, `speaker`, `accepted`
+  and `routine` turns);
+  `session`: the session id;
+  `how` (a `person` turn settled by a chat event): one of `again`, `words`, `reaction`, `recent`;
+  `renewal`: true on a row that is a renewed ticket.
+  The session id is kept only when it fits `_SESSION` and is cut at 120 characters.
   It is, by kind of start: the speaker `voice-<agent>-<device>-<date>`, with a restart suffix `-r<time>` when the agent
   or the speaker restarted that day (`voice_converse.session_for`); a dashboard chat `web-<user id>-<chat id>`
   (`agent_chat.session_id_for`); a noticeboard accept `web-<user id>-noticeboard-<request id>`; a routine step
   `routine-<agent>-<row id>`; the voice probe `voice-probe-<agent>-<time>`; a Matrix chat and a timed job, the agent
-  runtime's own session id. Never message text, a Matrix room id or an event id. The ticket
-  itself says `job:<name>` or `job:other`. It also keeps who asked (the person's username, the speaker, the request or the routine). Never a message, a chat id or a free-text name. Only the last 14 days are kept and at most `MAX_ROWS` (4000) rows, so a busy log holds less than 14 days.
+  runtime's own session id. Never message text, a Matrix room id, an event id, a chat id or a free-text name. A row is kept
+  for 14 days and the file holds at most `MAX_ROWS` (4000) rows, so a busy log holds less than 14 days.
 
 ## Seeing it: How turns start
 
@@ -208,20 +216,23 @@ Counts only, from `GET /api/v2/permissions/origins`: no turn id, no person.
 - A chat turn that no message started can take a person's unrelated message from the last 30 minutes as its start (the
   `recent` candidates), as a photo with no words is. The page counts how often a turn was matched that way.
 - A re-sent message whose conversation started a new session, or whose agent restarted, in between is `unknown`: the
-  plugin no longer knows the message. A reaction turn is `agent` or `unknown` when the reaction's event id could not be
+  plugin does not know the message. A reaction turn is `agent` or `unknown` when the reaction's event id could not be
   learned (see "Which message a turn answers").
 - A message that joins a running turn is not checked at all; the turn's ticket stands.
 - The speaker is anyone in the room.
 - Anyone signed in on a person's devices counts as the person.
-- When the chat server is slow or down, a chat turn's ticket is `unknown` or, past `MATRIX_WAIT_S`, none; the plugin asks
-  again at its next gated call after `RETRY_UNKNOWN_S`.
+- When the chat server is slow, a chat turn has no ticket from the plugin's `TIMEOUT` (5 s), before the gateway's
+  `MATRIX_WAIT_S` (8 s); when it fails quickly (`matrix_down`, `no_login`, `not_found`) the ticket is `unknown`. The plugin
+  asks again at its next gated call after `RETRY_UNKNOWN_S`.
+- The plugin keeps the last 20 admitted messages of a conversation; a message beyond those 20 is not a candidate.
+- Only the calls listed under "The calls that carry it" carry a ticket.
 - A registered session keeps its origin for `REGISTER_S` (12 hours), so any other turn in the same speaker, dashboard or
   accepted-request session has it. The speaker's session is per device per day.
 - `accepted:` covers whatever the accepted request's text asks, and another agent writes that text.
 - The gateway's registry and issued-origins map are in memory: after a gateway restart, helpers of earlier turns and
   follow-ups in registered sessions are `unknown`.
 - The plugin holds recent chat messages' words in memory to match turns; they are never sent or logged.
-- An agent whose jobs have not been installed by an `up` that writes records has none: its jobs read `no_record` while no such `up` has run.
+- An agent whose jobs were not installed by an `up` that writes records has none: its jobs read `no_record`.
 - Every agent in a sandbox reaches the door for its tickets, with the lights and timers only those that have them: an agent
   without them is given the door for `op: origin` alone (`LOGOS_FAST_HOME_SCOPE=origin`, and the door refuses it every other
   op). An agent outside a sandbox has no door and no ticket.

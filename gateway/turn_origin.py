@@ -1,4 +1,4 @@
-"""Why a turn is running, as the gateway can tell (docs/turn-origin.md): tickets issued and logged, nothing checked yet.
+"""Why a turn is running, as the gateway can tell (docs/turn-origin.md): tickets issued and logged; no service refuses anything for one.
 
 The agents' ``logos-origin`` plugin asks for a ticket at the start of each turn (``op: origin`` on the fast-home door,
 gateway/fast_home_api.py) and puts it on each gated tool call (infra/agent-plugins/logos-origin). This file decides the
@@ -18,17 +18,19 @@ origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_t
    (❓, ❔, 🔁 or 🔄 on a message: the event of the reaction itself): the plugin sends the candidate events of the conversation
    (:data:`MAX_CANDIDATES` at most, the one whose words match first) and the gateway picks. It fetches each as the agent
    (``GET /rooms/{room}/event/{id}``), and the first that counts as a person's wins: its sender is one of the agent's
-   people (their chat ids; no guessing from the name), it is not older than :data:`EVENT_MAX_AGE_S`, and no other
+   people (their chat ids; no guessing from the name), it is at most :data:`EVENT_MAX_AGE_S` old, and no other
    session has claimed that event id. The same session may claim it again for :data:`RECLAIM_S` (a long turn's new ticket;
    a message re-sent after the model server was off). Claimed ids are kept (hashed) in ``origin-claims.json``. With no
-   candidate that verifies, nothing is guessed: the turn is ``agent`` when a candidate came from another agent's account,
+   candidate that verifies, nothing is guessed: the turn is ``agent`` when a candidate came from any agent's account (this agent's own included),
    else ``unknown`` for the first candidate's reason.
 5. Anything else: ``unknown``.
 
-Every claim adds one line to ``origin-observe.jsonl`` beside the request records: the agent's name, the kind of origin, the
-platform, the turn id, a fixed word for why it was ``unknown`` and, for a job, its name when it is one of Logos's own
-(:func:`job_label`: ``other`` for any other) and, for a person's chat turn, ``how`` (:data:`HOW`): how the plugin found the
-event that settled it. Never a message or a chat id.
+Every claim adds one line to ``origin-observe.jsonl`` beside the request records (:func:`clean` keeps only these fields):
+``at``, ``agent``, ``origin`` (the kind), ``platform``, ``turn``; ``why`` (a fixed word: why it was ``unknown``, or for a
+job one of ``no_record``, ``changed``, ``off_time``); for a job, ``job`` (its name when it is one of Logos's own, ``other``
+for any other: :func:`job_label`; a ``job:probe`` row keeps ``probe``), ``verified``, ``timed`` and ``named`` (the name of
+Logos's own job that did not match); ``whom`` (who asked), ``session``, ``how`` (:data:`HOW`: how the plugin found the
+event that settled a person's chat turn) and ``renewal``. Never a message or a chat id.
 """
 from __future__ import annotations
 
@@ -99,7 +101,7 @@ class Candidate(NamedTuple):
     event: str
     room: str
     reaction: bool = False          # the event is a person's reaction (m.reaction), not a message
-    how: str = ""                   # how the plugin found it (:data:`HOW`); "" from an older plugin
+    how: str = ""                   # how the plugin found it (:data:`HOW`); "" when the plugin sent no tag
 
 
 def job_label(name: Any) -> str:
@@ -330,7 +332,7 @@ class Origins:
         if rec is None:
             return Claim("job:other", (), "no_record")
         fp = str(evidence.get("fingerprint") or "")
-        if not _HEX.fullmatch(fp):                          # nothing to compare (an older plugin): not a match, not a change
+        if not _HEX.fullmatch(fp):                          # nothing to compare (the plugin sent no fingerprint): not a match, not a change
             return Claim("job:other", (), "no_record")
         if fp != rec.get("fingerprint"):
             return Claim("job:other", (), "changed", job=name)

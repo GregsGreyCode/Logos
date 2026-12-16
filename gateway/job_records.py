@@ -6,10 +6,10 @@ prompt text, and the names of its scripts), its **schedule as written** and its 
 
 - ``logos``: one of Logos's own jobs. Written by :meth:`agent_runtime.AgentRuntime.sbx` at the one place Logos creates a
   job (every ``hermes cron create``), so a record always matches what was installed; ``up`` writes all of them again and
-  drops the records of jobs the agent no longer has.
-- ``agent``: any other job the gateway has seen (a timed routine an agent or a person made), kept so a later step can
-  attach a person's approval to (job id, fingerprint). The Routines page's read of one job (``jobs.json``) is the only
-  place the gateway sees one; nothing here lists them all.
+  drops the records of jobs the agent does not have (the records of its paused jobs stay).
+- ``agent``: any other job the gateway has seen (a timed routine an agent or a person made), kept by job id with its
+  fingerprint, so a changed job shows as a new fingerprint on the same id. The Routines page's read of one job
+  (``jobs.json``) is the only place the gateway sees one; nothing here lists them all.
 
 The agent's ``logos-origin`` plugin sends the same fingerprint of the job it is running (it computes it from the job
 definition hermes holds, :func:`fingerprint` is copied there), and :meth:`turn_origin.Origins.claim` compares. Standard
@@ -246,7 +246,7 @@ class JobRecords:
         self._change(lambda d: d.setdefault(str(agent), {}).__setitem__(name, rec))
 
     def keep_own(self, agent: str, names: Any) -> None:
-        """After ``up``: the records of Logos's jobs the agent no longer has are dropped (the others are untouched)."""
+        """After ``up``: the records of Logos's jobs the agent does not have are dropped (the others are untouched)."""
         keep = set(names)
 
         def edit(d: Dict[str, Any]) -> None:
@@ -264,7 +264,7 @@ class JobRecords:
     # Any other job the gateway has seen
     def note_agent_job(self, agent: str, job_id: str, name: str, prompt: str = "", schedule: str = "", timezone_: str = "",
                        script: str = "", monitor_script: str = "") -> None:
-        """A job an agent or a person made, as read from the agent's ``jobs.json``: kept as it is now (a changed one is a new
+        """A job an agent or a person made, as read from the agent's ``jobs.json``: kept as last read (a changed one is a new
         fingerprint on the same id). Never overwrites one of Logos's own."""
         key = f"id:{job_id}"
         rec = {"id": job_id, "name": str(name)[:80], "fingerprint": fingerprint(prompt, script, monitor_script), "schedule": str(schedule or ""),

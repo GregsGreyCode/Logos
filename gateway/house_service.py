@@ -2557,7 +2557,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
     elif method == "tools/call":
         params = req.get("params") or {}
         # The origin ticket the agent's logos-origin plugin puts on a gated call (gateway/origin_ticket.py): not an argument of
-        # any tool, so taken off here, at the one entry, before anything reads the arguments. Nothing checks it yet.
+        # any tool, so taken off here, at the one entry, before anything reads the arguments. Nothing checks it.
         args = {k: v for k, v in (params.get("arguments") or {}).items() if k != "_origin"}
         name = params.get("name")
         # Which kind of list (28 Nov): only a person's own agent is offered it; a model may send "true" as text.
