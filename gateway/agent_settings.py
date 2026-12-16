@@ -48,6 +48,10 @@ ALLOWED = ("display_name", "voice_echo", "speaker_name", "speaker_wake", "speake
 #: Read by Logos on every turn, not by the agent's sandbox: changing them needs no restart.
 LIVE_KEYS = ("speaker_think",)
 MODEL_KEYS = ("default", "context_length", "vision")
+#: Day and night (16 Dec; they were file-only): its clock, the hour a new conversation starts, the nightly tidy-up of
+#: its brain. For whoever manages Logos (gateway/agent_settings_api.py).
+RESET_MODES = ("daily", "none")
+_NIGHTLY = re.compile(r"^([0-5]?\d) ([01]?\d|2[0-3]) \* \* \*$")        # "30 1 * * *": every night at one time
 #: Of the agent's ``mail:`` block, only whether dates in new email become calendar suggestions (C6, Settings › Email).
 MAIL_KEYS = ("calendar",)
 CONTEXT_CHOICES = (16_384, 32_768, 65_536, 96_512, 131_072)
@@ -106,12 +110,58 @@ def _clean(data: Any) -> dict:
         m = {k: model[k] for k in MODEL_KEYS if k in model}
         if m:
             out["model"] = m
+    if "timezone" in data and valid_timezone(data["timezone"]):
+        out["timezone"] = data["timezone"]
+    reset = data.get("session_reset")
+    if isinstance(reset, dict):
+        r = {}
+        if reset.get("mode") in RESET_MODES:
+            r["mode"] = reset["mode"]
+        if isinstance(reset.get("at_hour"), int) and not isinstance(reset["at_hour"], bool) and 0 <= reset["at_hour"] <= 23:
+            r["at_hour"] = reset["at_hour"]
+        if r:
+            out["session_reset"] = r
+    con = data.get("consolidation")
+    if isinstance(con, dict):
+        c = {}
+        if isinstance(con.get("enabled"), bool):
+            c["enabled"] = con["enabled"]
+        if isinstance(con.get("schedule"), str) and _NIGHTLY.match(con["schedule"]):
+            c["schedule"] = con["schedule"]
+        if c:
+            out["consolidation"] = c
     mail = data.get("mail")
     if isinstance(mail, dict):
         m = {k: mail[k] for k in MAIL_KEYS if isinstance(mail.get(k), bool)}
         if m:
             out["mail"] = m
     return out
+
+
+def valid_timezone(value: Any) -> bool:
+    """A timezone the machine knows ("Europe/London")."""
+    if not isinstance(value, str) or not re.match(r"^[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+){0,2}$", value):
+        return False
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(value)
+        return True
+    except Exception:
+        return False
+
+
+def nightly_time(schedule: Any) -> Optional[str]:
+    """"30 1 * * *" as "01:30"; None for a schedule that is not one time every night."""
+    m = _NIGHTLY.match(str(schedule or "").strip())
+    return f"{int(m.group(2)):02d}:{int(m.group(1)):02d}" if m else None
+
+
+def nightly_schedule(hhmm: Any) -> str:
+    """"01:30" as "30 1 * * *". Raises :class:`Invalid`."""
+    m = re.match(r"^([01]\d|2[0-3]):([0-5]\d)$", str(hhmm or ""))
+    if not m:
+        raise Invalid("That is not a time.")
+    return f"{int(m.group(2))} {int(m.group(1))} * * *"
 
 
 def overlay(env: Mapping[str, str], name: str) -> dict:

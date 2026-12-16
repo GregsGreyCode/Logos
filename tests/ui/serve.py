@@ -1230,6 +1230,9 @@ FAKE['/api/v2/agents/gary/settings'] = {'name': 'gary', 'display_name': "Gary's 
   'chat': {'display_name': {'value': "Gary's agent", 'default': "Gary's agent", 'locked': None},
            'voice_echo': {'value': False, 'default': False, 'locked': None}},
   'subagents': {'value': False, 'default': False, 'locked': None},
+  'day': {'timezone': {'value': 'Europe/London', 'default': 'Europe/London', 'locked': None},
+          'session_reset': {'on': True, 'hour': 3, 'default': {'on': True, 'hour': 3}, 'locked': None},
+          'tidy': {'on': True, 'time': '01:40', 'default': {'on': True, 'time': '01:40'}, 'locked': None}},
   'web_confirm': {'value': True, 'default': True, 'locked': None}}
 # The Household agent's settings too (one agent bar, 28 Nov: switching agent on Settings keeps you on Settings).
 FAKE['/api/v2/agents/gary/settings']['model']['floor'] = {'fixed': 50240, 'estimated': False, **{k: PROMPT_NEED[k] for k in ('context_min', 'context_comfortable', 'window_min', 'window_comfortable')}}

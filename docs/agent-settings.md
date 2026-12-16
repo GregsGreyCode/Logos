@@ -215,12 +215,26 @@ the agent's definition: `model.context_length` in `agents/<name>.yaml` is only t
 was never seen. A definition with `model.context_auto: false` fixes its own number and is not offered Automatic.
 The page sends `"context_length": "auto"` for Automatic.
 
-## Definition, to read
+## Day and night (16 Dec 2026)
 
-Whoever manages Logos sees a **Definition** group at the foot of the page: the files the agent is made from
-(`<name>.yaml`, this machine's `all.local.yaml` and `<name>.local.yaml`, and Settings when something was chosen
-there) and the result of laying them over each other, as text. It is not edited there. Anything named like a secret
-is hidden; the definition holds none by design.
+Whoever manages Logos sees a **Day and night** group: three things that were lines in the agent's files.
+
+| Row | What it sets | In the definition |
+| --- | --- | --- |
+| Timezone | The clock for its day and its routines | `timezone` |
+| New conversation each day | Off, or the hour after which the first message starts a fresh conversation | `session_reset: {mode: daily or none, at_hour}` |
+| Nightly tidy-up | On or off, and the time the agent files the day into its brain | `consolidation: {enabled, schedule}` |
+
+They are kept with the agent's other choices (`settings.yaml`), used at its next restart (the banner says so), and a
+line for any of them in `agents/<name>.local.yaml` or `agents/all.local.yaml` still comes first: the row is then
+switched off and says which file. The agent's people who do not manage Logos neither see nor set them (the tidy-up
+uses the one shared model at night, and a wrong clock moves every job the agent has). The weekly digest and the
+"what changed" post are switched and timed in Routines, as before.
+
+The **Definition** group that stood here (10 Dec: the agent's definition as yaml, to read) is gone: a page of file
+contents was no setting, and what mattered of it now has a control. The files are still on the server
+(`agents/<name>.yaml` and its `.local.yaml`) for whoever needs them; the model server's address, the image and the
+sandbox policy stay there on purpose, since a wrong value stops the agent from starting.
 
 ## The speaker name while the speaker is off for the agent
 

@@ -4676,7 +4676,6 @@ body.touring .page { padding-bottom: 96px; }
 .tour-later { padding: 6px 8px; }
 
 /* Agent settings › Definition (10 Dec): the definition to read; longer than a job's lines, so taller. */
-.agent-made-text { max-height: 480px; color: var(--ink); }
 
 /* The menu and the chats column can be made wider or narrower (10 Dec): a grip on the right edge of each, dragged or
    moved with the arrow keys; a double click puts the width back. Kept in this browser (column-width.js). The grips are

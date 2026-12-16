@@ -357,17 +357,62 @@ def test_the_window_follows_the_model_unless_a_size_was_picked(client, env):
     assert view["model"]["auto"] is True
 
 
-def test_the_definition_is_shown_to_whoever_manages_logos_only(client, env):
+def test_day_and_night_is_set_by_whoever_manages_logos_only(client, env, repo):
+    """16 Dec: its clock, the hour a new conversation starts and the nightly tidy-up were lines in the agent's files.
+    Whoever manages Logos sees and sets them (the raw definition that was shown there is gone); they reach the
+    agent's definition, so its config and jobs at the next restart."""
     make, r, who, *_ = client
-    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
-    assert "definition" not in view
+    (s, seen), (s2, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                ("PUT", "/api/v2/agents/alpha/settings", {"timezone": "Europe/Paris"}))
+    assert s == 200 and "day" not in seen and "definition" not in seen
+    assert s2 == 400 and "manages Logos" in out["message"] and S.overlay(env, "alpha") == {}
     who["role"] = "admin"
-    (s, view), = call(make, ("GET", "/api/v2/agents/alpha/settings"))
-    d = view["definition"]
-    assert d["files"][0] == "alpha.yaml" and "name: alpha" in d["text"] and "context_length" in d["text"]
-    assert "# a fallback: the window follows the model" in d["text"]
-    assert api._masked({"matrix": {"access_token": "abc", "user": "x"}, "keys": [{"api_key": "k"}]}) == {
-        "matrix": {"access_token": "(hidden)", "user": "x"}, "keys": [{"api_key": "(hidden)"}]}
+    (s, seen), = call(make, ("GET", "/api/v2/agents/alpha/settings", None))
+    assert "definition" not in seen
+    day, plain = seen["day"], r.load("alpha", settings=False)
+    assert day["timezone"]["value"] == str(plain.get("timezone") or "UTC") and day["timezone"]["locked"] is None
+    assert day["tidy"]["on"] is bool((plain.get("consolidation") or {}).get("enabled", True))
+    bad = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"timezone": "Mars/Olympus"}),
+               ("PUT", "/api/v2/agents/alpha/settings", {"session_reset": {"on": True, "hour": 24}}),
+               ("PUT", "/api/v2/agents/alpha/settings", {"session_reset": {"on": "yes", "hour": 3}}),
+               ("PUT", "/api/v2/agents/alpha/settings", {"tidy": {"on": True, "time": "25:00"}}),
+               ("PUT", "/api/v2/agents/alpha/settings", {"tidy": "on"}))
+    assert [b[0] for b in bad] == [400] * 5 and S.overlay(env, "alpha") == {}
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings",
+                            {"timezone": "Europe/Paris", "session_reset": {"on": True, "hour": 5}, "tidy": {"on": True, "time": "02:15"}}))
+    assert s == 200 and out["changed"] == ["consolidation", "session_reset", "timezone"] and out["pending"] is True
+    a = r.load("alpha")
+    assert a["timezone"] == "Europe/Paris" and a["session_reset"] == {**(plain.get("session_reset") or {}), "mode": "daily", "at_hour": 5}
+    assert a["consolidation"]["schedule"] == "15 2 * * *" and a["consolidation"].get("enabled", True) is True
+    assert out["day"]["tidy"] == {**out["day"]["tidy"], "on": True, "time": "02:15"} and out["day"]["session_reset"]["hour"] == 5
+    # off, and back to what the definition says: nothing is kept that it already says
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", {"session_reset": {"on": False, "hour": 5}, "tidy": {"on": False}}))
+    a = r.load("alpha")
+    assert s == 200 and (a.get("session_reset") or {}).get("mode", "none") == "none" and a["consolidation"]["enabled"] is False
+    assert out["day"]["tidy"]["on"] is False and out["day"]["session_reset"]["on"] is False
+    pr = plain.get("session_reset") or {}
+    back = {"timezone": str(plain.get("timezone") or "UTC"),
+            "session_reset": {"on": str(pr.get("mode") or "none") != "none", "hour": int(pr.get("at_hour") or 0)},
+            "tidy": {"on": bool((plain.get("consolidation") or {}).get("enabled", True)), "time": day["tidy"]["time"]}}
+    (s, out), = call(make, ("PUT", "/api/v2/agents/alpha/settings", back))
+    assert s == 200 and S.overlay(env, "alpha") == {}
+    # a file on this machine fixes it: said, and not changed here
+    (repo / "agents" / "alpha.local.yaml").write_text("timezone: Europe/Rome\nconsolidation:\n  enabled: false\n")
+    (s, seen), (s2, out) = call(make, ("GET", "/api/v2/agents/alpha/settings", None),
+                                ("PUT", "/api/v2/agents/alpha/settings", {"timezone": "Europe/Paris"}))
+    assert "alpha.local.yaml" in seen["day"]["timezone"]["locked"] and "alpha.local.yaml" in seen["day"]["tidy"]["locked"]
+    assert seen["day"]["session_reset"]["locked"] is None and s2 == 400 and "alpha.local.yaml" in out["message"]
+
+
+def test_only_valid_day_and_night_values_are_read_from_the_file(env):
+    S.save_overlay(env, "alpha", {"timezone": "Nowhere/Town", "session_reset": {"mode": "weekly", "at_hour": 30, "idle_minutes": 5},
+                                  "consolidation": {"enabled": "yes", "schedule": "*/5 * * * *", "model": "x"}})
+    assert S.overlay(env, "alpha") == {}
+    S.save_overlay(env, "alpha", {"timezone": "Europe/Paris", "session_reset": {"mode": "none", "at_hour": 4},
+                                  "consolidation": {"enabled": False, "schedule": "5 23 * * *"}})
+    assert S.overlay(env, "alpha") == {"timezone": "Europe/Paris", "session_reset": {"mode": "none", "at_hour": 4},
+                                       "consolidation": {"enabled": False, "schedule": "5 23 * * *"}}
+    assert S.nightly_time("30 1 * * *") == "01:30" and S.nightly_time("0 18 * * 0") is None and S.nightly_schedule("01:30") == "30 1 * * *"
 
 
 def test_the_speaker_name_says_when_the_speaker_is_turned_off_for_it(client, env, monkeypatch):

@@ -199,7 +199,7 @@ export async function agentSettingsView(root, name) {
   // (permission_notices.agent_change).
   const WHAT = { soul: 'Instructions', model: 'Model', display_name: 'Name', speaker_name: 'Name at the speaker',
     voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email', subagents: 'Sub-agents',
-    web_confirm: 'Ask after reading the web' };
+    web_confirm: 'Ask after reading the web', timezone: 'Timezone', session_reset: 'New conversation each day', consolidation: 'Nightly tidy-up' };
   const changeText = (r) => (r.action === 'stop' ? 'Stopped' : r.action === 'start' ? 'Started'
     : [...new Set((r.what || []).map((k) => WHAT[k] || 'Settings'))].join(', ') || 'Settings');
   const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');
@@ -378,11 +378,60 @@ export async function agentSettingsView(root, name) {
   const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
   // Its own block (11 Dec): the tiles are tall, and beside the other rows they made one column seven times the others.
   const look = group('Chat look', { label: 'Chat look', cls: 'agent-look', after: lookNote }, ...yourMessages(lookNote, 'Only in this agent’s chat.', name, { inSheet: true }));
-  // What it is made from (10 Dec): its definition with this machine's files and Settings laid over it, to read.
-  // Sent to whoever manages Logos only.
-  const made = v.definition ? group('Definition', { label: 'Definition', cls: 'agent-made' },
-    setRow({ title: 'What it is made from', short: v.definition.files.join(' · '), cls: 'agent-made-row',
-      after: [h('details', { class: 'routines-fold' }, h('summary', {}, 'Show'), h('pre', { class: 'apply-lines agent-made-text', tabindex: '0' }, v.definition.text))] })) : null;
+  // Day and night (16 Dec; they were lines in the agent's files): its clock, the hour a new conversation starts and
+  // the nightly tidy-up of its brain. Sent to whoever manages Logos only; in use after the restart. (The raw
+  // definition that stood here, several files' worth of yaml to read, is gone: what matters of it has a control.)
+  let day = null;
+  const dayEls = [];
+  if (v.day) {
+    const D = v.day, hh = (n) => `${String(n).padStart(2, '0')}:00`;
+    let zones = [];
+    try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { /* an old browser: the one it has */ }
+    if (!zones.includes('UTC')) zones = ['UTC', ...zones];
+    if (!zones.includes(D.timezone.value)) zones = [D.timezone.value, ...zones];
+    let tzRow = null, tzV = D.timezone.value;
+    const tzPick = choice({ name: 'agent-timezone', id: 'agent-timezone', label: 'Timezone', value: tzV, disabled: !!D.timezone.locked,
+      options: zones.map((z) => ({ value: z, label: z.replace(/_/g, ' ') })),
+      onPick: async (z) => { if (await put({ timezone: z }, tzRow)) tzV = z; else tzPick.setValue(tzV); } });
+    tzRow = setRow({ title: 'Timezone', short: 'The clock for its day and its routines.', cls: 'agent-timezone-row', control: tzPick,
+      keep: D.timezone.locked ? [D.timezone.locked] : [] });
+
+    let resetRow2 = null, resetV = D.session_reset.on ? String(D.session_reset.hour) : 'off';
+    const resetPick = choice({ name: 'agent-reset', id: 'agent-reset', label: 'New conversation each day', value: resetV, disabled: !!D.session_reset.locked,
+      options: [{ value: 'off', label: 'Off' }, ...Array.from({ length: 24 }, (_, n) => ({ value: String(n), label: `After ${hh(n)}` }))],
+      onPick: async (x) => {
+        const body = { session_reset: x === 'off' ? { on: false, hour: D.session_reset.hour } : { on: true, hour: Number(x) } };
+        if (await put(body, resetRow2)) resetV = x; else resetPick.setValue(resetV);
+      } });
+    resetRow2 = setRow({ title: 'New conversation each day', short: 'A fresh start at the first message after this hour.', cls: 'agent-reset-row', control: resetPick,
+      keep: D.session_reset.locked ? [D.session_reset.locked] : [],
+      more: ['Off: one conversation that keeps growing, and the oldest of it is dropped as the model’s window fills. What matters is in its brain either way.'] });
+
+    // On or off and its time, in one small sheet: the row shows which.
+    let tidyRow = null, tidy = { on: D.tidy.on, time: D.tidy.time };
+    const tidyWords = () => (tidy.on ? (tidy.time || 'On') : 'Off');
+    const tidyBtn = valueButton({ value: tidyWords(), label: 'Nightly tidy-up', cls: 'agent-tidy-open', disabled: !!D.tidy.locked, onOpen: () => {
+      const on = h('input', { type: 'checkbox', id: 'agent-tidy-on', checked: tidy.on });
+      const time = h('input', { type: 'time', id: 'agent-tidy-time', value: tidy.time || '03:00', step: '60', required: '', 'aria-label': 'Time' });
+      const timeBox = h('div', { class: 'w-field' }, h('label', { for: 'agent-tidy-time', class: 'field-label' }, 'Each night at'), time);
+      const show = () => { timeBox.hidden = !on.checked; time.disabled = !on.checked; };
+      on.addEventListener('change', show); show();
+      formSheet({ title: 'Nightly tidy-up', cls: 'agent-tidy-sheet',
+        body: [h('label', { class: 'appearance-mode choice' }, on, h('span', {}, h('strong', {}, 'Tidy its brain each night'))), timeBox],
+        onSave: async () => {
+          const want = { on: on.checked, ...(on.checked && time.value ? { time: time.value } : {}) };
+          if (!await put({ tidy: want }, tidyRow)) return (tidyRow.querySelector('.st-saved') || {}).textContent || 'Not saved.';
+          tidy = { on: want.on, time: want.time || tidy.time };
+          tidyBtn.setValue(tidyWords());
+          return true;
+        } });
+    } });
+    tidyRow = setRow({ title: 'Nightly tidy-up', short: 'Files what it learned that day into its brain.', cls: 'agent-tidy-row', control: tidyBtn,
+      keep: D.tidy.locked ? [D.tidy.locked] : [],
+      more: ['It uses the model for a few minutes: a time when nobody is chatting, and not the same minute as another agent’s.'] });
+    dayEls.push(tzPick, resetPick, tidyBtn);
+    day = group('Day and night', { label: 'Day and night', cls: 'agent-day' }, tzRow, resetRow2, tidyRow);
+  }
 
   // ── The banner: saved, used once it restarts · Restart now ────────────────────────────────
   // At the top of the page, and on a phone it stays in view as the page scrolls. Restart now does what "Save and
@@ -458,7 +507,7 @@ export async function agentSettingsView(root, name) {
     }, 2000);
   }
   // Everything that changes a setting, held still while the agent restarts (not Earlier versions).
-  const editable = () => [soulRow.querySelector('.soul-edit'), resetRow.button, modelPick, windowPick, nameR.opener, echo, spkR && spkR.opener, thinkPick].filter(Boolean);
+  const editable = () => [soulRow.querySelector('.soul-edit'), resetRow.button, modelPick, windowPick, nameR.opener, echo, spkR && spkR.opener, thinkPick, ...dayEls].filter(Boolean);
   for (const el of editable()) if (el.disabled) el.dataset.off = '1';
   if (!canModel) modelPick.dataset.off = '1';
 
@@ -468,8 +517,8 @@ export async function agentSettingsView(root, name) {
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
       v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
-      h('div', { class: 'agent-col' }, personality, model, history, power),
-      h('div', { class: 'agent-col' }, chat, look, isAdmin() ? block('agent-glance', glanceRow(name).el) : null, made))))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
+      h('div', { class: 'agent-col' }, personality, model, day, history, power),
+      h('div', { class: 'agent-col' }, chat, look, isAdmin() ? block('agent-glance', glanceRow(name).el) : null))))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));

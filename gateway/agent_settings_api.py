@@ -87,39 +87,6 @@ def _window_view(runtime, name, m, pm, over) -> dict:
     return out
 
 
-_SECRET = ("token", "secret", "password", "passwd", "api_key", "apikey", "credential")
-
-
-def _masked(value: Any, key: str = "") -> Any:
-    if isinstance(value, dict):
-        return {k: _masked(v, str(k)) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_masked(v, key) for v in value]
-    if value and any(s in key.lower() for s in _SECRET):
-        return "(hidden)"
-    return value
-
-
-def definition_view(runtime, name, agent) -> dict:
-    """What the agent is made from, for whoever manages Logos to read (10 Dec): the definition as it stands with this
-    machine's own files and the choices made in Settings laid over it, and where each layer comes from. Anything
-    named like a secret is hidden; the definition holds none by design."""
-    from gateway import agent_runtime as ar
-    path = runtime.definition_path(name)
-    files = [p.name for p in (path, path.with_name(ar.ALL_LOCAL), path.with_suffix(".local.yaml")) if p.exists()]
-    if S.overlay(runtime.env, name):
-        files.append("Settings")
-    text = yaml.safe_dump(_masked(json.loads(json.dumps(agent, default=str))), sort_keys=False, allow_unicode=True, width=100)
-    # The definition's context_length is a fallback while the window follows the model: say so beside it.
-    m = agent.get("model") or {}
-    w = _window_view(runtime, name, m, runtime.load(name, settings=False).get("model") or {}, S.overlay(runtime.env, name))
-    line = f"  context_length: {m.get('context_length')}\n"
-    if w["auto"] and text.count(line) == 1:
-        text = text.replace(line, line[:-1] + "   # a fallback: the window follows the model"
-                            + (f", {w['running']:,} now" if w["running"] else "") + "\n")
-    return {"files": files, "text": text}
-
-
 def _err(status: int, error: str, message: str = "", **extra) -> web.Response:
     return web.json_response({"error": error, "message": message, **extra}, status=status)
 
@@ -162,9 +129,11 @@ def locked(runtime: Any, name: str) -> Dict[str, str]:
         if not isinstance(data, dict):
             continue
         why = f"Set on this machine in agents/{local.name}, which comes first."
-        for key in (*CHAT_KEYS, "subagents", "web_confirm"):
+        for key in (*CHAT_KEYS, "subagents", "web_confirm", "timezone", "session_reset", "consolidation"):
             if key in data:
                 out[key] = why
+        if "consolidate" in (data.get("schedules") or {}):
+            out["consolidation"] = why
         if "speaker_wake" in data:
             out["speaker_name"] = why
         model = data.get("model") or {}
@@ -375,6 +344,33 @@ def set_names(runtime: Any, name: str, plain: Mapping[str, Any], current: Mappin
     return changed
 
 
+def _tidy_time(runtime: Any, name: str, agent: Mapping[str, Any]) -> Optional[str]:
+    """When the nightly tidy-up of this agent's brain runs ("01:30"), as its jobs are made (agent_runtime._make_jobs);
+    None when it is not one time every night."""
+    from gateway import agent_slots
+    try:
+        slot = runtime.slot(name, agent)
+    except Exception:
+        slot = 0
+    return S.nightly_time(agent_slots.job_schedule(agent, "consolidate", "0 3 * * *", slot,
+                                                   (agent.get("consolidation") or {}).get("schedule")))
+
+
+def day_view(runtime: Any, name: str, agent: Mapping[str, Any], plain: Mapping[str, Any], lock: Mapping[str, str]) -> dict:
+    """Day and night (16 Dec), for whoever manages Logos: its clock, when a new conversation starts, the nightly
+    tidy-up of its brain. Each with what its definition says, and whether this machine's files fix it."""
+    def reset(a: Mapping[str, Any]) -> dict:
+        r = a.get("session_reset") or {}
+        return {"on": str(r.get("mode") or "none") != "none", "hour": int(r.get("at_hour") or 0)}
+
+    def tidy(a: Mapping[str, Any]) -> dict:
+        return {"on": bool((a.get("consolidation") or {}).get("enabled", True)), "time": _tidy_time(runtime, name, a)}
+    return {"timezone": {"value": str(agent.get("timezone") or "UTC"), "default": str(plain.get("timezone") or "UTC"),
+                         "locked": lock.get("timezone")},
+            "session_reset": {**reset(agent), "default": reset(plain), "locked": lock.get("session_reset")},
+            "tidy": {**tidy(agent), "default": tidy(plain), "locked": lock.get("consolidation")}}
+
+
 def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: Optional[dict],
                   manager: bool = False, floor: Optional[dict] = None) -> dict:
     """Everything the Settings page shows for one agent. Blocking. ``manager``: for whoever manages Logos, who also
@@ -420,7 +416,7 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         "chat": chat,
         **({"subagents": {"value": agent.get("subagents") is True, "default": plain.get("subagents") is True,
                           "locked": lock.get("subagents")}} if manager else {}),
-        **({"definition": definition_view(runtime, name, agent)} if manager else {}),
+        **({"day": day_view(runtime, name, agent, plain, lock)} if manager else {}),
         # After reading the web (10 Dec; docs/web-reader.md): only for an agent that has the web tools at all.
         **({"web_confirm": {"value": ar.web_confirm(agent), "default": ar.web_confirm(plain),
                             "locked": lock.get("web_confirm")}} if _reads_web(plain) else {}),
@@ -502,6 +498,45 @@ def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Op
             new.pop("subagents", None)
         else:
             new["subagents"] = body["subagents"]
+    # Day and night (16 Dec): whoever manages Logos only. They move when the agent uses the one shared model at night,
+    # and a wrong clock moves every job it has.
+    if any(k in body for k in ("timezone", "session_reset", "tidy")) and not manager:
+        raise S.Invalid("Only whoever manages Logos can change this.")
+    if "timezone" in body:
+        refuse_locked("timezone")
+        if not S.valid_timezone(body["timezone"]):
+            raise S.Invalid("That is not a timezone this machine knows.")
+        if body["timezone"] == str(plain.get("timezone") or "UTC"):
+            new.pop("timezone", None)
+        else:
+            new["timezone"] = body["timezone"]
+    if "session_reset" in body:
+        refuse_locked("session_reset")
+        want = body["session_reset"]
+        hour = want.get("hour") if isinstance(want, dict) else None
+        if not isinstance(want, dict) or not isinstance(want.get("on"), bool) \
+                or isinstance(hour, bool) or not isinstance(hour, int) or not 0 <= hour <= 23:
+            raise S.Invalid("A new conversation each day is on or off, at an hour from 0 to 23.")
+        pr = plain.get("session_reset") or {}
+        block = {"mode": "daily" if want["on"] else "none", "at_hour": hour}
+        if block["mode"] == str(pr.get("mode") or "none") and (not want["on"] or hour == int(pr.get("at_hour") or 0)):
+            new.pop("session_reset", None)
+        else:
+            new["session_reset"] = block
+    if "tidy" in body:
+        refuse_locked("consolidation")
+        want = body["tidy"]
+        if not isinstance(want, dict) or not isinstance(want.get("on"), bool):
+            raise S.Invalid("The nightly tidy-up is on or off.")
+        block: Dict[str, Any] = {}
+        if want["on"] != bool((plain.get("consolidation") or {}).get("enabled", True)):
+            block["enabled"] = want["on"]
+        if want.get("time") and want["time"] != _tidy_time(runtime, name, plain):
+            block["schedule"] = S.nightly_schedule(want["time"])
+        if block:
+            new["consolidation"] = block
+        else:
+            new.pop("consolidation", None)
     if "web_confirm" in body:
         # Anyone the agent belongs to (whoever may change its other settings): the yes it asks for is theirs, and it
         # guards their own things. Whoever manages Logos can fix it in agents/<name>.local.yaml (then locked here).
