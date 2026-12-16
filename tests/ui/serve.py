@@ -2099,6 +2099,10 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(out).encode(), 'application/json')
         if p == '/api/v2/updates':
             d = _updates_now(UPDATES[UPDATES_STATE[0]])
+            # as gateway/updates.with_counts: how many changes each update brought (the oldest: git could not say)
+            _n = {('1111111aaaa', '2222222bbbb'): 3, ('0000000cccc', '1111111aaaa'): 1, ('2222222bbbb', '3333333cccc'): 12}
+            for _r in [d.get('status')] + list(d.get('history') or []):
+                if isinstance(_r, dict) and _r.get('before'): _r['changes'] = _n.get((_r['before'], _r.get('after')))
             if 'check=1' not in self.path: d.pop('plan', None)      # as the real one: the plan only when asked to check
             return self.send(200, json.dumps(d).encode(), 'application/json')
         if p == '/api/v2/speaker/private':

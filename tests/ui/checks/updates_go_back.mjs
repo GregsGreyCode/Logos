@@ -71,7 +71,7 @@ for (const size of SIZES) {
   // After an update with problems: the previous version, under the status line
   page = await open('problems', size);
   ok(/Go back to the previous version/.test(await page.locator('.upd-prev .upd-back').innerText()), `${tag} problems: "Go back to the previous version"`);
-  ok(/2222222/.test(await page.locator('.upd-prev').innerText()), `${tag}: which version that is`);
+  ok(/before the last update/.test(await page.locator('.upd-prev').innerText()) && /2222222/.test(await page.locator('.upd-prev .upd-back').getAttribute('title') || ''), `${tag}: which version that is (its id on hover)`);
   ok(await noScrollX(page), `${tag}: no sideways scroll`);
   await shot(page, 'problems-go-back', tag);
   await page.locator('.upd-prev .upd-back').click();

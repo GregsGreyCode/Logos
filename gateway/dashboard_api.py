@@ -461,7 +461,7 @@ _VERSION: Optional[dict] = None
 
 
 def version() -> dict:
-    """What this Logos runs: the commit and its date (Settings shows it at the end of the list, as
+    """What this Logos runs: the commit, its date and, on a release, its name (Settings shows it at the end of the list, as
     Matrix apps show theirs). Read once per start; every deploy restarts the dashboard."""
     global _VERSION
     if _VERSION is None:
@@ -469,6 +469,11 @@ def version() -> dict:
             out = subprocess.run(["git", "log", "-1", "--format=%h %ct"], cwd=Path(__file__).resolve().parent.parent,
                                  capture_output=True, text=True, timeout=5).stdout.split()
             _VERSION = {"commit": out[0], "date": int(out[1])} if len(out) == 2 else {}
+            if _VERSION:                               # a release (a tag on this very commit) is named
+                tag = subprocess.run(["git", "describe", "--tags", "--exact-match"], cwd=Path(__file__).resolve().parent.parent,
+                                     capture_output=True, text=True, timeout=5)
+                if tag.returncode == 0 and tag.stdout.strip():
+                    _VERSION["release"] = tag.stdout.strip()
         except (OSError, subprocess.SubprocessError, ValueError):
             _VERSION = {}
     return _VERSION

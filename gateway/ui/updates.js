@@ -1,8 +1,9 @@
 // Updates screen (any admin: whoever manages Logos, or a household's admin; 4 Dec): what is new on the branch this machine follows (main or v2), and "Update now".
 // The update runs as its own job on the server (scripts/logos-deploy), so it carries on
 // while it restarts this dashboard; this screen keeps asking how it is going.
-// Laid out like the rest of Settings (F45; 30 Nov: "the update section looks awful"): one status line
-// with one button, then small lists — what is new, what will restart, the steps, the last update, recent ones.
+// Laid out like the rest of Settings: one status line with one button, then small lists: the changes waiting, what
+// will restart, the steps, and the recent updates (the newest first, with its log). An update is said by how many
+// changes it brought, never by a commit id: those are on hover and in the log.
 // Going back a version and the log are for whoever manages Logos only: the server leaves them out for a household
 // admin (no `back`, no `output`, `can_go_back: false`), so those rows are not drawn.
 import { h, api, getJSON, icon, ICONS, dialog, can } from './util.js';
@@ -47,6 +48,13 @@ const short = (sha) => String(sha || '').slice(0, 7);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const SHOWN = 10;                        // changes waiting, to a page: whole days (dayPages), a bigger day on its own
 const dayOfChange = (c) => (c.at ? new Date(c.at * 1000).toDateString() : null);
+
+// "3 changes", "nothing new", "went back 2 changes"; the commit ids when the server could not count.
+function brought(x) {
+  const n = x.changes;
+  if (typeof n !== 'number') return x.before && x.after ? `${short(x.before)} → ${short(x.after)}` : '';
+  return n === 0 ? 'nothing new' : n < 0 ? `went back ${plural(-n, 'change')}` : plural(n, 'change');
+}
 
 const RESULT = {
   done: ['Finished', 'ok'],
@@ -209,7 +217,8 @@ export async function updatesView(root, _args, state, embedded = false) {
     const commit = v.commit || short((d.plan || {}).before || (d.status || {}).after);
     if (!commit) return '';
     const day = v.date ? absolute(v.date) : '';
-    return `Logos ${short(commit)}${day ? ` · ${day}` : ''}`;
+    if (v.release) return `Logos ${v.release}${day ? ` · ${day}` : ''}`;
+    return day ? `Logos of ${day}` : `Logos ${short(commit)}`;
   }
 
   function renderTop(d) {
@@ -241,7 +250,7 @@ export async function updatesView(root, _args, state, embedded = false) {
       const [ctrl, why] = backControl(d.back[s.before], s.before, 'Go back to the previous version');
       backRow = h('div', { class: 'st-row upd-prev' },
         h('div', { class: 'st-main' }, h('div', { class: 'st-text' }, h('div', { class: 'st-head' }, h('strong', { class: 'st-title' }, 'Previous version')),
-          h('span', { class: 'when st-short' }, `Before it: ${short(s.before)}`)), h('div', { class: 'st-control' }, ctrl)), why);
+          h('span', { class: 'when st-short' }, 'What ran before the last update')), h('div', { class: 'st-control' }, ctrl)), why);
     }
     // The status is a row as every Settings row: its mark and title, one short line, the button on the right.
     top.className = `st-group upd-top ${kind}`;
@@ -257,8 +266,9 @@ export async function updatesView(root, _args, state, embedded = false) {
       // Why this machine cannot update is a warning: it stays in view.
       p && p.refused && !d.running ? h('p', { class: 'notice upd-refused st-content' }, p.refused) : '',
       note,
-      // What changed for everyone is its own page (Settings › What's new), not in here (4 Dec).
-      h('p', { class: 'when upd-whatsnew st-content' }, h('a', { href: '#/settings/whatsnew' }, "See what's new")));
+      // What changed for everyone is its own page (Settings › What's new): linked while nothing waits (it lists what
+      // is installed, not what Update now would bring).
+      d.running || commits.length ? '' : h('p', { class: 'when upd-whatsnew st-content' }, h('a', { href: '#/settings/whatsnew' }, "See what's new")));
   }
 
   let newPage = 0, lastNew = null;
@@ -271,8 +281,8 @@ export async function updatesView(root, _args, state, embedded = false) {
     // Ten to a page (pager.js, 11 Dec: it was the first ten and "and 2 more", the rest never shown).
     const breaks = dayPages(commits, dayOfChange, SHOWN);
     newPage = clampPage(newPage, commits.length, breaks);
-    const rows = pageOf(commits, newPage, breaks).map((c) => line({ mark: dot('new'), name: c.title || c.subject || '', value: short(c.sha), cls: 'upd-change' }));
-    newBox.replaceChildren(...group("What's new", rows, [pager({ total: commits.length, size: breaks, page: newPage, label: 'Changes waiting', top: () => newBox,
+    const rows = pageOf(commits, newPage, breaks).map((c) => line({ mark: dot('new'), name: c.title || c.subject || '', cls: 'upd-change' }));
+    newBox.replaceChildren(...group('Waiting', rows, [pager({ total: commits.length, size: breaks, page: newPage, label: 'Changes waiting', top: () => newBox,
       onPage: (to) => { newPage = to; if (lastNew) renderNew(lastNew); } })]));
 
     const p = d.plan.plan || {};
@@ -304,44 +314,41 @@ export async function updatesView(root, _args, state, embedded = false) {
     })));
   }
 
+  // While an update runs: its log, under "This update". Afterwards the update is the first of Recent updates.
   function renderLast(d) {
-    const s = d.status;
     const hasLog = d.output && d.output.length;
-    if (!s && !hasLog) { lastBox.hidden = true; return; }
-    lastBox.hidden = false;
-    const rows = [];
-    if (s && !d.running) {
-      const [label, kind] = RESULT[s.state] || ['Finished', 'ok'];
-      const at = s.finished || s.started;
-      rows.push(line({ mark: dot(kind), name: s.message === 'Already up to date.' ? 'Checked: nothing new' : label,
-        value: relative(at), title: absolute(at), cls: `upd-result ${kind}` }));
-      if (s.before && s.after) {
-        rows.push(line({ glyph: 'update', name: 'Changed',
-          value: s.before === s.after ? 'nothing new' : `${short(s.before)} → ${short(s.after)}`, cls: 'upd-span' }));
-      }
-      if (s.by) rows.push(line({ glyph: 'people', name: 'Started by', value: s.by, cls: 'upd-by' }));
-    }
-    const err = s && s.error && !d.running ? h('p', { class: 'notice upd-error st-content' }, s.error) : '';
+    const s = d.status;
     setLog([s && s.before && s.after && s.before !== s.after ? `Version ${short(s.before)} → ${short(s.after)}` : '', ...(d.output || [])].filter(Boolean).join('\n'));
-    if (hasLog) rows.push(toggle);
-    lastBox.replaceChildren(...group(d.running ? 'This update' : 'Last update', rows, [err, hasLog ? logBox : ''].filter(Boolean)));
+    lastBox.hidden = !(d.running && hasLog);
+    if (lastBox.hidden) { lastBox.replaceChildren(); return; }
+    lastBox.replaceChildren(...group('This update', [toggle], [logBox]));
   }
 
   function renderHistory(d) {
-    const rows = (d.history || []).filter((x) => x && (x.finished || x.started));
-    // Only worth a list when there is more than the last update above.
-    histBox.hidden = rows.length < 2;
+    const s = d.running ? null : d.status;
+    let rows = (d.history || []).filter((x) => x && (x.finished || x.started));
+    // An install whose history has not the last update yet: it is still the first row.
+    if (s && (s.finished || s.started) && !(rows[0] && rows[0].after === s.after && rows[0].before === s.before)) rows = [s, ...rows];
+    const hasLog = !d.running && d.output && d.output.length;
+    histBox.hidden = d.running || !rows.length;
     if (histBox.hidden) { histBox.replaceChildren(); return; }
-    const back = d.running ? {} : (d.back || {});
-    histBox.replaceChildren(...group('Recent updates', rows.flatMap((x) => {
-      const [, kind] = RESULT[x.state] || ['', 'unknown'];
+    const back = d.back || {};
+    const list = rows.flatMap((x, i) => {
+      const [label, kind] = RESULT[x.state] || ['', 'unknown'];
       const at = x.finished || x.started;
-      const [ctrl, why] = backControl(back[x.after], x.after, 'Go back');
-      const row = line({ mark: dot(kind), name: absolute(at), value: [h('span', { class: 'upd-from' }, `${short(x.before)} → `), short(x.after)],
-        title: `${x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded'}${x.by ? ` · started by ${x.by}` : ''}`, cls: `upd-past${ctrl ? ' upd-backable' : ''}`, control: ctrl || null });
+      const [ctrl, why] = i === 0 ? ['', ''] : backControl(back[x.after], x.after, 'Go back');
+      // An update that went wrong says so beside its date; the right says what it brought.
+      const row = line({ mark: dot(kind), name: [relative(at), kind === 'bad' ? ` · ${label.toLowerCase()}` : '', x.by ? h('span', { class: 'when upd-by' }, ` · ${x.by}`) : ''], value: brought(x),
+        title: [absolute(at), x.state ? (RESULT[x.state] || [x.state])[0] : 'Result not recorded', x.by ? `started by ${x.by}` : '',
+          x.before && x.after ? `${short(x.before)} → ${short(x.after)}` : ''].filter(Boolean).join(' · '),
+        cls: `upd-past ${kind}${i === 0 ? ' upd-result' : ''}${ctrl ? ' upd-backable' : ''}`, control: ctrl || null });
+      if (typeof x.changes !== 'number') { const v = row.querySelector('.set-value'); if (v) v.classList.add('upd-ids'); }
       if (why) row.append(why);          // the reason, under the row, on a tap
       return [row];
-    })));
+    });
+    if (hasLog) list.splice(1, 0, toggle);            // the newest update's log, under its row
+    const err = s && s.error ? h('p', { class: 'notice upd-error st-content' }, s.error) : '';
+    histBox.replaceChildren(...group('Recent updates', list, [err, hasLog ? logBox : ''].filter(Boolean)));
   }
 
   function render(d) {

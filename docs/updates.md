@@ -8,9 +8,15 @@ the dashboard.
 (the `updates` capability, docs/roles.md). They see what is new and what will restart, press **Update now**,
 follow the steps and see how it ended. An update is for the whole of Logos: the agents listed stop answering
 for about a minute for everyone, in every household, and the page says so above the button. Who pressed it is
-kept with the update ("Started by" under Last update, and on hover in Recent updates; an update run from a
-terminal has no name). **Go back**, the **Log** and the text of an error are for whoever manages Logos only
+kept with the update (its name on the update's row in Recent updates; an update run from a terminal has no
+name). **Go back**, the **Log** and the text of an error are for whoever manages Logos only
 (`updates_back`): a household admin is told an update had problems and who can read why.
+
+The page says things by date and by count, not by commit id: the running version is "Logos of" its date (a
+release is named), the changes waiting are listed under **Waiting**, and each row of **Recent updates** says how
+many changes that update brought ("3 changes", "nothing new", "went back 2 changes"). The newest update is the
+first row, with its **Log** under it. The commit ids are on hover and in the log. **See what's new** (what is
+installed, for everyone) shows only while nothing waits.
 
 ## Going back to an earlier version
 

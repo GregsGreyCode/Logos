@@ -94,6 +94,40 @@ def read_history(limit: int = HISTORY_SHOWN) -> List[Dict[str, Any]]:
     return out[::-1][:limit]
 
 
+_COUNTS: Dict[Any, Optional[int]] = {}
+
+
+def count_changes(before: Any, after: Any) -> Optional[int]:
+    """How many changes an update brought (``before..after``): 0 for nothing new, a negative number for going back
+    that many, None when git cannot say. Remembered: history does not change."""
+    before, after = str(before or ""), str(after or "")
+    if not (COMMIT.match(before) and COMMIT.match(after)):
+        return None
+    if before == after:
+        return 0
+    key = (before, after)
+    if key not in _COUNTS:
+        def n(a: str, b: str) -> Optional[int]:
+            try:
+                r = _run(["git", "rev-list", "--count", f"{a}..{b}"], timeout=10)
+                return int(r.stdout.strip()) if r.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError, ValueError):
+                return None
+        fwd = n(before, after)
+        if fwd is None:
+            return None                               # not remembered: git may answer next time
+        _COUNTS[key] = fwd if fwd else -(n(after, before) or 0)
+    return _COUNTS[key]
+
+
+def with_counts(rows: Any) -> Any:
+    """Each update (a status, or history rows) with ``changes``: how many it brought."""
+    for r in (rows if isinstance(rows, list) else [rows]):
+        if isinstance(r, dict) and r.get("before") and r.get("after"):
+            r["changes"] = count_changes(r["before"], r["after"])
+    return rows
+
+
 def _clean_title():
     """changes_facts.clean_title (the daily changelog's plain titles), or the subject as it is."""
     try:
@@ -267,6 +301,8 @@ async def handle_get(request: web.Request) -> web.Response:
     out: Dict[str, Any] = {"running": running, "status": await asyncio.to_thread(read_status),
                            "output": await asyncio.to_thread(read_output) if full else [],
                            "history": await asyncio.to_thread(read_history), "can_go_back": full}
+    await asyncio.to_thread(with_counts, out["status"])
+    await asyncio.to_thread(with_counts, out["history"])
     if not full and isinstance(out["status"], dict) and out["status"].get("error"):
         # what went wrong can quote a command or a path: they are told that it did, and who can read why
         out["status"] = {**out["status"], "error": "The update did not finish cleanly. Whoever manages Logos can read "

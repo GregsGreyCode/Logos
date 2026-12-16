@@ -314,7 +314,8 @@ button[aria-busy="true"]::before { content: ''; display: inline-block; width: 0.
 .upd .upd-row .set-value { max-width: 50%; white-space: normal; text-align: right; line-height: 1.35; }
 .upd .upd-change, .upd .upd-step { min-height: 40px; }
 .upd .upd-change .set-name { font-weight: 400; }
-.upd .upd-change .set-value, .upd .upd-span .set-value, .upd .upd-past .set-value { font-family: var(--font-mono); font-size: var(--t-xs); white-space: nowrap; }
+.upd .upd-past .set-value { white-space: nowrap; }
+.upd .upd-past .set-value.upd-ids { font-family: var(--font-mono); font-size: var(--t-xs); }
 .upd .upd-step.todo .set-name { color: var(--muted); font-weight: 400; }
 .upd .upd-step.done .set-name { font-weight: 400; }
 /* 8 Dec: no filled pill behind the current step (it ran into the row under it): the spinner and the bold say it. */

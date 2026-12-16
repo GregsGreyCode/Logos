@@ -2,7 +2,7 @@
 // row in Settings, what is new and what will restart (for everyone, in every household), press Update now and follow
 // it; they get no "Go back", no Log and no error text (whoever manages Logos only: the server leaves those out, as
 // the answers here do). A plain member has no Updates row, and the page itself says who can. Who started an update
-// shows under Last update. On a phone and a desktop.
+// shows on its row in Recent updates. On a phone and a desktop.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -59,7 +59,7 @@ for (const size of SIZES) {
   ok(/for everyone who uses it, in every household/.test(note) && /about a minute/.test(note), `${tag}: told it restarts agents for everyone, in every household ("${note.slice(0, 60)}…")`);
   ok(await page.locator('.upd-restart .upd-row').count() >= 3, `${tag}: and which`);
   ok(await page.locator('.upd-back, .upd-noback, .upd-log-row').count() === 0, `${tag}: no Go back, no Log`);
-  ok(await page.locator('.upd-by .st-value').innerText() === 'Sam', `${tag}: the last update says who started it`);
+  ok(/Sam/.test(await page.locator('.upd-history .upd-past .upd-by').first().innerText()), `${tag}: the last update says who started it`);
   ok(/started by Sam/.test(await page.locator('.upd-history .upd-past .st-value').first().getAttribute('title') || ''), `${tag}: Recent updates too, on hover`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag}: nothing sideways`);
   await shot(page, 'waiting', tag);

@@ -37,16 +37,20 @@ for (const size of SIZES) {
   // Up to date (the last update's time is in epoch seconds, as the old fixture had it)
   let page = await open('current', size);
   ok(await status(page) === 'Up to date', `${tag} up to date: one clear line`);
-  ok(/^Logos abc1234 · /.test(await sub(page)), `${tag}: with the running version (${await sub(page)})`);
+  ok(/^Logos of \d+ \w+/.test(await sub(page)) && !/abc1234/.test(await sub(page)), `${tag}: with the running version, by its date (${await sub(page)})`);
   ok(await page.locator('.upd-status .btn').innerText() === 'Check again' && await page.locator('.upd-status .btn.quiet').count() === 1, `${tag}: one quiet "Check again"`);
   // What's new is its own page for everyone (4 Dec): a small link to it here.
   ok(await page.locator('.upd-whatsnew a[href="#/settings/whatsnew"]', { hasText: "See what's new" }).isVisible(), `${tag}: a small "See what's new" link`);
   const text = await page.locator('.upd').innerText();
   const titles = await page.$$eval('.upd [title]', (els) => els.map((e) => e.title).join(' '));
-  ok(!/1970/.test(text + titles), `${tag}: no date in 1970 (${await page.locator('.upd-result .set-value').innerText()} / ${await page.locator('.upd-result .set-value').getAttribute('title')})`);
+  ok(!/1970/.test(text + titles), `${tag}: no date in 1970 (${await page.locator('.upd-result .set-name').innerText()} / ${await page.locator('.upd-result .set-value').getAttribute('title')})`);
   ok(await page.locator('.upd details, .upd summary').count() === 0, `${tag}: no native ▶ details`);
   ok(await page.locator('.upd-new').isHidden() && await page.locator('.upd-steps').isHidden(), `${tag}: nothing waiting, no steps`);
   ok(await page.locator('.upd-history .upd-past').count() === 3, `${tag}: recent updates listed`);
+  ok(await page.locator('.upd-last').isHidden() && await page.locator('.upd h2', { hasText: 'Last update' }).count() === 0, `${tag}: the last update is the first of them, not a list of its own`);
+  { const vals = await page.locator('.upd-history .upd-past .set-value').allInnerTexts();
+    ok(vals[0] === '3 changes' && vals[1] === '1 change' && /had problems/.test((await page.locator('.upd-history .upd-past .set-name').allInnerTexts())[1]) && vals[2] === '9999999 → 0000000', `${tag}: each by how many changes it brought (${vals.join(' | ')})`);
+    ok(!/[0-9a-f]{7} → /.test(vals[0] + vals[1]), `${tag}: no commit ids where the count is known`); }
   ok(await noScrollX(page), `${tag}: no sideways scroll`);
   await shot(page, 'current', tag);
   // the log: closed, then a styled box that scrolls on its own and can be copied
@@ -58,6 +62,8 @@ for (const size of SIZES) {
   // Changes waiting
   page = await open('waiting', size);
   ok(await status(page) === '12 changes waiting', `${tag} waiting: ${await status(page)}`);
+  ok(await page.locator('.upd-new h2').innerText() === 'Waiting' && (await page.locator('.upd-change .set-value').count()) === 0, `${tag}: the list is "Waiting", its changes without commit ids`);
+  ok(await page.locator('.upd-whatsnew').count() === 0, `${tag}: no "See what's new" while changes wait (it lists what is installed)`);
   ok(await page.locator('.upd-status .btn').innerText() === 'Update now' && await page.locator('.upd-status .btn:not(.quiet)').count() === 1, `${tag}: one primary "Update now"`);
   const changes = await page.locator('.upd-change .set-name').allInnerTexts();
   ok(changes.length === 10 && changes[0] === 'A calmer Updates screen', `${tag}: ten changes in plain words, newest first (${changes[0]})`);
@@ -108,9 +114,9 @@ for (const size of SIZES) {
   // Done
   page = await open('done', size);
   ok(await status(page) === 'Up to date', `${tag} done: up to date`);
-  ok(await page.locator('.upd-result .set-name').innerText() === 'Finished' && await page.locator('.upd-result .upd-dot.ok').count() === 1, `${tag}: last update finished, in green`);
-  ok(/(\d+ minutes?|a minute) ago|just now/.test(await page.locator('.upd-result .set-value').innerText()) && !!(await page.locator('.upd-result .set-value').getAttribute('title')), `${tag}: when, relative, the date on hover`);
-  ok(await page.locator('.upd-span .set-value').innerText() === '2222222 → 3333333', `${tag}: what changed, before → after`);
+  ok(await page.locator('.upd-result .upd-dot.ok').count() === 1 && /Finished/.test(await page.locator('.upd-result .set-value').getAttribute('title')), `${tag}: last update finished, in green`);
+  ok(/(\d+ minutes?|a minute) ago|just now/.test(await page.locator('.upd-result .set-name').innerText()) && !!(await page.locator('.upd-result .set-value').getAttribute('title')), `${tag}: when, relative, the date on hover`);
+  ok(await page.locator('.upd-result .set-value').innerText() === '12 changes' && /2222222 → 3333333/.test(await page.locator('.upd-result .set-value').getAttribute('title')), `${tag}: what it brought, the ids on hover`);
   await shot(page, 'done', tag);
   await page.close();
 
@@ -118,7 +124,7 @@ for (const size of SIZES) {
   page = await open('problems', size);
   ok(await status(page) === 'Last update had problems', `${tag} problems: ${await status(page)}`);
   ok(await page.locator('.upd-top.bad .upd-dot.bad').count() === 1 && await page.locator('.upd-result .upd-dot.bad').count() === 1, `${tag}: in red`);
-  ok(await page.locator('.upd-result .set-name').innerText() === 'Had problems', `${tag}: last update: had problems`);
+  ok(/had problems$/.test(await page.locator('.upd-result .set-name').innerText()) && await page.locator('.upd-result .set-value').innerText() === '12 changes', `${tag}: last update: had problems`);
   await shot(page, 'problems', tag);
   ok(page.errs.length === 0, `${tag}: no page errors ${page.errs.join('|')}`);
   await page.close();

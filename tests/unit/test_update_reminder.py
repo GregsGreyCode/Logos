@@ -31,3 +31,27 @@ def test_ready_update_is_a_needs_item_linking_to_updates(monkeypatch):
 def test_nothing_when_up_to_date_or_refused(monkeypatch):
     assert run({}, {"commits": []}, monkeypatch)[1] is None
     assert run({}, {"refused": "local changes", "commits": [{"sha": "a"}]}, monkeypatch)[1] is None
+
+
+def test_an_update_is_counted_in_changes(monkeypatch):
+    calls = []
+
+    class R:
+        def __init__(self, out, rc=0):
+            self.stdout, self.returncode = out, rc
+
+    def run(argv, timeout=60):
+        calls.append(argv[-1])
+        return R({"aaaaaaa..bbbbbbb": "3\n", "bbbbbbb..aaaaaaa": "0\n", "bbbbbbb..ccccccc": "0\n", "ccccccc..bbbbbbb": "2\n"}.get(argv[-1], ""),
+                 0 if ".." in argv[-1] and "ddddddd" not in argv[-1] else 1)
+    monkeypatch.setattr(updates, "_run", run)
+    monkeypatch.setattr(updates, "_COUNTS", {})
+    assert updates.count_changes("aaaaaaa", "bbbbbbb") == 3
+    assert updates.count_changes("aaaaaaa", "bbbbbbb") == 3 and calls == ["aaaaaaa..bbbbbbb"]      # remembered
+    assert updates.count_changes("bbbbbbb", "bbbbbbb") == 0
+    assert updates.count_changes("bbbbbbb", "ccccccc") == -2                # going back two changes
+    assert updates.count_changes("ddddddd", "aaaaaaa") is None              # git cannot say
+    assert updates.count_changes("not a commit; rm", "aaaaaaa") is None
+    rows = updates.with_counts([{"before": "aaaaaaa", "after": "bbbbbbb"}, {"state": "done"}])
+    assert rows[0]["changes"] == 3 and "changes" not in rows[1]
+    assert updates.with_counts(None) is None
