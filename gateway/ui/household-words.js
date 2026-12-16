@@ -58,10 +58,11 @@ export function householdWordsPage(body) {
         h('span', { class: 'st-text' }, h('strong', { class: 'st-title' }, x.name), h('span', { class: 'when st-short' }, NAME_FROM[x.from] || '')),
         button(out ? 'Use again' : 'Leave out', (e) => change(x.name, !out, e.target), { cls: 'hw-name-btn', attrs: { 'aria-label': `${out ? 'Use again' : 'Leave out'}: ${x.name}` } }));
       const names = d.names || [], left = d.left_out || [];
-      box.replaceChildren(
+      // replaceChildren writes a null as the word "null": only what there is
+      box.replaceChildren(...[
         names.length ? h('div', { class: 'rows hw-names-list' }, ...names.map((x) => line(x, false))) : h('p', { class: 'none' }, 'No names yet: they come from the people here, the agents and the calendars.'),
         left.length ? h('h3', { class: 'st-h hw-left-h' }, 'Left out') : null,
-        left.length ? h('div', { class: 'rows hw-left-list' }, ...left.map((x) => line(x, true))) : null);
+        left.length ? h('div', { class: 'rows hw-left-list' }, ...left.map((x) => line(x, true))) : null].filter(Boolean));
       counts = { count: names.length, left_out: left.length };
       drawAuto();
     };

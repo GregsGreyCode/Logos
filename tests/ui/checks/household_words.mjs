@@ -79,6 +79,7 @@ for (const phone of [true, false]) {
   ok(await namesSheet.isVisible() && await namesSheet.locator('.hw-name').count() === 3, `${n}: the row opens the list of them`);
   ok(/A birthday/.test(await namesSheet.locator('.hw-name[data-name="Zélie"]').textContent()), `${n}: each says where it comes from`);
   await page.screenshot({ path: `${OUT}/household-words-names-${n}.png` });
+  ok(!/null/.test(await namesSheet.locator('.hw-names').innerText()), `${n}: with none left out, nothing is written where "Left out" would be`);
   await tap(namesSheet.locator('.hw-name[data-name="Carnac"] button', { hasText: 'Leave out' })); await page.waitForTimeout(400);
   ok(JSON.stringify(namePosts.at(-1)) === '{"name":"Carnac","leave_out":true}', `${n}: Leave out sends it`);
   ok(await namesSheet.locator('.hw-left-list .hw-name[data-name="Carnac"]').count() === 1 && /left out/.test(await namesSheet.locator('.hw-names-msg').textContent()),
