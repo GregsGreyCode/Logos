@@ -23,7 +23,7 @@ origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_t
 
 Every claim adds one line to ``origin-observe.jsonl`` beside the request records: the agent's name, the kind of origin, the
 platform, the turn id, a fixed word for why it was ``unknown`` and, for a job, its name when it is one of Logos's own
-(:func:`job_label`: ``other`` for any other). Never a message, a person's name or a chat id.
+(:func:`job_label`: ``other`` for any other). Never a message or a chat id.
 """
 from __future__ import annotations
 
@@ -68,6 +68,7 @@ _ROOM = re.compile(r"![^\s/]{1,200}")
 _DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
 _WORD = re.compile(r"[a-z_]{1,24}")
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+_SESSION = re.compile(r"[A-Za-z0-9_.:@=+-]{1,120}")
 _CRON = re.compile(r"cron_(.+)_\d{8}_\d{6}")
 _AGENT_ACCOUNT = re.compile(r"@[a-z0-9_-]{1,64}-agent:[A-Za-z0-9_.:-]{1,100}")      # matrix_host: the account Logos made for an agent
 
@@ -145,7 +146,7 @@ def register_run(agent: str, session_id: str, origin: str, may: Any = ()) -> Non
 # ── the observe log ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
-    """Only the known keys and words: no message, no name, no chat id can get in."""
+    """Only the known keys and words: no message and no chat id can get in."""
     at = row.get("at")
     agent, turn, platform = str(row.get("agent") or ""), str(row.get("turn") or ""), str(row.get("platform") or "")
     out: Dict[str, Any] = {
@@ -158,6 +159,13 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
         out["why"] = row["why"]
     if out["origin"] == "job":
         out["job"] = job_label(row.get("job"))
+    # Who asked and in which session (the household's own record of its agents' turns; never what was said): the
+    # person's username, the speaker, the noticeboard request or the routine, as the ticket's origin names it.
+    whom, session = str(row.get("whom") or ""), str(row.get("session") or "")[:120]
+    if out["origin"] in ("person", "speaker", "accepted", "routine") and _ID.fullmatch(whom):
+        out["whom"] = whom
+    if _SESSION.fullmatch(session):
+        out["session"] = session
     if row.get("renewal") is True:
         out["renewal"] = True
     return out
@@ -378,7 +386,8 @@ class Origins:
         ticket = ot.sign(self.signing_key(), agent, got.origin, turn, got.may, now=now)
         kind = ot.kind_of(got.origin)
         self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
-                           "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else ""})
+                           "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else "",
+                           "whom": got.origin.partition(":")[2], "session": session_id})
         return {"ticket": ticket, "exp": int(now + ot.TTL_S), "kind": kind, **({"event": got.event} if got.event else {})}
 
 
