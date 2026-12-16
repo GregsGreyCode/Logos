@@ -206,7 +206,7 @@ cron jobs):
 
 `by` says who made it: a person (`{"kind": "person", "name"}`), or an agent with `asked`, whether the turn it
 did it in was a person's own (read from the turn's origin ticket, [turn-origin.md](turn-origin.md); no `asked` reads as
-false). An agent's later change is kept the same way as `touched`. It is a record: it decides only what a parked last step may ask of the agent.
+false). An agent's later change is kept the same way as `touched`. It is a record: it sets `may` on the parked last step's ticket, and nothing checks `may`.
 
 A row that no longer passes the checks (a hand edit, a kind from a newer Logos) is left out when the file is read:
 it is not shown and never runs, and stays in the file as it is, so a fix or a rollback brings it back. The last runs are beside it in `routine-runs.json`. Nothing a routine says, and no

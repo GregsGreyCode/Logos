@@ -225,7 +225,7 @@ agent does everything. `PUT /api/v2/quick-commands` answers 405.
 
 **How it reaches the chat.** The `logos-fast-home` plugin (hook `post_gateway_admission`: after hermes checked
 who sent the message, before the model) posts each short message to `POST /api/v2/fast-home` (sandbox rule
-`fast_home`, one path, the agent's own token `LOGOS_FAST_HOME_TOKEN`). A quick command is answered there and
+`fast_home`, one path, the agent's own token `LOGOS_FAST_HOME_TOKEN`; the same path serves the turn tickets, `op: origin`, [turn-origin.md](turn-origin.md)). A quick command is answered there and
 the chat conversation is told (a note in it), so the agent knows what happened. A quick command at the speaker
 is handed to the same plugin (a long poll) and posted in the agent's home room like any speaker exchange.
 

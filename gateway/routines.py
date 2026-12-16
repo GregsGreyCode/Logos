@@ -362,7 +362,7 @@ def check_steps(raw: Any) -> List[Dict[str, Any]]:
 def check_by(by: Any) -> Dict[str, Any]:
     """Who made it: ``{"kind": "agent" | "person", "name": ...}``. An agent's also says whether a person's own turn
     was behind it (``"asked": true | false``, from the turn's origin ticket, gateway/routines_api.py); a routine
-    from before has no ``asked``, which reads as false."""
+    with no ``asked`` reads as false."""
     kind, name = (str(by.get("kind") or ""), str(by.get("name") or "")) if isinstance(by, Mapping) else ("", "")
     if kind == "agent" and _AGENT.match(name):
         asked = by.get("asked")

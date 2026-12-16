@@ -52,7 +52,7 @@ The other cells are read only, and each says why.
 - **Recent changes.** For whoever may change cells, once there is a change to show, one row under the table
   ("Recent changes", the count and when the latest was made) opens the list in a dialog.
 - **How turns start.** For the same people, a row under it opens `#/settings/permissions/origins`: for each agent, how many
-  of its turns started each way (a person, the speaker, a routine, a timed job, another agent, not known) over the last
+  of its turns started each way (a person, the speaker, an accepted request, a routine, a timed job, an agent, not known) over the last
   7 days and 24 hours, why some starts were not known, and which of Logos's own jobs ran
   ([turn-origin.md](turn-origin.md)). Counts only (`GET /api/v2/permissions/origins`: whoever manages Logos sees every
   agent, a household admin their household's); nothing on it changes anything.
@@ -74,8 +74,9 @@ GET /api/v2/permissions[?household=<id>]
      admin, editable, household, households: [{id, name}], changes: [{at, by, agent, cell, from, to}]}
     403 for a household the person may not see.
 GET /api/v2/permissions/origins
-    {kinds, agents: [{name, display_name, day: {kind: n}, week: {kind: n}, why: {word: n}, jobs: {name: n}}]}
-    403 for anyone who is not whoever manages Logos or a household admin.
+    {kinds, agents: [{name, display_name, day: {kind: n}, week: {kind: n}, why: {word: n}, jobs: {name: n}, changed: n}],
+     job_labels: {job: label}}
+    403 for anyone who is not whoever manages Logos or a household admin; 503 `no_backend` without a sandbox backend.
 PUT /api/v2/permissions     {household?, agent, cell, level} or {household?, changes: [{agent, cell, level}]}
     Whoever manages Logos, or an admin of that household (`permissions_edit`); 403 otherwise; with the CSRF check. 400 for a level above the cell's
     ceiling, a cell that is not editable, or an agent of another household. The new grid, with `done`
@@ -183,7 +184,7 @@ and the grid does not, the test fails.
 | Switches & devices | Switches and plugs (the ticked ones, on and off); the robot vacuum (if one is set up on the machine); locks, alarms, heating, covers, cameras (fixed: none) | house service (the ticked list `switches`, the machine's `vacuum` settings, `SUPPORTED_DOMAINS`, `NEVER`), sandbox rule `house` | `house.domains: [switch, vacuum]`; Settings › Switches and plugs (which ones); `~/.config/logos/house-vacuum.json` on the machine (which robot, rooms, presets: docs/house.md) |
 | Lists | Household lists; Personal lists (fixed: never the household agent) | house service (`todo` lists, personal lists); prepared lists (a read-only copy for the household agent) | `house.domains: [todo]`; the `lists` add-on |
 | Brain | Its own brain (Act); the household's brain (only the household agent; others ask it through the noticeboard) | the sandbox's mounts | every agent has one |
-| Timers | Timers and alarms | timers (`gateway/timers_api.py`), sandbox rule `fast_home` | every sandboxed agent unless `timers: false` |
+| Timers | Timers and alarms | timers (`gateway/timers_api.py`), sandbox rule `fast_home` | every sandboxed agent; the sandbox rule `fast_home` is kept for all of them (`fast_home_api.uses_door`), and the door gives one without timers only its ticket |
 | Speaker | Answers at the speaker; Speaks to guests (fixed for a person's agent: only its person's voice, once learnt); Says private things aloud; Speaks up unasked | `gateway/voice_converse.py` (`voice_id`, `presence`), `gateway/speaker_say.py`, sandbox rule `speaker_say` | `speaker_name`, `speaker_wake`, `speaker_voice`, `speaker_say`; the `voice` add-on |
 | Websites | Search and read the web (fixed: never the household agent); restaurant booking links; finding things to buy; always-allowed sites; other sites (its people decide each one) | the web reader (privacy filter on what leaves), sandbox rule `web`; sandbox rules `logos_net_*`; network approvals | `web.enabled`; Settings › Sites |
 | Skills | Make and use its own; take from the household's library; share (fixed: a person's action) | hermes's skills; the skills library, sandbox rule `skills_library` | every agent; `skills_library: false` opts out |
