@@ -343,14 +343,26 @@ function metricsPage() {
     keep: 'Numbers only: never a message, a person, a room or a key.',
     more: ['Which agents are running, how many messages each sent today, whether the AI computer answers, and how often scheduled jobs ran (a routine by a code, never its name). The full list is in the docs.',
       'Prometheus must send the token; without it the address does not exist.'] });
-  function showOff() {
-    box.fill(top, group('', { label: 'Metrics', after: msg },
-      actionRow({ title: 'Metrics', short: 'Off', label: 'Turn on', onClick: async () => {
+  // One switch (16 Dec: "Turn metrics off · The address stops existing" was a row with a red button, and "On" another
+  // row that did nothing): on says where the numbers are read; off asks first, since the token is forgotten.
+  const where = `${location.host}/metrics`;
+  function metricsRow(on) {
+    const sw = toggle({ id: 'metrics-on', label: 'Metrics', checked: on, onChange: async (want, e) => {
+      e.target.disabled = true;
+      if (want) {
         msg.textContent = 'Turning it on…';
         const d = await put({ enabled: true });
-        if (!d) { msg.textContent = 'Could not turn it on just now.'; return; }
+        if (!d) { msg.textContent = 'Could not turn it on just now.'; e.target.checked = false; e.target.disabled = false; return; }
         msg.textContent = ''; showOn(d.token);
-      } })));
+        return;
+      }
+      if (!await ask({ title: 'Turn metrics off?', text: `${where} stops answering and the token is forgotten.`, yes: 'Turn off', danger: true })) { e.target.checked = true; e.target.disabled = false; return; }
+      if (await put({ enabled: false })) { msg.textContent = ''; showOff(); } else { msg.textContent = 'Could not turn it off just now.'; e.target.checked = true; e.target.disabled = false; }
+    } });
+    return setRow({ title: 'Metrics', labelFor: 'metrics-on', short: on ? `On at ${where}` : 'Off', cls: 'metrics-switch-row', control: sw });
+  }
+  function showOff() {
+    box.fill(top, group('', { label: 'Metrics', after: msg }, metricsRow(false)));
   }
   function showOn(token) {
     const parts = [];
@@ -360,22 +372,22 @@ function metricsPage() {
         setRow({ title: 'For Prometheus', short: 'prometheus.yml', control: copy(config(token), 'config') })),
       block('st-content', h('p', { class: 'mono w-token' }, token), h('pre', { class: 'w-config' }, config(token))));
     }
+    // The token is the password Prometheus sends: said so, with what a new one does (it read "New token · Lost it?
+    // The old one stops working.", which did not say what a token is for).
     parts.push(group('', { label: 'Metrics', after: msg },
-      setRow({ title: 'Metrics', short: token ? 'On' : 'On. The token was shown when you turned it on.' }),
-      actionRow({ title: 'New token', short: 'Lost it? The old one stops working.', label: 'New token', onClick: async () => {
-        if (!await ask({ title: 'Make a new token?', text: 'Whatever uses the old token stops getting numbers until you give it the new one.', yes: 'New token' })) return;
-        const d = await put({ enabled: true, rotate: true });
-        if (d) showOn(d.token); else msg.textContent = 'Could not make a new token just now.';
-      } }),
-      actionRow({ title: 'Turn metrics off', short: 'The address stops existing.', label: 'Turn off', danger: true, onClick: async () => {
-        if (!await ask({ title: 'Turn metrics off?', text: 'The address stops existing and the token is forgotten.', yes: 'Turn off', danger: true })) return;
-        if (await put({ enabled: false })) showOff(); else msg.textContent = 'Could not turn it off just now.';
-      } })));
+      metricsRow(true),
+      actionRow({ title: 'Token', short: token ? 'The password Prometheus sends to read the numbers.' : 'The password Prometheus sends to read the numbers. It was shown once, when made.',
+        more: ['A new token replaces the old one: whatever reads the numbers needs the new one. For a token that is lost, or seen by someone it should not be.'],
+        label: 'New token', cls: 'metrics-token-row', onClick: async () => {
+          if (!await ask({ title: 'Make a new token?', text: 'Whatever uses the old token stops getting numbers until you give it the new one.', yes: 'New token' })) return;
+          const d = await put({ enabled: true, rotate: true });
+          if (d) showOn(d.token); else msg.textContent = 'Could not make a new token just now.';
+        } })));
     box.fill(top, ...parts);
   }
   getJSON('/api/v2/metrics').then((d) => (d.enabled ? showOn(null) : showOff()))
     .catch(() => box.fill(emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can set this', action: { admin: true } })));
-  return [...box.nodes, ...speakerSpeed().nodes];
+  return [...box.nodes];           // (House speaker speed moved to Settings › Speaker, 16 Dec: it is about the speaker)
 }
 
 // How fast the house speaker answers (3 Dec; gateway/voice_timing.py): the last 7 days, per kind of answer,
@@ -1629,7 +1641,9 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerTestsLink(), msg));
+    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerTestsLink(), msg,
+    // How fast it answers (16 Dec: it stood in Settings › Metrics, which is about Prometheus): whoever manages Logos only.
+    ...speakerSpeed().nodes));
   const urls = {};
   const stop = () => { player.pause(); if (playing) { playing.replaceChildren(icon(ICONS.play)); playing.setAttribute('aria-label', playing.dataset.label); } playing = null; };
   player.addEventListener('ended', stop);

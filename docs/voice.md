@@ -393,7 +393,7 @@ conversation agent), how long Home Assistant's own speech to text took when it i
 how long the text to speech and playback took after Logos answered. `stt_s` and `speech_s` are only
 there when someone has a voice print (that is when Logos asks its speech to text about the words).
 
-Where to see it: Settings › Metrics › House speaker speed (typical and slow, per kind of answer, with
+Where to see it: Settings › Speaker › House speaker speed (typical and slow, per kind of answer, with
 and without thinking, and a chart of the typical times per day; whoever manages Logos), each turn's
 `voice timing:` line in the gateway log, and `/metrics`: `logos_voice_e2e_seconds{path,stage,thinking}`
 (a histogram of the last 7 days). `GET /api/v2/voice/timings?days=7` gives the summary as JSON.

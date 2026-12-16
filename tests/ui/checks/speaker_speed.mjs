@@ -1,4 +1,4 @@
-// The house speaker, sooner (3 Dec): Settings › Metrics shows how fast it answered over the last 7 days (typical
+// The house speaker, sooner (3 Dec): Settings › Speaker shows how fast it answered over the last 7 days (typical
 // and slow per kind of answer, with and without thinking, and a small chart); an agent's settings have "Think before
 // answering at the speaker", saved at once and used from the next question, without a restart.
 import { createRequire } from 'module';
@@ -16,10 +16,12 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const puts = [];
   page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/settings')) puts.push(r.postData() || ''); });
 
-  // Settings › Metrics: the speed block
+  // Settings › Speaker: the speed block (16 Dec: it stood in Settings › Metrics, which is about Prometheus)
   await page.goto(`${BASE}/#/settings/metrics`); await page.waitForTimeout(2000);
+  ok(await page.locator('section.speaker-speed').count() === 0 && await page.locator('#metrics-on, .settings-body .st-intro').count() >= 1, `${n}: Settings › Metrics no longer has the speaker's speed`);
+  await page.goto(`${BASE}/#/settings/speaker`); await page.waitForTimeout(2000);
   const speed = page.locator('section.speaker-speed');
-  ok(await speed.count() === 1 && /House speaker speed/i.test(await speed.innerText()), `${n}: Settings › Metrics has "House speaker speed"`);
+  ok(await speed.count() === 1 && /House speaker speed/i.test(await speed.innerText()), `${n}: Settings › Speaker has "House speaker speed"`);
   const rows = await speed.locator('.speed-row .st-title, .speed-row .st-text > :first-child').allInnerTexts();
   const text = await speed.innerText();
   ok(/Answered by the model, no thinking/.test(text) && /Answered by the model, thinking first/.test(text) && /Quick commands/.test(text) && /Timers/.test(text),

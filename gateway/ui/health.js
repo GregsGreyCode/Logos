@@ -5,7 +5,7 @@
 // switched on here.
 import { h, api, getJSON, when, loading, emptyState } from './util.js';
 import { getPref, setPref } from './prefs.js';
-import { intro, group, setRow, openRow, actionRow, blocks, slot, toggle } from './setting.js';
+import { group, setRow, openRow, actionRow, blocks, slot, toggle } from './setting.js';
 
 const PATH = '/api/v2/health';
 const MARK = { ok: '✓', warn: '!', fail: '✗', skip: '–' };
@@ -56,10 +56,7 @@ export function healthPage(body) {
     } });
   const aNote = h('p', { class: 'when appearance-note', role: 'status' });
   body.replaceChildren(blocks({ cls: 'health-page' },
-    intro({ title: 'Health', short: 'Logos checks itself: backups, the AI computer, the disk, the agents.',
-      keep: ['Plain words only: no addresses, keys or messages.'],
-      more: ['The checks only read: nothing is changed, and the agents are not disturbed.',
-        'For the details of a check, run logos doctor on the server.'] }),
+    // No words over the checks (16 Dec: "all of this can be removed"): the rows say what is checked.
     ...list.nodes,
     group('', { label: 'Check now', cls: 'health-foot', after: msg }, checkBtn),
     group('Alerts', { label: 'Alerts', after: aNote },

@@ -46,20 +46,24 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const row = page.locator('.set-row', { hasText: 'Metrics' });
   ok(await row.count() === 1 && (await row.locator('.set-value').textContent()) === 'Off', `${n}: Settings › Metrics, "Off"`);
   await row.first().click(); await page.waitForTimeout(800);
-  ok(await page.getByRole('button', { name: 'Turn on' }).count() === 1 && /Numbers only/.test(await page.locator('.settings-body .st-intro').textContent()), `${n}: off, with what it would share`);
-  await page.getByRole('button', { name: 'Turn on' }).click(); await page.waitForTimeout(600);
-  ok(await page.locator('.w-token').textContent() === TOKEN, `${n}: on: the token, shown`);
+  const sw = page.locator('#metrics-on'), swRow = page.locator('.metrics-switch-row');
+  const flip = () => (mob ? swRow.locator('label, .st-switch, input').first().tap({ force: true }) : sw.click({ force: true }));
+  ok(await sw.count() === 1 && !(await sw.isChecked()) && /Off/.test(await swRow.innerText()) && await page.getByRole('button', { name: /Turn o/ }).count() === 0 && /Numbers only/.test(await page.locator('.settings-body .st-intro').textContent()), `${n}: off: one switch, with what it would share`);
+  await flip(); await page.waitForTimeout(600);
+  ok(await page.locator('.w-token').textContent() === TOKEN && await sw.isChecked() && /On at 127\.0\.0\.1:\d+\/metrics/.test(await swRow.innerText()), `${n}: on: the token, shown, and the switch says where the numbers are read`);
   const cfg = await page.locator('.w-config').textContent();
   ok(cfg.includes(`credentials: ${TOKEN}`) && cfg.includes(`targets: ['127.0.0.1:${process.env.PORT || 8779}']`) && cfg.includes('metrics_path: /metrics'), `${n}: with a Prometheus config ready to paste`);
   await page.screenshot({ path: `${OUT}/metrics-page-${n}.png`, fullPage: !mob });
   await page.reload(); await page.waitForTimeout(1500);
-  ok(await page.locator('.w-token').count() === 0 && /shown when you turned it on/.test(await page.locator('.settings-body').textContent()), `${n}: reloaded, the token is not shown again`);
+  ok(await page.locator('.w-token').count() === 0 && /The password Prometheus sends to read the numbers\. It was shown once, when made\./.test(await page.locator('.metrics-token-row').innerText())
+    && !/Lost it|stops existing/.test(await page.locator('.settings-body').innerText()), `${n}: reloaded, the token is not shown again, and its row says what a token is`);
   await page.getByRole('button', { name: 'New token' }).click(); await page.waitForTimeout(300);
   await page.locator('.ask-panel').getByRole('button', { name: 'New token' }).click(); await page.waitForTimeout(500);
   ok(await page.locator('.w-token').textContent() === TOKEN + '2' && puts.at(-1).rotate === true, `${n}: a new token replaces it`);
-  await page.getByRole('button', { name: 'Turn off' }).click(); await page.waitForTimeout(300);
+  await flip(); await page.waitForTimeout(300);
+  ok(/127\.0\.0\.1:\d+\/metrics stops answering and the token is forgotten/.test(await page.locator('.ask-panel').innerText()), `${n}: switching off asks first, saying what goes`);
   await page.locator('.ask-panel').getByRole('button', { name: 'Turn off' }).click(); await page.waitForTimeout(500);
-  ok(puts.at(-1).enabled === false && await page.getByRole('button', { name: 'Turn on' }).count() === 1, `${n}: turned off again`);
+  ok(puts.at(-1).enabled === false && !(await sw.isChecked()) && /Off/.test(await swRow.innerText()), `${n}: turned off again`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
@@ -72,7 +76,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings`); await page.waitForTimeout(2000);
   ok(await page.locator('.set-row', { hasText: 'Metrics' }).count() === 0, `${n}: a member does not see Settings › Metrics`);
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/metrics`); await page.waitForTimeout(1500);
-  ok(await page.getByText('Prometheus metrics').count() === 0 && await page.getByRole('button', { name: 'Turn on' }).count() === 0 && !asked,
+  ok(await page.getByText('Prometheus metrics').count() === 0 && await page.locator('#metrics-on').count() === 0 && !asked,
     `${n}: and a typed-in link shows nothing of it, nor asks the server`);
   await page.close();
 }

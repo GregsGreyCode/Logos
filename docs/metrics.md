@@ -4,10 +4,12 @@ For people who run Prometheus or Grafana at home. Off by default. Numbers only.
 
 ## Turning it on
 
-Settings › Logos › **Metrics** › **Turn on** (whoever manages Logos). It shows a token **once**, and a
+Settings › Logos › **Metrics**: its switch (whoever manages Logos; on, the row says the address the numbers are read
+at). It shows a token **once**, and a
 `prometheus.yml` section with it filled in. Logos keeps only the token's hash
 (`~/.config/logos/metrics.json`, owner-only). **New token** replaces it (the old one stops working);
-**Turn off** forgets it, and `/metrics` stops existing.
+switching it off asks first, forgets the token, and `/metrics` stops answering. The token is the password
+Prometheus sends to read the numbers; the Token row says so.
 
 Prometheus sends the token as `Authorization: Bearer …`:
 
