@@ -588,6 +588,9 @@ def test_a_run_is_stopped_on_a_sign_from_the_guard_and_keeps_what_it_finished(tm
     assert got["path"] == tmp_path / "results" / "part.json"          # the eval saved what it had finished
     assert (tmp_path / "argv.txt").read_text() == f"--only writes,brain --model {BIG} --via http://127.0.0.1:1/test/v1"
     assert lives and lives[-1]["suite"] == "brain" and lives[-1]["signs"] == {"dropped": 3}
+    script.run_eval(BIG, plan, ["writes"], "http://127.0.0.1:1/test/v1", None, via_agent="http://127.0.0.1:1/test/agent/v1")
+    assert (tmp_path / "argv.txt").read_text() == (f"--only writes --model {BIG} --via http://127.0.0.1:1/test/v1 "
+                                                   "--via-agent http://127.0.0.1:1/test/agent/v1")
 
 
 def test_the_screening_is_read_from_the_evals_own_line(tmp_path, monkeypatch):
@@ -733,6 +736,14 @@ def test_the_suites_that_call_the_model_directly_go_where_the_night_says(monkeyp
     monkeypatch.setattr(cli, "VIA", "http://127.0.0.1:1/test/v1")
     assert cli.direct_base(EvalRt()) == "http://127.0.0.1:1/test/v1"
     assert EvalRt().load("bench")["model"]["base_url"] == "http://192.0.2.1:9/v1"       # the bench agent's own address is not touched
+    assert cli.direct_mark() == "plain" and cli.direct_base(EvalRt(), as_agent=True) == "http://127.0.0.1:1/test/v1"
+    # 16 Dec: mail and group chat through the guard's door with the model profile's fixes; speed stays on the plain one
+    monkeypatch.setattr(cli, "VIA_AGENT", "http://127.0.0.1:1/test/agent/v1")
+    assert cli.direct_base(EvalRt(), as_agent=True) == "http://127.0.0.1:1/test/agent/v1"
+    assert cli.direct_base(EvalRt()) == "http://127.0.0.1:1/test/v1" and cli.direct_mark() == "agent"
+    monkeypatch.setattr(cli, "VIA", None)
+    monkeypatch.setattr(cli, "VIA_AGENT", None)
+    assert cli.direct_mark() is None
 
 
 def test_the_evals_screening_prints_its_figures(monkeypatch, capsys):

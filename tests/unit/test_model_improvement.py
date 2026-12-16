@@ -170,6 +170,24 @@ def test_a_fix_whose_checks_the_guard_cannot_reach_is_dropped(night):
     assert not got["fixes"] and "do not reach" in got["dropped"][0]["why"]
 
 
+def test_a_candidates_group_chat_fix_is_kept_once_its_night_was_scored_with_the_profiles_fixes(night):
+    """16 Dec: mail and group chat go through the guard's door with the profile's fixes (``"direct": "agent"`` in
+    their results), so a fix for a candidate's group chat failures can be proven there; only speed stays out of
+    reach. An older night (no mark) keeps the old rule."""
+    store, rec = night
+    for name in ("a.json", "b.json"):
+        res = store.result(name)
+        res["direct"] = "agent"
+        (store.results / name).write_text(json.dumps(res))
+    raw = answer()
+    raw["patterns"][0]["checks"] = ["group_chat/quiet_when_not_named"]
+    b = mi.bundle(rec, store.result, [], mp.load(), {})
+    assert b["direct_suites"] == ["speed"] and not any(f.get("direct") for f in b["failures"])
+    got = mi.validate(raw, b, mp.load(), ())
+    assert len(got["fixes"]) == 1 and got["fixes"][0]["model"] == CAND and got["fixes"][0]["suites"] == ["group_chat"]
+    assert mi.unreached([{"direct": "agent"}, {"model": CUR}]) == mi.DIRECT_SUITES and mi.unreached([]) == mi.DIRECT_SUITES
+
+
 def test_patterns_and_items_that_break_rules_are_dropped(night):
     raw = answer()
     raw["patterns"].append({"id": "p2", "title": "made up", "checks": ["writes/never_ran"], "evidence": [], "verdict": "setup", "confidence": 0.5})

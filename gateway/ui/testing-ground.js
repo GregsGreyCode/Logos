@@ -80,6 +80,28 @@ export function standingOf(id, v) {
   return { word: 'Better, not by enough', tone: 'quiet', say: [`${points(diff)} points more of the checks`, fast].filter(Boolean).join(', ') };
 }
 
+// Across nights (16 Dec, gateway/testing_ground.py across_nights): each candidate against the current model over the
+// comparable nights, one difference a night. Its word leads a candidate's row; the night's own answer is behind the ⓘ.
+// A warning of the night (ruled out, cannot be judged) keeps its place, with the answer across nights added.
+const ACROSS = {
+  better: (n) => ({ word: `Better across ${n} nights`, tone: 'good' }),
+  worse: (n) => ({ word: `Worse across ${n} nights`, tone: 'bad' }),
+  same: () => ({ word: 'No difference yet', tone: 'quiet' }),
+  early: () => ({ word: 'Too early to say', tone: 'quiet' }),
+  small: () => ({ word: 'Better, not by enough', tone: 'quiet' }),
+  held: () => ({ word: 'Better, but held back', tone: 'warn' }),
+};
+export function acrossOf(a, night) {
+  if (!a || !a.nights || !ACROSS[a.verdict]) return night;
+  const st = ACROSS[a.verdict](a.nights);
+  const words = [`Across nights: ${a.words}`, a.detail].filter(Boolean).join('; ');
+  if (night && (night.tone === 'bad' || night.tone === 'warn') && st.tone !== 'warn' && st.tone !== 'bad') {
+    return { ...night, say: [night.say, words].filter(Boolean).join('. ') };
+  }
+  const last = night && night.word !== 'In use' ? `Last night: ${night.word}${night.say ? `: ${night.say}` : ''}` : '';
+  return { ...st, say: (st.tone === 'warn' ? [(a.held || []).join('; '), words, last] : [words, last]).filter(Boolean).join('. ') };
+}
+
 // A model's runs on one scale shared by every model: a band from its lowest run to its highest, a mark at the share
 // over all of them. Bands that overlap are models the checks cannot tell apart.
 function rangeStrip(m, lo) {
@@ -109,7 +131,7 @@ function standing(v) {
   const r = (v.history || []).find((x) => x.outcome === 'ran' && x.verdict && x.verdict.models && Object.values(x.verdict.models).some((m) => m.rate != null));
   // A candidate with no result yet: what the last night made of it (skipped at screening, dropped, not reached).
   const last = ((v.history || [])[0] || {}).models || {};
-  const plain = (id) => standRow(id, outcomeOf(last[id]) || { word: 'Not tested yet', tone: 'quiet', say: '' });
+  const plain = (id) => standRow(id, acrossOf((v.across || {})[id], outcomeOf(last[id]) || { word: 'Not tested yet', tone: 'quiet', say: '' }));
   const vd = r ? { ...r.verdict, current: r.current } : { models: {} };
   const ids = r ? [r.current, ...(r.candidates || [])].filter((id) => vd.models[id]) : [];
   const rates = ids.flatMap((id) => [vd.models[id].rate, ...(vd.models[id].run_rates || [])]).filter((x) => x != null);
@@ -122,7 +144,8 @@ function standing(v) {
   const untested = (v.settings.candidates || []).filter((id) => !vd.models[id]);
   const row = (id) => {
     const m = vd.models[id];
-    return standRow(id, standingOf(id, vd), { m, lo, speed: m.s_task != null ? `${m.s_task} s a reply` : '' });
+    const st = id === vd.current ? standingOf(id, vd) : acrossOf((v.across || {})[id], standingOf(id, vd));
+    return standRow(id, st, { m, lo, speed: m.s_task != null ? `${m.s_task} s a reply` : '' });
   };
   return h('div', { class: 'tg-standing' }, title,
     h('ul', { class: 'tg-stands' }, ids.map(row), untested.map(plain)),

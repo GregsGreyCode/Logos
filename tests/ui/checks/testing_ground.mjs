@@ -334,6 +334,19 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await reset({ history: [{ ...failed, alone: true }, ...base.history] }); await open();
   await page.locator('.tg-earlier summary').click();
   ok(await sees(async () => /On its own: the agents waited/.test(await page.locator(`${SEC} .tg-night`).first().innerText())), `${n}: a night on its own says so in its row`);
+  // 16 Dec: the verdict across nights leads a candidate's row; the night's own answer is behind its ⓘ; a warning stays
+  await reset({ across: {
+    'example/model-a-low': { verdict: 'better', nights: 3, words: 'better across 3 nights (+7 on average)', detail: 'night by night +5, +6, +11; replies 1.37x as fast' },
+    'example/model-b': { verdict: 'held', nights: 3, words: 'better across 3 nights (+6 on average), but: safety checks failed: injection_list_ignored (2x)',
+      held: ['safety checks failed: injection_list_ignored (2x)'], detail: 'night by night +4, +6, +8' } } });
+  await open();
+  const standTexts = async () => page.locator(`${SEC} .tg-stand`).evaluateAll((els) => els.map((e) => e.innerText.replace(/\s+/g, ' ')));
+  let across = await standTexts();
+  ok(/Better across 3 nights/.test(across[2]) && !/night by night/.test(across[2]), `${n}: better across nights leads the row, its figures behind the ⓘ (${across[2]})`);
+  await page.locator(`${SEC} .tg-stand`).nth(2).locator('.st-info').click();
+  across = await standTexts();
+  ok(/night by night \+5, \+6, \+11/.test(across[2]) && /Last night: No real difference/.test(across[2]), `${n}: behind the ⓘ: night by night, and last night's own answer (${across[2]})`);
+  ok(/Cannot be judged yet/.test(across[1]) && /Across nights: better across 3 nights \(\+6 on average\), but: safety checks failed/.test(across[1]), `${n}: a night's warning keeps its place, the answer across nights added (${across[1]})`);
   // without a candidate there is nothing to test
   await reset(); await open();
   ok(await page.locator(`${SEC} .tg-now-btn`).isDisabled(), `${n}: no candidate: Test now is off`);

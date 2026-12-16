@@ -100,8 +100,10 @@ Streamed replies (as hermes asks): the text is passed on as it comes until a sig
 `<function=`, the start of one at the end of a piece, or an answer that starts with `{`); from there it is held, and
 released as it came as soon as it is clearly not a mark, or at the end of the reply when it does not parse. Healed, the
 held text becomes the `tool_calls` pieces and the reply finishes with `finish_reason: "tool_calls"`; the usage after
-it passes as it came. Thinking is never held back. Whole replies are healed the same way. The test's own door
-(`/test`, the evals' `--via`) is never touched.
+it passes as it came. Thinking is never held back. Whole replies are healed the same way. The test's plain door
+(`/test/v1`, the evals' `--via`: the speed checks and the screening's figures) is never touched; its other door
+(`/test/agent/v1`, `--via-agent`: the mail and group chat checks, since 16 Dec) gets the profile as an agent's
+request does, healing included (docs/model-testing-ground.md, "Scored as an agent is served").
 
 Each healed reply's log line says `"healed": n` and has the fix in `"fixes"`; the page counts them per profile.
 

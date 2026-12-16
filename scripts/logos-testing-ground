@@ -12,6 +12,10 @@ Usage:
                                                        agents wait until it ends, nothing disturbs its runs, and it
                                                        does as many rounds as fit, up to N (default 3)
   scripts/logos-testing-ground status                  the settings, a waiting proposal and the last nights
+  scripts/logos-testing-ground across [--days N] [--scoring agent|plain] [--json]
+                                                       each candidate against the current model over the comparable
+                                                       nights of the last N days (default 14): better, worse or no
+                                                       difference yet (gateway/testing_ground.py across_nights)
   scripts/logos-testing-ground tidy                    take the bench agent down and drop the test's requests from
                                                        the model guard (what a night does when it ends; refused
                                                        while a night is running)
@@ -137,7 +141,7 @@ def restarts(before, after):
     return [name for name, at in (after or {}).items() if name in (before or {}) and before[name] != at]
 
 
-def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s: None, look=None, pc_state=None):
+def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s: None, look=None, pc_state=None, via_agent=None):
     """One model's run within ``plan`` (gateway/testing_ground.py plan_for): scripts/logos-eval --all --model <id>
     (or --only the suites picked on the card, or the plan's own ``only``: checks run again), its output passed on
     and watched (tg.Watch). ``look()``: when each service was started, to see a restart; ``pc_state()``: the AI
@@ -146,7 +150,7 @@ def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s:
     look = services if look is None else look
     suites = [x for x in (plan.get("only") or suites or [])]
     argv = [sys.executable, str(REPO / "scripts" / "logos-eval"), *(["--only", ",".join(suites)] if suites else ["--all"]),
-            "--model", model, *(["--via", via] if via else [])]
+            "--model", model, *(["--via", via] if via else []), *(["--via-agent", via_agent] if via and via_agent else [])]
     found, lock = [], threading.Lock()
     watch = tg.Watch(model, plan, time.time())
     stopped, no_bench = None, []
@@ -538,7 +542,7 @@ def put_back(rt, via, model, say=say):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["run", "status", "tidy"])
+    ap.add_argument("what", choices=["run", "status", "tidy", "across"])
     ap.add_argument("--night", help="the evening the night began (YYYY-MM-DD)")
     ap.add_argument("--now", action="store_true", help="start now, whatever the night and window")
     ap.add_argument("--hours", type=float, default=5.0, help="with --now: over by this many hours from now")
@@ -546,9 +550,28 @@ def main():
     ap.add_argument("--alone", action="store_true", help="the model to itself until the end (of --now, or of the --night window); the agents wait")
     ap.add_argument("--rounds", type=int, help=f"with --now: the rounds asked for (1 to {tg.MAX_ROUNDS}; --alone: {tg.ALONE_ROUNDS} unless given)")
     ap.add_argument("--force", action="store_true", help="with tidy: even while a night is running")
+    ap.add_argument("--days", type=float, default=tg.ACROSS_DAYS, help="with across: the nights of the last N days")
+    ap.add_argument("--scoring", choices=["agent", "plain"], help="with across: pool the nights scored this way "
+                    "(default: the way the newest night was)")
+    ap.add_argument("--json", action="store_true", help="with across: everything, as JSON")
     args = ap.parse_args()
     store = tg.Store()
     settings = store.settings()
+    if args.what == "across":
+        hist = store.history()
+        last = next((r for r in reversed(hist) if r.get("outcome") == "ran" and r.get("current")), {})
+        current = last.get("current") or ""
+        cands = [*(settings.get("candidates") or []), *(m for r in hist for m in (r.get("results") or {}))]
+        got = tg.across_nights(hist, store.result, current, cands, tg.bar_of(settings), days=args.days, scoring=args.scoring)
+        got = {m: a for m, a in got.items() if a.get("nights") or m in (settings.get("candidates") or [])}
+        if args.json:
+            print(json.dumps({"current": current, "across": got}, indent=1, ensure_ascii=False))
+            return 0
+        print(f"against {current or 'no current model'}, the last {args.days:g} days:")
+        for m, a in got.items():
+            print(f"  {m}: {a['words']}" + (f" [{a['detail']}]" if a.get("detail") else "")
+                  + (f" (scored: {a['scoring']})" if a.get("scoring") else ""))
+        return 0
     if args.what == "status":
         print(json.dumps({"settings": settings, "proposal": store.proposal(), "history": store.history()[-5:],
                           "now": tg.live_view(store.live(), time.time())}, indent=1, ensure_ascii=False))
@@ -559,6 +582,9 @@ def main():
     guard_root = f"http://{model_gateway.ModelGateway(rt).bind_address()}:{model_gateway.GUARD_PORT}"
     guard = f"{guard_root}/guard/health"
     via = f"{guard_root}/test/v1"             # the guard's test door: behind the household's requests, and droppable
+    # 16 Dec: mail and group_chat through the test door that gives them the model profile's fixes, as an agent's
+    # request gets them (gateway/model_guard.py TEST_AGENT); speed and the screening stay on the plain one
+    via_agent = f"{guard_root}/test/agent/v1"
     if args.what == "tidy":
         if tg.unit_active() and not args.force:
             say("a night is running: nothing tidied (stop it first: systemctl --user stop logos-testing-ground)")
@@ -684,11 +710,13 @@ def main():
                 live({"alone": True, "until": end.timestamp()})     # the card: "Agents wait until 14:00"
         rec = tg.run_night(night=night, settings=settings, current=current, end=end, now=dt.datetime.now,
                            sleep=time.sleep, read_queue=read_queue, pc_state=pc_state,
-                           run_eval=lambda m, plan: (turn_to(m), run_eval(m, plan, suites, via, guard, live, pc_state=pc_state))[1],
+                           run_eval=lambda m, plan: (turn_to(m), run_eval(m, plan, suites, via, guard, live, pc_state=pc_state,
+                                                                          via_agent=via_agent))[1],
                            screen=lambda m: (turn_to(m), screen(m, via, guard))[1], tidy=lambda: tidy(rt, guard_root), live=live,
                            read_build=read_build, store=store, say=say, alone=holder is not None)
         if to_prove:
-            proofs(store, rec, current, end, lambda m, plan: run_eval(m, plan, None, via, guard, live, pc_state=pc_state),
+            proofs(store, rec, current, end, lambda m, plan: run_eval(m, plan, None, via, guard, live, pc_state=pc_state,
+                                                                      via_agent=via_agent),
                    turn_to, http, guard_root, holder is not None)
         keep()
         kept = True

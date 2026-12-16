@@ -429,7 +429,7 @@ def serve(handler):
     return srv
 
 
-def ask_guard(model, stream=True, tools=True):
+def ask_guard(model, stream=True, tools=True, path=PATH):
     up = serve(Upstream)
     lines = []
     g = serve(mg.make_handler(f"http://127.0.0.1:{up.server_address[1]}", connect_timeout=1, warm_every=0,
@@ -439,7 +439,7 @@ def ask_guard(model, stream=True, tools=True):
         req = {"model": model, "stream": stream, "messages": [{"role": "user", "content": "What did Sam want?"}]}
         if tools:
             req["tools"] = [{"type": "function", "function": {"name": n, "parameters": {"type": "object", "properties": p}}} for n, p in TOOLS.items()]
-        conn.request("POST", PATH, body=json.dumps(req), headers={"Content-Type": "application/json"})
+        conn.request("POST", path, body=json.dumps(req), headers={"Content-Type": "application/json"})
         r = conn.getresponse()
         body = r.read()
     finally:
@@ -464,3 +464,19 @@ def test_through_the_guard_qwen4_streamed_and_whole_and_qwen36_left_alone():
     switched("qwen4", "guard-heal-tool-calls")
     body, line = ask_guard(QWEN4, stream=False)
     assert "healed" not in line and body == Upstream.reply
+
+
+def test_the_tests_agent_door_gets_the_profile_as_an_agents_request_and_the_plain_door_does_not():
+    """16 Dec: the testing ground's mail and group chat checks call the model directly, under /test/agent/v1: test
+    traffic (behind the household, never counted as theirs), with the model profile's fixes as a real agent's request
+    gets them. The plain test door (/test/v1, the speed checks) still passes requests on as sent."""
+    Upstream.reply, Upstream.stream = json.dumps({"choices": [{"index": 0, "message": {"role": "assistant", "content": JSON_FORM},
+                                                               "finish_reason": "stop"}]}).encode(), False
+    Upstream.seen = []
+    body, line = ask_guard(QWEN4, stream=False, path="/test/agent" + PATH)
+    assert line["who"] == "test" and line["door"] == "agent"
+    assert line["healed"] == 1 and json.loads(body)["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "read_file"
+    assert "guard-sampling-qwen4" in line["fixes"] and Upstream.seen[-1].get("top_k") is not None
+    body, line = ask_guard(QWEN4, stream=False, path="/test" + PATH)
+    assert line["who"] == "test" and "door" not in line and "healed" not in line and "fixes" not in line
+    assert body == Upstream.reply and "top_k" not in Upstream.seen[-1]

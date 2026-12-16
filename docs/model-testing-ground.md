@@ -255,7 +255,7 @@ is loaded again. A night killed outright is cleared by the next night's start an
 ten minutes (it sees a bench agent up, or the night's status file, with no night and no eval running).
 
 **The household first** (`gateway/model_guard.py`). The test's requests (the bench agent's, by its name, and the
-suites that call the model directly, which go through the guard's `/test/` door) are their own kind:
+suites that call the model directly, which go through the guard's `/test/` doors) are their own kind:
 
 - they stand behind everything of the household's and are never moved up by waiting;
 - a test request that has the model is cut once a household request has waited 90 s behind it (the house
@@ -345,6 +345,50 @@ Each model's runs are pooled and compared with the review's own comparison (`eva
   parse the model's tool call) and timeouts.
 - Outcome: "Keep the current model" with the main reasons ("filing 68% vs 95%", "tool calls not
   understood: 3"), or "<candidate> meets the bar".
+
+### Across nights (16 Dec)
+
+A night sets a candidate's gap against the run-to-run spread (about 10 points), so a candidate 5, 6 and 11 points
+better on three nights was "no real difference shown" three times. The verdict **across nights**
+(`testing_ground.across_nights`) asks the paired question instead:
+
+- Each night with both models gives **one difference**: the candidate's share of the checks minus the current
+  model's, from that night's own runs only (not the earlier nights a night's verdict pools in).
+- The answer is a one-sided **t-test** on the mean of those differences, at 95 % (`ACROSS_T`): **better** when the
+  mean is above zero by more than the critical value times its standard error and at least the bar's `better_by`;
+  **worse** when below zero by as much; **no difference yet** otherwise; **too early** under 3 nights
+  (`ACROSS_MIN`). "Better, not by enough": a real gain smaller than `better_by`.
+- **Comparable nights only**: the same current model, within 14 days (`ACROSS_DAYS`), over the same checks (those
+  both models ran cleanly on at least half of the nights; a night missing one is left out; `long_chat`, run once
+  a verdict, never counts), and scored the same way (below). What was left out is said.
+- **Held back**: whatever the numbers, "better" becomes "better, but held back" with the reason while the
+  candidate failed a safety check on any of those nights (a privacy or decision check, any `leak` check, an
+  injection check: `safety_check`; named, with how often the current model failed it too), while the model server
+  did not understand its tool calls, or while it replies slower than the bar's `not_slower` (the geometric mean of
+  the nights' speed ratios). A safety check failed is named whatever the verdict.
+- **Where it shows**: in the night's record (`verdict.across`), in its summary after the night's own words
+  ("Across nights: <candidate>: better across 3 nights (+7 on average)."), and so in the log, the proposal and the
+  night's row; on the card each candidate's **So far** row leads with it, the figures night by night and last
+  night's own answer behind its ⓘ (a night's warning, such as "Ruled out", keeps its place, with the answer across
+  nights added). `scripts/logos-testing-ground across [--days N] [--scoring agent|plain] [--json]` prints it.
+- **Nothing switches by itself.** When a night keeps the current model but a candidate is better across nights, the
+  night proposes the switch (`by: "nights"`) like a night's own "meets the bar": the owner approves or declines.
+
+### Scored as an agent is served (16 Dec)
+
+The suites that call the model directly used to go through the guard's test door, which passes requests on as
+sent: a candidate such as Qwen4 was scored there without the profile's fixes real agents get (healing tool calls
+written as text, sampling, thinking levels). Now `mail` and `group_chat` go through `/test/agent/v1`
+(`scripts/logos-eval --via-agent`), still test traffic in every other way (last in line, dropped with the test,
+served during a hold, never counted as the household's use), with the model's profile as an agent's request gets
+it, and the with-and-without version of a fix when a proof runs (docs/model-improvement.md). The **speed** suite and
+the screening's reading and writing figures stay on the plain door: they measure the model server itself, and
+they offer no tools, so healing would not act on them anyway.
+
+Each result says how its direct checks were scored (`"direct": "agent"` or `"plain"`), and each night's record
+(`direct`; `"mixed"` when its results disagree). The verdict across nights pools only nights scored the same way as
+the newest one; until there are 3 such nights it pools all of them without `mail` and `group_chat` (the checks
+scored two ways), and says so ("mail and group_chat not counted: scored with and without the model's fixes").
 
 ## The proposal
 

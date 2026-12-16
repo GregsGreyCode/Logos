@@ -2,7 +2,7 @@
 """Run the Logos evals against the throwaway `bench` agent and print a scorecard.
 
 Usage:
-  scripts/logos-eval [--keep] [--only SUITE[,SUITE...] | --all] [--runs N] [--model ID] [--via URL]
+  scripts/logos-eval [--keep] [--only SUITE[,SUITE...] | --all] [--runs N] [--model ID] [--via URL [--via-agent URL]]
   scripts/logos-eval --compare RESULT.json [RESULT.json ...] [--baseline N]
   scripts/logos-eval --screen --model ID [--via URL] [--guard URL] [--no-speed]
 
@@ -37,7 +37,11 @@ says which meet the bar for a faster model (evals/README.md, "Comparing models")
 
 For the nightly model test (docs/model-testing-ground.md): --via URL sends the suites that call the model
 directly through that address instead of the bench agent's own (the model guard's test door, so they wait
-behind the household's requests and can be dropped). After each suite a line `suite: {...}` says how it went.
+behind the household's requests and can be dropped). --via-agent URL (16 Dec): the suites that stand in for an agent
+(mail, group_chat) go there instead: the guard's test door that gives them the model profile's fixes, as a real
+agent's request gets (docs/model-profiles.md); speed and the screening stay on --via, the model server as it is. The
+result says which (`"direct"`: "agent" when mail and group_chat had the fixes, "plain" when they went through --via
+alone). After each suite a line `suite: {...}` says how it went.
 On SIGTERM the suites finished so far are saved and the one in progress is marked as not run. --screen does
 the short screening of a model instead of the suites and prints `screen: {...}` (gateway/testing_ground.py
 screen_measure): it loads and answers, how fast it reads and writes, and whether the bench agent, on it, calls
@@ -77,10 +81,17 @@ def load(name, folder="gateway"):
 
 
 VIA = None                                      # --via: where the suites that call the model directly send their requests
+VIA_AGENT = None                                # --via-agent: where mail and group_chat send theirs (the profile's fixes)
 
 
-def direct_base(rt):
-    return VIA or rt.load(BENCH)["model"]["base_url"]
+def direct_base(rt, as_agent=False):
+    return (VIA_AGENT if as_agent else None) or VIA or rt.load(BENCH)["model"]["base_url"]
+
+
+def direct_mark():
+    """How the suites that stand in for an agent reached the model, for the result: "agent" (with the model profile's
+    fixes, --via-agent), "plain" (the test door as sent, --via alone), or None (the bench agent's own base_url)."""
+    return "agent" if VIA_AGENT else "plain" if VIA else None
 
 
 class Stop(BaseException):
@@ -269,7 +280,7 @@ def suite_mail(rt):
     run = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(run)
     m = rt.load(BENCH)["model"]
-    results = run.run_all(run.openai_model(direct_base(rt), m["default"]))
+    results = run.run_all(run.openai_model(direct_base(rt, as_agent=True), m["default"]))
     return {"checks": [{"check": c["check"], "ok": c["ok"], "detail": c["detail"][:110]}
                        for r in results for c in r["checks"]],
             "task_secs": [r["secs"] for r in results if r.get("secs") is not None]}
@@ -279,7 +290,7 @@ def suite_group_chat(rt):
     """S3.6 group chat: the household agent's rules, the bench model called directly (evals/group_chat/run.py)."""
     run = load("run", "evals/group_chat")
     m = rt.load(BENCH)["model"]
-    results = run.run_all(run.openai_chat(direct_base(rt), m["default"]))
+    results = run.run_all(run.openai_chat(direct_base(rt, as_agent=True), m["default"]))
     return {"checks": [{"check": c["check"], "ok": c["ok"], "detail": c["detail"][:110]}
                        for r in results for c in r["checks"]],
             "task_secs": [r["secs"] for r in results if r.get("secs") is not None]}
@@ -444,12 +455,14 @@ def main():
     ap.add_argument("--compare", nargs="+", metavar="RESULT", help="saved results to put side by side")
     ap.add_argument("--baseline", type=int, default=0, help="with --compare: which result is the baseline (0: first)")
     ap.add_argument("--via", metavar="URL", help="send the suites that call the model directly here (…/v1), not to the bench agent's base_url")
+    ap.add_argument("--via-agent", metavar="URL", help="with --via: send mail and group_chat here (the guard's test door with the model profile's fixes)")
     ap.add_argument("--screen", action="store_true", help="the short screening of --model instead of the suites")
     ap.add_argument("--guard", metavar="URL", help="with --screen: the model guard's /guard/health, to see the bench agent's requests")
     ap.add_argument("--no-speed", action="store_true", help="with --screen: leave out the reading and writing speed")
     args = ap.parse_args()
-    global VIA
+    global VIA, VIA_AGENT
     VIA = args.via.rstrip("/") if args.via else None
+    VIA_AGENT = args.via_agent.rstrip("/") if args.via_agent else None
     if args.compare:
         return compare_files(args.compare, args.baseline)
     names = SUITES if args.all else ([n.strip() for n in args.only.split(",")] if args.only else DEFAULT)
@@ -493,6 +506,7 @@ def main():
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps({"model": model, "runs": len(runs), "date": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                                **({"stopped": True} if stopped else {}),
+                               **({"direct": direct_mark()} if direct_mark() else {}),
                                "suites": names, "aggregate": agg, "speed": speed,
                                "raw": {"runs": runs, "speed": speeds}}, indent=1, ensure_ascii=False))
     print(f"saved: {out.relative_to(REPO)}")

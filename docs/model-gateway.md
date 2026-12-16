@@ -262,8 +262,10 @@ to the agent's virtual key) and a `budgets` entry on each paid provider config.
 
 The nightly model test (docs/model-testing-ground.md) must never hold the household up. The guard knows its
 requests two ways: by the test agents' names (`GUARD_TEST_AGENTS`, from every agent with `role: test`) and by
-the path they come in on (`/test/v1/...`, which `scripts/logos-eval --via` uses for the suites that call the
-model directly; such a request is passed on exactly as sent). They are the kind `test`: last in the line,
+the path they come in on: `/test/v1/...` (`scripts/logos-eval --via`: the speed checks and the screening's
+figures; passed on exactly as sent) and `/test/agent/v1/...` (`--via-agent`, 16 Dec: the mail and group chat checks,
+which stand in for an agent; they get the model profile's fixes as an agent's request does, the test's own version
+of a fix from `/guard/test-fixes` too, and their log line says `"door": "agent"`). They are the kind `test`: last in the line,
 never moved up by waiting, never sent in beside another reply. A test request that has the model is cut once a
 household request has waited 90 s behind it (`GUARD_TEST_YIELD`; the house speaker: at once), logged as
 `yielded`. A test request whose caller hung up, while it waits or while the model reads its prompt, is dropped
@@ -288,8 +290,9 @@ not the house speaker's and asks for **exactly that model** is the test's (logge
   docs/model-testing-ground.md, "Requests with no name on them").
 - **One fix's version for the test (15 Dec)**: `POST /guard/test-fixes {"model": "<id>", "fixes": [{"id", "does",
   "on", "settings", "models"}]}` gives the requests the guard takes for the test's, for that model, that version of
-  those profile fixes (Model improvement's with-and-without proof, docs/model-improvement.md). Never the household's,
-  even for the same model. Said again every minute, forgotten after 2; `{"fixes": []}` clears it. `/guard/health`
+  those profile fixes (Model improvement's with-and-without proof, docs/model-improvement.md): the bench agent's own
+  named requests and those under `/test/agent/v1` (by their path, only the test's). Never the household's, even for
+  the same model, and never an unnamed request on the ordinary path. Said again every minute, forgotten after 2; `{"fixes": []}` clears it. `/guard/health`
   shows it as `test_fixes`, and each such request's log line as `"test_fixes"`.
 
 ### The model held for the test ("Test now, on its own", 11 Dec 2026)

@@ -103,3 +103,23 @@ def test_unnamed_requests_never_get_the_tests_version_even_during_a_hold(guard):
     assert "presence_penalty" not in sent("bench in the hold")
     assert call(port)[1]["test_fixes"]["applied"] == 1
     call(port, "DELETE", "/guard/hold")
+
+
+def test_the_tests_agent_door_gets_the_tests_version_of_a_fix_and_the_profile(guard):
+    """The test's door with the profile's fixes (/test/agent/v1, 16 Dec): its requests name no agent, but by their path
+    they can only be the test's, so a with-and-without proof reaches them too (group chat, mail)."""
+    port = guard()
+    plain = lambda text: {"model": CUR, "stream": True, "messages": [{"role": "user", "content": text}]}
+    assert b"three" in ask(port, plain("agent door, as it is"), "/test/agent/v1/chat/completions").getresponse().read()
+    assert sent("agent door, as it is")["presence_penalty"] == 1.5            # the profile, as an agent's request
+    off = [{"id": "guard-presence-penalty", "does": "presence_penalty", "on": False}]
+    call(port, "POST", "/guard/test-fixes", {"model": CUR, "fixes": off})
+    assert b"three" in ask(port, plain("agent door, without"), "/test/agent/v1/chat/completions").getresponse().read()
+    assert b"three" in ask(port, plain("plain door"), "/test/v1/chat/completions").getresponse().read()
+    assert b"three" in ask(port, plain("no door, no name")).getresponse().read()
+    assert "presence_penalty" not in sent("agent door, without")             # the test's version
+    assert "presence_penalty" not in sent("plain door")                      # as sent, as before
+    assert sent("no door, no name")["presence_penalty"] == 1.5               # not the test's: the profile as it is
+    assert call(port)[1]["test_fixes"]["applied"] == 1
+    rows = until(lambda: len(call(port)[1]["recent"]) >= 4 and call(port)[1]["recent"]) or []
+    assert [r["who"] for r in rows[-4:]] == ["test", "test", "test", "person"]

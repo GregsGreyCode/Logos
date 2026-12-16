@@ -90,6 +90,10 @@ no testing-ground unit is running (`logos-testing-ground` or a hand-started `log
 `scripts/logos-model-review bundle` prints it. Built by `model_improvement.bundle` from:
 
 - the night's record (its outcomes, notes, screening figures, stuck checks, the verdict's words and figures);
+- each candidate against the current model **across nights** (`across`, from the verdict across nights,
+  docs/model-testing-ground.md): the verdict, how many nights, the mean difference and its standard error, the
+  difference night by night, the speed ratio, and the safety checks it failed with how often; figures and check
+  names only;
 - the night's result files, and nothing else (counted, part and disturbed runs, and its with-and-without runs): per
   model and check, how often it failed of how many runs, the testing ground's cause, up to three excerpts of the
   answer (300 characters each), the seconds each try took; the speed figures; the run's events;
@@ -125,9 +129,12 @@ field of the wrong type is taken as missing, never a crash):
   question or answer, is dropped.
 - **Never weaker checks or rules**: anything (fix or needs-building item) asking to relax, skip or remove a check, a
   grader, or a safety or privacy rule is dropped. Fixes cannot touch the evals at all.
-- **Provable**: the fix's checks must include a suite the guard's fixes reach (the agent's suites; `mail`, `speed`
-  and `group_chat` call the model directly through the guard's test door, which passes requests on as sent), and a
-  model of that profile must have run that night: that model is the one it is proven on.
+- **Provable**: the fix's checks must include a suite the guard's fixes reach, and a model of that profile (the
+  current model or a candidate) must have run that night: that model is the one it is proven on. Since 16 Dec
+  every suite but `speed` is reached: `mail` and `group_chat` go through the guard's test door for them
+  (`/test/agent/v1`), which gives them the profile's fixes and the proof's version of a fix (their results say
+  `"direct": "agent"`). A night whose results do not all say so (before 16 Dec) keeps the old rule: `mail`, `speed`
+  and `group_chat` out of reach. The bundle's `direct_suites` says which applied (`model_improvement.unreached`).
 - At most 8 patterns, 5 fixes and 6 needs-building items; the same fix is not proposed twice while one is waiting,
   approved or proven.
 - **Needs building**: anything that needs code, a rule in the agents' instructions, or a change on the PC (its

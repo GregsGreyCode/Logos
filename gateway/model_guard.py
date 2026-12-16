@@ -24,7 +24,8 @@ from the house speaker first, then people's messages in the order they came, the
 (consolidation, digests, noticeboard checks) and sub-agents' requests (:func:`sub_of`) together, in the order
 they came. Nothing is cut short for the speaker: it goes next.
 The nightly model test's requests (:data:`TEST`: the test agents named in GUARD_TEST_AGENTS, and anything sent under
-:data:`TEST_PATH`) go last and never move up: every request of the household is ahead of them, a test request that
+:data:`TEST_PATH`, passed on as sent, or under its :data:`TEST_AGENT` door, given the model profile as an agent's
+request is) go last and never move up: every request of the household is ahead of them, a test request that
 has the model is cut once a household request has waited :data:`TEST_YIELD` seconds behind it, one whose caller hung
 up is taken out of the line, and ``POST /guard/drop`` clears them all when the test ends. The other way round, by
 the owner's choice and for a window he sets: ``POST /guard/hold`` gives the test the model to itself (:class:`Hold`:
@@ -238,6 +239,12 @@ SPEAKER, PERSON, SCHEDULED = -1, 0, 1     # lower goes first
 # of the household's, and never moved up by waiting.
 TEST = 2
 TEST_PATH = "/test"          # a request sent under this path is the test's (scripts/logos-eval --via); passed on unchanged
+# The test's other door (16 Dec): its suites that call the model directly (group chat, mail) under ``/test/agent/v1``
+# are still the test's (behind the household, droppable, held model, never counted as household use) but get the model
+# profile's treatment as a real agent's request does (reasoning levels, sampling, loop watch, healing tool calls
+# written as text), and the test's with-and-without version of a fix (TEST_FIXES_PATH): by its path it can only be the
+# test's. The speed suite and the screening's figures stay on the plain door: they measure the model server itself.
+TEST_AGENT = "/agent"        # under TEST_PATH: ``/test/agent/v1/chat/completions``
 TEST_YIELD = 90.0            # seconds a household request waits behind a running test request before that one is cut
                              # (GUARD_TEST_YIELD): most test replies end by themselves well inside it; the speaker: at once
 SPEAKER_MAX_WAIT = 5.0       # a house-speaker question waits at most this long, then runs alongside if a slot is free (GUARD_SPEAKER_MAX_WAIT)
@@ -2605,8 +2612,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
             self._acted, self._heal, self._healed = [], {}, 0     # the model profile's fixes that acted (15 Dec)
             self._test_fix = []
             via_test = self.path.startswith(TEST_PATH + "/")     # the model test's own door (see TEST)
+            as_agent = False                                     # ...the one with the profile's fixes (TEST_AGENT)
             if via_test:
                 self.path = self.path[len(TEST_PATH):]
+                if self.path.startswith(TEST_AGENT + "/"):
+                    self.path, as_agent = self.path[len(TEST_AGENT):], True
             if self.command == "POST" and self.path == DROP_PATH:
                 return self._drop()
             if self.command in ("POST", "DELETE") and self.path == HOLD_PATH:
@@ -2624,11 +2634,11 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                 return self._cancel()
             body = self._body()
             full, short = body, False
-            if self.command == "POST" and via_test:
+            if self.command == "POST" and via_test and not as_agent:
                 self._key = body_key(body)           # passed on as sent: the test measures the model, not the guard
             elif self.command == "POST":
                 mine = test_fixes.get(model_of(body))
-                if mine is not None and self._for_test(body):
+                if mine is not None and (as_agent or self._for_test(body)):
                     PROFILES.over(mine)              # the test's with-or-without version of a fix, this request only
                     self._test_fix = [f["id"] + (":on" if f["on"] else ":off") for f in mine]
                     test_fixes.hit(model_of(body))
@@ -2768,6 +2778,8 @@ def make_handler(upstream: str, connect_timeout: float = 3.0, read_timeout: floa
                     self._acted.append(f["id"] if f else "guard-heal-tool-calls")
                 if self._test_fix:               # the test's own version of a fix, for its with-and-without proof
                     line["test_fixes"] = self._test_fix
+                if as_agent:                     # the test's door with the profile's fixes (TEST_AGENT)
+                    line["door"] = "agent"
                 if self._acted:                  # the model profile's fixes that acted on this request (15 Dec)
                     line["fixes"] = list(dict.fromkeys(self._acted))
                 if was.get("first"):             # how long the model read the prompt before its first word

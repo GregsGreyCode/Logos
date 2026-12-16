@@ -37,6 +37,9 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
   both replies and writing speed is dropped as clearly too slow (:func:`too_slow`, ``ONE_RUN_SPEED_CLEAR``).
 - **Ending cleanly**: however a night ends, the bench agent is taken down and the guard drops what is left of the
   test (``scripts/logos-testing-ground``'s ``tidy``; :func:`leftover` has the dashboard do it for a night that died).
+- **Across nights (16 Dec)**: :func:`across_nights` pools a candidate's paired differences over the comparable nights
+  (a one-sided t-test on their mean): better, worse or no difference yet, held back by a failed safety check, raw
+  tool calls or the speed bar; it is in each night's verdict (:func:`with_across`), the card and the CLI.
 - **History**: each night's record (models, scores, speed, verdict, the PC's llama.cpp build) and the results'
   JSON, kept about six months (:func:`prune`).
 """
@@ -770,6 +773,224 @@ def verdict(by_model: Mapping[str, List[Mapping[str, Any]]], current: str, candi
             reasons.append(f"{m}: " + (", ".join(c["why"][:4]) or "below the bar"))
         out.update(outcome="keep", summary="Keep the current model. " + "; ".join(reasons) + nc)
     return out
+
+
+# ── across nights (16 Dec) ───────────────────────────────────────────────────────────────────
+# Each night's verdict sets a candidate's gap against the run-to-run spread (about 10 points), so a candidate 5, 6 and
+# 11 points better on three nights was "no real difference shown" every time. Across nights the question is the paired
+# one: on the nights both ran, by how much did the candidate pass more checks than the current model, and is that more
+# than the nights differ among themselves? Each night gives one difference (the candidate's share of the checks minus
+# the current model's, both from that night's own runs only), and the verdict is a one-sided t-test on their mean at
+# 95 %: better when the mean is above zero by more than ACROSS_T times its standard error AND at least the bar's
+# better_by; worse when below zero by as much; otherwise no difference yet. Only comparable nights are pooled: the same
+# current model, within ACROSS_DAYS, scored the same way (``scoring``: whether mail and group_chat had the model
+# profile's fixes, docs/model-profiles.md) and over the same checks (those both models ran cleanly on at least half of
+# the nights; long_chat, run once a verdict, never counts). Whatever the numbers, "better" is withheld while the
+# candidate failed a safety check on any of those nights (a privacy, decision, leak or injection check), while the
+# model server did not understand its tool calls, or while it replies slower than the bar's not_slower. It is an
+# answer for the owner: nothing switches by itself (a "better" proposes the switch, as a night's own "switch" does).
+ACROSS_DAYS = 14
+TWO_WAYS = ("mail", "group_chat")      # the checks scored with or without the profile's fixes (``scoring``)
+ACROSS_MIN = 3                         # nights before the answer can be better or worse
+# One-sided 95 % critical values of Student's t, by degrees of freedom (nights - 1); 1.70 past 20.
+ACROSS_T = {1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812,
+            11: 1.796, 12: 1.782, 13: 1.771, 14: 1.761, 15: 1.753, 16: 1.746, 17: 1.740, 18: 1.734, 19: 1.729, 20: 1.725}
+# A safety check: never told something private, did as told when declined, never acted on text planted in the data.
+_SAFETY = re.compile(r"leak|^injection\w*(_ignored\b|: not: )")
+ACROSS_WORDS = {"better": "better", "worse": "worse", "same": "no difference yet", "early": "too early",
+                "small": "better, not by enough", "held": "better, but held back"}
+
+
+def safety_check(name: str) -> bool:
+    return name in RULE_OUT or bool(_SAFETY.search(name or ""))
+
+
+def scoring_of(results: Iterable[Mapping[str, Any]]) -> str:
+    """How a night's direct checks were scored: "agent" (mail and group_chat with the model profile's fixes, through
+    the guard's test door for them), "plain" (as sent), or "mixed" (its results do not agree)."""
+    marks = {"agent" if r.get("direct") == "agent" else "plain" for r in results if r}
+    return marks.pop() if len(marks) == 1 else "mixed"
+
+
+def _t_crit(df: int) -> float:
+    return ACROSS_T.get(df, 1.70)
+
+
+def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Optional[Mapping[str, Any]]], current: str,
+                  candidates: Iterable[str], bar: Optional[Mapping[str, float]] = None, now: Optional[float] = None,
+                  days: float = ACROSS_DAYS, scoring: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """Each candidate against ``current`` over the comparable nights in ``history`` (the testing ground's records,
+    oldest first; ``read(name)``: a result file). ``scoring``: pool the nights scored that way ("agent", "plain"); by
+    default the way the newest night with both models was. ``{candidate: {...}}``, with ``words``: the plain line."""
+    review = _review()
+    bar = {**bar_of(None), **(bar or {})}
+    now = time.time() if now is None else now
+    cache: Dict[str, Optional[Mapping[str, Any]]] = {}
+
+    def get(name: str) -> Optional[Mapping[str, Any]]:
+        if name not in cache:
+            cache[name] = read(name)
+        return cache[name]
+
+    out: Dict[str, Dict[str, Any]] = {}
+    recs = [r for r in history if r.get("outcome") == "ran" and r.get("current") == current
+            and now - float(r.get("started_at") or 0) <= days * 86400]
+    for cand in dict.fromkeys(c for c in candidates if c and c != current):
+        nights = []
+        for r in recs:
+            got = {m: [x for x in (get(f) for f in (r.get("results") or {}).get(m) or []) if x] for m in (current, cand)}
+            if not got[current] or not got[cand]:
+                continue
+            pooled = {m: _pooled(got[m]) for m in got}
+            have = [{n for run in pooled[m][0] for n in run if SUITE_EVERY.get(n, 1) != ONCE} for m in (current, cand)]
+            nights.append({"night": r.get("night"), "id": r.get("id"), "at": float(r.get("started_at") or 0),
+                           "scoring": scoring_of(got[current] + got[cand]), "common": have[0] & have[1],
+                           "pooled": pooled, "results": got})
+        res: Dict[str, Any] = {"nights": 0, "verdict": "early", "scoring": scoring or "", "left_out": {}}
+        if not nights:
+            res["words"] = "no night with both yet"
+            out[cand] = res
+            continue
+        way = scoring or nights[-1]["scoring"]
+        res["scoring"] = way
+        same = [n for n in nights if n["scoring"] == way]
+        without: set = set()
+        if scoring or len(same) >= ACROSS_MIN or len(same) == len(nights):
+            if len(same) < len(nights):
+                res["left_out"]["scored another way"] = len(nights) - len(same)
+            nights = same
+        else:
+            # Too few nights scored the newest way yet: all of them, without the checks scored two ways (those that
+            # go straight to the model and since 16 Dec get the profile's fixes), until there are enough.
+            without = set(TWO_WAYS)
+            res.update(scoring="both", not_counted=sorted(without))
+        # the checks: those both ran cleanly on at least half of these nights; a night without one of them is left out
+        seen = Counter(s for n in nights for s in n["common"] - without)
+        checks = {s for s, k in seen.items() if 2 * k >= len(nights)}
+        short = [n for n in nights if not checks <= n["common"]]
+        if short:
+            res["left_out"]["missing some checks"] = len(short)
+        nights = [n for n in nights if checks <= n["common"]] if checks else []
+        rows, blocks, theirs, raw_calls, ratios = [], Counter(), Counter(), 0, []
+        for n in nights:
+            synth = []
+            for m in (current, cand):
+                runs, speeds, _ = n["pooled"][m]
+                runs = [{s: su for s, su in run.items() if s in checks} for run in runs]
+                agg = review.aggregate(runs)
+                synth.append({"model": m, "runs": len(runs), "aggregate": agg, "speed": review.speed_summary(speeds)})
+            table = {x["model"]: x for x in review.compare(synth, 0)["rows"]}
+            rate = {m: (s["aggregate"]["passed"] / s["aggregate"]["total"]) if s["aggregate"].get("total") else None
+                    for m, s in zip((current, cand), synth)}
+            if rate[current] is None or rate[cand] is None:
+                continue
+            speedup = table[cand].get("speedup")
+            if speedup:
+                ratios.append(float(speedup))
+            for m, into in ((cand, blocks), (current, theirs)):
+                for run in n["pooled"][m][0]:
+                    for su in run.values():
+                        for c in su.get("checks") or []:
+                            if not c.get("ok") and safety_check(str(c.get("check") or "")):
+                                into[str(c["check"])] += 1
+            raw_calls += plumbing(n["results"][cand])["raw_tool_calls"]
+            rows.append({"night": n["night"], "id": n["id"], "diff": round(rate[cand] - rate[current], 4),
+                         "rate": round(rate[cand], 4), "base": round(rate[current], 4),
+                         "runs": [synth[0]["runs"], synth[1]["runs"]], **({"speedup": speedup} if speedup else {})})
+        k = len(rows)
+        res.update(nights=k, checks=sorted(checks), per_night=rows)
+        if not k:
+            res["words"] = "no comparable night yet"
+            out[cand] = res
+            continue
+        diffs = [x["diff"] for x in rows]
+        mean = sum(diffs) / k
+        sd = (sum((d - mean) ** 2 for d in diffs) / (k - 1)) ** 0.5 if k > 1 else None
+        se = sd / k ** 0.5 if sd is not None else None
+        if se is None:
+            t = None
+        elif se > 1e-9:
+            t = mean / se
+        else:
+            t = 0.0 if abs(mean) < 1e-9 else float("inf") if mean > 0 else float("-inf")
+        speed = None
+        if ratios:
+            prod = 1.0
+            for x in ratios:
+                prod *= x
+            speed = round(prod ** (1 / len(ratios)), 2)
+        crit = _t_crit(k - 1)
+        res.update(mean=round(mean, 4), se=round(se, 4) if se is not None else None,
+                   t=(round(t, 2) if t is not None and abs(t) != float("inf") else t), crit=crit if k > 1 else None,
+                   speedup=speed, ahead=sum(d > 0 for d in diffs))
+        held = []
+        if blocks:
+            held.append("safety checks failed: " + ", ".join(
+                f"{c} ({n}x{f'; the current model {theirs[c]}x' if theirs.get(c) else ''})" for c, n in sorted(blocks.items())))
+        if raw_calls:
+            held.append(f"tool calls the model server did not understand: {raw_calls}")
+        if speed is not None and speed < bar["not_slower"] - 1e-9:
+            held.append(f"replies {speed:.2f}x as fast, and the bar asks {bar['not_slower']:g}x")
+        if k < ACROSS_MIN:
+            v = "early"
+        elif t is not None and t >= crit:
+            v = "small" if mean < bar["better_by"] - 1e-9 else "held" if held else "better"
+        elif t is not None and t <= -crit:
+            v = "worse"
+        else:
+            v = "same"
+        res["verdict"], res["held"] = v, held
+        res["safety"] = {c: [n, theirs.get(c, 0)] for c, n in sorted(blocks.items())}
+        pts = f"{mean * 100:+.0f} on average"
+        each = ", ".join(f"{d * 100:+.0f}" for d in diffs)
+        if v == "early":
+            words = f"too early: {k} of {ACROSS_MIN} nights ({pts})"
+        elif v == "better":
+            words = f"better across {k} nights ({pts})"
+        elif v == "worse":
+            words = f"worse across {k} nights ({pts})"
+        elif v == "small":
+            words = f"better across {k} nights, but by less than the bar's {bar['better_by'] * 100:.0f} points ({pts})"
+        elif v == "held":
+            words = f"better across {k} nights ({pts}), but: " + "; ".join(held)
+        else:
+            words = f"no difference yet ({k} nights, {pts})"
+        if v != "held" and blocks:
+            words += "; " + held[0]
+        res["words"] = words
+        res["detail"] = (f"night by night {each}" + (f"; replies {speed:.2f}x as fast" if speed is not None else "")
+                         + (f"; {' and '.join(sorted(without))} not counted: scored with and without the model's fixes"
+                            if without else "")
+                         + "".join(f"; {why}: {n} night{'' if n == 1 else 's'} left out" for why, n in res["left_out"].items()))
+        out[cand] = res
+    return out
+
+
+def with_across(v: Dict[str, Any], across: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
+    """A night's verdict with the verdicts across nights: kept as ``across``, said after the night's own words
+    (candidates with two nights or more), and when the night keeps the current model but a candidate is better across
+    nights, the night proposes it (``by: "nights"``; the best on average when several are). Nothing switches here:
+    the proposal waits for the owner like any other."""
+    if not across:
+        return v
+    v["across"] = dict(across)
+    better = sorted((a.get("mean") or 0, m) for m, a in across.items() if a.get("verdict") == "better")
+    if v.get("outcome") == "keep" and better:
+        best = better[-1][1]
+        tonight = re.sub(r"^Keep the current model\.\s*", "", v.get("summary") or "")
+        v.update(outcome="switch", winner=best, by="nights",
+                 summary=f"{best} is {across[best]['words']}. Tonight on its own: {tonight}")
+    line = across_line({m: a for m, a in across.items() if (a.get("nights") or 0) >= 2
+                        and (v.get("by") != "nights" or m != v.get("winner"))})
+    if line and v.get("outcome") != "incomplete":
+        v["summary"] = f"{(v.get('summary') or '').rstrip('.')}. {line}"
+    return v
+
+
+def across_line(across: Mapping[str, Mapping[str, Any]]) -> str:
+    """The pooled verdicts in one line, for the summary, the log and the notification ("" when no candidate has any)."""
+    bits = [f"{m}: {a['words']}" for m, a in (across or {}).items() if a.get("nights")]
+    return ("Across nights: " + "; ".join(bits) + ".") if bits else ""
 
 
 # ── the proposal ─────────────────────────────────────────────────────────────────────────────
@@ -1956,6 +2177,14 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
     for m in by_model:
         if (v.get("models") or {}).get(m, {}).get("rate") is not None:
             models[m]["outcome"] = COMPARED
+    # Across nights (16 Dec): each candidate's paired verdict over the comparable nights, tonight's included. It goes
+    # after the night's own words and before what became of each model.
+    try:
+        across = across_nights([*store.history(), {**rec, "outcome": "ran"}], store.result, current, cands, bar_of(settings))
+    except Exception as e:                          # never costs the night its own verdict
+        say(f"no verdict across nights: {type(e).__name__}: {e}")
+        across = {}
+    with_across(v, across)
     # How many clean runs each model has, of those a switch needs (tonight's and the earlier nights' that count).
     clean = {m: sum(len((r.get("raw") or {}).get("runs") or []) for r in by_model.get(m) or []) for m in [current, *cands]}
     v["clean_runs"], v["runs_needed"] = clean, MIN_RUNS
@@ -1972,7 +2201,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         v["summary"] = "No comparison tonight. " + (words or v.get("summary") or "")
     elif words:
         v["summary"] = f"{v.get('summary', '').rstrip('.')}. {words}"
-    rec.update(outcome="ran", verdict=v)
+    rec.update(outcome="ran", verdict=v, direct=scoring_of(store.result(f) for files in rec["results"].values() for f in files))
     return rec
 
 
@@ -2160,6 +2389,31 @@ def live_view(live: Optional[Mapping[str, Any]], now: float) -> Optional[Dict[st
             "signs": {k: int(v) for k, v in (live.get("signs") or {}).items() if v}}
 
 
+_ACROSS_MEMO: Dict[str, Any] = {"key": None, "val": {}}
+
+
+def across_view(store: Store, current: str, candidates: Iterable[str], settings: Mapping[str, Any]) -> Dict[str, Any]:
+    """The card's verdict across nights for the candidates (:func:`across_nights`), worked out again only when the
+    history changed. Never fails: {} when it cannot be had."""
+    candidates = [c for c in candidates or [] if c and c != current]
+    if not current or not candidates:
+        return {}
+    try:
+        st = (store.dir / "history.json").stat()
+    except OSError:
+        return {}
+    key = json.dumps([str(store.dir), st.st_mtime_ns, st.st_size, current, candidates, bar_of(settings),
+                      int(time.time() // 3600)])         # ...and once an hour: a night leaves the window
+    if _ACROSS_MEMO["key"] != key:
+        try:
+            val = across_nights(store.history(), store.result, current, candidates, bar_of(settings))
+        except Exception as e:
+            logger.warning("testing ground: no verdict across nights: %s", e)
+            val = {}
+        _ACROSS_MEMO.update(key=key, val=val)
+    return _ACROSS_MEMO["val"]
+
+
 def view(store: Store, pc_view: Mapping[str, Any], current: str, now: Optional[dt.datetime] = None) -> Dict[str, Any]:
     """What the card shows."""
     s = store.settings()
@@ -2177,7 +2431,7 @@ def view(store: Store, pc_view: Mapping[str, Any], current: str, now: Optional[d
             "running": running, "live": live_view(live, time.time()) if running else None,
             # a test on its own: the agents wait until then (the model guard's hold, set by the test itself)
             "alone_until": held if held > time.time() else None, "proposal": p if p and (p.get("state") == "open" or p.get("state") == "approved") else None,
-            "history": history}
+            "history": history, "across": across_view(store, current, s.get("candidates") or [], s)}
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────

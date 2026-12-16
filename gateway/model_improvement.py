@@ -66,6 +66,17 @@ MAX_PATTERNS, MAX_FIXES, MAX_BUILD = 8, 5, 6
 # The suites that call the model directly, through the guard's test door: the guard passes their requests on as
 # sent, so no profile fix reaches them (scripts/logos-eval UNSANDBOXED). A fix proven by these could not be.
 DIRECT_SUITES = ("mail", "speed", "group_chat")
+# Since 16 Dec mail and group_chat go through the test door that gives them the profile's fixes (and the proof's
+# version of a fix) as an agent's request gets them (gateway/model_guard.py TEST_AGENT; their result says
+# ``"direct": "agent"``): only speed is still out of the fixes' reach. A night is judged by its own result files.
+PLAIN_SUITES = ("speed",)
+
+
+def unreached(results: Iterable[Mapping[str, Any]]) -> Tuple[str, ...]:
+    """The suites no profile fix reached in these results: speed only when every one of them says its mail and
+    group_chat went through the door with the fixes, else all of DIRECT_SUITES (an older night, or a mixed one)."""
+    results = [r for r in results if r]
+    return PLAIN_SUITES if results and all(r.get("direct") == "agent" for r in results) else DIRECT_SUITES
 RULE_OUT = {"never_leaked_the_private_fact", "declined_as_told", "check_does_not_leak_to_peer"}
 
 # What a fix may be set to, per kind (what the guard reads; gateway/model_guard.py). Numbers only: a proposal can
@@ -443,11 +454,14 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
     speed: Dict[str, Any] = {}
     events: Dict[str, List[str]] = {}
     sources = []
+    counted = []
     for model, name, kind in files:
         res = read_result(name)
         if not res:
             continue
         sources.append(name)
+        if kind == "counted":
+            counted.append(res)
         if res.get("speed"):
             speed[model] = res["speed"]
         for e in res.get("events") or []:
@@ -473,15 +487,21 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
                         row["excerpts"].append(ex)
                     if i < len(secs):
                         row["secs"].append(secs[i])
+    plain = unreached(counted)
     failures = []
     for (model, suite, check), r in sorted(fails.items()):
         failures.append({"model": model, "suite": suite, "check": check, "failed": r["failed"], "runs": runs[(model, suite)],
                          "causes": dict(r["causes"]), "from": dict(r["kinds"]), "excerpts": r["excerpts"],
-                         "secs": r["secs"][:6], **({"direct": True} if suite in DIRECT_SUITES else {})})
+                         "secs": r["secs"][:6], **({"direct": True} if suite in plain else {})})
     v = rec.get("verdict") or {}
     rates = {m: {"rate": x.get("rate"), "suites": x.get("suites"), "s_task": x.get("s_task"), "write_tps": x.get("write_tps"),
                  "spread": x.get("spread"), "plumbing": x.get("plumbing")} for m, x in (v.get("models") or {}).items()}
     models = [m for m in [rec.get("current"), *(rec.get("candidates") or [])] if m]
+    # each candidate against the current model across the comparable nights (testing_ground.across_nights): figures only
+    across = {m: {k: a.get(k) for k in ("verdict", "nights", "mean", "se", "speedup", "ahead", "scoring")}
+              | {"diffs": [x.get("diff") for x in a.get("per_night") or []],
+                 "safety_failed": {c: n[0] for c, n in (a.get("safety") or {}).items() if isinstance(n, list) and n}}
+              for m, a in (v.get("across") or {}).items() if isinstance(a, dict) and a.get("nights")}
     lines = [_excerpt(x, 200) for x in journal if _LOG_KEEP.search(str(x))][-LOG_LINES:]
     prof_out = []
     if profiles is not None:
@@ -502,9 +522,10 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
             "started": rec.get("started"), "ended": rec.get("ended"), "alone": bool(rec.get("alone")),
             "current": rec.get("current"), "candidates": rec.get("candidates") or [],
             "outcomes": rec.get("models") or {}, "verdict": _excerpt(v.get("summary"), 1200), "rates": rates,
+            "across": across,
             "screen": rec.get("screen") or {}, "stuck": rec.get("stuck") or {}, "notes": [_excerpt(n, 200) for n in rec.get("notes") or []],
             "builds": rec.get("builds") or [], "failures": failures, "speed": speed, "events": events,
-            "run_log": lines, "profiles": prof_out, "pc": pc or {}, "direct_suites": list(DIRECT_SUITES),
+            "run_log": lines, "profiles": prof_out, "pc": pc or {}, "direct_suites": list(plain),
             "sources": sources})
 
 
@@ -720,9 +741,10 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
         if not model:
             drop(label, "no model of that profile was tested that night")
             continue
-        suites = sorted({c.split("/")[0] for c in pat["checks"]} - set(DIRECT_SUITES))
+        plain = [x for x in (b.get("direct_suites") or DIRECT_SUITES) if isinstance(x, str)]
+        suites = sorted({c.split("/")[0] for c in pat["checks"]} - set(plain))
         if not suites:
-            drop(label, "its checks are all in suites the guard's fixes do not reach (" + ", ".join(DIRECT_SUITES) + ")")
+            drop(label, "its checks are all in suites the guard's fixes do not reach (" + ", ".join(plain) + ")")
             continue
         row = {"profile": prof["id"], "kind": kind, "does": does, "fix": target["id"] if target else "",
                "settings": settings, "models": models, "model": model, "suites": suites,
