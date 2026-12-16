@@ -50,27 +50,27 @@ const closed = await page.evaluate(() => {
   const nav = document.querySelector('nav.nav'); const nr = nav.getBoundingClientRect();
   const links = [...nav.querySelectorAll('.nav-links a')].filter((a) => a.offsetParent !== null || getComputedStyle(a).position === 'absolute');
   const vis = links.filter((a) => !a.hidden && getComputedStyle(a).display !== 'none');
-  const wordsShown = vis.map((a) => a.querySelector('.nav-label')).filter((l) => { const b = l.getBoundingClientRect(); return b.width > 2 && b.height > 2; });
-  const cut = vis.filter((a) => { const b = a.getBoundingClientRect(); return b.left < nr.left - 0.5 || b.right > nr.right + 0.5 || a.scrollWidth > a.clientWidth + 1; });
+  const wordsShown = vis.map((a) => a.querySelector('.nav-label')).filter((l) => { const b = l.getBoundingClientRect(); return b.width > 2 && b.height > 2 && getComputedStyle(l).opacity !== '0'; });
+  const cut = vis.filter((a) => { const b = a.getBoundingClientRect(); return b.left < nr.left - 0.5 || b.right > nr.right + 0.5 || (nav.classList.contains('open') && a.scrollWidth > a.clientWidth + 1); });   // closed, a name is cut off by its rail on purpose (and faded)
   const names = vis.map((a) => a.textContent.replace(/\s+/g, ' ').trim());
   const tips = vis.map((a) => a.title);
   const icons = vis.map((a) => !!a.querySelector('svg'));
   const badge = nav.querySelector('.nb-badge'); const bb = badge.getBoundingClientRect(); const bl = badge.closest('a').getBoundingClientRect();
   const dot = nav.querySelector('a[data-view="lists"] .nav-dot'); const db = dot.getBoundingClientRect();
   const cur = nav.querySelector('a[aria-current="page"]');
-  const tags = [...nav.querySelectorAll('.beta-tag')].map((t) => { const b = t.getBoundingClientRect(); return b.width > 2 && b.height > 2; });
+  const tags = [...nav.querySelectorAll('.beta-tag')].map((t) => { const b = t.getBoundingClientRect(); return b.width > 2 && b.height > 2 && getComputedStyle(t).opacity !== '0' && getComputedStyle(t).display !== 'none'; });
   const grp = [...nav.querySelectorAll('.nav-group:not([hidden]) .nav-group-name')].map((t) => { const b = t.getBoundingClientRect(); return b.height > 2; });
   const hs = nav.querySelectorAll('.nav-links a'); 
   return { n: vis.length, wordsShown: wordsShown.length, cut: cut.map((a) => a.textContent.trim()), names, tips, icons,
     badge: { text: badge.textContent, w: bb.width, h: bb.height, inside: bb.left >= nr.left && bb.right <= nr.right + 0.5 && bb.top >= bl.top - 4 && bb.width > 4 },
     dot: { inside: db.left >= nr.left && db.right <= nr.right + 0.5 && db.width > 4 },
-    cur: cur && cur.getAttribute('data-view'), curBg: cur && getComputedStyle(cur).backgroundColor, tags, grp, ovx: nav.scrollWidth > nav.clientWidth + 1 };
+    cur: cur && cur.getAttribute('data-view'), curBg: cur && getComputedStyle(cur).backgroundColor, tags, grp, ovx: nav.scrollWidth > nav.clientWidth + 1, over: [...nav.querySelectorAll('*')].filter((e) => (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > nr.right - 1.5) && !e.closest('.nav-links a')).slice(0, 6).map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`).join(' '), sw: nav.scrollWidth };
 });
 ok(closed.n >= 8 && closed.icons.every(Boolean), `closed: every item (${closed.n}) shows an icon`);
 ok(closed.wordsShown === 0, 'closed: no name is visible');
 ok(closed.names.every((t) => t.length > 1) && closed.names.includes('Home') && closed.names.some((t) => t.startsWith('Notifications')), `closed: the links keep their names for assistive tech (${closed.names.join(' | ')})`);
 ok(closed.tips.every((t, i) => t && closed.names[i].startsWith(t)), `closed: each icon has its name as a tooltip (${closed.tips.join(', ')})`);
-ok(closed.cut.length === 0 && !closed.ovx, `closed: nothing cut off or half visible (${closed.cut})`);
+ok(closed.cut.length === 0 && !closed.ovx, `closed: nothing cut off or half visible (${closed.cut}; ${closed.sw}px; ${closed.over})`);
 ok(closed.badge.inside && closed.badge.text === '12', `closed: the count shows on the icon (${JSON.stringify(closed.badge)})`);
 ok(closed.dot.inside, 'closed: a dot shows on the icon');
 ok(closed.cur === 'home' && closed.curBg !== 'rgba(0, 0, 0, 0)', `closed: the current page is still marked (${closed.cur}, ${closed.curBg})`);

@@ -4788,9 +4788,15 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   html.nav-icons .nav { position: fixed; top: 0; left: 0; height: 100vh; height: 100dvh; z-index: 44; overflow-x: hidden;
     flex: none !important; width: var(--rail-w); min-width: var(--rail-w); max-width: var(--rail-w); }
   html.nav-icons .nav.open { width: var(--nav-w); min-width: var(--nav-w); max-width: var(--nav-w); box-shadow: none; }
-  html.nav-icons .nav:not(.open) .nav-links a { position: relative; justify-content: center; gap: 0; padding: 0 !important; }
-  html.nav-icons .nav:not(.open) .nav-label, html.nav-icons .nav:not(.open) .nav-links .beta-tag {
-    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+  /* An item is laid out the same closed and open: its icon stays where it is (in the middle of the rail) while the
+     width changes, and its name is cut off by the rail and fades. Nothing re-centres or wraps on the way, so the
+     menu slides without a jump. The names stay for a screen reader. */
+  html.nav-icons .nav .nav-links a { position: relative; justify-content: flex-start; gap: 12px; padding: 0 10px !important; overflow: hidden; }
+  html.nav-icons .nav .nav-links { min-width: 0; width: 100%; box-sizing: border-box; }
+  html.nav-icons .nav .nav-links a { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  html.nav-icons .nav .nav-links a .icon { flex: none; }
+  html.nav-icons .nav .nav-label { white-space: nowrap !important; overflow: hidden; min-width: 0; }
+  html.nav-icons .nav:not(.open) .nav-label, html.nav-icons .nav:not(.open) .nav-links .beta-tag { opacity: 0; }
   /* An unread count or a dot sits on the icon's corner. */
   html.nav-icons .nav:not(.open) .nav-links a .nb-badge { position: absolute; top: 2px; right: 0; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
   html.nav-icons .nav:not(.open) .nav-links a .nav-dot { position: absolute; top: 6px; right: 6px; margin: 0; }
@@ -4808,6 +4814,8 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
      off sharp. It takes no clicks. */
   html.nav-icons .shell::after { content: ""; position: fixed; top: 0; left: var(--nav-w, 216px); width: 180px; height: 100vh; height: 100dvh; z-index: 43;
     pointer-events: none; opacity: 0; background: linear-gradient(to right, color-mix(in srgb, var(--ground) 82%, transparent), color-mix(in srgb, var(--ground) 40%, transparent) 35%, transparent); }
+  /* On a light ground a wash of white reads as fog over the page: there the edge is a soft, short shade instead. */
+  html[data-theme="light"].nav-icons .shell::after { width: 72px; background: linear-gradient(to right, rgba(30, 30, 60, .13), rgba(30, 30, 60, .04) 45%, transparent); }
   html.nav-icons:has(.nav.open) .shell::after { opacity: 1; }
   html.in-setup .shell::after { display: none; }
   html.nav-icons .col-grip.for-nav { display: none; }
@@ -4816,5 +4824,6 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
   html.nav-icons .nav { transition: width .16s ease, min-width .16s ease, max-width .16s ease, box-shadow .16s ease; }
   html.nav-icons .shell::after { transition: opacity .2s ease; }
+  html.nav-icons .nav .nav-label, html.nav-icons .nav .nav-links .beta-tag { transition: opacity .12s ease; }
   html[data-anim="off"].nav-icons .nav, html[data-anim="off"].nav-icons .shell::after { transition: none; }
 }
