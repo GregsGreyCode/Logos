@@ -837,6 +837,7 @@ def _speaker_tests_fake():
     res['turn_guess'] = {'on': {'n': 40, 'first': 29}, 'off': {'n': 0, 'first': 0}}
     res['unclear_sorry'] = {'on': {'n': 12, 'first': 7}, 'off': {'n': 28, 'first': 22}}
     res['gap_free_start'] = {'on': {'n': 40, 'first': 30}, 'off': {'n': 0, 'first': 0}, 'filled': {'n': 14, 's': 0.42}}   # 8 Dec
+    res['tv_front_command'] = {'on': {'n': 20, 'first': 15}, 'off': {'n': 0, 'first': 0}, 'used': {'n': 4}}   # 16 Dec
     return {'groups': [{'id': g, 'name': n} for g, n in _st.GROUPS], 'switches': rows,
             'results': {'switches': res, 'requests': 40, 'first': 29, 'days': 7}, 'clips': 3}
 SPEAKER_TESTS = _speaker_tests_fake()

@@ -75,6 +75,13 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("stt_trim", "Drop what follows the request", "hearing", True, ("stt",),
            "After a pause, what is clearly quieter or another voice (a TV) is dropped before the words are made. "
            "A setting in the speaker file, when there is one, wins over this."),
+    # 16 Dec: with the speaker's TV on (read only: gateway/speaker_tv.py), Home Assistant keeps listening to the TV's speech.
+    Switch("tv_firm_trim", "Drop the TV more firmly while it is on", "hearing", True, ("stt",),
+           "Only while the speaker's TV is on: after a pause, a tail a little less quiet than usually is dropped (12 dB "
+           "under the request, not 15; a pause 14 dB down, not 20). Off: the usual care, always."),
+    Switch("tv_opening_voice", "Keep the voice that said the name", "hearing", True, ("stt",),
+           "Only while the speaker's TV is on: later stretches that are clearly another voice than the request are "
+           "dropped, even with no pause. Needs 2 s of the request and of each stretch; with less, nothing is dropped."),
     Switch("stt_end", "End listening at a whole request", "hearing", False, ("stt",),
            "At a pause, a whole request Logos does itself ends the listening. Needs the Logos integration's "
            "speech-to-text in Home Assistant. A setting in the speaker file, when there is one, wins over this."),
@@ -106,6 +113,10 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("time_and_date", "Logos answers the time and date", "understanding", True, ("logos",),
            "\"Time?\", \"What's the date?\" are answered at once from the clock, at the speaker and in the chat, "
            "and every agent turn is told the day and time."),
+    Switch("tv_front_command", "A command at the front of the sentence", "understanding", True, ("logos", "stt"),
+           "Only while the speaker's TV is on, and nothing else matched: a command at the start that the sound also "
+           "shows ending there (a pause or a drop in loudness) is done, and the rest is taken for the TV. Never one "
+           "that cancels or removes, and a longer request is never cut."),
     Switch("ignore_overheard", "Overheard speech is not answered", "understanding", True, ("logos",),
            "Speech that is not for the agent (too long for a request, more so with the TV on, or the agent's own word "
            "that it was not said to it) says nothing, is not posted or kept, and shows only as a number in Activity. "
@@ -151,6 +162,9 @@ SWITCHES: Tuple[Switch, ...] = (
            "timers instead."),
     # 7 Dec (gateway/misheard.py): "Turn off Balk." went to the agent, which tried a routine three times and then
     # said it could not; "It's not a one minute timer" was answered with the list of timers.
+    Switch("tv_tell_agent", "The agent is told the TV is on", "answering", True, ("logos",),
+           "Only while the speaker's TV is on: a request that goes to the agent says what follows it may be the TV, "
+           "so the agent acts on the start and ignores the rest."),
     Switch("misheard_context", "The agent knows it may have misheard", "answering", True, ("logos",),
            "Each spoken request handed to the agent says it came from speech-to-text, names the house's rooms, "
            "lights, scenes and switches, and gives Logos's closest guesses."),
@@ -419,6 +433,16 @@ def results(records: Iterable[Mapping[str, Any]], now: Optional[float] = None, d
         got = [float(s["filled"]) for r, _ in judged if "gap_free_start" in r["tests"] for s in r.get("path") or []
                if s.get("stage") == "heard" and isinstance(s.get("filled"), (int, float)) and s["filled"] > 0]
         out["gap_free_start"]["filled"] = {"n": len(got), "s": round(sum(got) / len(got), 2) if got else 0.0}
+    # 16 Dec, the TV switches: of the requests made with it on, how many it acted on (fixed markers in the record: the
+    # heard stage's ``firm`` and ``why``, the logos stage's ``front``, the agent stage's ``tv``).
+    def used(sid: str, test: Any) -> None:
+        if sid in out:
+            out[sid]["used"] = {"n": sum(1 for r, _ in judged if sid in r["tests"]
+                                         and any(test(s) for s in r.get("path") or [] if isinstance(s, Mapping)))}
+    used("tv_firm_trim", lambda s: s.get("stage") == "heard" and s.get("firm") is True)
+    used("tv_opening_voice", lambda s: s.get("stage") == "heard" and s.get("why") == "opening_voice")
+    used("tv_front_command", lambda s: s.get("stage") == "logos" and s.get("front") is True)
+    used("tv_tell_agent", lambda s: s.get("stage") == "agent" and s.get("tv") is True)
     return {"switches": out, "requests": len(judged), "first": sum(int(ok) for _, ok in judged), "days": days}
 
 

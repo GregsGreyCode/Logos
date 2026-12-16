@@ -22,7 +22,9 @@ function counts(res) {
   if (!res || (!res.on.n && !res.off.n)) return 'No requests yet';
   // 8 Dec, gap_free_start: how many had their start filled in from the wake, and by how much on average.
   const filled = res.filled && res.filled.n ? ` · start filled in ${res.filled.n} (${res.filled.s} s)` : '';
-  return `On ${res.on.n} (${pct(res.on.first, res.on.n)}) · Off ${res.off.n} (${pct(res.off.first, res.off.n)})${filled}`;
+  // 16 Dec, the TV switches: how many requests it acted on.
+  const used = res.used && res.used.n ? ` · acted on ${res.used.n}` : '';
+  return `On ${res.on.n} (${pct(res.on.first, res.on.n)}) · Off ${res.off.n} (${pct(res.off.first, res.off.n)})${filled}${used}`;
 }
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const MODE = `${URL}/test-mode`;

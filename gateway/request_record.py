@@ -123,7 +123,7 @@ TOO_LONG, AGENT_SAID_NOT_FOR_ME = "too_long", "agent_said_not_for_me"
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
 STOPPED = ("pause", "limit", "complete")
-TRIM_WHY = ("quieter", "other_voice")
+TRIM_WHY = ("quieter", "other_voice", "opening_voice")      # opening_voice: 16 Dec, the TV on (gateway/stt.py)
 _AGENT = re.compile(r"[a-z0-9_-]{1,64}")
 _DEVICE = re.compile(r"[^A-Za-z0-9_.:-]")
 _NUM = (int, float)
@@ -157,17 +157,29 @@ def _stage(raw: Any) -> Optional[Dict[str, Any]]:
             out["stopped"] = raw["stopped"]
         if raw.get("why") in TRIM_WHY and out.get("trimmed"):
             out["why"] = raw["why"]
+        for key in ("tv", "firm"):               # 16 Dec: the speaker's TV was on; the firm trim dropped the end
+            if raw.get(key) is True:
+                out[key] = True
     if name == "logos":
         if raw.get("handler") in HANDLERS:
             out["handler"] = raw["handler"]
         tried = [t for t in (raw.get("tried") or []) if t in HANDLERS] if isinstance(raw.get("tried"), (list, tuple)) else []
         if tried:
             out["tried"] = list(dict.fromkeys(tried))
+        # 16 Dec, speaker test tv_front_command: a command at the front of the sentence was done and the rest taken for
+        # the TV (``front: true``, ``dropped``: how many words), or it was looked at and refused (``front: false``).
+        if isinstance(raw.get("front"), bool):
+            out["front"] = raw["front"]
+            dropped = raw.get("dropped")
+            if raw["front"] and isinstance(dropped, int) and not isinstance(dropped, bool) and 0 < dropped < 1000:
+                out["dropped"] = dropped
     if name == "agent":
         if raw.get("model") in MODEL:
             out["model"] = raw["model"]
         if raw.get("filler"):
             out["filler"] = True
+        if raw.get("tv") is True:                # 16 Dec, speaker test tv_tell_agent: the agent was told the TV is on
+            out["tv"] = True
         tools = raw.get("tools")
         if isinstance(tools, int) and not isinstance(tools, bool) and 0 < tools < 1000:
             out["tools"] = tools
@@ -277,7 +289,8 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
                    sounded: bool = False, end: str = "", reason: str = "", model: str = "", filler: bool = False,
                    tools: int = 0, said: bool = True, logos_first: bool = False, handed: bool = False,
                    tests: Optional[List[str]] = None, how: str = "", second_try: str = "",
-                   second_s: Optional[float] = None) -> Dict[str, Any]:
+                   second_s: Optional[float] = None, front: Optional[int] = None,
+                   tv_told: bool = False) -> Dict[str, Any]:
     """One spoken request's record from what the turn knows as it ends.
 
     ``end``: ``logos`` (the fixed ``handler`` took it; ``asked``: it asked something back), ``refused`` (with the
@@ -288,11 +301,23 @@ def speaker_record(*, agent: str, device: str, at: float, seconds: float, wake: 
     listened to, why it stopped, what was dropped from the end); only its fixed keys are taken. ``tests``: the speaker
     tests on (gateway/speaker_tests.py); by default those on now. ``how`` (7 Dec): how Logos understood what it did
     (:data:`UNDERSTOOD`), on its ``logos`` stage. ``second_try`` and ``second_s`` (7 Dec): how the firm second try
-    went (:data:`SECOND_TRY`) and how long it took, on its ``agent`` stage."""
+    went (:data:`SECOND_TRY`) and how long it took, on its ``agent`` stage. ``front`` (16 Dec): a command at the front
+    of the sentence was done and this many words were taken for the TV and dropped (>0), or it was looked at and refused
+    (0); None: not looked at. On the ``logos`` stage. ``tv_told``: the agent was told the TV is on, on its stage."""
     row = _speaker_row(agent=agent, device=device, at=at, seconds=seconds, wake=wake, speech_s=speech_s,
                        listening=listening, tried=tried, handler=handler, asked=asked, sounded=sounded, end=end,
                        reason=reason, model=model, filler=filler, tools=tools, said=said, logos_first=logos_first,
                        handed=handed)
+    if front is not None:
+        for s in row["path"]:
+            if s.get("stage") == "logos":
+                s["front"] = front > 0
+                if front > 0:
+                    s["dropped"] = front
+    if tv_told:
+        for s in row["path"]:
+            if s.get("stage") == "agent":
+                s["tv"] = True
     if how in UNDERSTOOD:
         for s in row["path"]:
             if s.get("stage") == "logos" and s.get("outcome") == "done":
@@ -315,7 +340,7 @@ def _speaker_row(*, agent: str, device: str, at: float, seconds: float, wake: st
                  listening: Optional[Mapping[str, Any]], tried: Any, handler: str, asked: bool, sounded: bool, end: str,
                  reason: str, model: str, filler: bool, tools: int, said: bool, logos_first: bool,
                  handed: bool) -> Dict[str, Any]:
-    listened = {k: listening[k] for k in ("listened", "stopped", "trimmed", "why", "filled")
+    listened = {k: listening[k] for k in ("listened", "stopped", "trimmed", "why", "filled", "tv", "firm")
                 if listening.get(k) is not None} if isinstance(listening, Mapping) else {}
     path: List[Dict[str, Any]] = [{"stage": "heard", "outcome": "ok", **({"seconds": speech_s} if speech_s else {}),
                                    **listened},
@@ -445,7 +470,8 @@ WAKE_WORDS = {"name": "Woken by its name", "button": "Woken by the button", "fol
 MODEL_WORDS = {"on": "the AI computer was on", "off": "the AI computer was off", "unknown": ""}
 STOPPED_WORDS = {"pause": "stopped at a pause", "limit": "stopped at the limit",
                  "complete": "stopped by Logos: the request was whole"}
-TRIM_WORDS = {"quieter": "quieter than the request", "other_voice": "a different voice from the request"}
+TRIM_WORDS = {"quieter": "quieter than the request", "other_voice": "a different voice from the request",
+              "opening_voice": "a different voice from the one that said the name"}
 
 
 def _why(reason: str, name: str) -> str:
@@ -461,7 +487,8 @@ def _listened(s: Mapping[str, Any]) -> str:
     why = TRIM_WORDS.get(s.get("why"), "")
     return (f". Listened {s['listened']:g} s" + (f", {stopped}" if stopped else "")
             + (f"; dropped the last {s['trimmed']:g} s" + (f" ({why})" if why else "") if s.get("trimmed") else "")
-            + (f"; +{s['filled']:g} s from the wake" if s.get("filled") else ""))
+            + (f"; +{s['filled']:g} s from the wake" if s.get("filled") else "")
+            + ("; the TV was on" + (", dropped more firmly" if s.get("firm") else "") if s.get("tv") else ""))
 
 
 def _handler(rec: Mapping[str, Any]) -> str:
@@ -507,14 +534,17 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
         elif stage == "logos":
             tried = ", ".join(HANDLER_WORDS[t] for t in s.get("tried") or [] if t in HANDLER_WORDS)
             kind = HANDLER_WORDS.get(s.get("handler"), "")
+            front = (f"; the start of the sentence was a command, the other {s['dropped']} words were taken for the TV"
+                     if s.get("front") and s.get("dropped") else "")
             if outcome == "no_match":
                 out.append(f"Logos tried: {tried or 'its fixed commands'}. None matched"
-                           + (": it sounded like a quick command" if s.get("reason") == "sounded_like_one" else ""))
+                           + (": it sounded like a quick command" if s.get("reason") == "sounded_like_one" else "")
+                           + ("; a command at the start of the sentence was looked for, and not taken" if s.get("front") is False else ""))
             elif outcome == "handed":
                 out.append(f"Logos started the {kind}; its last step is {name}'s")
             else:
                 out.append(f"Logos {'asked which one' if outcome == 'asked' else 'did it'}: {kind}"
-                           + (f" ({why})" if s.get("reason") in UNDERSTOOD and why else ""))
+                           + (f" ({why})" if s.get("reason") in UNDERSTOOD and why else "") + front)
         elif stage == "agent":
             if outcome == "not_handed":
                 out.append(f"Not handed to {name}: {why}")
@@ -525,6 +555,7 @@ def steps(rec: Mapping[str, Any], name: str) -> List[str]:
             else:
                 bits = [MODEL_WORDS.get(s.get("model"), ""), "“One moment.” said first" if s.get("filler") else "",
                         f"{s['tools']} tool{'' if s['tools'] == 1 else 's'} used" if s.get("tools") else "",
+                        "told the TV is on" if s.get("tv") else "",
                         SECOND_WORDS.get(s.get("second_try"), "") + (f" (+{s['second_s']:g} s)" if s.get("second_s")
                                                                      and s.get("second_try") in SECOND_WORDS else "")]
                 end = {"answered": "it answered" + (f" ({why})" if why else ""), "handed": "", "not_for_me": "it took it as not meant for it",

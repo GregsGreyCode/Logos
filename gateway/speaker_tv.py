@@ -12,6 +12,12 @@ non-admin account, that one. Otherwise there is no TV and it counts as off. The 
 **On** is any state but off, standby, unavailable or unknown. The state is kept 5 seconds, and read within
 :data:`BUDGET_S`: a slow or unreachable Home Assistant is "off", and the next request tries again.
 
+**Told to the speech-to-text container** (16 Dec): that service is a separate process and hears a request before the dashboard
+does, so :func:`keep_told` (a loop started with the dashboard) reads the state every :data:`TELL_EVERY_S` while any switch
+that needs it is on (``tv_firm_trim``, ``tv_opening_voice``, ``tv_front_command``) and says it to the container
+(gateway/stt_host.py ``send_tv``: the container's own door, never Home Assistant's). The container counts the word as stale after 30 s, so a dashboard that
+stops, or a TV that cannot be read, is "off". The same read keeps this module's cache warm, so a request meets it fresh.
+
 Only ``GET`` requests are made here, never a service call. Never logged: an entity id, a device id.
 """
 from __future__ import annotations
@@ -115,3 +121,73 @@ async def is_on_async(device: str, env: Optional[Mapping[str, str]] = None, budg
         return await asyncio.wait_for(asyncio.shield(asyncio.ensure_future(asyncio.to_thread(is_on, device, env))), budget)
     except Exception:
         return False
+
+
+# ── Told to the speech-to-text container (16 Dec) ───────────────────────────────────────────────
+
+TELL_EVERY_S = 4.0                  # a little under STATE_TTL_S, so the cache is always fresh when a request comes
+TELL_SWITCHES = ("tv_firm_trim", "tv_opening_voice", "tv_front_command")
+
+
+def devices(env: Optional[Mapping[str, str]] = None) -> list:
+    """The speaker device ids that have a TV named for them in the speaker file, plus "" (the one TV Home Assistant shows
+    when the house has one speaker)."""
+    from gateway import tts_host
+    env = _env(env)
+    try:
+        values = tts_host.parse_env((tts_host.config_dir(env) / tts_host.SETTINGS_FILE).read_text())
+    except OSError:
+        values = {}
+    out = [part.strip().partition(":")[0].strip() for part in str(values.get("SPEAKER_TVS") or "").split(",") if part.strip()]
+    return list(dict.fromkeys(out + [""]))
+
+
+def any_on(env: Optional[Mapping[str, str]] = None) -> bool:
+    """Blocking. Whether the TV of any of the house's speakers is on (read only; unknown is off). The speech-to-text
+    service does not know which speaker a request came from, and a house has one in nearly every case."""
+    return any(is_on(d, env) for d in devices(env))
+
+
+def tell_wanted(env: Optional[Mapping[str, str]] = None) -> bool:
+    from gateway import speaker_tests, stt_host
+    try:
+        return any(speaker_tests.on(t, env) for t in TELL_SWITCHES) and stt_host.settings(env) is not None
+    except Exception:
+        return False
+
+
+async def keep_told(app: Any, env: Optional[Mapping[str, str]] = None, sleep: Any = None, rounds: int = 0) -> None:
+    """Run until cancelled: say to the speech-to-text container whether the speaker's TV is on, every
+    :data:`TELL_EVERY_S`, while a switch needs it. A failure is never the dashboard's problem (the container then
+    counts the TV as off). ``rounds``: for the tests, stop after that many."""
+    from gateway import stt_host
+    sleep = sleep or asyncio.sleep
+    n = 0
+    while True:
+        try:
+            if await asyncio.to_thread(tell_wanted, env):
+                on = await asyncio.to_thread(any_on, env)
+                await asyncio.to_thread(stt_host.send_tv, on, env)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        n += 1
+        if rounds and n >= rounds:
+            return
+        await sleep(TELL_EVERY_S)
+
+
+async def _start(app: Any) -> None:
+    app["speaker_tv_task"] = asyncio.ensure_future(keep_told(app))
+
+
+async def _stop(app: Any) -> None:
+    task = app.get("speaker_tv_task")
+    if task:
+        task.cancel()
+
+
+def register(app: Any) -> None:
+    app.on_startup.append(_start)
+    app.on_cleanup.append(_stop)

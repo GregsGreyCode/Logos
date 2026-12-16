@@ -128,6 +128,16 @@ def send_words(entries: Any, env: Optional[Mapping[str, str]] = None, timeout: f
         return int((json.loads(r.read() or b"{}") or {}).get("words") or 0)
 
 
+def send_tv(on: bool, env: Optional[Mapping[str, str]] = None, timeout: float = 2.0) -> bool:
+    """Whether the speaker's TV is on, to the container (``POST /tv``; gateway/speaker_tv.py). Blocking; what the container
+    now holds. Raises OSError when it does not answer (an older container answers 404: the same)."""
+    import urllib.request
+    req = urllib.request.Request(base_url() + "/tv", data=json.dumps({"on": bool(on)}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + token(env)})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return bool((json.loads(r.read() or b"{}") or {}).get("on"))
+
+
 def clips(env: Optional[Mapping[str, str]] = None, delete: bool = False, timeout: float = 3.0) -> int:
     """The unclear speech the container keeps while the speaker test is on (7 Dec): how many clips; with ``delete``,
     deleted first and how many were. Blocking; raises OSError when it does not answer."""

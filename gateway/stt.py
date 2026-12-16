@@ -32,6 +32,11 @@ Two doors, kept apart:
 What followed the request is dropped before the words are made (6 Dec, :func:`find_trim`): a TV keeps Home
 Assistant listening, and the fixed commands need the request alone. ``STT_TRIM=0`` keeps everything.
 
+The speaker's TV (16 Dec; the dashboard says whether it is on, ``POST /tv``, and unknown is off, then nothing below
+differs): a firmer trim (``find_trim(firm=True)``), the voice that said the name (:func:`opening_voice`), and the
+boundaries a command at the front of the sentence is judged by (:func:`find_bounds`, :func:`front_words`: word counts,
+numbers only, in the row the dashboard asks for). See docs/voice.md, "When a TV keeps the speaker listening".
+
 Ending the turn (7 Dec, off unless ``STT_END=1``; not yet tried on the real speaker). Home Assistant's own Wyoming
 client reads nothing until it has sent all the audio, so nothing here can end its listening. A client that reads
 while it sends says so first (the event ``logos-stream``; the Logos integration for Home Assistant does). For that
@@ -152,6 +157,38 @@ TRIM_VOICE_QUIETER_DB = 3.0    # and the rest must also be at least a little qui
 TRIM_VOICE_SPAN_S = 4.0        # the first 4 s of the rest are compared with the last 4 s before the pause
 TRIM_VOICE_TRIES = 2           # at most two comparisons a request (50 to 90 ms each, measured 6 Dec), so a TV
                                # with many pauses cannot add more than about 0.2 s
+# ── With the speaker's TV on (16 Dec; speaker tests tv_firm_trim, tv_opening_voice, tv_front_command) ─────────────
+# Logos reads the TV's state (gateway/speaker_tv.py) and tells this service (POST /tv, kept :data:`TV_STATE_TTL_S`, so a
+# dashboard that stops saying so means "off"). Nothing below happens without it: unknown is off, and the cautious
+# values above apply exactly as before. The firm values below were chosen on the synthetic cases of tests/unit/
+# test_stt.py (figures in docs/voice.md); the real speaker is not yet measured.
+TV_STATE_TTL_S = 30.0          # the TV is "on" this long after the dashboard last said so
+TV_PAUSE_S = 0.6               # firm: a pause, unchanged. At 0.5 s with a 2.0 s tail, a soft afterthought of 0.8 s, 14 dB
+                               # under the request, was taken for the TV in 60 of 60 synthetic cases; at 0.6 s, in none
+TV_PAUSE_DROP_DB = 14.0        # firm: this far under the request's loud level (was 20 dB), so a TV 14 to 20 dB down leaves one
+TV_QUIETER_DB = 12.0           # firm: the rest's loudest 0.2 s this far under (was 15 dB). Measured 6 Dec at this value:
+                               # a person going on 6 dB softer lost words in 3% of 119 and 9 dB softer in 20%: the price.
+                               # Synthetic: a person going on 11 dB softer is kept, one 12 dB softer is not
+TV_MIN_TAIL_S = 2.5            # firm: this much must follow the pause, unchanged. At 2.0 s a soft afterthought of 1.2 s
+                               # was lost (60 of 60 synthetic); at 2.5 s it is kept
+TV_VOICE_TRIES = 3             # firm: voice comparisons a request (was 2), each 50 to 90 ms
+# A command at the front of the sentence: where the level falls and stays down, even with no pause (measured, not decided
+# here: gateway/voice_converse.py decides, with the words). Never cuts anything.
+FRONT_PAUSE_S = 0.4            # the level stays this far down for this long
+FRONT_DROP_DB = 6.0            # under the request's loud level
+FRONT_MIN_REST_S = 1.5         # and at least this much audio follows (less is Home Assistant's own wait)
+FRONT_MAX = 3                  # boundaries reported, the first ones
+# The voice that said the name: the opening stretch is the reference, later stretches of another voice are dropped.
+OPEN_REF_S = 2.5               # the reference: the first this much of what was heard after the name
+OPEN_MIN_S = 2.0               # it needs this much sound, and each stretch compared the same of OPEN_MIN_WIN_S: below
+                               # that nothing is dropped (on 1 s pieces the same voice scored as low as 0.13)
+OPEN_WIN_S = 2.0               # stretches compared, one after the other
+OPEN_MIN_WIN_S = 1.5
+OPEN_WINDOWS = 4               # at most this many looked at: 5 embeddings, about 0.15 to 0.45 s
+OPEN_UNLIKE = 0.15             # as TRIM_VOICE_UNLIKE
+OPEN_NEED = 2                  # this many stretches in a row must be another voice
+OPEN_GAP_DB = 6.0              # the cut falls in the first other-voice stretch's quietest 60 ms when that is this far under
+                               # its median level, else at its end
 LISTEN_LIMIT_S = 14.5          # audio this long ran to Home Assistant's own limit (about 15 s), not to a pause
 
 # ── Ending the turn (7 Dec; off unless STT_END=1) ────────────────────────────────────────────
@@ -258,6 +295,8 @@ class Ears:
         self.trim = trim                         # drop what follows the request (find_trim); STT_TRIM=0: off
         self.end = end                           # send the words so far at a pause (Turn); STT_END=1: on
         self.tests: Dict[str, Any] = {}          # the speaker tests that apply here (gateway/speaker_tests.py for_stt)
+        self.tv_at = 0.0                         # 16 Dec: when the dashboard last said the speaker's TV is on (0: never)
+        self.last_timed: Any = None              # the tokens of the last transcription (for front_words)
         self.limit_s = limit_s if END_MIN_LIMIT_S <= limit_s <= END_MAX_LIMIT_S else 0.0    # STT_LISTEN_MAX_S
         self._words = self._extractor = None
         self._cohorts: Dict[str, List[List[float]]] = {}
@@ -281,6 +320,19 @@ class Ears:
                           and isinstance(v, (bool, int, float))}
         if not self.capturing():
             drop_clips()
+
+    def set_tv(self, on: Any, now: Optional[float] = None) -> bool:
+        """The dashboard's word on the speaker's TV (``POST /tv``). Anything but a plain true is "off"."""
+        self.tv_at = (time.time() if now is None else now) if on is True else 0.0
+        return self.tv_on(now)
+
+    def tv_on(self, now: Optional[float] = None) -> bool:
+        """The TV is on as of the dashboard's last word, which goes stale: not heard for :data:`TV_STATE_TTL_S` is off."""
+        return self.tv_at > 0 and 0 <= (time.time() if now is None else now) - self.tv_at <= TV_STATE_TTL_S
+
+    def tv_does(self, test: str, now: Optional[float] = None) -> bool:
+        """TV on, and the speaker test ``test`` (on unless the dashboard said otherwise)."""
+        return self.tv_on(now) and self.tests.get(test, True) is not False
 
     def trimming(self) -> bool:
         return self.trim if self.trim is not None else self.tests.get("stt_trim", True) is not False
@@ -334,6 +386,11 @@ class Ears:
         st = rec.create_stream()
         st.accept_waveform(vp.RATE, np.asarray(audio, dtype=np.float32))
         rec.decode_stream(st)
+        try:
+            r = st.result
+            self.last_timed = (list(r.tokens), list(r.timestamps), list(getattr(r, "durations", None) or []))
+        except Exception:
+            self.last_timed = None
         text = str(st.result.text or "").strip()
         return hw.put_right(text, self.household, self.names) if hw else text
 
@@ -346,7 +403,8 @@ class Ears:
         st.accept_waveform(vp.RATE, np.asarray(audio, dtype=np.float32))
         rec.decode_stream(st)
         r = st.result
-        return list(r.tokens), list(r.timestamps), list(getattr(r, "durations", None) or [])
+        self.last_timed = (list(r.tokens), list(r.timestamps), list(getattr(r, "durations", None) or []))
+        return self.last_timed
 
     def after_name(self, audio, before: int, phrase: str) -> Optional[tuple]:
         """``(the words after the wake name, where the name ends in samples)`` for ``audio`` that starts with a fill
@@ -396,29 +454,56 @@ class Ears:
         audio = to_float(pcm, rate, width, channels)
         before = self.fill_before(fill, audio)
         n = len(before) if before is not None else 0
+        tv = self.tv_on()                                # 16 Dec: unknown is off, and then nothing below is different
+        firm = False
+        bounds: List[dict] = []
         with self._lock:                                 # one at a time
             keep, why = len(audio), ""
             if stopped == "complete" and 0 < upto <= len(audio):
                 keep = upto
             elif self.trimming():
                 try:
-                    keep, why = find_trim(audio, self.unlike)
+                    unlike = self.unlike
+                    if tv and self.tv_does("tv_firm_trim"):
+                        unlike = _remembered(self.unlike)        # the firm pass may ask what the cautious one did
+                    keep, why = find_trim(audio, unlike)
+                    if not why and tv and self.tv_does("tv_firm_trim"):
+                        keep, why = find_trim(audio, unlike, firm=True)
+                        firm = bool(why)
+                    if not why and tv and self.tv_does("tv_opening_voice"):
+                        keep, why = opening_voice(audio, self.embed)
                 except Exception as e:                   # never the request's problem: everything is kept
+                    keep, why, firm = len(audio), "", False
                     print(f"could not look for a pause ({type(e).__name__})", flush=True)
+            if tv and stopped != "complete" and self.tests.get("tv_front_command", True) is not False:
+                try:
+                    bounds = find_bounds(audio[:keep])
+                except Exception as e:
+                    print(f"could not look for a boundary ({type(e).__name__})", flush=True)
             heard = listening(audio, keep, why, stopped)
+            if tv:
+                heard["tv"] = True
+                if firm:
+                    heard["firm"] = True
             audio = audio[:keep]
+            self.last_timed = None
             got = self.after_name(np.concatenate([before, audio]), n, fill["row"]["phrase"]) if n else None
+            front = None
             if got is not None:
                 text, cut = got
                 spoken = np.concatenate([before, audio])[cut:]
                 heard["filled"], heard["fill"] = round(max(0, n - cut) / vp.RATE, 2), "name"
+                if bounds:
+                    front = _front(bounds, self.last_timed, n / vp.RATE, cut / vp.RATE, text)
             else:
                 text, spoken = self.transcribe(audio), audio
                 if fill is not None:
                     heard["filled"], heard["fill"] = 0.0, "none"
+                if bounds:
+                    front = _front(bounds, self.last_timed, 0.0, 0.0, text)
             take = vp.analyse(spoken.tolist())
             emb = self.embed(take.audio) if take.speech >= vp.MIN_HEARD_S else None
-        quality = {**take.quality(), **heard}
+        quality = {**take.quality(), **heard, **({"front": front} if front else {})}
         if with_audio:
             return text, emb, quality, to_pcm(take.audio) if take.speech > 0 else None
         return text, emb, quality
@@ -601,8 +686,9 @@ class Pauses:
     at least :data:`TRIM_PAUSE_DROP_DB` under the loud level (the 90th percentile) of what came before it, once
     there has been :data:`TRIM_MIN_SPEECH_S` of sound near that level above :data:`TRIM_SPEECH_FLOOR_DB`."""
 
-    def __init__(self, pause_s: float = TRIM_PAUSE_S):
+    def __init__(self, pause_s: float = TRIM_PAUSE_S, drop_db: float = TRIM_PAUSE_DROP_DB):
         self.pause = round(pause_s / TRIM_FRAME_S)
+        self.drop_db = drop_db
         self.before: List[float] = []            # the levels so far, sorted, without the pauses
         self.run = 0                             # quiet levels in a row
         self.loud = -120.0                       # the loud level when the last level was looked at
@@ -612,9 +698,9 @@ class Pauses:
         import bisect
         before = self.before
         loud = self.loud = before[int(len(before) * 0.9)] if before else -120.0
-        near = len(before) - bisect.bisect_left(before, loud - TRIM_PAUSE_DROP_DB)
+        near = len(before) - bisect.bisect_left(before, loud - self.drop_db)
         if (loud < TRIM_SPEECH_FLOOR_DB or near < TRIM_MIN_SPEECH_S / TRIM_FRAME_S
-                or level >= loud - TRIM_PAUSE_DROP_DB):
+                or level >= loud - self.drop_db):
             bisect.insort(before, level)
             self.run = 0
             return False
@@ -662,7 +748,7 @@ class Turn:
         return bool(self.limit_s) and self.seconds >= self.limit_s
 
 
-def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = None) -> tuple:
+def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = None, firm: bool = False) -> tuple:
     """``(samples to keep, why)``: where what follows the request starts, and why it is dropped (``quieter`` or
     ``other_voice``); ``(len(audio), "")`` when everything is kept.
 
@@ -671,25 +757,31 @@ def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = N
     comes back within :data:`TRIM_QUIETER_DB` of the request (``quieter``), or when it is a little quieter and
     ``unlike`` (the likeness of the voices in two pieces of audio, None when it cannot tell) says it is another
     voice (``other_voice``). Otherwise that pause was the person's own, and the next one is asked. Levels and
-    voices only, no words: the same in any language."""
+    voices only, no words: the same in any language.
+
+    ``firm`` (16 Dec, the speaker's TV is known to be on): the same questions with the ``TV_…`` values, which
+    drop more and are less careful of a soft voice going on."""
+    pause_s, drop_db, quieter_db, min_tail_s, tries = (
+        (TV_PAUSE_S, TV_PAUSE_DROP_DB, TV_QUIETER_DB, TV_MIN_TAIL_S, TV_VOICE_TRIES) if firm else
+        (TRIM_PAUSE_S, TRIM_PAUSE_DROP_DB, TRIM_QUIETER_DB, TRIM_MIN_TAIL_S, TRIM_VOICE_TRIES))
     db = frame_levels(audio)
     per_s = 1 / TRIM_FRAME_S
-    pause, peak = round(TRIM_PAUSE_S * per_s), round(TRIM_TAIL_PEAK_S * per_s)
+    pause, peak = round(pause_s * per_s), round(TRIM_TAIL_PEAK_S * per_s)
     size = int(vp.RATE * TRIM_FRAME_S)
-    watch = Pauses(TRIM_PAUSE_S)
+    watch = Pauses(pause_s, drop_db)
     compared = 0
     for i, level in enumerate(db.tolist()):
         if not watch.step(level):
             continue
         loud = watch.loud
         start, rest = i + 1 - pause, db[i + 1:]
-        if len(rest) < TRIM_MIN_TAIL_S * per_s:
+        if len(rest) < min_tail_s * per_s:
             break                                # the end: only Home Assistant's own wait is left
         keep = (start + round(TRIM_KEEP_AFTER_S * per_s)) * size
         rest_loud = _loudest(rest, peak)
-        if rest_loud <= loud - TRIM_QUIETER_DB:
+        if rest_loud <= loud - quieter_db:
             return keep, "quieter"
-        if unlike is not None and compared < TRIM_VOICE_TRIES and rest_loud <= loud - TRIM_VOICE_QUIETER_DB:
+        if unlike is not None and compared < tries and rest_loud <= loud - TRIM_VOICE_QUIETER_DB:
             span = int(TRIM_VOICE_SPAN_S * vp.RATE)
             head, tail = audio[max(0, start * size - span):start * size], audio[(i + 1) * size:(i + 1) * size + span]
             if min(_sounding(head, loud), _sounding(tail, loud)) >= TRIM_VOICE_MIN_S:
@@ -698,6 +790,137 @@ def find_trim(audio, unlike: Optional[Callable[[Any, Any], Optional[float]]] = N
                 if score is not None and score < TRIM_VOICE_UNLIKE:
                     return keep, "other_voice"
     return len(audio), ""
+
+
+def _remembered(unlike: Callable[[Any, Any], Optional[float]]) -> Callable[[Any, Any], Optional[float]]:
+    """``unlike`` that does not repeat a comparison of the same two pieces of one recording (views of it, so the same
+    place and length): the firm pass asks what the cautious one already did."""
+    seen: Dict[tuple, Optional[float]] = {}
+
+    def ptr(a: Any) -> tuple:
+        try:
+            return (a.__array_interface__["data"][0], len(a))
+        except Exception:
+            return (id(a), len(a))
+
+    def ask(a: Any, b: Any) -> Optional[float]:
+        key = ptr(a) + ptr(b)
+        if key not in seen:
+            seen[key] = unlike(a, b)
+        return seen[key]
+    return ask
+
+
+def _front(bounds: List[dict], timed: Any, offset_s: float, name_end_s: float, text: str) -> Optional[dict]:
+    try:
+        return front_words(bounds, timed, offset_s, name_end_s, text)
+    except Exception:
+        return None
+
+
+def find_bounds(audio) -> List[dict]:
+    """Where the level falls and stays down in ``audio`` (16 Dec, a command at the front of the sentence): up to
+    :data:`FRONT_MAX` of ``{"start", "gap", "drop"}`` (seconds from the start of ``audio``: where the level falls; ``gap``:
+    how long it stays down, the whole of a quieter TV; ``drop``: dB the rest's loud level (90th percentile) is under the
+    request's). A pause, or a
+    persistent drop in loudness: both are a run of :data:`FRONT_PAUSE_S` at least :data:`FRONT_DROP_DB` under the loud
+    level so far. Measures only; nothing is cut here and what the bounds mean is for the caller to judge."""
+    import numpy as np
+    db = frame_levels(audio)
+    per_s = 1 / TRIM_FRAME_S
+    watch = Pauses(FRONT_PAUSE_S, FRONT_DROP_DB)
+    out: List[dict] = []
+    for i, level in enumerate(db.tolist()):
+        if not watch.step(level):
+            continue
+        loud = watch.loud
+        start, rest = i + 1 - watch.pause, db[i + 1:]
+        if len(rest) < FRONT_MIN_REST_S * per_s:
+            break
+        end = i + 1
+        while end < len(db) and db[end] < loud - FRONT_DROP_DB:
+            end += 1
+        out.append({"start": round(start / per_s, 2), "gap": round((end - start) / per_s, 2),
+                    "drop": round(loud - float(np.percentile(rest, 90)), 1)})
+        if len(out) >= FRONT_MAX:
+            break
+    return out
+
+
+def front_words(bounds: List[dict], timed: Any, offset_s: float, name_end_s: float, text: str) -> Optional[dict]:
+    """The bounds (:func:`find_bounds`) as word counts: ``{"n": words in all, "bounds": [{"words", "gap", "drop"}]}``.
+    ``timed``: Parakeet's tokens, start times and durations for the audio the ``text`` was made from; ``offset_s``:
+    where the bounds' audio starts in it; ``name_end_s``: where the name ends (the words are those after). None when
+    the words counted from the tokens are not the words of ``text`` (a correction changed them), or no bound falls
+    between two words: then nothing is claimed. Numbers only."""
+    if not bounds or not timed:
+        return None
+    words = [w for w in words_of(*timed) if w[1] >= name_end_s - 0.05]
+    if not words or len(words) != len(str(text).split()):
+        return None
+    out = []
+    for b in bounds:
+        t = offset_s + b["start"]
+        n = sum(1 for w in words if w[1] < t)
+        if 0 < n < len(words) and words[n - 1][2] <= t + 0.15:           # the last word before it ends where the level falls
+            out.append({"words": n, "gap": b["gap"], "drop": b["drop"]})
+    return {"n": len(words), "bounds": out} if out else None
+
+
+def opening_voice(audio, embed: Callable[[Any], Any]) -> tuple:
+    """``(samples to keep, why)`` as :func:`find_trim`, ``why`` being ``opening_voice`` (16 Dec, TV on): the first
+    :data:`OPEN_REF_S` after the name are the reference voice, and later stretches (:data:`OPEN_WIN_S` each, at most
+    :data:`OPEN_WINDOWS`) that are clearly another voice (:data:`OPEN_UNLIKE`, :data:`OPEN_NEED` in a row) are dropped,
+    with no pause in loudness needed. The cut is at the quietest moment of the first of them when that is a clear gap, else at its
+    end (:func:`_snap`): the request's own last words are never clipped.
+    Nothing is dropped when the reference or a stretch has too little sound to tell (:data:`OPEN_MIN_S`,
+    :data:`OPEN_MIN_WIN_S`), or ``embed`` fails. Never says who it is: only that two stretches are alike or not."""
+    import numpy as np
+    rate = vp.RATE
+    ref = audio[:int(OPEN_REF_S * rate)]
+    if len(ref) < int(OPEN_MIN_S * rate):
+        return len(audio), ""
+    db = frame_levels(ref)
+    loud = float(np.percentile(db, 90)) if len(db) else -120.0
+    if loud < TRIM_SPEECH_FLOOR_DB or _sounding(ref, loud) < OPEN_MIN_S:
+        return len(audio), ""
+    try:
+        e_ref = embed(ref)
+        lows: List[int] = []
+        looked, pos, win = 0, len(ref), int(OPEN_WIN_S * rate)
+        while looked < OPEN_WINDOWS and pos + int(OPEN_MIN_WIN_S * rate) <= len(audio):
+            piece = audio[pos:pos + win]
+            if _sounding(piece, loud) < OPEN_MIN_WIN_S:
+                lows = []                        # too little sound to judge: it breaks the run
+            else:
+                looked += 1
+                score = vp.cosine(e_ref, embed(piece))
+                if score is not None and score < OPEN_UNLIKE:
+                    lows.append(pos)
+                    if len(lows) >= OPEN_NEED:
+                        return _snap(audio, lows[0], lows[0] + win), "opening_voice"
+                else:
+                    lows = []
+            pos += win
+    except Exception:
+        return len(audio), ""
+    return len(audio), ""
+
+
+def _snap(audio, lo: int, hi: int) -> int:
+    """Where to cut inside ``audio[lo:hi]``, the first stretch found to be another voice, which may begin with the end of
+    the request: the quietest 60 ms of it when that is a clear gap (6 dB under the stretch's median level), else its end,
+    so the request's last words are never clipped (the price: up to :data:`OPEN_WIN_S` of the other voice is kept)."""
+    import numpy as np
+    size = int(vp.RATE * TRIM_FRAME_S)
+    db = frame_levels(audio[lo:hi])
+    if len(db) < 3:
+        return hi
+    sums = np.convolve(db, np.ones(3) / 3, mode="valid")
+    low = int(np.argmin(sums))
+    if float(np.median(db)) - float(sums[low]) < OPEN_GAP_DB:
+        return hi
+    return lo + (low + 1) * size
 
 
 def _sounding(piece, loud: float) -> float:
@@ -1197,7 +1420,8 @@ def drop_clips(folder: str = CLIPS_DIR) -> int:
 # ── HTTP for the dashboard ───────────────────────────────────────────────────────────────────
 
 def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort: Callable[..., list],
-              household: Optional[Callable[[Any], int]] = None, tests: Optional[Callable[[Any], None]] = None):
+              household: Optional[Callable[[Any], int]] = None, tests: Optional[Callable[[Any], None]] = None,
+              tv: Optional[Callable[[Any], bool]] = None):
     import tempfile
 
     class Handler(BaseHTTPRequestHandler):
@@ -1271,7 +1495,8 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                     return
                 one = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]     # 13 Dec: just this one
                 return self._send(200, {"deleted": drop_clip(one) if one else drop_clips()})
-            if route not in ("/embed", "/words", "/learn") or (route == "/words" and household is None):
+            if route not in ("/embed", "/words", "/learn", "/tv") or (route == "/words" and household is None) \
+                    or (route == "/tv" and tv is None):
                 return self._send(404, {"error": "not found"})
             if not self._allowed():
                 return
@@ -1279,6 +1504,14 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = 0
+            if route == "/tv":                            # 16 Dec: whether the speaker's TV is on (read only, by the dashboard)
+                if not 0 < length <= 256:
+                    return self._send(400, {"error": "bad body"})
+                try:
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except ValueError:
+                    return self._send(400, {"error": "not JSON"})
+                return self._send(200, {"on": tv(isinstance(body, dict) and body.get("on") is True)})
             if route == "/learn":
                 if not 0 < length <= 1024:
                     return self._send(400, {"error": "bad body"})
@@ -1342,7 +1575,7 @@ def main() -> int:
     ears.extractor()
     http = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("STT_HTTP_PORT", str(HTTP_PORT)))),
                                make_http(token, heard, ears.from_recording, ears.cohort, ears.set_household,
-                                         ears.set_tests))
+                                         ears.set_tests, ears.set_tv))
     threading.Thread(target=http.serve_forever, daemon=True).start()
     threading.Thread(target=lambda: (ears.cohort(), ears.cohort("speaker")), daemon=True).start()  # before the first enrolment
     port = int(os.environ.get("STT_PORT", str(WYOMING_PORT)))

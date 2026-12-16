@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from gateway.stt import NOTHING_HEARD, UNCLEAR as UNCLEAR_HEARD
-from gateway import (fast_home, impostor, speaker_gate, misheard, presence, speaker_privacy, speaker_tests, speaker_voice, speech_lang,
+from gateway import (fast_home, impostor, speaker_front, speaker_gate, misheard, presence, speaker_privacy, speaker_tests, speaker_tv, speaker_voice, speech_lang,
                      voice_id, voice_learn, wake_host)
 
 logger = logging.getLogger(__name__)
@@ -149,6 +149,11 @@ MAYBE_NOT_FOR_YOU = (
     "This was heard right after your last answer, without your name: it may not have been said to you (a TV, "
     f"people talking to each other). If it plainly was not meant for you, reply with exactly {NOT_FOR_ME} and "
     "nothing else; then nothing is said or posted.")
+#: 16 Dec, speaker test tv_tell_agent: said only on a turn that reaches the agent while the speaker's TV is on (read only:
+#: gateway/speaker_tv.py), beside the rule above, never in an agent's personality.
+TV_ON_RULE = (
+    "The TV is on in the room, so what follows the request may be TV speech: act on the request at the start and ignore "
+    f"what does not belong to it. If nothing in it is a request to you, the {NOT_FOR_ME} rule applies.")
 IN_FRENCH = "They spoke French: reply in French."
 #: 8 Dec: after one French-sounding mishearing the household agent kept answering in French to English requests (its
 #: conversation was in French). Said on every English turn.
@@ -1054,6 +1059,45 @@ async def _basics(app: Any, agent: str, definition: Mapping[str, Any], text: str
     return timers_api.Result(True, reply, intent) if handled else None
 
 
+async def _heard_row(text: str) -> "Optional[dict]":
+    """Logos's speech-to-text row for these words (the one heard last when Home Assistant changed them), or None. Never
+    raises."""
+    try:
+        row = voice_id.pick((await voice_id._stt("GET", f"/heard?key={voice_id.vp.heard_key(text)}")).get("heard") or [])
+        if row is None:
+            row = voice_id.recent_only((await voice_id._stt("GET", "/heard")).get("heard") or [])
+        return row
+    except Exception:
+        return None
+
+
+async def _front_chain(app: Any, agent: str, definition: Mapping[str, Any], words: str, device: str, who: str, lang: str,
+                       session_id: str) -> "Optional[tuple]":
+    """Offer ``words`` to the fixed handlers in the order a whole request meets them (the time and timers, the basics,
+    routines, quick commands and lists, music): ``(kind, result)`` of the first that takes it and has done it, else None.
+    Stretches for the front of a sentence (gateway/speaker_front.py) go through here; one nobody takes changes nothing."""
+    from gateway import fast_home_api, routines_api, speaker_music, timers_api, understood_api
+    meant = await understood_api.at_entry(app, agent, definition, words, f"speaker:{device}",
+                                         fast_home_api.offer_context(agent, session_id=session_id))
+    timed = await timers_api.at_speaker(app, agent, definition, meant, device, who, lang)
+    if timed.handled:
+        return "timer", timed
+    basic = await _basics(app, agent, definition, meant, device, lang, session_id)
+    if basic is not None:
+        return "basic", basic
+    auto = await routines_api.at_speaker(app, agent, definition, meant, device, who, lang)
+    if auto.handled or auto.ask_agent:
+        return "routine", auto
+    quick = await fast_home_api.at_speaker(app, agent, definition, meant, device, who, lang, session_id)
+    if quick.handled:
+        return "quick", quick
+    links = app.get("agent_links")
+    tune = await speaker_music.at_speaker(app, links.runtime, agent, definition, meant, device, who, lang)
+    if tune.handled:
+        return "music", tune
+    return None
+
+
 async def handle_converse(request: "Any") -> "Any":
     from aiohttp import web
     from gateway import agent_chat, model_ready, request_record, speaker_ring
@@ -1212,7 +1256,7 @@ async def handle_converse(request: "Any") -> "Any":
     # ``tried``: the fixed handlers looked at so far; ``handed``: the agent was given the words; ``seens``: the tool
     # calls of each pass of its turn (counted, never named).
     rr: dict = {"tried": [], "reason": "", "model": "", "handed": False, "seens": [], "sounded": False,
-                "logos_first": False, "second": "", "second_s": None}
+                "logos_first": False, "second": "", "second_s": None, "front": None, "tv_told": False}
 
     def wake_kind() -> str:
         if fresh:
@@ -1232,7 +1276,7 @@ async def handle_converse(request: "Any") -> "Any":
                 tried=rr["tried"], handler=handler, asked=asked, sounded=rr["sounded"], end=end, reason=rr["reason"],
                 model=rr["model"], filler=timing["filler"], tools=sum(s.calls for s in rr["seens"]), said=said,
                 logos_first=rr["logos_first"], handed=rr["handed"], how=how, second_try=rr["second"],
-                second_s=rr["second_s"]))
+                second_s=rr["second_s"], front=rr["front"], tv_told=rr["tv_told"]))
         except Exception as e:                      # never the speaker's problem
             logger.info("request record: not kept (%s)", type(e).__name__)
 
@@ -1565,6 +1609,72 @@ async def handle_converse(request: "Any") -> "Any":
                 _asked_last[device] = time.monotonic()
             return web.json_response({"speech": speaker_voice.said(request.app, agent, tune.reply) if tune.reply else "",
                                       "conversation_id": session_id, "agent": agent, "continue": tune.ask})
+    # 16 Dec: whether the speaker's TV is on, read once for the turn (read only; cached; unknown is off).
+    tv_state: dict = {}
+
+    async def tv_now() -> bool:
+        if "on" not in tv_state:
+            tv_state["on"] = await speaker_tv.is_on_async(device)
+        return tv_state["on"]
+
+    async def front_try() -> "Optional[web.Response]":
+        """16 Dec, speaker test tv_front_command (gateway/speaker_front.py): with the TV on and nothing fixed taking the
+        whole sentence, a command at the front that the sound also shows ending there is done and the rest is taken for
+        the TV. The same handlers, in the same order, are offered each stretch; one that is not taken changes nothing.
+        None: nothing was done and the request goes on as before."""
+        words = text.split()
+        whole = without_wake(text, agent, definition)
+        lead = max(0, len(words) - len(whole.split())) if whole != text and text.endswith(whole) else 0
+        if len(words) - lead < 2 or not await tv_now():
+            return None
+        row = who.heard if who is not None and who.heard else await _heard_row(text)
+        if timing["heard"] is None and isinstance(row, Mapping):
+            timing["heard"] = row
+        stretches = speaker_front.plan(words, lead, row)
+        rr["front"] = 0                                  # looked at, so far refused
+        who_name = who.username if who is not None and who.known else ""
+        for st in stretches:
+            said = " ".join(words[lead:st.end])
+            got = await _front_chain(request.app, agent, definition, said, device, who_name, lang, session_id)
+            if got is None:
+                continue
+            kind, res = got
+            rr["front"] = len(words) - st.end
+            logger.info("voice: %s via %s: a command at the front of the sentence (%s, %d words dropped, by %s)", agent,
+                        device[:12], kind, rr["front"], st.how)
+            if kind in ("timer", "basic"):
+                return timer_answer(res)
+            if kind == "routine":
+                if res.ask_agent:                        # its last step is the agent's: the turn goes on as a routine's
+                    routine.update(ask=res.ask_agent, said=res.reply, note=res.handover)
+                    rr["logos_first"] = True
+                    return None
+                record("quick", "ok", handler="routine", said=bool(res.reply))
+                return web.json_response({"speech": speaker_voice.said(request.app, agent, res.reply),
+                                          "conversation_id": session_id, "agent": agent, "continue": False})
+            stats.observe(agent, "quick-command", "fast", "ok", time.monotonic() - started)
+            asked = bool(getattr(res, "ask", False))
+            if kind == "quick":
+                record("quick", "ok", handler=request_record.handler_of(res.intent), asked=asked, said=bool(res.reply),
+                       how=res.how)
+            else:
+                record("quick", "ok", handler="quick_command", asked=asked, said=bool(res.reply))
+            if asked:
+                chains[device] = (followups, time.monotonic())
+                if kind == "music":
+                    _asked_last[device] = time.monotonic()
+            return web.json_response({"speech": speaker_voice.said(request.app, agent, res.reply) if res.reply else "",
+                                      "conversation_id": session_id, "agent": agent, "continue": asked})
+        return None
+
+    if not routine["ask"] and speaker_tests.on("tv_front_command"):
+        try:
+            front = await front_try()
+        except Exception as e:                           # never the speaker's problem: the request goes on as before
+            logger.warning("voice: a command at the front failed (%s)", type(e).__name__)
+            front = None
+        if front is not None:
+            return front
     # 16 Dec, speaker test ignore_overheard (gateway/speaker_gate.py): what Logos did not do itself, and is too long to be
     # a request (more so with the TV on), is not for the agent: nothing said, posted or kept, not even in "not understood".
     if not routine["ask"] and speaker_tests.on("ignore_overheard") and await speaker_gate.too_long(
@@ -1662,8 +1772,11 @@ async def handle_converse(request: "Any") -> "Any":
     private_ok = await presence.at_home(who.username if who is not None and who.known else None)
     if private_ok and permission_table.speaker_off(os.environ, agent, "private"):
         private_ok = False        # "Says private things aloud" at No access (Settings › Permissions): never, home or not
+    tv_rule = ""
+    if speaker_tests.on("tv_tell_agent") and await tv_now():
+        tv_rule, rr["tv_told"] = TV_ON_RULE, True
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
-                                        presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else NOT_FOR_ME_RULE if speaker_tests.on("ignore_overheard") else "",
+                                        presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else NOT_FOR_ME_RULE if speaker_tests.on("ignore_overheard") else "", tv_rule,
                                         THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
                                         quick.handover, routine["note"]) if p)
     # A short prompt and the speaker's tools only, when the words are about what those tools do (5 Dec, above).
@@ -2081,6 +2194,8 @@ def register(app: "Any") -> None:
     from gateway import model_ready
     model_ready._state(app)      # whether the model can answer, as last asked: made now, not on a started app
     app.router.add_post(PATH, handle_converse)
+    from gateway import speaker_tv
+    speaker_tv.register(app)                      # 16 Dec: tells the speech-to-text container whether the TV is on
     app.on_startup.append(_start_probe)
     app.on_cleanup.append(_stop_probe)
     app.on_startup.append(_clear_kept_file)

@@ -45,6 +45,14 @@ for (const phone of [true, false]) {
   }
   // 8 Dec: the start of a command said straight after the name, heard from the wake's audio: under Hearing, on, and
   // its row says how many requests had their start filled in.
+  // 16 Dec: the four TV switches, on, each with an ⓘ; the row says how many requests the front command acted on.
+  for (const [group, id] of [['hearing', 'tv_firm_trim'], ['hearing', 'tv_opening_voice'], ['understanding', 'tv_front_command'], ['answering', 'tv_tell_agent']]) {
+    const row = page.locator(`.speaker-tests-${group} [data-test="${id}"]`);
+    ok(await row.count() === 1 && await row.locator('input[role="switch"]').isChecked() && await row.locator('.st-info').count() === 1,
+      `${n}: ${id} is a switch under ${group}, on, with an ⓘ`);
+  }
+  ok((await page.locator('[data-test="tv_front_command"] .st-short').textContent()) === 'On 20 (75%) · Off 0 (–) · acted on 4',
+    `${n}: the front command's row says how many it acted on (${await page.locator('[data-test="tv_front_command"] .st-short').textContent()})`);
   const gap = page.locator('.speaker-tests-hearing [data-test="gap_free_start"]');
   ok(await gap.count() === 1 && await gap.locator('input[role="switch"]').isChecked() && await gap.locator('.st-info').count() === 1,
     `${n}: gap_free_start is a switch under Hearing, on, with an ⓘ`);
