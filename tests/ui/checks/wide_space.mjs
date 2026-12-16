@@ -115,7 +115,9 @@ for (const [w, h] of [[1920, 1080], [1366, 768]]) {
     ok(!m.sideways, `${tag}: nothing spills sideways`);
     // Notifications: one list across the width (13 Dec: no Agent conversations column beside it); a row's time sits at
     // its right end, so the fake data's short lines leave a wide gap before it.
-    const [minCover, maxBand] = name === 'noticeboard' ? [70, 50] : [70, 25];
+    // An agent's settings: two columns capped in width, so a control stays near its words; with the side menu as a rail
+    // the page has about 150 px more, which is left beside them (the help panel's place).
+    const [minCover, maxBand] = name === 'noticeboard' ? [70, 50] : /^agent-.*-settings$/.test(name) ? [70, 31] : [70, 25];
     ok(m.cover >= minCover && m.bandPct <= maxBand, `${tag}: it uses its width (content covers ${m.cover}%, widest empty band ${m.bandPct}%)`);
     for (const c of m.cols) {
       const bs = c.cs.map((x) => x.bottom), lo = Math.min(...bs), hi = Math.max(...bs);

@@ -19,7 +19,7 @@ ok(await page.locator('.brain > .agent-bar select, .brain > .agent-bar input[typ
 ok(await page.locator('.brain > .agent-bar .agent-menu > summary').isVisible(), 'band: the Chat | Brain | Routines pill');
 await page.locator('.brain > .agent-bar .agent-bar-switch').click(); await page.waitForTimeout(400);
 const pop = await page.locator('.brain > .agent-bar .agent-bar-pop:not([hidden])').boundingBox();
-ok(pop && pop.x >= 216 && pop.width > 250, 'the switcher opens as a popover beside the name (not full screen)');
+ok(pop && pop.x >= 64 && pop.width > 250, 'the switcher opens as a popover beside the name (not full screen)');
 await page.keyboard.press('Escape'); await page.mouse.click(900, 500); await page.waitForTimeout(300);
 ok(await page.locator('.brain-nav > .bt-search .bt-search-input').isVisible(), 'page list: search at the top');
 // The results take the tree's place in the left column; an ✕ in the box clears the words and the results.

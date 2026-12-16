@@ -32,7 +32,8 @@ const beside = async (page, title) => {                  // ⋯ › Open beside 
   await page.locator('.bt-page:not([hidden]) .bt-more').first().click(); await page.waitForTimeout(150);
 };
 
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+// 1288 wide with the menu as a rail leaves the page what 1440 did beside the full menu: the widths below are for that room.
+const ctx = await browser.newContext({ viewport: { width: 1288, height: 900 } });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}/`); await reset(page);
@@ -182,7 +183,7 @@ await page.locator('.bt-page:not([hidden]) .bt-more').click(); await page.waitFo
 ok(await page.locator('.bt-page:not([hidden]) .bt-beside').isHidden(), 'width 1000: no Open beside');
 await page.keyboard.press('Escape');
 await shot(page, 'beside-1000-merged');
-await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(700);
+await page.setViewportSize({ width: 1288, height: 900 }); await page.waitForTimeout(700);
 ok(await panes(page) === 2 && (await titlesIn(page, 1)).join('|') === 'Worktops' && await noSideways(page), `width 1440: the two panes come back (${await titlesIn(page, 0)} / ${await titlesIn(page, 1)})`);
 await page.locator('.bt-slim .icon-btn').first().click().catch(() => {}); await page.waitForTimeout(300);
 ok(await noSideways(page), 'width 1440: no sideways scroll with the list open');
