@@ -167,7 +167,7 @@ the real plugin with only the post into the chat stood in), `tests/ui/checks/rou
 ## An agent that is down: planned or not, and its history
 
 An agent being recreated (a deploy takes about a minute for each) is not a problem and does not alert the phone;
-every outage leaves a line of history.
+every outage leaves a line of history. An update says nothing at all unless an agent does not come back (16 Dec).
 
 - **The marker.** `gateway/agent_outages.py` keeps `agent-outages.json` beside `routines.json`. `AgentRuntime.up`
   sets `{agent: {reason, since}}` as it starts to recreate a sandbox and clears it when it ends, so every path that
@@ -185,6 +185,18 @@ every outage leaves a line of history.
   `update` item, id `outage:<agent>:<start>`, linking to the agent's settings: "Alex's agent was not running
   18:13-18:14 (update)", or "(stopped unexpectedly)". Kept 30 days, at most 100 lines, in the same file, so a
   gateway restart keeps them.
+- **A Logos update says nothing (16 Dec).** Agents recreated by a deploy (reason `update`) are left out of
+  Notifications entirely, neither "restarting" nor a history line, as long as each is back within
+  `GRACE_S` (5 minutes) of the end of the deploy it was restarted in. The deploy's start and end come from what
+  `scripts/logos-deploy` already writes beside `agent-outages.json`: `deploy-history.jsonl` (finished deploys) and
+  `deploy-status.json` (one running; counted as over `DEPLOY_MAX_S`, an hour, after its start if it never says).
+  An update restart with no deploy known (`logos-agent up` by hand) has the 5 minutes from its own start. Still
+  down after that, it is a problem ("is not running" / "It did not come back after the Logos update.", type
+  `problem`, alerted as any agent problem) and, once back, its history line shows "(update)". A recreate that
+  failed keeps why in `failed` in the same file (a day at most), so the agent is still timed from its restart. An
+  agent seen down during a deploy with no marker (the dashboard was restarting meanwhile) counts as the update's.
+  Crashes and other stops outside a deploy are unchanged: a problem at once. Older "(update)" lines already in the
+  history that fall within the grace are hidden too; the rest show as before.
 - **Resolution.** An unexplained outage is timed by looks (the feed when it is open, the phone-alert watch every two
   minutes): its start and end are good to about two minutes. A planned one has the runtime's own times.
 - Agents stopped on purpose and test-role agents produce nothing. Muting: all three kinds follow

@@ -2183,6 +2183,9 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 /* A notification opens in place when tapped (the whole text, and a button to go to it) and is then read. */
 .notifications .feed-item { cursor: pointer; }
 .notifications .feed-more { display: none; }
+/* The detail behind a summed line (the AI computer's off periods of a day): only once opened. */
+.feed-detail { display: none; color: var(--muted); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.feed-item.open .feed-detail { display: block; margin-top: 4px; }
 .notifications .feed-item.open .feed-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .notifications .feed-item.open .feed-top .feed-title { white-space: normal; }
 .notifications .feed-item.open .feed-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }

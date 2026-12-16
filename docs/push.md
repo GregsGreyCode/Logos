@@ -149,9 +149,23 @@ sees only `m.room.encrypted`, so the rule cannot tell a notice from a message. I
 
 ## An agent that is down
 
-A restart Logos made itself (a deploy, a settings change) shows in Notifications and does not alert the phone; an
-outage nobody explained does. See [agent-jobs.md](agent-jobs.md), "An agent that is down: planned or not, and its
-history".
+A restart Logos made itself (a settings change, a model switch) shows in Notifications and does not alert the phone;
+an outage nobody explained does. A Logos update shows nothing at all, unless an agent is still down 5 minutes after
+the update ended: then it is a problem and alerts (at Alert) like any other. See [agent-jobs.md](agent-jobs.md), "An
+agent that is down: planned or not, and its history".
+
+## The AI computer off
+
+Part of "Problems with an agent" (Quiet unless chosen). Notifications has **one line a day** for the off periods
+that are over ("AI computer was off 3 times", "5.2 h in all"; with one, its times), kept in place as the day goes
+on (id `ai-day:<date>`, in the time zone of the person's own agent); opening it lists each period. An outage still
+going on is its own live line, red, never under Needs you nor on the bell. Built from the on/off record
+(`ai-events.json`) by `ai_items` in `gateway/dashboard_api.py`, so nothing older needs changing.
+
+At **Alert**, the phone hears of it only once an outage has lasted **30 minutes** (`AI_OFF_ALERT_S`), and **once a
+day at most** (`notify_watch.py`: its cool-down key is the day, `ai-off:<date>`): the PC is often off on purpose, and
+short gaps (a reload, a reboot) never buzz. The day's line never alerts. Settings › Health ("Logos health") has its
+own alert for the AI computer and is not changed by this.
 
 ## The Matrix server's setting
 

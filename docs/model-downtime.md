@@ -29,6 +29,7 @@ reads its files itself (`gateway/waiting_work.py`): run `scripts/logos-agent up 
 | Noticeboard requests | Checked again every half hour until the agent has read them. |
 | A request at the house speaker | Logos tries it itself first (timers, quick commands, lists, routines work without the model). What it cannot do would go to the agent: it looks whether the model can answer (`gateway/model_ready.py`: the guard's state and the AI computer's watcher). If not, **the speaker says nothing** and stops listening; its reply carries `"ring": "cannot"`: the ring flashes red once. While the model stays off the speakers' ring breathes faintly in red (after a minute off, never for a short reload; `gateway/speaker_ring.py`, [speaker.md](speaker.md#the-led-ring)); it needs integration 0.5.0 and the Logos firmware. The request is noted in the agent's chat as not done, with the reason; it is **not** kept and **not** answered later ([speaker.md](speaker.md#what-handled-a-request-and-how-long-it-took)) |
 | Web chat (dashboard) | The message waits on the page (keep it open) and is sent by itself when the model server is back. The Logos logo shows it on every screen: grey while the AI computer is off. |
+| Notifications (dashboard) | One live line while it is off, then one line a day for the off periods ("AI computer was off 3 times", "5.2 h in all", each period when opened). A phone alert only at Alert, once an outage has lasted 30 minutes, once a day at most ([push.md](push.md#the-ai-computer-off)). |
 
 ## Busy, tested, or too slow
 

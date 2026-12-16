@@ -13,6 +13,12 @@ Two small records in one file beside the other Logos state (``agent-outages.json
   :data:`KEEP_DAYS` days and at most :data:`KEEP_MAX` lines. ``reason`` is a key of :data:`REASONS`, or
   :data:`UNEXPECTED`.
 
+An update says nothing (16 Dec): an agent recreated by a deploy (reason ``update``) is not in Notifications at all,
+neither while it restarts nor as a history line, as long as it is back within :data:`GRACE_S` of the end of the deploy
+it was restarted in (``deploy-history.jsonl`` and ``deploy-status.json``, which scripts/logos-deploy writes in the same
+folder). Still down after that, it is a problem ("is not running"), and once back its history line shows. Crashes and
+other stops are as before.
+
 Standard library only: scripts/logos-agent and scripts/logos-deploy load it by path (agent_runtime._sibling).
 """
 from __future__ import annotations
@@ -26,6 +32,11 @@ from typing import Any, Dict, List, Mapping, Optional
 EXPIRE_S = 600                      # a marker older than this no longer explains anything
 KEEP_DAYS = 30
 KEEP_MAX = 100
+GRACE_S = 5 * 60                    # an agent back this soon after its deploy ended: the update says nothing
+DEPLOY_MAX_S = 3600                 # a deploy that never wrote its end counts as over this long after it began
+DEPLOY_SLACK_S = 60                 # a look that saw the agent down just before the deploy wrote its start
+UPDATE = "update"
+FAILED_KEEP_S = 86400               # a restart that failed explains the agent being down this long at most
 ENV_REASON = "LOGOS_RESTART_REASON"
 DEFAULT = "restart"
 UNEXPECTED = "unexpected"
@@ -55,6 +66,7 @@ def _load(env: Mapping[str, str]) -> Dict[str, Any]:
         data = {}
     data = data if isinstance(data, dict) else {}
     data["restarting"] = data["restarting"] if isinstance(data.get("restarting"), dict) else {}
+    data["failed"] = data["failed"] if isinstance(data.get("failed"), dict) else {}
     data["history"] = [h for h in data.get("history") or [] if isinstance(h, dict) and "agent" in h and "start" in h and "end" in h]
     return data
 
@@ -87,14 +99,18 @@ def finish(env: Mapping[str, str], agent: str, ok: bool, now: Optional[float] = 
     now = now if now is not None else time.time()
     data = _load(env)
     mark = data["restarting"].pop(agent, None)
+    data["failed"].pop(agent, None)
     if mark and ok:
         _add(data, agent, float(mark.get("since") or now), now, str(mark.get("reason") or DEFAULT))
+    elif mark:
+        data["failed"][agent] = mark            # why it went down, for when it is seen down or back (16 Dec)
     _save(env, data)
 
 
 def _add(data: Dict[str, Any], agent: str, start: float, end: float, reason: str) -> None:
     data["history"].append({"agent": agent, "start": round(start, 1), "end": round(end, 1), "reason": reason})
     cutoff = end - KEEP_DAYS * 86400
+    data["failed"] = data["failed"] if isinstance(data.get("failed"), dict) else {}
     data["history"] = [h for h in data["history"] if float(h["end"]) >= cutoff][-KEEP_MAX:]
 
 
@@ -110,6 +126,15 @@ def planned(env: Mapping[str, str], agent: str, now: Optional[float] = None) -> 
     return {"reason": reason_key(mark.get("reason")), "since": since}
 
 
+def failed(env: Mapping[str, str], agent: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """``{"reason", "since"}`` of a restart by Logos that did not work (the agent not seen back since; a day at most)."""
+    now = now if now is not None else time.time()
+    mark = _load(env)["failed"].get(agent)
+    if not isinstance(mark, dict) or now - float(mark.get("since") or 0) > FAILED_KEEP_S:
+        return None
+    return {"reason": reason_key(mark.get("reason")), "since": float(mark.get("since") or 0)}
+
+
 def history(env: Mapping[str, str], now: Optional[float] = None) -> List[Dict[str, Any]]:
     now = now if now is not None else time.time()
     return [h for h in _load(env)["history"] if float(h["end"]) >= now - KEEP_DAYS * 86400]
@@ -121,19 +146,86 @@ def observe(env: Mapping[str, str], seen: Dict[str, Dict[str, Any]], agent: str,
     start is the marker's own time and its end is the runtime's, which it recorded itself."""
     if down:
         o = seen.setdefault(agent, {"since": now, "reason": None})
-        m = planned(env, agent, now)
+        m = planned(env, agent, now) or failed(env, agent, now)
         if m:
             o["reason"] = m["reason"]
             o["since"] = min(o["since"], m["since"])
         return
     o = seen.pop(agent, None)
+    data = _load(env)
+    if data["failed"].pop(agent, None) is not None:
+        _save(env, data)
     if not o:
         return
-    data = _load(env)
     if any(h["agent"] == agent and float(h["end"]) >= o["since"] - 5 for h in data["history"]):
         return                      # the runtime wrote this one when its restart ended
-    _add(data, agent, o["since"], now, o["reason"] or UNEXPECTED)
+    # Down during a deploy with no marker seen (the dashboard restarting meanwhile): counted as the update's.
+    _add(data, agent, o["since"], now, o["reason"] or (UPDATE if deploy_at(env, o["since"], now) else UNEXPECTED))
     _save(env, data)
+
+
+def _utc(stamp: Any) -> Optional[float]:
+    import datetime as dt
+    try:
+        return dt.datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def deploys(env: Mapping[str, str], now: Optional[float] = None) -> List[Dict[str, float]]:
+    """The recent deploys of this machine, ``[{"start", "end"}]`` oldest first, from what scripts/logos-deploy writes
+    beside this file: the finished ones (``deploy-history.jsonl``) and one still running (``deploy-status.json``).
+    A running deploy ends at ``now`` (at most :data:`DEPLOY_MAX_S` after it began)."""
+    now = now if now is not None else time.time()
+    folder = path(env).parent
+    out: List[Dict[str, float]] = []
+    try:
+        lines = (folder / "deploy-history.jsonl").read_text(errors="replace").splitlines()[-50:]
+    except OSError:
+        lines = []
+    rows: List[Any] = []
+    for line in lines:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    try:
+        status = json.loads((folder / "deploy-status.json").read_text())
+    except (OSError, ValueError):
+        status = None
+    if isinstance(status, dict) and status.get("state") == "running":
+        rows.append({**status, "finished": None})
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        start = _utc(row.get("started"))
+        if start is None:
+            continue
+        end = _utc(row.get("finished")) if row.get("finished") else min(now, start + DEPLOY_MAX_S)
+        if end is not None and end >= start:
+            out.append({"start": start, "end": end})
+    return sorted(out, key=lambda w: w["start"])
+
+
+def deploy_at(env: Mapping[str, str], ts: float, now: Optional[float] = None) -> Optional[Dict[str, float]]:
+    """The deploy that was running at ``ts``, if any."""
+    for w in deploys(env, now):
+        if w["start"] - DEPLOY_SLACK_S <= ts <= w["end"]:
+            return w
+    return None
+
+
+def quiet_until(env: Mapping[str, str], start: float, now: Optional[float] = None) -> float:
+    """Until when an agent down for an update since ``start`` says nothing: :data:`GRACE_S` after the end of its
+    deploy (after ``start`` when the deploy is not known: one run by hand with ``logos-agent up``)."""
+    w = deploy_at(env, start, now)
+    return max(start, w["end"] if w else start) + GRACE_S
+
+
+def quiet_update(env: Mapping[str, str], line: Mapping[str, Any], now: Optional[float] = None) -> bool:
+    """A history line of an update's restart that was over in time: not shown."""
+    return (str(line.get("reason")) == UPDATE
+            and float(line["end"]) <= quiet_until(env, float(line["start"]), now))
 
 
 def clock(ts: float, tz: Any = None) -> str:

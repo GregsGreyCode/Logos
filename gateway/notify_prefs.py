@@ -124,7 +124,9 @@ GROUPS: List[Dict[str, Any]] = [
     # problem, never one per refresh.
     {"id": "agent_problems", "name": "Problems with an agent",
      "short": "An agent is not running, or the AI computer is off.",
-     "text": "An agent is not running, or the AI computer is off.",
+     "text": "An agent is not running, or the AI computer is off (one line a day). An agent restarted by a Logos "
+             "update shows only if it is not back within 5 minutes. Alert: an agent at once; the AI computer once it "
+             "has been off half an hour, once a day at most.",
      "levels": PUSHED, "default": QUIET},
     # 11 Dec: the model PC's watcher stopped reporting, or reports again (gateway/model_pc_watch.py). Only for whoever
     # manages the models; Alert unless made Quiet.

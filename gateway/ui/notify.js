@@ -93,18 +93,28 @@ export function brainByDay(items) {
   return rest;
 }
 
-// The AI computer going off and coming back is one row: "AI computer was off · 16:06–18:05 (2 h)"
-// (22 Nov: two rows for one outage). While it is still off, that stays its own row (a problem).
+// The AI computer's off periods (16 Dec): the server sends one line a day ("ai-day:<date>", its spans in `spans`),
+// kept in place as the day goes on: "AI computer was off 3 times · 5.2 h in all", each span when the row is opened.
+// One still going on is its own live line (a problem, red). Older-shaped items (an off and an on event each, from
+// before 16 Dec) are still paired into one row: "AI computer was off · 16:06–18:05 (2 h)" (22 Nov).
 const hm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const span = (s) => (s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : `${Math.round(s / 360) / 10} h`.replace('.0 h', ' h'));
+const between = (a, b) => `${dayKey(a) === dayKey(b) ? '' : `${new Date(a * 1000).toLocaleDateString([], { weekday: 'short' })} `}${hm(a)}–${hm(b)} (${span(b - a)})`;
+export function aiDay(i) {
+  const spans = (i.spans || []).filter((x) => Array.isArray(x) && x.length === 2 && x[1] >= x[0]);
+  if (!spans.length) return { ...i, dayOnly: true };
+  const total = spans.reduce((n, [a, b]) => n + (b - a), 0);
+  const one = spans.length === 1;
+  return { ...i, dayOnly: true, up: true, title: one ? 'AI computer was off' : `AI computer was off ${spans.length} times`,
+    text: one ? between(...spans[0]) : `${span(total)} in all`, detail: one ? '' : spans.map(([a, b]) => between(a, b)).join(', ') };
+}
 export function outages(items) {
-  const ai = items.filter((i) => i.kind === 'ai').sort((a, b) => a.ts - b.ts);
-  const out = items.filter((i) => i.kind !== 'ai');
+  const ai = items.filter((i) => i.kind === 'ai' && !i.spans && String(i.id || '').startsWith('ai:') && i.up !== undefined).sort((a, b) => a.ts - b.ts);
+  const out = items.filter((i) => !ai.includes(i)).map((i) => (i.kind === 'ai' && i.spans ? aiDay(i) : i));
   for (let k = 0; k < ai.length; k++) {
     const e = ai[k], next = ai[k + 1];
     if (!e.up && next && next.up) {
-      out.push({ ...next, id: `ai:${e.ts}`, type: 'update', up: true, dayOnly: true, title: 'AI computer was off',
-        text: `${dayKey(e.ts) === dayKey(next.ts) ? '' : `${new Date(e.ts * 1000).toLocaleDateString([], { weekday: 'short' })} `}${hm(e.ts)}–${hm(next.ts)} (${span(next.ts - e.ts)})` });
+      out.push({ ...next, id: `ai:${e.ts}`, type: 'update', up: true, dayOnly: true, title: 'AI computer was off', text: between(e.ts, next.ts) });
       k += 1;
     } else if (!e.up) out.push(e);                  // still off (or its return is older than the week)
   }

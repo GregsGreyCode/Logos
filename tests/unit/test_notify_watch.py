@@ -407,3 +407,30 @@ def test_withdraw_right_away_for_a_draft_found_gone(watch, monkeypatch):
     assert cleared == [{"clear": "n-maildraft:k2:failed"}]
     kept = json.loads((app["push_store"].folder / "notify-watch.json").read_text())
     assert "alex" not in kept.get("pushed", {})
+
+
+def test_the_ai_computer_off_alerts_once_it_has_been_off_a_while_and_once_a_day(watch):
+    # 16 Dec: it is often off on purpose. Its live line alerts only once it asks to (dashboard_api.AI_OFF_ALERT_S),
+    # and the day is its cool-down: a second long outage the same day says nothing, the next day's may.
+    app, feed, sent = watch
+    t = 1_000_000
+    run(app, now=t)                                                         # first look
+    off = lambda ts, alert, day: {"id": f"ai:{ts}", "kind": "ai", "type": "problem", "up": False, "ts": ts,
+                                  "title": "AI computer is off", "alert": alert, "alert_key": f"ai-off:{day}"}
+    feed["items"] = [off(t, False, "d1")]
+    run(app, now=t + 60)
+    assert sent == []                                                       # off a moment: nothing
+    feed["items"] = [off(t, True, "d1")]
+    run(app, now=t + 1900)
+    assert sent == [("agent_problems", "AI computer is off")]
+    feed["items"] = []                                                      # back on, then off again for long
+    run(app, now=t + 4000)
+    feed["items"] = [off(t + 5000, True, "d1")]
+    run(app, now=t + 7000)
+    run(app, now=t + 30000)
+    assert len(sent) == 1                                                   # once that day
+    feed["items"] = [off(t + 5000, True, "d2")]                             # still off the next day
+    run(app, now=t + 90000)
+    assert len(sent) == 2
+    day = {"id": "ai-day:d2", "kind": "ai", "type": "update", "up": True, "title": "AI computer was off 3 times"}
+    assert nw.watched(day) is None                                          # the day's line never alerts

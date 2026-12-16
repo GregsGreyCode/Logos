@@ -14,8 +14,9 @@ Two parts:
   is sent: Quiet and Off send none, a pause holds them back. A birthday alerts no earlier than the person's
   morning (``morning_time``, ``morning_time_weekend`` on Saturday and Sunday). The first look at a person only notes
   what is there: no flood after an update. A widget, or an agent, alerts at most once in ``COOLDOWN_SECONDS``
-  (30 Nov): a service that keeps dropping out does not buzz the phone every time. The Backups widget is looked at
-  here too, hourly (widgets.check_in_background), so a failed or late backup alerts though nobody opens Home.
+  (30 Nov): a service that keeps dropping out does not buzz the phone every time. The AI computer being off alerts
+  only once an outage has lasted half an hour, and once a day at most (16 Dec: it is often off on purpose).
+  The Backups widget is looked at here too, hourly (widgets.check_in_background), so a failed or late backup alerts though nobody opens Home.
 
 * ``withdraw`` (14 Dec): a draft's alert ("A reply to X is ready to send") is taken off the phone once the draft no
   longer waits (sent or deleted in the mail app, sent, discarded, replaced): a push that shows nothing, which the
@@ -43,6 +44,9 @@ WATCHED = ("calendar_suggestions", "birthdays", "agent_problems", "homelab", "ma
 # Kinds pushed though their group is not watched (15 Dec): Model improvement's proposed fixes, once per review.
 WATCHED_KINDS = ("model_fix",)
 COOLDOWN_SECONDS = 30 * 60
+# 16 Dec: the AI computer off alerts once an outage has lasted dashboard_api.AI_OFF_ALERT_S, and once a day at most
+# (its cool-down key is the day, kept this long).
+AI_COOLDOWN_SECONDS = 36 * 3600
 WITHDRAWN = "maildraft:"           # 14 Dec: the alerts taken back from the phone once what they were about is over
 
 
@@ -185,6 +189,8 @@ def watched(item: Mapping[str, Any]) -> Optional[str]:
         return base
     if base not in WATCHED or (base == "agent_problems" and item.get("type") != "problem"):
         return None
+    if item.get("kind") == "ai" and not item.get("alert"):
+        return None                                   # the AI computer off: only once it has been off a while
     return notify_prefs.item_group(item)              # a widget's problem: muted by that widget's own line
 
 
@@ -193,8 +199,14 @@ def cooldown_key(item: Mapping[str, Any], group: str) -> Optional[str]:
     if group.startswith("widget:"):
         return group
     if group == "agent_problems":
+        if item.get("kind") == "ai" and item.get("alert_key"):
+            return str(item["alert_key"])             # once a day
         return f"agent:{item.get('agent') or item.get('kind') or ''}"
     return None
+
+
+def cool_seconds(key: str) -> float:
+    return AI_COOLDOWN_SECONDS if key.startswith("ai-off:") else COOLDOWN_SECONDS
 
 
 async def watch_once(app: Any, now: Optional[float] = None) -> int:
@@ -232,7 +244,7 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
                 continue                                           # a birthday, before the person's morning
             last = cooling.setdefault(username, {})
             cool = cooldown_key(item, group)
-            if cool and now - float(last.get(cool) or 0) < COOLDOWN_SECONDS:
+            if cool and now - float(last.get(cool) or 0) < cool_seconds(cool):
                 continue                    # alerted for this widget or agent a moment ago: alerts when that is over
             done.add(key)                   # 7 Dec review: not before the cool-down (it never alerted then)
             message = {"title": str(item.get("title") or "Logos")[:200], "body": str(item.get("text") or "")[:300],
@@ -253,7 +265,7 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
         if left and (app.get("mail_drafts_answered") or {}).get(username):
             await withdraw(app, username, left)
         if username in cooling:
-            cooling[username] = {k: t for k, t in cooling[username].items() if now - float(t) < COOLDOWN_SECONDS}
+            cooling[username] = {k: t for k, t in cooling[username].items() if now - float(t) < cool_seconds(k)}
     save(app)
     return sent
 

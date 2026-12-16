@@ -24,10 +24,10 @@ def look(app, env, running, now, stopped=(), who=None):
 
 def test_a_restart_by_logos_is_labelled_not_a_problem(tmp_path):
     env, app = {"LOGOS_HOME": str(tmp_path)}, {}
-    ao.begin(env, "gary", "update", now=T0)
+    ao.begin(env, "gary", "settings", now=T0)
     items = look(app, env, False, T0 + 30)
     assert [(i["kind"], i["type"], i["title"]) for i in items] == [
-        ("agent_restarting", "update", "Gary's agent is restarting for an update")]
+        ("agent_restarting", "update", "Gary's agent is restarting for a settings change")]
     assert items[0]["id"] == "restarting:gary"
 
 
@@ -48,19 +48,19 @@ def test_the_environment_says_why_when_no_reason_is_given(tmp_path):
 
 def test_an_expired_marker_is_a_problem_again(tmp_path):
     env = {"LOGOS_HOME": str(tmp_path)}
-    ao.begin(env, "gary", "update", now=T0)
+    ao.begin(env, "gary", "settings", now=T0)
     (item,) = look({}, env, False, T0 + ao.EXPIRE_S + 1)
     assert (item["kind"], item["type"], item["id"]) == ("agent_down", "problem", "down:gary")
 
 
 def test_a_planned_outage_leaves_a_history_line_with_its_reason(tmp_path):
     env, app = {"LOGOS_HOME": str(tmp_path)}, {}
-    ao.begin(env, "gary", "update", now=T0)
+    ao.begin(env, "gary", "settings", now=T0)
     look(app, env, False, T0 + 30)
     ao.finish(env, "gary", True, now=T0 + 75)
     (item,) = look(app, env, True, T0 + 120)
     assert item["kind"] == "agent_outage" and item["type"] == "update" and item["link"] == "#/agents/gary/settings"
-    assert item["title"] == "Gary's agent was not running 08:00–08:01 (update)"          # T0 is 08:00:00 UTC
+    assert item["title"] == "Gary's agent was not running 08:00–08:01 (settings change)"  # T0 is 08:00:00 UTC
     assert len(ao.history(env, T0 + 200)) == 1                                    # the look added no second line
     assert [i["id"] for i in look(app, env, True, T0 + 240)] == [item["id"]]      # stable id
 
@@ -86,7 +86,7 @@ def test_stopped_on_purpose_and_test_agents_leave_nothing(tmp_path):
 
 def test_a_failed_restart_leaves_no_history_and_no_marker(tmp_path):
     env = {"LOGOS_HOME": str(tmp_path)}
-    ao.begin(env, "gary", "update", now=T0)
+    ao.begin(env, "gary", "settings", now=T0)
     ao.finish(env, "gary", False, now=T0 + 60)
     assert ao.planned(env, "gary", T0 + 61) is None and ao.history(env, T0 + 61) == []
     assert look({}, env, False, T0 + 61)[0]["type"] == "problem"
@@ -130,3 +130,102 @@ def test_up_sets_the_marker_while_it_runs_and_keeps_the_outage(tmp_path, monkeyp
     monkeypatch.setattr(rt, "_up", lambda *a, **k: 1)
     rt.up("gary")
     assert len(ao.history(env)) == 1 and ao.planned(env, "gary") is None          # a failed one: no line, no marker
+
+
+# ── 16 Dec: a deploy's restart says nothing unless the agent is not back within the grace ────────────────────────
+
+def stamp(ts):
+    import datetime as dt
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def deployed(tmp_path, start, end=None):
+    """What scripts/logos-deploy writes: a finished deploy in its history, or one running in its status."""
+    import json
+    if end is None:
+        (tmp_path / "deploy-status.json").write_text(json.dumps({"state": "running", "started": stamp(start)}))
+        return
+    with (tmp_path / "deploy-history.jsonl").open("a") as f:
+        f.write(json.dumps({"state": "done", "started": stamp(start), "finished": stamp(end)}) + "\n")
+    (tmp_path / "deploy-status.json").write_text(json.dumps({"state": "done", "started": stamp(start), "finished": stamp(end)}))
+
+
+def test_an_update_that_comes_back_in_time_says_nothing(tmp_path):
+    env, app = {"LOGOS_HOME": str(tmp_path)}, {}
+    deployed(tmp_path, T0)                                                        # a deploy running
+    ao.begin(env, "gary", "update", now=T0 + 20)
+    assert look(app, env, False, T0 + 60) == []                                   # restarting: nothing
+    ao.finish(env, "gary", True, now=T0 + 110)
+    deployed(tmp_path, T0, T0 + 150)
+    assert look(app, env, True, T0 + 200) == []                                   # back: no history line either
+    assert look(app, env, True, T0 + 3 * 86400) == []                             # nor later
+    assert len(ao.history(env, T0 + 200)) == 1                                    # still kept, with its reason
+    assert ao.history(env, T0 + 200)[0]["reason"] == "update"
+
+
+def test_an_update_that_does_not_come_back_is_a_problem_after_the_grace(tmp_path):
+    env, app = {"LOGOS_HOME": str(tmp_path)}, {}
+    deployed(tmp_path, T0)
+    ao.begin(env, "gary", "update", now=T0 + 20)
+    ao.finish(env, "gary", False, now=T0 + 100)                                   # the recreate failed
+    deployed(tmp_path, T0, T0 + 150)
+    assert look(app, env, False, T0 + 150 + ao.GRACE_S - 1) == []                 # within the grace of the deploy's end
+    (item,) = look(app, env, False, T0 + 150 + ao.GRACE_S + 1)
+    assert (item["kind"], item["type"], item["id"]) == ("agent_down", "problem", "down:gary")
+    assert "update" in item["text"]
+    (line,) = look(app, env, True, T0 + 1200)                                     # back at last: its history line shows
+    assert line["kind"] == "agent_outage" and line["title"].endswith("(update)")
+
+
+def test_the_grace_counts_from_the_end_of_a_long_deploy(tmp_path):
+    env, app = {"LOGOS_HOME": str(tmp_path)}, {}
+    deployed(tmp_path, T0)
+    ao.begin(env, "gary", "update", now=T0 + 10)
+    assert look(app, env, False, T0 + 1000) == []                                 # the deploy still running
+    assert ao.quiet_until(env, T0 + 10, T0 + 1000) == T0 + 1000 + ao.GRACE_S
+    deployed(tmp_path, T0, T0 + 1200)
+    ao.finish(env, "gary", True, now=T0 + 1300)                                   # slow, but within 5 min of the end
+    assert look(app, env, True, T0 + 1400) == []
+
+
+def test_an_update_back_too_late_leaves_its_line(tmp_path):
+    env = {"LOGOS_HOME": str(tmp_path)}
+    deployed(tmp_path, T0, T0 + 100)
+    ao._save(env, {"restarting": {}, "history": [
+        {"agent": "gary", "start": T0 + 20, "end": T0 + 100 + ao.GRACE_S + 60, "reason": "update"},
+        {"agent": "gary", "start": T0 + 20000, "end": T0 + 20060, "reason": "unexpected"}]})
+    titles = [i["title"] for i in look({}, env, True, T0 + 30000)]
+    assert len(titles) == 2 and titles[0].endswith("(update)") and titles[1].endswith("(stopped unexpectedly)")
+
+
+def test_an_update_with_no_deploy_known_has_the_grace_from_its_start(tmp_path):
+    env = {"LOGOS_HOME": str(tmp_path)}                                           # `logos-agent up` by hand
+    ao.begin(env, "gary", "update", now=T0)
+    assert look({}, env, False, T0 + ao.GRACE_S - 1) == []
+    assert look({}, env, False, T0 + ao.GRACE_S + 1)[0]["type"] == "problem"
+
+
+def test_a_crash_outside_a_deploy_is_a_problem_at_once(tmp_path):
+    env, app = {"LOGOS_HOME": str(tmp_path)}, {}
+    deployed(tmp_path, T0, T0 + 100)
+    (item,) = look(app, env, False, T0 + 3600)
+    assert item["type"] == "problem" and "update" not in item["text"]
+
+
+def test_down_during_a_deploy_without_a_marker_counts_as_the_update(tmp_path):
+    env, app = {"LOGOS_HOME": str(tmp_path)}, {}                                   # the dashboard restarted meanwhile
+    deployed(tmp_path, T0)
+    assert look(app, env, False, T0 + 30) == []
+    deployed(tmp_path, T0, T0 + 60)
+    assert look(app, env, True, T0 + 90) == []
+    assert ao.history(env, T0 + 90)[0]["reason"] == "update"
+
+
+def test_the_deploy_records_may_be_missing_or_broken(tmp_path):
+    env = {"LOGOS_HOME": str(tmp_path)}
+    assert ao.deploys(env, T0) == []
+    (tmp_path / "deploy-history.jsonl").write_text('not json\n{"started": "yesterday"}\n[]\n')
+    (tmp_path / "deploy-status.json").write_text("{")
+    assert ao.deploys(env, T0) == []
+    (tmp_path / "deploy-status.json").write_text('{"state": "running", "started": "%s"}' % stamp(T0))
+    assert ao.deploys(env, T0 + 99999) == [{"start": T0, "end": T0 + ao.DEPLOY_MAX_S}]   # one that never ended

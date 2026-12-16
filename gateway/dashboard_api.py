@@ -3034,6 +3034,57 @@ def note_ai(app: Any, up: bool) -> None:
             logger.warning("notifications: could not save the AI computer's on/off record")
 
 
+AI_OFF_ALERT_S = 30 * 60           # an outage this long alerts the phone (at Alert), at most once a day
+
+
+def _off_words(seconds: float) -> str:
+    """3 min, 2 h, 5.2 h (rounded half up, as the page does)."""
+    if seconds < 3600:
+        return f"{max(1, int(seconds / 60 + 0.5))} min"
+    return f"{int(seconds / 360 + 0.5) / 10:g} h"
+
+
+def ai_items(events: List[Mapping[str, Any]], now: float, since: float, tz: Any = None) -> List[Dict[str, Any]]:
+    """The AI computer's off periods for Notifications (16 Dec: one line per outage was most of the feed):
+    * one ``update`` line per day (in ``tz``, the day an outage began) for the outages that are over, id
+      ``ai-day:<date>``, kept in place as the day goes on: "AI computer was off 3 times", "5.2 h in all", with each
+      span in ``spans`` (``[[off, on], ...]``) for the page to show when opened;
+    * an outage still going on: its own live line (``problem``, id ``ai:<off>``). It asks for a phone alert
+      (``alert``) once it has lasted :data:`AI_OFF_ALERT_S`; ``alert_key`` is the day, so it alerts once a day at
+      most (notify_watch.py)."""
+    import datetime as _dt
+    spans: List[List[float]] = []
+    live: Optional[float] = None
+    off: Optional[float] = None
+    for e in sorted(events, key=lambda e: float(e["ts"])):
+        if not e["up"]:
+            off = float(e["ts"]) if off is None else off
+        elif off is not None:
+            spans.append([off, float(e["ts"])])
+            off = None
+    live = off
+    day = lambda ts: _dt.datetime.fromtimestamp(ts, tz).date().isoformat()
+    clock = lambda ts: _dt.datetime.fromtimestamp(ts, tz).strftime("%H:%M")
+    days: Dict[str, List[List[float]]] = {}
+    for a, b in spans:
+        if b >= since:
+            days.setdefault(day(a), []).append([a, b])
+    items: List[Dict[str, Any]] = []
+    for date, ss in days.items():
+        total = sum(b - a for a, b in ss)
+        n = len(ss)
+        items.append({"id": f"ai-day:{date}", "kind": "ai", "type": "update", "up": True, "day": date,
+                      "ts": max(b for _, b in ss), "spans": [[round(a, 1), round(b, 1)] for a, b in ss],
+                      "off_s": round(total), "title": "AI computer was off" + (f" {n} times" if n > 1 else ""),
+                      "text": (f"{_off_words(total)} in all" if n > 1 else
+                               f"{clock(ss[0][0])}\u2013{clock(ss[0][1])} ({_off_words(total)})")})
+    if live is not None:
+        items.append({"id": f"ai:{int(live)}", "kind": "ai", "type": "problem", "up": False, "ts": live,
+                      "title": "AI computer is off", "text": "Messages wait until it is back.",
+                      "alert": now - live >= AI_OFF_ALERT_S, "alert_key": f"ai-off:{day(now)}"})
+    return items
+
+
 def _seen_until(user_id: str) -> float:
     row = auth_db.get_user_settings(user_id) if user_id else None
     try:
@@ -3107,8 +3158,9 @@ async def handle_notifications(request: web.Request) -> web.Response:
 
 def _agent_down_items(app: Any, runtime: Any, agents: Mapping[str, Any], states: Mapping[str, Any],
                       stopped: set, now: float, since: float) -> List[Dict[str, Any]]:
-    """Agents that should be running and are not (blocking). While Logos itself is recreating one (the marker of
-    gateway/agent_outages.py: a deploy, a settings change...) it says so, as an ``update`` that sends no phone alert;
+    """Agents that should be running and are not (blocking). A deploy's restart says nothing at all while the agent is
+    back in time (gateway/agent_outages.py GRACE_S), then is a problem. While Logos itself is recreating one for
+    another reason (the marker of gateway/agent_outages.py: a settings change...) it says so, as an ``update`` that sends no phone alert;
     otherwise it is a problem until the agent is back. Each look also keeps the outage record (when it went down,
     when it came back, why), shown afterwards as one history line each. Times are those of the looks (the feed's
     and the phone-alert watch's, every two minutes at best)."""
@@ -3127,7 +3179,20 @@ def _agent_down_items(app: Any, runtime: Any, agents: Mapping[str, Any], states:
         if not down:
             continue
         mark = ao.planned(env, name, now)
-        if mark:
+        o = seen.get(name) or {}
+        reason = mark["reason"] if mark else o.get("reason")
+        since = float(mark["since"] if mark else o.get("since") or now)
+        # 16 Dec: a deploy's restart says nothing while the agent is back within ao.GRACE_S of the deploy's end (an
+        # agent seen down during a deploy with no marker, after the dashboard itself restarted, counts too).
+        update = reason == ao.UPDATE or (not reason and ao.deploy_at(env, since, now) is not None)
+        if update and now < ao.quiet_until(env, since, now):
+            continue
+        if update:
+            out.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
+                        "title": f"{shown} is not running",
+                        "text": "It did not come back after the Logos update. The Household Admin can start it again.",
+                        "link": f"#/agents/{name}/settings"})
+        elif mark:
             out.append({"id": f"restarting:{name}", "kind": "agent_restarting", "type": "update", "ts": mark["since"],
                         "agent": name, "title": f"{shown} is restarting for {ao.REASONS[mark['reason']]}",
                         "text": "It answers again in a minute or so.", "link": f"#/agents/{name}/settings"})
@@ -3138,7 +3203,7 @@ def _agent_down_items(app: Any, runtime: Any, agents: Mapping[str, Any], states:
                         "link": f"#/agents/{name}/settings"})
     names = {n: str(a["definition"].get("display_name") or n) for n, a in agents.items()}
     for h in ao.history(env, now):
-        if h["agent"] not in names or h["agent"] in stopped or float(h["end"]) < since:
+        if h["agent"] not in names or h["agent"] in stopped or float(h["end"]) < since or ao.quiet_update(env, h, now):
             continue
         why = "stopped unexpectedly" if h["reason"] == ao.UNEXPECTED else ao.REASONS.get(h["reason"], ao.REASONS[ao.DEFAULT]).split(" ", 1)[-1]
         tz = _local_zone(agents[h["agent"]])
@@ -3200,15 +3265,10 @@ async def notification_items(request: Any, user: Mapping[str, Any], for_alerts: 
         states = {}
     stopped = await asyncio.to_thread(_stopped, runtime)
     items.extend(await asyncio.to_thread(_agent_down_items, request.app, runtime, agents, states, stopped, now, since))
-    events = ai_events(request.app)
-    for e in events:
-        if e["ts"] >= since:
-            current = e is events[-1] and not e["up"]               # still off: a problem, else history
-            items.append({"id": f"ai:{int(e['ts'])}", "kind": "ai", "ts": e["ts"], "up": bool(e["up"]),
-                          "type": "problem" if current else "update",
-                          "title": "AI computer back on" if e["up"] else "AI computer off",
-                          "text": "The agents answer again." if e["up"] else
-                          ("Messages wait until it is back." if current else "It came back on.")})
+    # The AI computer: one line a day for its off periods, in the person's own agent's time zone; one live line while off.
+    from gateway import home
+    own = home.own_agent(agents, user["username"])
+    items.extend(ai_items(ai_events(request.app), now, since, _local_zone(agents[own]) if own else None))
     if not for_alerts:                  # these send their own phone alerts as they happen
         # E6: a site an agent's sandbox refused, waiting for its person's answer; and the answers of the week.
         from gateway import network_api

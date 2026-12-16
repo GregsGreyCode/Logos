@@ -348,6 +348,8 @@ function feedRow(i, TYPES, onOpen, opens = null, reload = null) {
     h('span', { class: 'feed-body' },
       h('span', { class: 'feed-top' }, chip, h('strong', { class: 'feed-title' }, i.title), h('span', { class: 'when' }, time)),
       second ? h('span', { class: 'feed-text' }, second) : null,
+      // The detail behind a summed line (16 Dec: the AI computer's off periods of the day), shown once opened.
+      i.detail ? h('span', { class: 'feed-detail' }, i.detail) : null,
       h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), go, notNow)),
     i.fresh ? h('span', { class: 'visually-hidden feed-new' }, ' (new)') : null);
   if (opens && opens.has(i.id)) { row.classList.add('open'); row.setAttribute('aria-expanded', 'true'); }     // still open after a refresh
