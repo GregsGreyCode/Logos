@@ -468,7 +468,9 @@ is the same in English and French:
 **What it cannot fix.**
 
 - **The wait.** Home Assistant still decides when to stop listening, so with a TV on the answer can
-  still take up to about 15 seconds to start. Only the words are put right.
+  still take up to about 15 seconds to start. Only the words are put right. Logos never touches the
+  TV (no mute, no volume), so the wait stays. What it now does is stop long speech that is not a
+  request from being answered: "Speech that is not for the agent", below.
 - **A TV about as loud as you.** Then there is no pause and no difference to find, and everything
   is kept, as before. A TV less than about 20 dB quieter than you is mostly kept too (the table
   below).
@@ -521,6 +523,48 @@ figures reach the record today).
 `scripts/logos-agent up household`: the container is made again and says "what follows a request is
 kept (STT_TRIM=0)" as it starts. The record still says how long was listened to. Without the line
 it is on.
+
+### Speech that is not for the agent (16 Dec, speaker test `ignore_overheard`, on)
+
+**What you notice.** After a false wake, or with the TV on, the microphone can catch long talk that
+is not a request. The speaker now says nothing at all: no words, the ring simply goes dark, nothing
+appears in the agent's chat, no phone alert. A real command or question is never affected: anything
+Logos does itself is done first, whatever its length, and a short request always reaches the agent.
+In Activity such a request shows as "Not answered" with the reason, and the digest counts it.
+
+**How.** Two checks, for a request Logos did not handle itself:
+
+1. **Length (Logos, before the agent).** The words left after the wake word and the trim are
+   counted (`gateway/speaker_gate.py`). With the TV on, more than 35 (`WORDS_TV`) is not for the agent.
+   With it off or not known, more than 80 (`WORDS_QUIET`). A voice recognised as someone who lives
+   here gets half as much again (`KNOWN_FACTOR` 1.5: 52 and 120): a person, not the TV. The numbers are
+   a judgement, not a measurement: a command or question is typically under 20 words, and wrongly
+   ignoring a real question is worse than passing overheard talk to the agent. The record's reason is
+   `too_long`.
+2. **The agent's own word.** Every turn that does not follow a question tells the agent (a follow-up
+   already had its own rule): if what was heard does not read as said to it (people talking, a TV, half a
+   sentence), reply with exactly `[not for me]`. The token alone, ignoring case, spaces and a final full
+   stop, is silence: no speech, the microphone closed. The reason is `agent_said_not_for_me`. A
+   short question or command is always for it.
+
+**The TV is only read.** Logos never mutes, silences or changes the TV in any way; it only asks Home
+Assistant whether it is on, with its own non-admin account, a `GET` of its state: kept 5 seconds, within
+one second at most, and only when the length lies between the two bounds. Not reachable or not known counts
+as off. Which TV: `SPEAKER_TVS=<device id>:media_player.living_room_tv, …` in `~/.config/logos/speaker`;
+when not set, and the house has exactly one speaker and Home Assistant shows exactly one `media_player`
+with `device_class: tv`, that one (looked up again every 10 minutes); otherwise there is none.
+
+**Nothing is kept.** No post in the agent's chat (`logos-speaker-chat` skips the token as before), nothing
+in Routines › Not understood (the gate comes before it), no phone alert, no clip of the voice
+(`voice_learn.note_turn` is not called). Only the request's record (fixed words, a number) and the wake
+word's own false-wake count. Where the words can still be read: for the agent's own answer, in the agent's
+speaker conversation (its session on the agent's machine: the heard words and the token), because the
+turn happened; the length gate never reaches the agent, so there is nothing.
+
+**Streaming and fillers.** An answer that starts with `[` is never spoken (the first sentence waits), and
+the "One moment." filler is held back once such a start has arrived. A filler is said when 1.8 s pass
+with no word at all, so a slow agent that then answers with the token leaves the speaker saying "One
+moment." and then silence. That cannot be avoided without delaying every real answer.
 
 ### Logos ends the listening itself (7 Dec, off by default, not yet tried on the real speaker)
 
@@ -742,6 +786,7 @@ before the switches existed), where it applies and an ⓘ line.
 | Understanding | Polite wordings are quick commands (`polite_commands`) | on | Logos |
 | Understanding | A garbled start before a timer (`timer_garbled_start`): "It's not a one minute timer" | on | Logos |
 | Understanding | Logos answers the time and date (`time_and_date`): "Time?", and the day and time on every agent turn | on | Logos, agents |
+| Understanding | Overheard speech is not answered (`ignore_overheard`): see "Speech that is not for the agent" | on | Logos |
 | Understanding | A filler on its own is not answered (`fillers_silent`), unless the last answer asked something | on | Logos |
 | Understanding | Learn from a request said again (`learn_from_retries`): see below | on | Logos |
 | Understanding | Names by how they sound (`names_by_sound`): "balkony", "Sovo" for Soho | on | Logos |

@@ -149,7 +149,7 @@ def test_every_line_is_made_of_fixed_words_only():
         rec = {"where": "speaker", "agent": "household", "at": NOW, "id": "r1-1", "reason": why,
                "outcome": next(o for o, whys in {"not_answered": ("model_off_game", "model_off", "model_testing", "agent_down", "agent_failed", "not_backed", "not_done"),
                                                  "in_chat": ("took_too_long", "private"), "refused": ("permission_off", "voice_not_allowed"),
-                                                 "not_for_me": ("no_wake_word", "not_the_name", "filler", "nothing_said"),
+                                                 "not_for_me": ("no_wake_word", "not_the_name", "filler", "nothing_said", "too_long", "agent_said_not_for_me"),
                                                  "unclear": ("unclear",), "handed": ("no_match", "sounded_like_one"),
                                                  "answered": ("denied_no_tool", "denied_no_family_tool"),
                                                  "done": ("claimed_no_tool",) + rr.UNDERSTOOD}.items() if why in whys)}

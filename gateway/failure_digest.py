@@ -124,6 +124,9 @@ _add("speaker.unclear", "speaker", "logos", "problem",
 _add("speaker.filler", "speaker", "logos", "by_design",
      ("1 time only a filler word was said after the name, and nothing answered",
       "{n} times only a filler word was said after the name, and nothing answered"), "kind=voice&why=filler")
+_add("speaker.too_long", "speaker", "logos", "by_design",
+     ("1 time speech was too long to be a request for the speaker, and nothing answered",
+      "{n} times speech was too long to be a request for the speaker, and nothing answered"), "kind=voice&why=too_long")
 _add("speaker.nothing_said", "speaker", "logos", "by_design",
      ("1 time nothing was said after the name", "{n} times nothing was said after the name"),
      "kind=voice&why=nothing_said")
@@ -242,7 +245,7 @@ def from_records(records: Iterable[Mapping[str, Any]]) -> List[Item]:
             key = f"speaker.refused.{why if why in _REFUSED else 'voice_not_allowed'}"
         elif outcome == "not_for_me":
             key = {"no_wake_word": "speaker.no_wake_word", "not_the_name": "speaker.not_the_name",
-                   "filler": "speaker.filler", "nothing_said": "speaker.nothing_said"}.get(why, "speaker.not_for_me")
+                   "filler": "speaker.filler", "nothing_said": "speaker.nothing_said", "too_long": "speaker.too_long"}.get(why, "speaker.not_for_me")
         elif outcome == "unclear":
             key = "speaker.unclear"
         if key:

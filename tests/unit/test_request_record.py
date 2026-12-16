@@ -287,7 +287,7 @@ def test_not_meant_for_it(home):
     assert said == ""
     assert (rec["handled_by"], rec["outcome"]) == ("agent", "not_for_me")
     assert stages(rec)[-2:] == [("agent", "not_for_me"), ("answer", "nothing")]
-    assert rr.detail(rec, "Home") == "Not answered: it was not meant for Home"
+    assert rr.detail(rec, "Home") == "Not answered: Home judged it was not said to it, so nothing was answered or kept"
 
 
 def test_refused_and_heard_without_the_wake_word():

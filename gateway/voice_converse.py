@@ -59,7 +59,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from gateway.stt import NOTHING_HEARD, UNCLEAR as UNCLEAR_HEARD
-from gateway import (fast_home, impostor, misheard, presence, speaker_privacy, speaker_tests, speaker_voice, speech_lang,
+from gateway import (fast_home, impostor, speaker_gate, misheard, presence, speaker_privacy, speaker_tests, speaker_voice, speech_lang,
                      voice_id, voice_learn, wake_host)
 
 logger = logging.getLogger(__name__)
@@ -135,7 +135,13 @@ INSTRUCTIONS = (
     "not fit), say what you understood in the answer so the person can correct you."
 )
 #: A follow-up heard without the agent's name: it may not have been said to it at all.
-NOT_FOR_ME = "[not for me]"
+NOT_FOR_ME = "[not for me]"          # gateway/speaker_gate.py TOKEN
+#: 16 Dec, speaker test ignore_overheard: said on every turn that did not follow a question (a follow-up has
+#: MAYBE_NOT_FOR_YOU). Short commands and questions are always for it.
+NOT_FOR_ME_RULE = (
+    f"If what was heard does not read as said to you (people talking to each other, a TV, half a sentence), reply "
+    f"with exactly {NOT_FOR_ME} and nothing else; then nothing is said, posted or kept. A short question or command "
+    "is always meant for you: answer it.")
 #: The agent said a timer was set (or what is left on one) with no timer tool in the turn (7 Dec,
 #: gateway/timers_api.py ``instead``): Logos set it or read the real timers itself, or said it was not set.
 TIMER_BY_LOGOS, TIMER_UNBACKED = "timer_by_logos", "timer_unbacked"
@@ -834,12 +840,13 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
             if left <= 0:
                 return "slow", SLOW, state["said"], state["filler"]
             timeout = left
-            if not state["filler"] and not state["said"]:
+            if not state["filler"] and not state["said"] and not state["buf"].lstrip().startswith("["):
                 timeout = max(0.0, min(left, filler_after - (clock() - started)))
             try:
                 kind, piece = await asyncio.wait_for(queue.get(), timeout=timeout)
             except asyncio.TimeoutError:
-                if not state["filler"] and not state["said"] and clock() - started >= filler_after - 1e-3:
+                if (not state["filler"] and not state["said"] and not state["buf"].lstrip().startswith("[")
+                        and clock() - started >= filler_after - 1e-3):
                     state["filler"] = True
                     await send(filler, True)
                 continue
@@ -1250,10 +1257,13 @@ async def handle_converse(request: "Any") -> "Any":
     def finish(outcome: str, words: str, path: str = "model", held: bool = False) -> dict:
         """The reply for Home Assistant: {"speech", "conversation_id", "agent", "continue"}. ``held``: the turn
         used a private tool while private details may not be said (D2, gateway/speaker_privacy.py)."""
-        if outcome == "ok" and NOT_FOR_ME in str(words or "").lower():
+        if outcome == "ok" and speaker_gate.is_token(words):
             chains.pop(device, None)                # not said to it: silence, the mic closed
+            _asked_last.pop(device, None)
             logger.info("voice: %s via %s: not meant for it, not answered", agent, device[:12])
-            learned(outcome, str(words or ""))
+            # Nothing is kept: not note_turn (its clip of the voice, the words), only the wake word's own count.
+            learn["done"] = True
+            asyncio.ensure_future(_wake_signals(runtime, text, detection, not fresh, NOT_FOR_ME))
             record(path, "not_for_me", said=False)
             return {"speech": "", "conversation_id": session_id, "agent": agent, "continue": False}
         if outcome == "ok" and handed_over(words):
@@ -1555,6 +1565,18 @@ async def handle_converse(request: "Any") -> "Any":
                 _asked_last[device] = time.monotonic()
             return web.json_response({"speech": speaker_voice.said(request.app, agent, tune.reply) if tune.reply else "",
                                       "conversation_id": session_id, "agent": agent, "continue": tune.ask})
+    # 16 Dec, speaker test ignore_overheard (gateway/speaker_gate.py): what Logos did not do itself, and is too long to be
+    # a request (more so with the TV on), is not for the agent: nothing said, posted or kept, not even in "not understood".
+    if not routine["ask"] and speaker_tests.on("ignore_overheard") and await speaker_gate.too_long(
+            speaker_gate.count(without_wake(text, agent, definition)), bool(who is not None and who.known), device):
+        chains.pop(device, None)
+        _asked_last.pop(device, None)
+        logger.info("voice: %s via %s: %d words, too long for a request: not answered, nothing kept", agent, device[:12],
+                    speaker_gate.count(without_wake(text, agent, definition)))
+        request_record.keep(request.app, request_record.speaker_record(
+            agent=agent, device=device, at=asked_at, seconds=time.time() - asked_at, wake=wake_kind(), tried=rr["tried"],
+            end=request_record.TOO_LONG, said=False))
+        return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False})
     # Why it was not a quick command, for the log (never the words): it may have sounded like one and not been matched.
     # Counted too (/metrics), to see which kinds are worth adding as quick commands (3 Dec).
     if fast_home.homeish(text) and not routine["ask"]:
@@ -1641,7 +1663,7 @@ async def handle_converse(request: "Any") -> "Any":
     if private_ok and permission_table.speaker_off(os.environ, agent, "private"):
         private_ok = False        # "Says private things aloud" at No access (Settings › Permissions): never, home or not
     instructions = " ".join(p for p in (voice_id.instructions(INSTRUCTIONS, who), voice_id.learning_line(definition, who),
-                                        presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else "",
+                                        presence.rule(private_ok), extra, MAYBE_NOT_FOR_YOU if followups else NOT_FOR_ME_RULE if speaker_tests.on("ignore_overheard") else "",
                                         THINK_RULE if timing["thinking"] else SHORT_RULE, language_rule(heard, lang),
                                         quick.handover, routine["note"]) if p)
     # A short prompt and the speaker's tools only, when the words are about what those tools do (5 Dec, above).

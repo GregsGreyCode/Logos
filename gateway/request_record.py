@@ -90,7 +90,7 @@ OUTCOMES = ("done", "asked", "answered", "in_chat", "handed", "waiting", "not_an
 REASONS = ("model_off_game", "model_off", "model_testing", "agent_down", "agent_failed", "took_too_long", "private", "not_backed",
            "no_match", "sounded_like_one", "permission_off", "voice_not_allowed", "no_wake_word", "claimed_no_tool",
            "denied_no_tool", "not_the_name", "unclear", "filler", "nothing_said", "denied_no_family_tool",
-           "sounds_like", "meaning", "learned_retry", "not_done")
+           "sounds_like", "meaning", "learned_retry", "not_done", "too_long", "agent_said_not_for_me")
 #: 7 Dec, speaker tests names_by_sound, meaning_match and learn_from_retries: how Logos understood a quick command it
 #: did, kept as the ``logos`` stage's ``reason`` (never the record's: nothing went wrong), so it can be reviewed.
 UNDERSTOOD = ("sounds_like", "meaning", "learned_retry")
@@ -116,6 +116,10 @@ NOT_THE_NAME = "not_the_name"
 #: speaker said it did not catch that: ``unclear``); one filler word on its own ("Um.", not answered: ``not_for_me``);
 #: woken for certain and nothing said at all (``not_for_me``). Before, none of these left a record.
 UNCLEAR, FILLER, NOTHING_SAID = "unclear", "filler", "nothing_said"
+#: Speech that was not for the agent (gateway/speaker_gate.py), nothing answered and nothing kept: too long to be a
+#: request for the speaker (Logos's length gate, the agent never got it: ``handled_by: nobody``), or the agent itself
+#: answered with the "not for me" token (``handled_by: agent``).
+TOO_LONG, AGENT_SAID_NOT_FOR_ME = "too_long", "agent_said_not_for_me"
 MODEL = ("on", "off", "unknown")
 #: The heard stage's own words (gateway/stt.py ``listening``): why listening stopped, and why its end was dropped.
 STOPPED = ("pause", "limit", "complete")
@@ -263,7 +267,7 @@ AGENT_ENDS = {
     NOT_DONE: ("not_said", "not_answered", NOT_DONE),            # gateway/misheard.py OUTCOME (7 Dec)
     "failed": ("failed", "not_answered", "agent_failed"),
     "down": ("not_reached", "not_answered", "agent_down"),
-    "not_for_me": ("not_for_me", "not_for_me", ""),
+    "not_for_me": ("not_for_me", "not_for_me", AGENT_SAID_NOT_FOR_ME),
 }
 
 
@@ -338,7 +342,7 @@ def _speaker_row(*, agent: str, device: str, at: float, seconds: float, wake: st
         path[0]["outcome"] = "no_words"
         path.append({"stage": "answer", "outcome": "said" if said else "nothing"})
         row.update(handled_by="nobody", outcome=UNCLEAR, reason=UNCLEAR)
-    elif end in (FILLER, NOTHING_SAID):
+    elif end in (FILLER, NOTHING_SAID, TOO_LONG):
         if end == NOTHING_SAID:
             path[0]["outcome"] = "no_words"
         row.update(handled_by="nobody", outcome="not_for_me", reason=end)
@@ -423,6 +427,8 @@ REASON_WORDS = {
     "unclear": "speech was heard, but no words were made of it",
     "filler": "it was only a filler word, like “um”",
     "nothing_said": "nothing was said after the wake word",
+    "too_long": "it was too long to be a request for the speaker, so it was not answered or kept",
+    "agent_said_not_for_me": "{name} judged it was not said to it, so nothing was answered or kept",
     "sounds_like": "a name understood by how it sounds",
     "meaning": "understood by what the whole request means",
     "learned_retry": "a wording learnt when a request was said again",

@@ -106,6 +106,10 @@ SWITCHES: Tuple[Switch, ...] = (
     Switch("time_and_date", "Logos answers the time and date", "understanding", True, ("logos",),
            "\"Time?\", \"What's the date?\" are answered at once from the clock, at the speaker and in the chat, "
            "and every agent turn is told the day and time."),
+    Switch("ignore_overheard", "Overheard speech is not answered", "understanding", True, ("logos",),
+           "Speech that is not for the agent (too long for a request, more so with the TV on, or the agent's own word "
+           "that it was not said to it) says nothing, is not posted or kept, and shows only as a number in Activity. "
+           "Never a command Logos does itself. Off: everything goes to the agent."),
     Switch("fillers_silent", "A filler on its own is not answered", "understanding", True, ("logos",),
            "\"Um.\", \"So.\", \"Okay.\" alone after the name: no answer. Never when the last answer asked something."),
     # 7 Dec: three ways Logos understands more wordings by itself. Each is said back, and undone from Activity.
