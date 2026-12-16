@@ -22,12 +22,15 @@ const BANNER = '.perm-restart-banner[data-agent="gary"]';
 async function goto(page) {
   await page.goto(`${BASE}/#/settings/permissions`);
   await page.reload();                                   // the same address again is no navigation: read it afresh
-  await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
+  await page.waitForSelector('.perm-table', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(400);
 }
+// An area is its own page (#/settings/permissions/<area>).
 async function openArea(page, id) {
-  const b = page.locator(`.perm-fold[data-fold="${id}"]`);
-  if (await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await page.waitForTimeout(200); }
+  if (await page.locator(`.perm-area-table[data-area="${id}"]`).count()) return;
+  await page.evaluate((a) => { location.hash = `#/settings/permissions/${a}`; }, id);
+  await page.waitForSelector(`.perm-area-table[data-area="${id}"]`, { timeout: 10000 });
+  await page.waitForTimeout(300);
 }
 const state = (page) => page.locator(BANNER).getAttribute('data-state').catch(() => null);
 const until = async (page, want, ms = 12000) => {
@@ -43,7 +46,7 @@ for (const phone of [false, true]) {
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
-  const cellSel = (ab) => (phone ? `.perm-value[data-ability="${ab}"]` : `.perm-cell[data-ability="${ab}"][data-agent="gary"]`);
+  const cellSel = (ab) => `.perm-cell[data-ability="${ab}"][data-agent="gary"]`;
 
   // 1. Nothing lowered: no banner. A change that is nothing to the agent's sandbox (timers): still none.
   await reset();
@@ -56,15 +59,13 @@ for (const phone of [false, true]) {
   // 2. Lowered on the page: the form says which kind it is, the toast and the banner say what waits, the cell is marked.
   await openArea(page, 'timers');
   await page.locator(cellSel('timers.timers')).click();
-  if (!phone) await page.locator('.perm-change').click();
   const atOnce = page.locator('.perm-edit-sheet .perm-applies');
-  ok(/^Applies at once/.test(await atOnce.innerText()) && await atOnce.getAttribute('data-restart') === 'no', `${name}: a cell held at each call says "Applies at once" and names no restart`);
+  ok(/^Applies at once/.test(await atOnce.textContent()) && await atOnce.getAttribute('data-restart') === 'no', `${name}: a cell held at each call says "Applies at once" and names no restart`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   await openArea(page, 'email');
   await page.locator(cellSel('email.read')).click();
-  if (!phone) await page.locator('.perm-change').click();
   const applies = page.locator('.perm-edit-sheet .perm-applies');
-  const said = await applies.innerText();
+  const said = await applies.textContent();
   ok(/^Applies at once/.test(said) && /follow at its next restart, whatever it is for/.test(said) && /routine for calendar events from email stops at once/.test(said) && /Gary's agent/.test(said) && await applies.getAttribute('data-restart') === 'follows',
     `${name}: the form says it applies at once and that Gary's agent must restart for its tools, its routine stopping at once ("${said.slice(0, 60)}…")`);
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
@@ -87,7 +88,7 @@ for (const phone of [false, true]) {
   const size = await banner.locator('.perm-restart-now').evaluate((el) => { const b = el.getBoundingClientRect(); return { w: b.width, h: b.height }; });
   ok(!phone || size.h >= 36, `${name}: Restart now is big enough to press (${Math.round(size.w)}×${Math.round(size.h)})`);
   await openArea(page, 'email');
-  const mark = phone ? page.locator('.perm-waiting-row').first() : page.locator(`${cellSel('email.read')} .perm-wait-mark`);
+  const mark = page.locator(`${cellSel('email.read')} .perm-wait-mark`);
   ok(await mark.isVisible() && /restart/.test(await mark.innerText()), `${name}: the cell carries a mark in words, not colour alone`);
   ok(/No access/.test(await page.locator(cellSel('email.read')).innerText()), `${name}: and shows the level in force (No access: the mail service refuses already)`);
   ok(/waiting for a restart/.test(await page.locator(cellSel('email.read')).getAttribute('aria-label')), `${name}: a screen reader hears it waits`);
@@ -108,7 +109,7 @@ for (const phone of [false, true]) {
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-restart-running.png` });
   ok(await until(page, 'done'), `${name}: it ends`);
   ok(/is back\. 3 changes are now in force\./.test(await banner.locator('.apply-status').innerText()), `${name}: saying the changes are now in force`);
-  ok(await page.locator('.perm-wait-mark, .perm-waiting-row').count() === 0, `${name}: no cell waits any more`);
+  ok(await page.locator('.perm-wait-mark').count() === 0, `${name}: no cell waits any more`);
   await page.waitForTimeout(8600);
   ok(await page.locator('.perm-restart-banner').count() === 0, `${name}: the banner goes by itself`);
   await goto(page);
@@ -173,7 +174,7 @@ for (const phone of [false, true]) {
   ok(/set it up again as it was/.test(why) && /still waiting/.test(why) && /Why: /.test(why), `${name}: the agent is back as it was, the changes still wait, and it says why ("${why.slice(-40)}")`);
   ok(/Try again/.test(await banner.locator('.perm-restart-now').innerText()) && await banner.locator('.perm-wait-list li').count() === 1, `${name}: Try again is offered and the change is still listed`);
   await openArea(page, 'web');
-  ok(await page.locator('.perm-wait-mark, .perm-waiting-row').count() >= 1, `${name}: its cell still carries the mark`);
+  ok(await page.locator('.perm-wait-mark').count() >= 1, `${name}: its cell still carries the mark`);
   ok(!(await sideways(page)), `${name}: nothing sideways with the long reason`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-restart-failed.png` });
   await goto(page);
@@ -184,9 +185,8 @@ for (const phone of [false, true]) {
   await goto(page);
   await openArea(page, 'calendar');
   await page.locator(cellSel('calendar.own_read')).click();
-  if (!phone) await page.locator('.perm-change').click();
   const routineForm = page.locator('.perm-edit-sheet .perm-applies');
-  const rf = await routineForm.innerText();
+  const rf = await routineForm.textContent();
   ok(/^Applies at once/.test(rf) && /routine for kinds of plan stops at once/.test(rf) && !/Restart now/.test(rf) && await routineForm.getAttribute('data-restart') === 'no',
     `${name}: a cell with only a routine says it stops at once and names no restart ("${rf.slice(-70)}")`);
   await page.locator('.perm-edit-sheet .st-option[data-level="none"]').click();
@@ -194,7 +194,7 @@ for (const phone of [false, true]) {
   await page.waitForTimeout(700);
   const rt = await page.locator('.perm-toast').innerText();
   ok(/Its routine for kinds of plan stopped at once\./.test(rt) && !/restarts/.test(rt), `${name}: the toast says the routine stopped at once, and nothing of a restart ("${rt.slice(0, 90)}…")`);
-  ok(await page.locator('.perm-restart-banner').count() === 0 && await page.locator('.perm-wait-mark, .perm-waiting-row').count() === 0, `${name}: no banner and no mark: nothing waits`);
+  ok(await page.locator('.perm-restart-banner').count() === 0 && await page.locator('.perm-wait-mark').count() === 0, `${name}: no banner and no mark: nothing waits`);
   ok(!(await sideways(page)), `${name}: nothing sideways with the longer toast`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}permissions-routine-at-once.png` });
   await lower('calendar.own_read', 'read');

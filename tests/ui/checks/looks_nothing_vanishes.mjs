@@ -35,11 +35,11 @@ const MAIN = ['home', 'chat', 'chat/gary', 'calendar/month', 'calendar/list', 'l
   'agents/gary', 'agents/gary/settings', 'agents/gary/activity', 'agents/household/vault', 'people', 'settings', 'skills', 'skills/home', 'skills/wanted', 'models', 'models/live', 'models/manage',
   PANEL_ROUTE];
 const EXTRA_SETTINGS = ['settings/notifications/services', 'settings/quick/new', 'settings/permissions#open'];
-// Something to do on a screen before it is read: Permissions with an area opened.
+// Something to do on a screen before it is read: Permissions with an area's page opened.
 const PREP = { [PANEL_ROUTE]: async (page) => {    // visit() pressed Escape, which closed the phone's sheet: open it again
     if (await page.locator('.panel .pc-col').count()) return;
     await page.evaluate((r) => { location.hash = `#/${r}&again=1`; }, PANEL_ROUTE); await page.waitForSelector('.panel .pc-col', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(900); },
-  'settings/permissions#open': async (page) => { await page.locator('.perm-fold').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(300); } };
+  'settings/permissions#open': async (page) => { await page.evaluate(() => { location.hash = '#/settings/permissions/calendar'; }); await page.waitForSelector('.perm-area-table', { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300); } };
 
 // Shown whole, without scrolling anything, in glass dark and every other look (5 Dec): the calendar's Event types button
 // sat at the end of the calendars' sideways row, past a phone's edge under the fade once four names were a little long,

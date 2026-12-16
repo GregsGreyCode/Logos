@@ -20,12 +20,13 @@ for (const phone of [false, true]) {
   const goto = async () => {
     await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(200);
     await page.goto(`${BASE}/#/settings/permissions`);
-    await page.waitForSelector(phone ? '.perm-seg' : '.perm-fold', { timeout: 10000 }).catch(() => {});
+    await page.waitForSelector('.perm-table', { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(400);
   };
   const openCalendar = async () => {
-    const b = page.locator('.perm-fold[data-fold="calendar"]');
-    if (await b.count() && await b.getAttribute('aria-expanded') !== 'true') { await b.click(); await page.waitForTimeout(200); }
+    await page.evaluate(() => { location.hash = '#/settings/permissions/calendar'; });
+    await page.waitForSelector('.perm-area-table[data-area="calendar"]', { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(300);
   };
   const level = () => page.evaluate(async () => {
     const d = await (await fetch('/api/v2/permissions')).json();
@@ -45,13 +46,13 @@ for (const phone of [false, true]) {
   const words = await note.innerText();
   ok(/cannot be read/.test(words) && /last copy/.test(words) && /nothing can be changed/.test(words), `${n}: it says the last copy is in force and nothing can be changed (${words.slice(0, 60)}…)`);
   const box = await note.boundingBox();
-  const first = await page.locator(phone ? '.perm-seg' : '.perm-fold').first().boundingBox();
+  const first = await page.locator('.perm-who').first().boundingBox();
   ok(box && first && box.y < first.y, `${n}: at the top, above the cells`);
   ok(box && box.x >= 0 && box.x + box.width <= (phone ? 412 : 1440), `${n}: the notice fits the screen`);
   let got = await level();
   ok(got.write === 'none' && got.timers !== 'none' && got.editable === false, `${n}: what the copy lowered is still lowered, the rest as it was (${JSON.stringify(got)})`);
   await openCalendar();
-  ok(await page.locator('.perm-can').count() === 0 && await page.locator('.perm-editable').count() === 0, `${n}: no cell is offered for change`);
+  ok(await page.locator('.perm-can').count() === 0, `${n}: no cell is offered for change`);
   ok(/Read only until this household’s permissions can be read again/.test(await page.locator('.st-intro').innerText()), `${n}: the top note says read only until it can be read`);
   await page.screenshot({ path: `${OUT}/permissions-unreadable-copy-${n}.png` });
 
@@ -73,7 +74,7 @@ for (const phone of [false, true]) {
   await reset();
   await goto();
   await openCalendar();
-  ok(await page.locator('.perm-unread').count() === 0 && (phone || await page.locator('.perm-can').count() > 0), `${n}: put right: no notice, cells can be changed again`);
+  ok(await page.locator('.perm-unread').count() === 0 && await page.locator('.perm-can').count() > 0, `${n}: put right: no notice, cells can be changed again`);
   ok(errs.length === 0, `${n}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }

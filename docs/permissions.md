@@ -10,34 +10,55 @@ The other cells are read only, and each says why.
   every agent on the dashboard (one household at a time when there are several); a household admin sees
   their household's agents. This is the same `owners` rule the rest of the dashboard uses
   (`agent_chat.may_use`), with the admin's wider view, as on the Skills screen.
-- **Areas that open and close.** Each area (Email, Calendar, Lights & scenes, …) is a header, a real
-  button with `aria-expanded`. All are closed at first, and each one's open or closed state is kept on the
-  device (`localStorage`, `logos.permissions.open`). A closed header shows one line: each agent's highest level
-  in that area, and how many of its cells are only told to the AI ("2 told to the AI"). A phone sums up the
-  agent it shows.
+- **One table.** The page is one table. Rows are the areas (Email, Calendar, Lights & scenes, …), columns are the
+  agents (as many as the household has, each with its name and colour dot), and each cell is one chip with the
+  level in force, its name written in the chip. The levels are one ordered scale: No access is neutral grey, and
+  Read, Suggest, Act and tell and Act are one blue that deepens at each step (no amber); the words are always
+  written, and keep a contrast of at least 4.5:1 against the chip in both themes. On a desktop a chip is as wide as
+  its words, with a common least width so the columns line up. Each overview chip is one line: the highest level
+  of the area for that agent. Where an area's rules differ, a small quiet "…" follows the name, and the title and
+  label say "Act and tell; some rules lower, down to No access". One legend line under the overview explains the
+  mark ("Some rules in the area are lower."). Rows are one line high and even. A chip carries a clock when a change
+  waits for the agent to restart. The overview has no told mark. The table has room at its left and right edges. An
+  area that cannot be changed at all has a lock beside its name.
 - **Households.** Whoever manages Logos manages every household on it. With more than one household,
   a picker at the top shows one household's agents at a time; the link keeps it
   (`#/settings/permissions?household=<id>`). With one household (or none) there is no picker. Anyone else
   sees their own household's agents only.
-- **Desktop.** There is one grid per area: abilities down, agents across. A cell opens its details in the
-  side panel.
-- **Phone.** You see one agent at a time, chosen with the switch at the top (one button per agent). Its
-  abilities are rows, and each row opens the same details in a sheet.
-- **How strongly it holds.** Every cell has a mark for how strongly it is enforced (below), and a key
-  explains the marks. The chips "All · Only told to the AI · Setting only" narrow the page to the cells
-  of that strength: rows with no such cell go, and the other cells in a row are dimmed. A filter also opens
-  the areas that have such cells and closes the rest.
-- **Links.** A Settings search result opens the page with its area open. A link to a cell
-  (`#/settings/permissions?cell=calendar.own_write&agent=<name>`) opens its area and puts the focus on it.
-- **Details.** Each cell's details give:
-  - what the level allows, in one sentence;
-  - how strongly it holds: each part of what it promises, with its own strength and what enforces it,
-    and anything the check does not catch;
-  - where it is enforced (the service or sandbox rule);
-  - where the value comes from (the agent's definition key, a `.local.yaml` file, the agent's Settings
-    page, the Routines page or the household's add-ons);
-  - for a fixed rule, why it can never be raised;
-  - whether it can be changed here: "Change…" for whoever manages Logos or the household's admin, or why not.
+- **An area's page.** An area's name opens `#/settings/permissions/<area id>`: the same table with a row for
+  each rule of the area and a button in each cell. A chip is the level's name and nothing else: a qualifier
+  ("its own person's only", "others' events: their OK") is muted small text beside the chip on a desktop (under it
+  where the column is too narrow). On a phone it is not in the table: the chip has a small quiet "…" and the note is
+  in the dialog. The note is in the cell's aria-label always. The breadcrumb reads Settings › Permissions › Email with
+  Permissions a link back; on a phone the top bar's back arrow goes to Permissions. Unknown area ids go back to
+  the overview.
+- **A cell's dialog.** A cell opens a dialog (a sheet on a phone). Where the cell can be changed it is the form
+  sheet below. Its title is the rule's name; the agent, with its colour dot, is a small line under it, with the cell's note, as it is, under that. The form
+  lists the levels it may take, each with one short line, then one line saying "Applies at once." or that the agent
+  needs a restart, with the longer explanation behind its ⓘ, and Save. Where the cell is fixed it shows the level,
+  a lock and one line, "Not changeable here: <why>". Under either, a closed **Technical details** fold holds what
+  is not for everyday reading: one line on how strongly it holds, one line for each part (its mark and a plain
+  sentence) and anything not caught. "In force now" appears only where the level in force differs from the level set
+  (a change waiting for a restart, or a cell lowered here). A second closed fold inside it, **Where it is
+  enforced**, holds the services, files, sandbox rules and where the value is set. Nothing technical is visible
+  until a fold is opened. There is no side panel on this page.
+- **Phone.** The same table. The first column (areas, or rules) stays put and the agent columns scroll sideways
+  inside the table when they do not fit; three agents fit at 412 px. The page itself never scrolls sideways.
+- **Only told to the AI.** A rule that is only an instruction to the AI, not enforced by code, carries a
+  small, muted speech-bubble mark inside the right edge of its cell on the area's page, and one line under that
+  table says what the mark means ("Only an instruction to the AI: nothing checks it."). The overview has no mark and
+  no legend. There is no filter. The other strengths (Locked, Checked, Setting) are
+  named only behind Technical details.
+- **Recent changes.** For whoever may change cells, once there is a change to show, one row under the table
+  ("Recent changes", the count and when the latest was made) opens the list in a dialog.
+- **Links.** A Settings search result, or a link to a cell
+  (`#/settings/permissions?cell=calendar.own_write&agent=<name>`), opens the area's page and puts the focus on
+  the cell.
+- **Details.** A cell's dialog gives, in view: what the level allows in one sentence, why a fixed rule can never be
+  raised, and whether it can be changed here or why not. Behind Technical details: how strongly it holds (each
+  part of what it promises, with its own strength and what enforces it), anything the check does not catch,
+  where it is enforced (the service or sandbox rule) and where the value comes from (the agent's definition
+  key, a `.local.yaml` file, the agent's Settings page, the Routines page or the household's add-ons).
 
 ```
 GET /api/v2/permissions[?household=<id>]
@@ -84,8 +105,8 @@ of its **weakest** promised part, and its details list every part with its own s
 does not catch is listed under "Not caught" (for example: at the speaker, private facts the AI already
 remembers are not caught by the filter).
 
-The mark is an icon, and the strength's name is in the cell's label, its tooltip, the key and the
-details, so it never depends on colour alone. Told is tinted, because those are the rules to read twice.
+On an area's table only Told is marked (a speech bubble, named in the cell's label and tooltip and in the legend line
+under the table); the four strengths are named in words behind Technical details, so nothing depends on colour alone.
 
 ### The strength of every row
 
@@ -164,12 +185,12 @@ and the grid does not, the test fails.
 | Set-up | Set-up from the chat (a person's own agent: what is set up for its person, a link to each Settings page, the Spotify speaker; never a sign-in, never a removal; fixed for a shared agent: none) | Logos (`gateway/agent_setup.py`, the agent's own token), sandbox rule `agent_prefs` | `owners` (one person); docs/music.md "From the chat" |
 
 Some levels rest on the agents' shared rules (the souls), not on a check in code. They are the cells
-marked Told; the "Only told to the AI" filter lists them. A cell that is lowered on the page is checked by its service (below).
+marked Told on the table. A cell that is lowered on the page is checked by its service (below).
 
 ## Changing a cell
 
 Every area has cells that can be lowered on the page. Every cell of the grid is one of three things: it can be
-lowered (a pencil), it is a fixed rule (a lock, with its reason), or it says in its details why it cannot be changed
+lowered (a dashed edge), it is a fixed rule (a lock, with its reason), or its dialog says why it cannot be changed
 here.
 
 **Set-up** has one cell, "Set-up from the chat" (`setup.chat`), Act and tell or No access. At No access Logos refuses
@@ -240,7 +261,7 @@ What every area shares:
   the ceiling, and the PUT refuses anything above it.
 - **Enforced by the service, not the model.** Each area's levels go into what that area's service is given.
 - **Undo.** A PUT with the previous levels (`done[].from`). The toast's Undo does exactly that, as one
-  change. The last changes are in GET as `changes`, listed on the page under Recent changes. Each one also
+  change. The last changes are in GET as `changes`, listed on the page under Recent changes (the row under the overview table). Each one also
   goes into the audit log.
 - **The agent's people are told.** One notification for each save (not one a cell, what goes with a cell
   included), to each person the agent belongs to: its own people, and for the household agent every member
@@ -263,9 +284,9 @@ What every area shares:
 - **Who.** Whoever manages Logos (the admin role) changes anything, for any household on this Logos; a
   household admin with `permissions_edit` changes their own household's cells. Everyone else sees the page
   read only, with no edit marks.
-- **The page.** An editable cell has a dashed border and a pencil ("can change" on its area's header). It
-  opens a form sheet (`formSheet` in util.js) with the levels it may take, Save in view (across the top on
-  a phone), and "Discard changes?" when closed unsaved. Saving shows a toast with Undo.
+- **The page.** An editable cell has a dashed border. It opens a form sheet (`formSheet` in util.js) with the
+  levels it may take, Save in view (across the top on a phone), and "Discard changes?" when closed unsaved.
+  Saving shows a toast with Undo, and the page keeps its place on screen when it is drawn again.
 
 ### Restart flow
 
@@ -348,7 +369,7 @@ with the changes failed.
 **The page.**
 
 - A cell whose sandbox has not caught up carries a mark in words, "restart to finish" (never colour alone),
-  and still shows the level in force. Its details say "In force now. The tools <agent> is shown follow at
+  and still shows the level in force (on the overview, a clock on the area's chip). Its dialog says "In force now. The tools <agent> is shown follow at
   its next restart."
 - The toast after such a save says "In force now; its tools follow when <agent> next restarts.", and "Its
   routine for … stopped at once." (or "runs again.") where a routine went with it.

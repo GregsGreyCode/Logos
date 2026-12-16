@@ -18,9 +18,8 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   await page.goto(`${BASE}/#/settings/quick`); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents?section=said') && await page.locator('#qc-on, .qc-switch').count() === 0, `${n}: no household switch: #/settings/quick goes to Routines (${page.url().split('#')[1]})`);
   ok(await page.locator('.rc-page').count() === 1 && !/Quick commands are (on|off)/.test(await page.locator('body').innerText()), `${n}: and nothing says they are on or off for the household`);
-  await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-fold[data-fold="lights"], [data-ability="lights.quick"]', { timeout: 10000 }).catch(() => {});
-  const fold = page.locator('.perm-fold[data-fold="lights"]');
-  if (await fold.count() && await fold.getAttribute('aria-expanded') !== 'true') { await fold.first().click(); await page.waitForTimeout(300); }
+  await page.goto(`${BASE}/#/settings/permissions/lights`); await page.waitForSelector('.perm-area-table', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(300);
   const cells = page.locator('[data-ability="lights.quick"]');
   ok(await cells.count() > 0 && /Quick commands/.test(await page.locator('body').innerText()), `${n}: Settings › Permissions still has the Quick commands cell (${await cells.count()})`);
   const api = await (await fetch(`${BASE}/api/v2/permissions`)).json();

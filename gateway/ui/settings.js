@@ -30,7 +30,7 @@ import { speakerUsingLink, speakerUsingPage } from './speaker-using.js';
 import { speakerPrivateGroup } from './speaker-private.js';
 import { speakerVersionsGroup } from './speaker-versions.js';
 import { skillsSummary } from './skills.js';
-import { permissionsPage, permissionsSummary } from './permissions.js';
+import { permissionsPage, permissionsSummary, permissionsCrumb } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
 import { outboxGroup } from './mail-outbox.js';
 import { energyPage, energySummary } from './energy.js';
@@ -2065,6 +2065,7 @@ export async function settingsView(root, [section, sub], state) {
         : tests ? { title: 'Speaker tests', back: '#/settings/speaker', backLabel: 'Speaker' }
         : id === 'speaker' && sub === 'guide' ? { title: 'House speaker', back: '#/settings/speaker', backLabel: 'Speaker' }
         : id === 'speaker' && sub === 'using' ? { title: 'Using the speaker', back: '#/settings/speaker', backLabel: 'Speaker' }
+        : id === 'permissions' && sub ? { title: sec.name, back: '#/settings/permissions', backLabel: 'Permissions' }     // an area's own page (the page names the area)
         : { title: sec.name, back: '#/settings', backLabel: 'Settings' }), body);
   } else if (!wide) {
     page.append(index(state, null, listParts()));
@@ -2072,6 +2073,7 @@ export async function settingsView(root, [section, sub], state) {
     // A desktop: Settings › the page, over the list and the page beside it.
     page.append(h('header', { class: 'set-crumbs' }, h('h1', {}, h('span', { class: 'set-crumb-root' }, 'Settings'),
       h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'set-crumb-page' }, id === 'quick' && sub ? quickTitle(sub)
+        : id === 'permissions' && sub ? permissionsCrumb(sub)
         : speakerCrumb(id, sub).length ? h('a', { href: '#/settings/speaker', class: 'set-crumb-back' }, sec.name) : sec.name), ...speakerCrumb(id, sub))),
     h('div', { class: 'settings-layout' }, index(state, id, listParts()), body));
     // The longer words of the row pointed at or focused, beside the page (setting.js).
@@ -2084,7 +2086,7 @@ export async function settingsView(root, [section, sub], state) {
       const l = list.getBoundingClientRect(), c = cur.getBoundingClientRect();
       if (c.top < l.top || c.bottom > l.bottom) list.scrollTop += c.top - l.top - (l.height - c.height) / 2;
     });
-    if (id !== 'privacy') layout.append(sidePanel(body, layout));
+    if (id !== 'privacy' && id !== 'permissions') layout.append(sidePanel(body, layout));       // Permissions: one table, the dialog has the rest
   }
   root.replaceChildren(page);
   try {
@@ -2118,7 +2120,7 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'shopify') body.replaceChildren(blocks(...shopifyPage()));
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);     // the tips are on Your account; #/settings/tips lands there
-  else if (id === 'permissions') done = permissionsPage(body);
+  else if (id === 'permissions') done = permissionsPage(body, sub || '');
   else if (id === 'privacy') done = whoSeesWhatPage(body);
   else if (id === 'updates') done = await updatesView(body, [], state, true);
   reveal(body);                // a search result led here: its row, in view and highlighted

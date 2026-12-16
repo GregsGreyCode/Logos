@@ -32,7 +32,7 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
   ok(await go.isVisible() && (await go.getAttribute('href')) === ITEM.link, `${tag}: Open leads to Permissions at that cell`);
   await page.screenshot({ path: `${process.argv[2]}/${mobile ? '' : 'desk/'}notification-permissions-${tag}.png` });
   await go.click(); await page.waitForTimeout(2200);
-  ok(await page.evaluate(() => location.hash.startsWith('#/settings/permissions')) && await page.locator('.perm-cell, .perm-value').count() > 0, `${tag}: the Permissions page opens`);
+  ok(await page.evaluate(() => location.hash.startsWith('#/settings/permissions')) && await page.locator('.perm-table').count() > 0, `${tag}: the Permissions page opens`);
   ok(await page.locator('[data-ability="email.read"]').first().isVisible(), `${tag}: with Email open, at Read`);
   // Its kind in Settings › Notifications: Alert by default, Quiet allowed, no Off, and why.
   await page.goto(`${base}/#/settings/notifications`); await page.waitForTimeout(2000);

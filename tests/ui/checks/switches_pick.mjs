@@ -76,26 +76,25 @@ for (const phone of [true, false]) {
   ok(/Saved\. Logos may switch the one chosen/.test(await page.locator('.sw-msg').textContent()), `${n}: one left`);
 
   // ── the Permissions cell ──
-  await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-fold', { timeout: 10000 }).catch(() => {});
+  await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-table', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(400);
-  const fold = page.locator('.perm-fold[data-fold="devices"]');
-  if (await fold.getAttribute('aria-expanded') !== 'true') { await tap(fold); await page.waitForTimeout(250); }
-  ok(await fold.locator('.perm-can-tag, .perm-lock').count() === 0, `${n}: Switches & devices has no chip and no lock (it can change)`);
-  const sel = phone ? '.perm-value[data-ability="devices.switches"]' : '.perm-cell[data-agent="gary"][data-ability="devices.switches"]';
+  ok(await page.locator('tr[data-area="devices"] .perm-lock').count() === 0, `${n}: Switches & devices has no lock (it can change)`);
+  await page.goto(`${BASE}/#/settings/permissions/devices`); await page.waitForSelector('.perm-area-table', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  const sel = '.perm-cell[data-agent="gary"][data-ability="devices.switches"]';
   const cell = page.locator(sel).first();
   ok(await cell.evaluate((e) => e.classList.contains('perm-can')), `${n}: the Switches and plugs cell can be changed`);
-  ok(/Switches and plugs/.test(await page.locator('.perm-area[data-area="devices"], .perm-fold[data-fold="devices"] ~ *').first().innerText().catch(() => 'Switches and plugs'))
+  ok(/Switches and plugs/.test(await page.locator('.perm-area-table[data-area="devices"]').innerText().catch(() => ''))
     && !(await page.locator('body').innerText()).includes('Switches and fans'), `${n}: named Switches and plugs, no more "and fans"`);
-  const never = page.locator(phone ? '.perm-value[data-ability="devices.never"]' : '.perm-cell[data-agent="gary"][data-ability="devices.never"]').first();
+  const never = page.locator('.perm-cell[data-agent="gary"][data-ability="devices.never"]').first();
   ok(!(await never.evaluate((e) => e.classList.contains('perm-can'))), `${n}: locks, alarms and heating stay fixed`);
   await tap(cell); await page.waitForTimeout(350);
-  if (!phone) { await page.locator('.st-panel .perm-change').click(); await page.waitForTimeout(300); }
   const sheet = page.locator('.perm-edit-sheet');
   const levels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
   ok(JSON.stringify(levels.slice().sort()) === JSON.stringify(['none', 'read', 'tell']), `${n}: Act and tell, Read or No access (${levels})`);
   ok(/cannot switch any/.test(await sheet.locator('.st-option[data-level="read"]').innerText())
     && /Settings › Switches and plugs/.test(await sheet.locator('.st-option[data-level="tell"]').innerText()), `${n}: the levels are said in plain words, and where the list is`);
-  ok(/house service/.test(await sheet.locator('.perm-applies').innerText()) && /Settings › Switches and plugs/.test(await sheet.locator('.perm-applies').innerText()),
+  ok(/house service/.test(await sheet.locator('.perm-applies').textContent()) && /Settings › Switches and plugs/.test(await sheet.locator('.perm-applies').textContent()),
     `${n}: it says the house service restarts, and that which switches is chosen elsewhere`);
   await tap(sheet.locator('.st-option[data-level="read"]')); await page.waitForTimeout(150);
   const sv = await sheet.locator('.fs-save').boundingBox();

@@ -1,95 +1,131 @@
-/* Settings › Permissions (gateway/ui/permissions.js): one grid per area on a desktop, rows on a phone. Each level
-   has its own tint, from "No access" (quiet) to "Act" (strongest), so a column reads at a glance. */
-.perm-scroll { overflow-x: auto; }
-.perm-grid { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
-/* the abilities' column a third, the agents sharing the rest equally: every area's grid lines up with the next */
-.perm-grid th.perm-ab { width: 34%; }
-.perm-grid th, .perm-grid td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
-.perm-grid thead th { font-size: 12px; font-weight: 600; color: var(--muted); }
-.perm-grid th.perm-ab { font-weight: 500; color: var(--ink); padding-right: 10px; overflow-wrap: anywhere; }
-.perm-grid thead th.perm-ab { min-width: 0; }
-.perm-agent { overflow-wrap: anywhere; line-height: 1.25; }
-.perm-agent .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-.perm-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; width: 100%; min-height: 36px; padding: 4px 6px;
-  border: 1px solid transparent; border-radius: 8px; background: var(--perm-bg, transparent); color: var(--perm-ink, var(--ink));
-  font: inherit; font-size: 12.5px; line-height: 1.25; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.perm-cell:hover { border-color: var(--line); }
-.perm-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 1px; }
-.perm-cell.perm-current { border-color: var(--accent-text, var(--accent)); }
-.perm-level-name { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; overflow-wrap: normal; }
-.perm-note { flex-basis: 100%; font-size: 11px; color: var(--muted); line-height: 1.2; overflow-wrap: anywhere; }
-.perm-cell { min-width: 0; box-sizing: border-box; }
-/* the levels: quiet to strong */
-.perm-none { --perm-ink: var(--muted); }
-.perm-read { --perm-bg: color-mix(in srgb, var(--accent) 8%, transparent); }
-.perm-suggest { --perm-bg: color-mix(in srgb, var(--accent) 16%, transparent); }
-.perm-tell { --perm-bg: color-mix(in srgb, var(--accent) 26%, transparent); }
-.perm-act { --perm-bg: color-mix(in srgb, var(--accent) 38%, transparent); }
-.perm-value .st-pick-value { color: var(--perm-ink, inherit); }
-/* the details, in the side panel or a sheet */
+/* Settings › Permissions (gateway/ui/permissions.js): one table. A row for each area (its own page: a row for each rule),
+   a column for each agent, each cell one chip with the level in force. Each level has its own colour, from "No access"
+   (grey) to "Act" (strong); its name is always written in the chip, never colour alone. */
+.settings-layout > .settings-body.perm-body, .settings-body.perm-body { max-width: 1120px; }
+.perm-who { container: perm / inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.perm-household-wrap { max-width: 540px; }
+
+/* the levels, one ordered scale: No access neutral grey, then one hue that deepens with each step (Read, Suggest, Act and
+   tell, Act). The chip's fill is a share of the hue over the page; its words stay in the ink colour. */
+:root { --perm-hue: #3b82f6; --perm-ground: var(--ground); }
+.perm-none { --perm-fill: color-mix(in srgb, var(--muted) 16%, var(--ground)); --perm-edge: color-mix(in srgb, var(--muted) 45%, var(--ground)); --perm-ink: var(--ink); }
+.perm-read { --perm-fill: color-mix(in srgb, var(--perm-hue) 12%, var(--ground)); --perm-edge: color-mix(in srgb, var(--perm-hue) 40%, var(--ground)); }
+.perm-suggest { --perm-fill: color-mix(in srgb, var(--perm-hue) 27%, var(--ground)); --perm-edge: color-mix(in srgb, var(--perm-hue) 55%, var(--ground)); }
+.perm-tell { --perm-fill: color-mix(in srgb, var(--perm-hue) 45%, var(--ground)); --perm-edge: color-mix(in srgb, var(--perm-hue) 70%, var(--ground)); }
+.perm-act { --perm-fill: color-mix(in srgb, var(--perm-hue) 66%, var(--ground)); --perm-edge: color-mix(in srgb, var(--perm-hue) 85%, var(--ground)); }
+:root[data-theme="light"] { --perm-hue: #2563eb; }
+:root[data-theme="light"] .perm-read { --perm-fill: color-mix(in srgb, var(--perm-hue) 9%, var(--ground)); }
+:root[data-theme="light"] .perm-suggest { --perm-fill: color-mix(in srgb, var(--perm-hue) 19%, var(--ground)); }
+:root[data-theme="light"] .perm-tell { --perm-fill: color-mix(in srgb, var(--perm-hue) 33%, var(--ground)); }
+:root[data-theme="light"] .perm-act { --perm-fill: color-mix(in srgb, var(--perm-hue) 50%, var(--ground)); }
+
+/* the table */
+.perm-scroll { overflow-x: auto; max-width: 100%; border-radius: var(--r-ctl, 8px); }
+.perm-scroll:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 2px; }
+.perm-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-md, 14px); table-layout: fixed; min-width: calc(112px + 92px * var(--perm-n, 3)); }
+.perm-table th, .perm-table td { padding: 5px 3px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.perm-table thead th { padding-top: 0; padding-bottom: 8px; font-size: var(--t-sm, 13px); font-weight: 600; color: var(--muted); line-height: 1.25; vertical-align: bottom; }
+.perm-table thead .perm-agent { color: var(--ink); }
+.perm-agent .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; vertical-align: 0; }
+.perm-corner { width: 30%; }
+/* the first column stays where it is while the agents scroll */
+.perm-table th.perm-rule, .perm-table th.perm-corner { position: sticky; left: 0; z-index: 1; background: var(--ground); padding-left: 14px; padding-right: 8px; }
+.perm-table tr > :last-child { padding-right: 14px; }
+.perm-table th.perm-rule { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; line-height: 1.3; }
+.perm-table tbody tr:last-child > * { border-bottom: 0; }
+.perm-table tbody tr:hover > td, .perm-table tbody tr:hover > th { background-color: color-mix(in srgb, var(--accent-soft) 40%, var(--ground)); }
+.perm-table tbody tr:hover > th.perm-rule { background-color: color-mix(in srgb, var(--accent-soft) 40%, var(--ground)); }
+
+/* the area's name: a link to its page */
+.perm-area-link { display: flex; align-items: center; gap: 6px; min-height: 40px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.perm-area-link:hover .perm-area-name { text-decoration: underline; }
+.perm-area-link:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 1px; border-radius: 6px; }
+.perm-go { margin-left: auto; color: var(--muted); font-size: 18px; line-height: 1; padding-right: 2px; }
+.perm-lock { display: inline-flex; color: var(--muted); }
+.perm-lock .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* a chip: the level's name in a pill of its colour; on a desktop it sizes to its words (a common least width, so they line up) */
+.perm-chip, .perm-cell { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; box-sizing: border-box; min-width: 112px; max-width: 100%;
+  min-height: 30px; padding: 4px 10px; border: 1px solid var(--perm-edge); border-radius: 8px;
+  background: var(--perm-fill); color: var(--ink); font: inherit; font-size: var(--t-sm, 13px); line-height: 1.2; text-align: left; }
+.perm-chip, .perm-cell { position: relative; }
+/* the marks sit on the chip's top edge, so they never take width from the level's name */
+.perm-badges { position: absolute; top: -8px; right: 3px; display: inline-flex; gap: 3px; }
+.perm-badges > * { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--ground); border: 1px solid var(--line); }
+.perm-badges .icon { width: 10px; height: 10px; }
+.perm-chip-top { display: flex; align-items: center; gap: 8px; width: 100%; }
+.perm-chip-top .perm-str-told { margin-left: auto; opacity: .9; }
+.perm-chip-top .perm-str .icon { width: 12px; height: 12px; }
+.perm-level-name { font-weight: 600; white-space: nowrap; }
+.perm-mixed-mark { margin-left: auto; color: var(--ink); opacity: .7; font-weight: 700; letter-spacing: 1px; line-height: 1; }
+.perm-chip-top .perm-mixed-mark { margin-left: 4px; }
+.perm-more { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; font-weight: 700; opacity: .7; line-height: 1; }
+.perm-cellbox { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }   /* the note always under its chip */
+.perm-area-table .perm-corner { width: 25%; }
+@media (min-width: 600px) { .perm-area-table .perm-cell { min-width: 100px; } }
+.perm-cellbox .perm-cell { flex: 0 0 auto; }
+.perm-dlg-head { margin: 0 0 8px; }
+.perm-dlg-head .perm-dlg-agent { margin: 0 0 4px; }
+.perm-dlg-note { margin: 0; color: var(--ink); font-size: var(--t-sm, 13px); }
+.perm-note { font-size: var(--t-xs, 12px); color: var(--muted); line-height: 1.2; overflow-wrap: anywhere; }
+.perm-wait-icon { display: inline-flex; color: var(--warn-ink); }
+.perm-wait-icon .icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+
+/* a cell of an area's page is a button */
+.perm-cell { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.perm-cell:hover { border-color: var(--ink); }
+.perm-cell:focus-visible { outline: 2px solid var(--accent-text, var(--accent)); outline-offset: 2px; }
+.perm-cell.perm-can { border-style: dashed; }
+.perm-cell.perm-can:hover { border-style: solid; }
+.perm-cell.perm-changed .perm-level-name::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; vertical-align: 1px; }
+.perm-cell.perm-waiting { border-style: solid; border-color: var(--warn-ink); }
+.perm-wait-mark { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs, 12px); line-height: 1.2; font-weight: 600; color: var(--warn-ink); }
+.perm-wait-mark .icon, .perm-d-wait .icon { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.perm-table tr.perm-found > * { animation: perm-found 2.4s ease-out; }
+@keyframes perm-found { 0%, 35% { background-color: var(--accent-soft); } 100% { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .perm-table tr.perm-found > * { animation: none; background-color: var(--accent-soft); } }
+
+/* the mark of a rule that is only told to the AI: a speech bubble, and the one line under the table that says so */
+.perm-str { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.perm-str .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.perm-str-told { color: var(--muted); }
+.perm-str-name { font-size: var(--t-sm, 13px); font-weight: 600; }
+.perm-legend { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
+.perm-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.perm-changes { margin-top: 4px; }
+
+/* the dialog */
+.perm-tech .st-fold-body .st-fold-body { margin-top: 4px; }
 .perm-details { display: flex; flex-direction: column; gap: 10px; }
 .perm-details > p { margin: 0; }
 .perm-d-level { display: flex; align-items: center; gap: 10px; }
-.perm-level { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--perm-bg, transparent); color: var(--perm-ink, var(--ink)); font-weight: 600;
-  border: 1px solid var(--line); }
-.perm-d-locked { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
-.perm-d-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.perm-level { display: inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--perm-edge); background: var(--perm-fill); font-weight: 600; color: var(--ink); }
+.perm-d-locked { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: var(--t-sm, 13px); }
+.perm-d-locked .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.perm-d-wait { display: flex; gap: 6px; align-items: baseline; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--warn-ink); border-radius: 8px; font-size: var(--t-sm, 13px); }
+.perm-applies { margin: 6px 0 0; }
+.perm-applies-restart .perm-applies-line { font-weight: 600; color: var(--ink); }
+.perm-applies-line { margin: 0; display: flex; align-items: center; gap: 6px; }
+.perm-default { font-weight: 400; }
+.perm-tech { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.perm-tech .st-fold-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.perm-tech .st-fold-body[hidden] { display: none; }
+.perm-d-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: var(--t-sm, 13px); }
 .perm-d-facts dt { color: var(--muted); }
 .perm-d-facts dd { margin: 0; overflow-wrap: break-word; min-width: 0; }
-.perm-details code { font-size: 0.92em; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow-wrap: anywhere; }
-/* How strongly a cell holds (3 Dec): an icon in every cell (lock, shield, gear, speech bubble), its name in the
-   cell's label and tooltip, and in words in the key and the details: never colour alone. Told is the one to notice. */
-.perm-str { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
-.perm-str .icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.perm-str-told { color: var(--warn-ink); }
-.perm-str-name { font-size: 12.5px; font-weight: 600; }
-.perm-cell .perm-str { margin-left: auto; }
-.perm-cell.perm-dim { opacity: .35; }
-.perm-value .perm-str { margin-right: 6px; }
-/* the key: what each mark means, and the filter */
-.perm-legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; align-items: baseline; }
-.perm-legend li { display: contents; }
-.perm-legend .perm-str { color: var(--ink); }
-.perm-legend .perm-str-told { color: var(--warn-ink); }
-.perm-filters { margin-top: 10px; }                 /* the Settings row of tabs (setting.css .st-tabs) */
-.perm-filters .st-tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.perm-filter-n { font-size: var(--t-xs, 11px); font-weight: 500; opacity: .8; }
-/* a phone: one agent at a time, picked with the same row of tabs */
-.perm-seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; flex: 1 1 0; }
-.perm-seg-btn > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.perm-seg-btn .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-/* the details: each part with its mark and what holds it */
-.perm-d-str .perm-str { color: var(--ink); }
-.perm-d-str .perm-str-told { color: var(--warn-ink); }
-.perm-d-parts h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
-.perm-d-parts > p { margin: 0 0 6px; }
-.perm-d-parts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.perm-part { display: grid; grid-template-columns: 84px 1fr; gap: 8px; align-items: baseline; font-size: 13.5px; }
+.perm-details code, .perm-tech code { font-size: 0.92em; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow-wrap: anywhere; }
+.perm-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.perm-part { display: grid; grid-template-columns: 84px 1fr; gap: 8px; align-items: baseline; font-size: var(--t-sm, 13px); }
+.perm-overall { margin: 0; }
+.perm-where { margin: 0; font-size: var(--t-sm, 13px); }
+.perm-where-btn { padding-left: 12px; }
+.perm-dlg-agent { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--muted); font-size: var(--t-sm, 13px); }
+.perm-d-why { margin: 0; }
 .perm-part .perm-str { color: var(--ink); }
-.perm-part .perm-str-told { color: var(--warn-ink); }
+.perm-part .perm-str-told { color: var(--muted); }
 .perm-part-text { min-width: 0; overflow-wrap: break-word; }
-.perm-d-locked { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; }
-/* Stage 2 (4 Dec): each area a header that opens and closes, its summary under the name; editable cells marked. */
-.perm-fold-h { margin: 0; font: inherit; }
-.perm-fold { padding: 10px 2px; text-align: left; font: inherit; cursor: pointer; }
-.perm-fold .st-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.perm-sum { display: block; margin-top: 2px; font-size: 13px; overflow-wrap: anywhere; }
-.perm-caret { transition: transform .15s ease; font-size: 18px; color: var(--muted); }
-.perm-fold[aria-expanded="true"] .perm-caret { transform: rotate(90deg); }
-.perm-area { border-bottom: 1px solid var(--line); }
-.perm-area-body { padding-bottom: 10px; }
-.perm-lock { display: inline-flex; color: var(--muted); }
-.perm-lock .icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.perm-cell.perm-can { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.perm-cell.perm-can:hover { border-style: solid; }
-.perm-can-mark { display: inline-flex; color: var(--accent-text, var(--accent)); }
-.perm-can-mark .icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.perm-cell.perm-changed .perm-level-name::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 4px; }
-.perm-d-edit { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding-top: 6px; border-top: 1px solid var(--line); }
-.perm-applies { margin: 6px 0 0; }
-.perm-default { font-weight: 400; }
-.perm-edit-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-.perm-change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.perm-change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: var(--t-md, 14px); }
+
 /* the toast after a change, with Undo: above the phone's tab bar */
 .perm-toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   z-index: 60; max-width: min(92vw, 520px); padding: 10px 16px; border-radius: 12px; background: var(--raised, var(--surface)); color: var(--ink); border: 1px solid var(--line);
@@ -98,13 +134,44 @@
 .perm-toast[hidden] { display: none; }
 .perm-toast .perm-undo { color: var(--accent-text, var(--accent)); font-weight: 700; min-height: 32px; }
 
-/* The restart flow (4 Dec): a cell whose change waits for its agent to restart, and the banner that says so. */
-.perm-wait-mark { flex-basis: 100%; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1.2; font-weight: 600; color: var(--warn-ink); }
-.perm-wait-mark .icon, .perm-d-wait .icon { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.perm-cell.perm-waiting { border-style: solid; border-color: var(--warn-ink); }
-.perm-d-wait { display: flex; gap: 6px; align-items: baseline; margin: 6px 0; padding: 8px 10px; border: 1px solid var(--warn-ink); border-radius: 8px; font-size: 13px; }
-.perm-applies-restart { font-weight: 600; color: var(--text); }
+/* The restart flow: the banner that says changes wait for an agent to restart. */
 .perm-restart-banner .perm-wait-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
 .perm-restart-banner .apply-banner-main { flex-wrap: wrap; }
 .perm-restart-banner .apply-status { flex-basis: 220px; }
 .perm-restart-banner { position: static; }
+
+/* a phone: chips fill their column, as before */
+@media (max-width: 599px) { .perm-chip, .perm-cell { display: flex; width: 100%; min-width: 0; } }
+/* a phone: chips close together, the agents' names wrap, the first column a little narrower */
+@media (max-width: 599px) {
+  .perm-table { min-width: calc(100px + 93px * var(--perm-n, 3)); }
+  .perm-scroll { background: var(--ground); padding: 8px 0; }
+  .perm-note { display: none; }
+  .perm-more, .perm-chip-top .perm-mixed-mark { display: block; position: absolute; right: 5px; bottom: 3px; top: auto; transform: none; margin: 0; font-size: 11px; }
+  .perm-more { display: block; }
+  .perm-cellbox { display: block; }
+  .perm-table th, .perm-table td { padding-left: 2px; padding-right: 2px; }
+  .perm-table th.perm-rule, .perm-table th.perm-corner { padding-left: 12px; }
+  .perm-table tr > :last-child { padding-right: 12px; }
+  .perm-chip, .perm-cell { padding: 6px 4px 4px 6px; border-radius: 9px; min-height: 34px; }
+  .perm-cell { padding-top: 9px; }
+  .perm-chip-top .perm-str-told { position: absolute; top: 2px; right: 3px; margin: 0; }
+  .perm-chip-top .perm-str .icon { width: 9px; height: 9px; }
+  .perm-corner { width: 100px; }
+  .perm-table th.perm-rule { overflow-wrap: break-word; padding-right: 2px; font-size: 14px; }
+  .perm-go { font-size: 14px; padding-right: 0; }
+  .perm-area-link { gap: 3px; }
+  .perm-agent .dot { display: block; margin: 0 0 3px; }
+}
+/* undo app.css's "a block per row" for tables on a phone: this one stays a table */
+@media (max-width: 599px) {
+  .page .perm-table { display: table; width: 100%; }
+  .page .perm-table thead { display: table-header-group; }
+  .page .perm-table tbody { display: table-row-group; width: auto; }
+  .page .perm-table tr { display: table-row; width: auto; padding: 0; margin: 0; background: none; border: 0; border-radius: 0; }
+  .page .perm-table td { display: table-cell; width: auto; border-bottom: 1px solid var(--line); padding: 4px 3px; font-size: inherit; }
+  .page .perm-table tr > td:last-child { padding-right: 12px; }
+  .page .perm-table tbody tr:last-child > * { border-bottom: 0; }
+}
+  .page .perm-table td[data-label]::before, .page .perm-table td::before { content: none; display: none; }
+}

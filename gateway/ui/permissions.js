@@ -1,48 +1,31 @@
-// Settings › Permissions: what each agent may read and do, ability by ability, from the rules in force
-// (gateway/permissions.py, /api/v2/permissions, docs/permissions.md). Stage 1 (3 Dec): read only, each cell saying how
-// strongly it holds (Locked, Checked, Setting, Told: which rules are real and which are only words to the AI), with a
-// mark that is an icon and words, never colour alone; a filter narrows the page to the cells told to the AI, or held
-// only by a setting.
-// Stage 2 (4 Dec): the household's admin (whoever manages Logos, or a household admin of it) may lower a cell, area by area (calendars first, then lights and scenes, lists, the speaker, email, and the rest one cell at a time). An editable cell opens a
-// form sheet (util.js formSheet: Save always in view, "Discard changes?" when closed unsaved) with the levels it may
-// take, none above its definition's; a toast says what changed, with Undo. Everyone else sees it read only.
-// The areas are headers that open and close (all closed at first; remembered per area on this device), each closed one
-// summing up per agent its highest level and how many cells are only told to the AI. The filter opens the areas that
-// have such cells and closes the rest; a search result or a link to a cell (?cell=calendar.own_write) opens its area.
+// Settings › Permissions: what each agent may read and do, area by area, from the rules in force
+// (gateway/permissions.py, /api/v2/permissions, docs/permissions.md).
+// The page is one table. Overview (#/settings/permissions): a row for each area, a column for each agent, each cell one
+// chip with the level in force (when the area's rules differ for an agent: its highest, and how low it goes). An area's
+// name opens its own page (#/settings/permissions/<area>): a row for each rule, the same columns, each cell a button.
+// A cell opens a dialog (a sheet on a phone): where the household's admin (whoever manages Logos, or a household admin of
+// it) may lower it, the levels it may take, none above its definition's, with Save in view (util.js formSheet,
+// "Discard changes?" when closed unsaved), and a toast saying what changed, with Undo; where it is fixed, a lock and why.
+// What enforces a cell, where it is set and how strongly it holds (Locked, Checked, Setting, Told) sit behind a closed
+// "Technical details" in that dialog. A rule that is only an instruction to the AI carries a speech-bubble mark; one line
+// under the table says so. Recent changes (admin) is one row under the table that opens the list in a dialog.
 // Whoever manages Logos, or someone who sees more than one household (a household admin of another), picks one at the top
-// (?household=…); a household admin is shown only the households they are in or manage.
-// The restart flow (4 Dec): a service refuses a lowered agent at once and its routines stop at once, but the tools
-// the agent is shown only change when it restarts (any restart: this page's Restart now, a deploy, its settings). Such a cell carries a mark ("restart": its level is the one in force, the
-// mark says its sandbox has not caught up), its form says "Applies at once" or "Needs <agent> to restart", and a banner
-// at the top, one for each agent, says "N changes are waiting for <agent> to restart" with Restart now and Discard
-// (the same banner as on an agent's own settings page, gateway/ui/agent-settings.js). Nothing restarts by itself.
-// A desktop: one grid per area (abilities down, agents across), each cell its level and mark; a cell opens its details
-// in the side panel beside the page (a sheet where there is none). A phone: one agent at a time (a switch at the top),
-// its abilities as rows, each with its level and mark, opening the same details in a sheet.
-import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, shortName, when, ask } from './util.js';
-import { setRow, tip, intro, group, valueButton, blocks, block, slot, choice } from './setting.js';
+// (?household=…); a household admin is shown only the households they are in or manage. A link to a cell
+// (?cell=calendar.own_write&agent=…) or a Settings search result lands on its area's page with the cell in focus.
+// The restart flow: a service refuses a lowered agent at once and its routines stop at once, but the tools the agent is
+// shown only change when it restarts (any restart: this page's Restart now, a deploy, its settings). Such a cell carries a
+// mark ("restart"), its dialog says "Applies at once" or "Needs <agent> to restart", and a banner at the top, one for
+// each agent, says "N changes are waiting for <agent> to restart" with Restart now and Discard (the same banner as on an
+// agent's own settings page, gateway/ui/agent-settings.js). Nothing restarts by itself.
+import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, when, ask } from './util.js';
+import { setRow, intro, group, openRow, slot, choice, foldMore, blocks, tip } from './setting.js';
 
 const PATH = '/api/v2/permissions';
-const WIDE = '(min-width: 820px)';
-const OPEN_KEY = 'logos.permissions.open';
+const HOME = '#/settings/permissions';
 const FIND = 'logos.settings.find';
-let picked = '';                                  // the agent a phone shows, kept while the page is redrawn
-let only = 'all';                                 // the filter: all, told, setting
 
 const MARKS = { locked: ICONS.lock, checked: ICONS.shield, setting: ICONS.gear, told: ICONS.chat };
-const FILTERS = [
-  { id: 'all', name: 'All' },
-  { id: 'told', name: 'Only told to the AI' },
-  { id: 'setting', name: 'Setting only' },
-];
 const RANK = { none: 0, read: 1, suggest: 2, tell: 3, act: 4 };
-
-// Which areas are open, remembered on this device (all closed at first).
-function loadOpen() {
-  try { const o = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
-}
-let opened = loadOpen();
-const saveOpen = () => { try { localStorage.setItem(OPEN_KEY, JSON.stringify(opened)); } catch (e) { /* private window */ } };
 
 const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
@@ -58,193 +41,123 @@ const waitWords = (d, cell, agent) => (!cell.waiting ? ''
 const waitMark = (cell) => (cell.waiting ? h('span', { class: 'perm-wait-mark', 'data-waiting': cell.waiting.kind },
   icon(ICONS.clock), h('span', {}, cell.waiting.kind === 'level' ? 'waits for restart' : 'restart to finish')) : '');
 
-// The mark for how strongly a cell holds: its icon, and its name as a tooltip (the cell's own label says it in words).
+// The mark for how strongly a rule holds: its icon, and its name as a tooltip. On the table only Told (and a fixed rule's
+// lock) is drawn; all four are named in words behind "Technical details".
 function strMark(d, id, { words = false } = {}) {
   const s = strengthOf(d, id);
   return h('span', { class: `perm-str perm-str-${id}`, title: `${s.name}: ${s.short}`, 'data-strength': id,
     ...(words ? {} : { 'aria-hidden': 'true' }) }, icon(MARKS[id] || ICONS.alert), words ? h('span', { class: 'perm-str-name' }, s.name) : '');
 }
 
-// A row of tabs (the agent switch, the filter): arrow keys, Home and End pick along it, as on Settings › Your voice.
-function arrows(el) {
-  el.addEventListener('keydown', (e) => {
-    const tabs = [...el.querySelectorAll('[role="tab"]')], i = tabs.indexOf(document.activeElement);
-    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-    if (i < 0 || to == null) return;
-    e.preventDefault();
-    tabs[(to + tabs.length) % tabs.length].click();
-  });
-  return el;
-}
-
-const matches = (cell) => only === 'all' || cell.strength === only;
-
 // `code` in the server's words (a setting, a rule's name) drawn as code.
 const words = (text) => String(text || '').split(/`([^`]+)`/).map((part, i) => (i % 2 ? h('code', {}, part) : part));
 
-// What each level means for one cell, in the change sheet.
+const dotOf = (a) => h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' });
+
+// What each level means for one cell, in the change sheet: one short line each.
 function levelWords(d, ab, id) {
-  if (ab.id === 'email.draft') {
-    const E = { none: 'No drafts at all, not even in the chat.', suggest: 'Drafts in the chat only, for its person to copy.',
-      tell: 'Saves drafts in its person’s Drafts where they allow it, then says so. Never sends.' };
-    return E[id] || '';
-  }
-  if (ab.id === 'email.read') {
-    const R = { none: 'It cannot read, search or draft email, and takes no dates from it. Its person’s own mail and Settings › Email are untouched.',
-      read: 'Reads its person’s own mailboxes: new mail, conversations, search. Never anyone else’s.' };
-    return R[id] || '';
-  }
-  if (ab.id === 'calendar.from_email') {
-    const F = { none: 'No dates are taken from email. Its job still runs but is given no email, and what comes meanwhile is never looked at later.',
-      suggest: 'Dates in its person’s new email become draft events that wait for Add or Discard on the Calendar.' };
-    return F[id] || '';
-  }
-  if (ab.id.startsWith('lights.')) {
-    const L = ab.id === 'lights.lights'
-      ? { none: 'It cannot see or switch the lights. No scenes or quick commands either.',
-        read: 'Sees which lights are on and can say so; it cannot switch any. No scenes or quick commands either.',
-        tell: 'Switches, dims and colours the lights when asked, then says what it did.' }
-      : ab.id === 'lights.scenes'
-      ? { none: 'It cannot see or start scenes; the lights themselves stay as they are set here.', tell: 'Starts the home’s scenes when asked, then says what it did.' }
-      : { none: 'No quick commands: everything goes to the agent itself, which takes a little longer.', tell: 'Short commands (“kitchen off”) are done at once by Logos, with Undo.' };
-    return L[id] || '';
-  }
-  if (ab.id === 'devices.switches') {
-    const S = { none: 'It cannot see or switch any switch or plug.',
-      read: 'Sees the chosen switches and plugs and which are on, and can say so; it cannot switch any.',
-      tell: 'Turns the chosen switches and plugs on and off when asked, then says what it did. Which ones: Settings › Switches and plugs.' };
-    return S[id] || '';
-  }
-  if (ab.id === 'devices.vacuum') {
-    const V = { none: 'It cannot see or start the robot vacuum.',
-      read: 'Sees what the robot vacuum is doing and can say so; it cannot start, stop or send it anywhere.',
-      tell: 'Sends the robot vacuum to rooms, pauses, stops and docks it when asked, then says what it did.' };
-    return V[id] || '';
-  }
+  const pick = (m) => m[id] || '';
+  if (ab.id === 'email.draft') return pick({ none: 'No drafts at all, not even in the chat.', suggest: 'Drafts in the chat only, for its person to copy.',
+    tell: 'Saves drafts in its person’s Drafts, then says so. Never sends.' });
+  if (ab.id === 'email.read') return pick({ none: 'No reading or drafting. Settings › Email are untouched.', read: 'Reads its person’s own mail, never anyone else’s.' });
+  if (ab.id === 'calendar.from_email') return pick({ none: 'No dates are taken from email.', suggest: 'Dates in new email become drafts to Add or Discard.' });
+  if (ab.id === 'lights.lights') return pick({ none: 'It cannot see or switch lights, scenes or quick commands.', read: 'Sees which lights are on; it cannot switch any.',
+    tell: 'Switches, dims and colours lights, then says so.' });
+  if (ab.id === 'lights.scenes') return pick({ none: 'It cannot see or start scenes.', tell: 'Starts the home’s scenes when asked, then says so.' });
+  if (ab.id === 'lights.quick') return pick({ none: 'No quick commands: the agent does it itself (slower).', tell: 'Short commands (“kitchen off”) done at once, with Undo.' });
+  if (ab.id === 'devices.switches') return pick({ none: 'It cannot see or switch any switch or plug.', read: 'Sees the chosen switches; it cannot switch any.',
+    tell: 'Turns the chosen ones on or off (Settings › Switches and plugs).' });
+  if (ab.id === 'devices.vacuum') return pick({ none: 'It cannot see or start the robot vacuum.',
+    read: 'Sees what it is doing; it cannot start, stop or send it anywhere.', tell: 'Sends the robot vacuum to rooms, pauses and docks it.' });
   if (ab.id.startsWith('lists.')) {
     const own = ab.id === 'lists.personal';
-    const L = { none: own ? 'It cannot see or change its person’s own lists. They still have them on the Lists screen.'
-        : 'It cannot see or change the shared lists, nor do a quick list command. People still have them on the Lists screen.',
-      read: own ? 'Sees its person’s own lists and can say what is on them; it changes nothing.'
-        : 'Sees the shared lists and can say what is on them; it changes nothing.',
-      tell: own ? 'Adds, ticks, changes and removes items on its person’s own lists when asked, and makes, moves or deletes one.'
-        : 'Adds, ticks, changes and removes items on the shared lists when asked, and makes a new list.' };
-    return L[id] || '';
+    return pick({ none: own ? 'It cannot see or change its own lists. Lists screen untouched.' : 'It cannot see or change shared lists. Lists screen untouched.',
+      read: own ? 'Sees its person’s lists; it changes nothing.' : 'Sees the shared lists; it changes nothing.',
+      tell: own ? 'Adds, ticks and removes items; makes or deletes lists.' : 'Adds, ticks and removes items; makes new lists.' });
   }
-  // The rest (4 Dec), one cell each.
   const REST = {
-    'web.search': { none: 'It cannot search the web or read web pages. The weather and the sites its people chose for it are untouched.',
-      read: 'Searches the web and reads the pages it finds, when asked.' },
-    'web.tables': { none: 'It cannot make restaurant booking links.',
-      suggest: 'Finds a table and gives you OpenTable’s link. You book.' },
-    'web.shopping': { none: 'It cannot look in shops for you.',
-      suggest: 'Finds things in shops and gives you Buy buttons. You pay.' },
-    'timers.timers': { none: 'It cannot set, list or change timers and alarms. People still set them at the speaker, in a chat and on the Timers card.',
-      tell: 'Sets, lists, pauses and cancels timers and alarms when asked, then says what it did.' },
-    'agents.messages': { none: 'It cannot tell other agents anything. It still reads what it is sent and answers what it is asked.',
-      tell: 'Tells other agents in its household something; its person is told.' },
-    'agents.requests': { none: 'It cannot ask other agents a question or for a reminder, so it cannot ask for a change to someone else’s calendar either. It still answers what it is asked.',
-      suggest: 'Asks another agent a question or for a reminder; that agent’s person answers.' },
-    'agents.shared_change': { none: 'It cannot ask the household agent for a change to shared things. Its person can still make the change themselves.',
-      suggest: 'Asks the household agent for a change to shared things; a person accepts it first.' },
-    'setup.chat': { none: 'It cannot change set-up from the chat. It still says what is set up, with a link to each Settings page.',
-      tell: 'Says what is set up for its person and, when asked, chooses the Spotify speaker. It never sees a password.' },
-    'skills.library': { none: 'It cannot search the household’s shared skills or take one. Its own skills, and copies it already took, are untouched.',
-      tell: 'Searches the household’s shared skills and takes a copy that is then its own.' },
-    'network.homelab': { none: 'It cannot read the homelab’s menu or ask for anything from it.',
-      read: 'Reads from the fixed menu only; it cannot ask for a change.',
-      suggest: 'Reads from the fixed menu and asks for changes from it; an admin approves each one.' },
-    'network.connectors': { none: 'It cannot use Jellyseerr or see and read Docmost spaces.',
-      read: 'Searches Jellyseerr and reads the Docmost spaces approved for it; it cannot request a film or ask for a space.',
-      tell: 'Searches Jellyseerr and requests films and series, with no approval; asks for Docmost spaces and reads those approved for it.' },
-    'network.alerts': { none: 'It cannot read the homelab’s alerts or the patcher’s notices. The admins still get every alert on their phones.',
-      read: 'Reads the homelab’s alerts and the patcher’s notices; it changes nothing.' },
-    'model.advisor': { none: 'It cannot prepare a question for Claude or ask for more budget. Its person’s Advisor screen is untouched.',
-      suggest: 'Prepares a question for Claude; its person approves each one before it is sent.' },
+    'web.search': { none: 'It cannot search the web or read web pages.', read: 'Searches the web and reads pages when asked.' },
+    'web.tables': { none: 'It cannot make booking links.', suggest: 'Finds a table and gives you the link. You book.' },
+    'web.shopping': { none: 'It cannot look in shops for you.', suggest: 'Finds things and gives you Buy buttons. You pay.' },
+    'timers.timers': { none: 'No timers from the agent. People still set them (Timers card).', tell: 'Sets, pauses and cancels timers and alarms, then says so.' },
+    'agents.messages': { none: 'It cannot message other agents. It still reads and answers.', tell: 'Tells other agents something; its person is told.' },
+    'agents.requests': { none: 'It cannot ask other agents anything. It still answers.', suggest: 'Asks another agent; that agent’s person answers.' },
+    'agents.shared_change': { none: 'It cannot ask for shared changes; its person still can.', suggest: 'Asks the household agent; a person accepts it first.' },
+    'setup.chat': { none: 'It cannot change set-up from the chat.', tell: 'Says what is set up and picks the Spotify speaker.' },
+    'skills.library': { none: 'It cannot use the shared library. Its own skills are untouched.', tell: 'Searches the shared skills and takes a copy.' },
+    'network.homelab': { none: 'It cannot read the homelab’s menu or ask it for anything.', read: 'Reads the fixed menu; it cannot ask for a change.',
+      suggest: 'Reads the menu and asks for changes; an admin approves.' },
+    'network.connectors': { none: 'It cannot use Jellyseerr or see and read Docmost spaces.', read: 'Only looks: it cannot request a film or ask for a space.',
+      tell: 'Requests films with no approval; asks for Docmost spaces.' },
+    'network.alerts': { none: 'It cannot read alerts; the admins still get every alert.', read: 'Reads the homelab’s alerts and notices; it changes nothing.' },
+    'model.advisor': { none: 'It cannot ask Claude. Its person’s Advisor screen is untouched.', suggest: 'Prepares a question for Claude; its person approves it.' },
+    'speaker.answers': { none: 'Its name no longer wakes the speaker. Timers still work.', tell: 'Answers out loud when woken by its name; posted in its chat.' },
+    'speaker.say': { none: 'It never speaks up by itself; it writes in the chat.', tell: 'Says short things by itself, never in quiet hours.' },
+    'speaker.private': { none: 'Private answers go to the chat, never aloud.', tell: 'Says private things aloud only to its person, at home.' },
+    'calendar.types': { none: 'It cannot make or change them; its person still can.', tell: 'Makes or changes its person’s event types, then says so.' },
+    'calendar.shared_types': { none: 'Not given to it, even where the owner allows it.', tell: 'Changes their events for its person, as the owner allowed.' },
   };
   if (REST[ab.id]) return REST[ab.id][id] || '';
-  if (ab.id.startsWith('speaker.')) {
-    const S = ab.id === 'speaker.answers'
-      ? { none: 'Its name no longer wakes the speaker, and it answers nothing there. Timers, the time and the volume still work for everyone.',
-        tell: 'Answers out loud when woken by its name; the exchange is posted in its chat.' }
-      : ab.id === 'speaker.say'
-      ? { none: 'It never speaks up by itself: what it wants to say goes in the chat. Timers and alarms still ring.',
-        tell: 'Says something short by itself (a reminder), never in quiet hours, and in the chat too.' }
-      : { none: 'Nothing private is ever said aloud: such an answer goes to the chat, even with its person at home.',
-        tell: 'Says private things aloud only to its recognised person while their phone is at home.' };
-    return S[id] || '';
-  }
-  const change = /_write$/.test(ab.id);
-  const W = ab.id === 'calendar.types'
-    ? { none: 'It cannot make or change them; its person still can, on the Calendar.', tell: 'Makes or changes its person’s event types when asked, then says what it did.' }
-    : ab.id === 'calendar.shared_types'
-    ? { none: 'Not given to it, even where the owner chose “and their agent”.', tell: 'Changes their events for its person, as the owner allowed.' }
-    : change
-    ? { none: 'Look only: it cannot change anything there, nor suggest.', suggest: 'Drafts only: its person adds or discards each one on the Calendar.',
-      tell: 'Changes it, then says what it did.' }
-    : { none: 'Not given to it at all.', read: ab.id === 'calendar.people_read' ? 'Sees them (or when they are busy).' : 'Sees everything in it.' };
-  return W[id] || (d.scale.find((s) => s.id === id) || {}).short || '';
+  if (/_write$/.test(ab.id)) return pick({ none: 'Look only: it cannot change anything, nor suggest.', suggest: 'Drafts only: its person adds or discards each one.', tell: 'Changes it, then says what it did.' })
+    || (d.scale.find((x) => x.id === id) || {}).short || '';
+  return pick({ none: 'Not given to it at all.', read: ab.id === 'calendar.people_read' ? 'Sees them (or when they are busy).' : 'Sees everything in it.' })
+    || (d.scale.find((x) => x.id === id) || {}).short || '';
 }
 
-// The details of one cell: what it allows, how strongly each part of it holds and what holds it, where its value comes
-// from, and whether it can be changed here.
-function detailLines(d, area, ab, agent, cell, { change = null } = {}) {
-  const s = strengthOf(d, cell.strength);
+// ── the dialog of one cell ──────────────────────────────────────────────────────────────────────────────────────────
+
+// Behind "Technical details", closed: one line for how strongly it holds, each part as its mark and a plain sentence, what
+// is not caught; and, behind a second fold, where it is enforced and set (services, files, settings).
+function technical(d, ab, cell) {
   const partRow = (p) => h('li', { class: `perm-part perm-part-${p.strength}` }, strMark(d, p.strength, { words: true }),
-    h('span', { class: 'perm-part-text' }, h('span', {}, ...words(p.what)), h('span', { class: 'when block' }, ...words(p.where))));
+    h('span', { class: 'perm-part-text' }, plain(p.what)));
+  const s = strengthOf(d, cell.strength);
   const edit = cell.edit || {};
-  let foot;
-  if (canEdit(d, cell) && change) {
-    const b = h('button', { type: 'button', class: 'btn perm-change', 'aria-haspopup': 'dialog' }, 'Change…');
-    b.addEventListener('click', change);
-    foot = h('div', { class: 'perm-d-edit' }, h('p', { class: 'when' }, edit.changed
-      ? `Changed here; its definition gives it ${levelById(d, edit.default)}.` : 'You can lower this; nothing here gives more than its definition does.'), b);
-  } else if (canEdit(d, cell)) {
-    foot = null;
-  } else if (edit.reason) {
-    foot = h('p', { class: 'when perm-d-fixed' }, 'Not changeable here: ', ...words(edit.reason));
-  } else {
-    foot = h('p', { class: 'when perm-d-fixed' }, cell.locked ? 'Not changeable here: it is a fixed rule.' : 'Not changeable here.');
-  }
-  return [
-    h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${cell.level}` }, levelName(d, cell)),
-      h('span', { class: 'perm-d-str' }, strMark(d, cell.strength, { words: true })),
-      cell.locked ? h('span', { class: 'perm-d-locked' }, 'Fixed rule') : ''),
-    h('p', {}, ...words(cell.allows)),
-    cell.note ? h('p', { class: 'when' }, cell.note.charAt(0).toUpperCase() + cell.note.slice(1), '.') : '',
-    cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
-    h('section', { class: 'perm-d-parts', 'aria-label': 'How strongly it holds' },
-      h('h3', {}, 'How strongly it holds'),
-      h('p', { class: 'when' }, (cell.parts || []).length > 1 ? `${s.name} overall: as strong as its weakest part.` : `${s.name}: ${s.short}`),
-      h('ul', {}, ...(cell.parts || []).map(partRow))),
-    (cell.gaps || []).length ? h('section', { class: 'perm-d-parts perm-d-gaps', 'aria-label': 'Not caught' },
-      h('h3', {}, 'Not caught'), h('ul', {}, ...cell.gaps.map(partRow))) : '',
-    cell.locked && cell.lock_reason ? h('p', { class: 'perm-d-why' }, h('strong', {}, 'Why it is fixed: '), ...words(cell.lock_reason)) : '',
+  const where = foldMore('Where it is enforced', [
+    ...[...(cell.parts || []), ...(cell.gaps || [])].map((p) => h('p', { class: 'perm-where' }, h('strong', {}, `${strengthOf(d, p.strength).name}: `), ...words(p.where))),
     h('dl', { class: 'perm-d-facts' },
       h('dt', {}, 'Enforced by'), h('dd', {}, ...words(cell.enforced)),
       h('dt', {}, 'Set by'), h('dd', {}, ...words(cell.source))),
-    foot,
+  ]);
+  where.btn.classList.add('perm-where-btn');
+  const fold = foldMore('Technical details', [
+    h('p', { class: 'when perm-overall' }, (cell.parts || []).length > 1 ? `Holds as ${s.name}, its weakest part.` : `Holds as ${s.name}.`),
+    h('ul', { class: 'perm-parts' }, ...(cell.parts || []).map(partRow)),
+    (cell.gaps || []).length ? h('div', { class: 'perm-d-gaps' }, h('p', { class: 'when' }, 'Not caught:'), h('ul', { class: 'perm-parts' }, ...cell.gaps.map(partRow))) : '',
+    cell.locked && cell.lock_reason && edit.reason && edit.reason !== cell.lock_reason ? h('p', { class: 'when perm-d-lockwhy' }, ...words(edit.reason)) : '',
+    canEdit(d, cell) && (cell.waiting || (cell.edit && cell.edit.changed)) ? h('p', { class: 'when perm-d-now' }, 'In force now: ', ...plain(cell.allows)) : '',
+    edit.changed ? h('p', { class: 'when' }, `Changed here; its definition gives it ${levelById(d, edit.default)}.`) : '',
+    where.btn, where.body,
+  ]);
+  fold.btn.classList.add('perm-tech-btn');
+  return h('div', { class: 'perm-tech' }, fold.btn, fold.body);
+}
+// The server's words without code marks (the code is behind "Where it is enforced").
+const plain = (text) => [String(text || '').replace(/`/g, '')];
+
+// The dialog's head under its title: the agent, small, with its colour dot.
+const agentLine = (agent, cell) => h('div', { class: 'perm-dlg-head' }, h('p', { class: 'perm-dlg-agent' }, dotOf(agent), h('span', {}, agent.display_name)),
+  cell && cell.note ? h('p', { class: 'perm-dlg-note' }, cell.note) : '');
+
+// A cell that cannot be changed (or is read only): its level, a lock, one sentence why, and the details behind the fold.
+function infoLines(d, ab, agent, cell) {
+  const edit = cell.edit || {};
+  const reason = (cell.locked && cell.lock_reason) || edit.reason;
+  const why = h('p', { class: 'perm-d-fixed' }, 'Not changeable here: ', ...(reason ? words(reason) : [cell.locked ? 'it is a fixed rule.' : 'nothing to change.']));
+  return [
+    agentLine(agent, cell),
+    h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${cell.level}` }, levelName(d, cell)),
+      cell.locked ? h('span', { class: 'perm-d-locked' }, icon(ICONS.lock), 'Fixed rule') : ''),
+    why,
+    cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
+    technical(d, ab, cell),
   ];
 }
 
-// The page's state shared by its parts: the answer, how to save a change, how to draw again.
-function details(ctx, area, ab, agent, cell) {
-  const { d } = ctx;
-  const title = `${agent.display_name}: ${area.name} · ${ab.name}`;
-  const panel = document.querySelector('.settings-layout.st-panel-on .st-panel');
-  if (panel) {
-    panel.replaceChildren(h('h2', { class: 'st-panel-title' }, title),
-      h('div', { class: 'perm-details' }, ...detailLines(d, area, ab, agent, cell, { change: () => editSheet(ctx, area, ab, agent, cell, false) })));
-    panel.closest('.settings-layout').classList.add('st-panel-open');
-    return;
-  }
-  if (canEdit(d, cell)) { editSheet(ctx, area, ab, agent, cell, true); return; }
-  sheet({ title, body: h('div', { class: 'perm-details st-details' }, ...detailLines(d, area, ab, agent, cell)) });
-}
-
-// A change: the levels this cell may take as a list to pick from, Save in view (a form sheet), the details under it on a
-// phone. Saved: the page drawn again and a toast with Undo.
-function editSheet(ctx, area, ab, agent, cell, withDetails) {
+// A change: the levels this cell may take as a list to pick from, each with a short line, Save in view (a form sheet).
+// One short line says whether it applies at once or needs a restart; the long explanation is behind its ⓘ.
+// Saved: the page drawn again and a toast with Undo.
+function editSheet(ctx, area, ab, agent, cell) {
   const { d } = ctx;
   const edit = cell.edit;
   // What is chosen: the level in force, or the one that waits for a restart (not in force yet).
@@ -255,9 +168,14 @@ function editSheet(ctx, area, ab, agent, cell, withDetails) {
       h('span', { class: 'st-option-text' }, h('strong', {}, levelById(d, id), id === edit.default ? h('span', { class: 'when perm-default' }, ' · its definition’s') : ''),
         h('span', { class: 'when block' }, levelWords(d, ab, id))),
       h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
-  const body = [list, h('p', { class: `when perm-applies${edit.restart ? ' perm-applies-restart' : ''}`, 'data-restart': edit.restart || 'no' }, edit.applies || ''),
-    withDetails ? h('div', { class: 'perm-details perm-edit-details' }, ...detailLines(d, area, ab, agent, cell)) : null];
-  formSheet({ title: `${agent.display_name}: ${ab.name}`, cls: 'perm-edit-sheet', body, label: `${agent.display_name}: ${area.name} · ${ab.name}`,
+  const short = edit.restart === 'needs' ? `Needs ${agent.display_name} to restart.` : edit.restart === 'follows' ? 'Applies at once; its tools follow at its next restart.' : 'Applies at once.';
+  const more = edit.applies ? tip('When this applies', edit.applies) : null;
+  const applies = h('div', { class: `perm-applies${edit.restart ? ' perm-applies-restart' : ''}`, 'data-restart': edit.restart || 'no' },
+    h('p', { class: 'when perm-applies-line' }, h('span', {}, short), more ? more.btn : ''), more ? more.more : '');
+  const body = [agentLine(agent, cell), list, applies,
+    cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
+    technical(d, ab, cell)];
+  formSheet({ title: ab.name, cls: 'perm-edit-sheet', body, label: `${agent.display_name}: ${area.name} · ${ab.name}`,
     focus: list.querySelector('input:checked') || list.querySelector('input'),
     onSave: async () => {
       const level = (list.querySelector('input:checked') || {}).value;
@@ -266,144 +184,108 @@ function editSheet(ctx, area, ab, agent, cell, withDetails) {
     } });
 }
 
-// One cell's words: the level, the note that goes with it ("in chat only"), how strongly it holds, whether it can change.
-const cellWords = (d, cell) => `${levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}; ${strengthOf(d, cell.strength).name}${cell.waiting ? '; waiting for a restart' : ''}`
-  + `${cell.locked ? ', fixed rule' : ''}${canEdit(d, cell) ? ', can be changed' : ''}`;
-
-// The filter's empty page.
-const nothing = () => block('perm-none', h('p', { class: 'none' },
-  only === 'told' ? 'Nothing here rests only on what the AI is told.' : 'Nothing here rests only on a setting.'));
-
-// A closed area's line: per agent its highest level there, and how many of its cells are only told to the AI.
-function summary(d, area, agents) {
-  const top = (a) => area.abilities.reduce((m, ab) => (RANK[ab.cells[a.name].level] > RANK[m] ? ab.cells[a.name].level : m), 'none');
-  const told = area.abilities.reduce((t, ab) => t + agents.filter((a) => ab.cells[a.name].strength === 'told').length, 0);
-  const out = agents.map((a) => (agents.length > 1 ? `${shortName(a.display_name)}: ${levelById(d, top(a))}` : levelById(d, top(a))));
-  if (told) out.push(`${told} told to the AI`);
-  return out.join(' · ');
+// A cell opens its dialog: to change where it may be, else what it is and why it is fixed.
+function openCell(ctx, area, ab, agent, cell) {
+  ctx.anchor = `.perm-cell[data-agent="${agent.name}"][data-ability="${ab.id}"]`;
+  if (canEdit(ctx.d, cell)) { editSheet(ctx, area, ab, agent, cell); return; }
+  sheet({ title: ab.name, body: h('div', { class: 'perm-details st-details' }, ...infoLines(ctx.d, ab, agent, cell)) });
 }
 
-// One area: a header that opens and closes (a real button, aria-expanded), with its summary; open, its cells.
-function areaBlock(ctx, area, agents, inner) {
+// One cell's words for a screen reader: agent, rule, level, the note that goes with it ("in chat only"), what is only told.
+const cellWords = (d, cell) => `${levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}${cell.strength === 'told' ? '; only told to the AI' : ''}${cell.waiting ? '; waiting for a restart' : ''}`
+  + `${cell.locked ? '; fixed rule' : ''}${canEdit(d, cell) ? '; can be changed' : ''}`;
+
+// ── the tables ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// The table's head: the corner, then each agent by its name and colour.
+function tableHead(d, corner) {
+  return h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'perm-corner' }, h('span', { class: 'visually-hidden' }, corner)),
+    ...d.agents.map((a) => h('th', { scope: 'col', class: 'perm-agent', 'data-agent': a.name }, dotOf(a), h('span', {}, a.display_name)))));
+}
+// The table inside a scroller: on a phone the first column stays and the agents scroll sideways.
+function scroller(d, label, table) {
+  table.style.setProperty('--perm-n', String(d.agents.length));
+  return h('div', { class: 'perm-scroll', role: 'region', tabindex: '0', 'aria-label': label }, table);
+}
+
+// An area's cell for one agent: its highest level, and "some: <lowest>" when the rules of the area differ.
+function chipOf(d, area, a) {
+  const cells = area.abilities.map((ab) => ab.cells[a.name]);
+  const levels = cells.map((c) => c.level);
+  const top = levels.reduce((m, l) => (RANK[l] > RANK[m] ? l : m), levels[0] || 'none');
+  const low = levels.reduce((m, l) => (RANK[l] < RANK[m] ? l : m), levels[0] || 'none');
+  const waits = cells.some((c) => c.waiting);
+  const mixed = low !== top;
+  const said = `${levelById(d, top)}${mixed ? `; some rules lower, down to ${levelById(d, low)}` : ''}`;
+  const say = `${a.display_name}, ${area.name}: ${said}${waits ? '; waiting for a restart' : ''}`;
+  return h('span', { class: `perm-chip perm-${top}${mixed ? ' perm-mixed' : ''}`, 'data-agent': a.name, 'data-level': top, 'data-low': low, title: say },
+    h('span', { class: 'perm-chip-top' }, h('span', { class: 'perm-level-name' }, levelById(d, top)),
+      mixed ? h('span', { class: 'perm-mixed-mark', 'aria-hidden': 'true' }, '…') : ''),
+    waits ? h('span', { class: 'perm-badges' }, h('span', { class: 'perm-wait-icon', 'aria-hidden': 'true' }, icon(ICONS.clock))) : '',
+    h('span', { class: 'visually-hidden' }, ` (${said}${waits ? '; waiting for a restart' : ''})`));
+}
+
+// Every area, every agent: one chip each.
+function overview(ctx) {
   const { d } = ctx;
-  const open = !!opened[area.id];
-  const bodyId = `perm-area-${area.id}`;
-  const can = d.editable && area.abilities.some((ab) => agents.some((a) => canEdit(d, ab.cells[a.name])));
-  const btn = h('button', { type: 'button', class: 'st-open perm-fold', 'aria-expanded': String(open), 'aria-controls': bodyId, 'data-fold': area.id },
-    h('span', { class: 'st-text' }, h('span', { class: 'st-head' }, h('strong', { class: 'st-title' }, area.name),
-      d.editable && !can ? h('span', { class: 'perm-lock', title: 'Fixed', 'aria-label': 'Fixed' }, icon(ICONS.lock)) : ''),
-    h('span', { class: 'when perm-sum' }, summary(d, area, agents))),
-    h('span', { class: 'st-caret perm-caret', 'aria-hidden': 'true' }, '›'));
-  btn.addEventListener('click', () => {
-    opened[area.id] = !opened[area.id]; saveOpen();
-    ctx.pin = { sel: `.perm-fold[data-fold="${area.id}"]`, top: btn.getBoundingClientRect().top };   // stays where it was tapped
-    ctx.redraw();
+  const hh = d.households && d.households.length > 1 ? `?household=${encodeURIComponent(d.household)}` : '';
+  const rows = d.areas.map((area) => {
+    const can = d.editable && area.abilities.some((ab) => d.agents.some((a) => canEdit(d, ab.cells[a.name])));
+    return h('tr', { 'data-area': area.id },
+      h('th', { scope: 'row', class: 'perm-rule' }, h('a', { href: `${HOME}/${area.id}${hh}`, class: 'perm-area-link' }, h('span', { class: 'perm-area-name' }, area.name),
+        d.editable && !can ? h('span', { class: 'perm-lock', title: 'Fixed', 'aria-label': 'Fixed' }, icon(ICONS.lock)) : '',
+        h('span', { class: 'perm-go', 'aria-hidden': 'true' }, '›'))),
+      ...d.agents.map((a) => h('td', {}, chipOf(d, area, a))));
   });
-  const body = h('div', { class: 'perm-area-body', id: bodyId, hidden: open ? null : '' }, ...(open ? inner() : []));
-  return h('section', { class: `st-group perm-area${open ? ' perm-open' : ''}${can ? ' perm-editable' : ''}`, 'aria-label': area.name, 'data-area': area.id },
-    h('h2', { class: 'perm-fold-h' }, btn), body);
+  return h('table', { class: 'perm-table perm-overview', 'aria-label': 'What each agent may do, by area' },
+    h('caption', { class: 'visually-hidden' }, 'What each agent may do, by area. An area opens its rules.'), tableHead(d, 'Area'), h('tbody', {}, ...rows));
 }
 
-// A desktop: one block per area, its abilities down and the agents across; with a filter, only the abilities with a
-// cell that matches, the others in the row dimmed.
-function grids(ctx) {
+// One area: a row for each rule, a button in each cell.
+function areaTable(ctx, area) {
   const { d } = ctx;
-  return d.areas.map((area) => areaBlock(ctx, area, d.agents, () => {
-    const abs = area.abilities.filter((ab) => d.agents.some((a) => matches(ab.cells[a.name])));
-    if (!abs.length) return [nothing()];
-    return [h('div', { class: 'perm-scroll st-content' },
-      h('table', { class: 'perm-grid', style: `min-width: ${140 + 100 * d.agents.length}px`, 'aria-label': `${area.name}: what each agent may do` },
-        h('thead', {}, h('tr', {}, h('th', { scope: 'col', class: 'perm-ab' }, h('span', { class: 'visually-hidden' }, 'Ability')),
-          ...d.agents.map((a) => h('th', { scope: 'col', class: 'perm-agent' },
-            h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' }),
-            h('span', {}, a.display_name))))),
-        h('tbody', {}, ...abs.map((ab) => h('tr', { 'data-ability': ab.id },
-          h('th', { scope: 'row', class: 'perm-ab' }, ab.name),
-          ...d.agents.map((a) => {
-            const cell = ab.cells[a.name];
-            const can = canEdit(d, cell);
-            const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${matches(cell) ? '' : ' perm-dim'}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}${cell.waiting ? ' perm-waiting' : ''}`,
-              'aria-label': `${a.display_name}, ${area.name} ${ab.name}: ${cellWords(d, cell)}`,
-              'aria-haspopup': 'dialog', 'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
-            h('span', { class: 'perm-level-name' }, levelName(d, cell)), strMark(d, cell.strength),
-            cell.note ? h('span', { class: 'perm-note' }, cell.note) : '', waitMark(cell));
-            btn.addEventListener('click', () => {
-              for (const c of document.querySelectorAll('.perm-cell.perm-current')) c.classList.remove('perm-current');
-              btn.classList.add('perm-current');
-              details(ctx, area, ab, a, cell);
-            });
-            return h('td', {}, btn);
-          }))))))];
-  }));
-}
-
-// A phone: the agent picked with a switch (one button per agent), then each area as a group of rows.
-function agentSwitch(d, redraw) {
-  const el = h('div', { class: 'st-tabs perm-seg', role: 'tablist', 'aria-label': 'Agent' }, ...d.agents.map((a) => {
-    const on = a.name === picked;
-    const b = h('button', { type: 'button', role: 'tab', class: 'st-tab perm-seg-btn', 'aria-selected': String(on), tabindex: on ? '0' : '-1', 'data-agent': a.name },
-      h('span', { class: 'dot', style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))`, 'aria-hidden': 'true' }),
-      h('span', {}, a.display_name));
-    b.addEventListener('click', () => { picked = a.name; redraw(); });
-    return b;
-  }));
-  return block('perm-pick', arrows(el));
-}
-
-function rows(ctx) {
-  const { d } = ctx;
-  const agent = d.agents.find((a) => a.name === picked) || d.agents[0];
-  picked = agent.name;
-  return d.areas.map((area) => areaBlock(ctx, area, [agent], () => {
-    const abs = area.abilities.filter((ab) => matches(ab.cells[agent.name]));
-    if (!abs.length) return [nothing()];
-    return [h('div', { class: 'st-list' }, ...abs.map((ab) => {
-      const cell = ab.cells[agent.name];
+  const rows = area.abilities.map((ab) => h('tr', { 'data-ability': ab.id },
+    h('th', { scope: 'row', class: 'perm-rule' }, ab.name),
+    ...d.agents.map((a) => {
+      const cell = ab.cells[a.name];
       const can = canEdit(d, cell);
-      const btn = valueButton({ value: levelName(d, cell), label: `${area.name} ${ab.name}: ${cellWords(d, cell)}`,
-        cls: `perm-value perm-${cell.level}${can ? ' perm-can' : ''}`, onOpen: () => details(ctx, area, ab, agent, cell) });
-      btn.prepend(strMark(d, cell.strength));
-      btn.dataset.ability = ab.id;
-      btn.dataset.strength = cell.strength;
-      if (cell.waiting) btn.dataset.waiting = cell.waiting.kind;
-      return setRow({ title: ab.name, short: [cell.note, cell.waiting ? (cell.waiting.kind === 'level' ? 'waits for restart' : 'restart to finish') : ''].filter(Boolean).join(' · '), control: btn, cls: `perm-row${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can-row' : ''}${cell.waiting ? ' perm-waiting-row' : ''}` });
-    }))];
-  }));
+      const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}${cell.waiting ? ' perm-waiting' : ''}`,
+        'aria-label': `${a.display_name}, ${ab.name}: ${cellWords(d, cell)}`, 'aria-haspopup': 'dialog',
+        'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
+      h('span', { class: 'perm-chip-top' }, h('span', { class: 'perm-level-name' }, levelName(d, cell)),
+        cell.strength === 'told' ? strMark(d, 'told') : ''),
+      cell.locked ? h('span', { class: 'perm-badges' }, h('span', { class: 'perm-lock', 'aria-hidden': 'true' }, icon(ICONS.lock))) : '',
+      cell.note ? h('span', { class: 'perm-more', 'aria-hidden': 'true' }, '…') : '', waitMark(cell));
+      btn.addEventListener('click', () => openCell(ctx, area, ab, a, cell));
+      return h('td', {}, h('div', { class: 'perm-cellbox' }, btn, cell.note ? h('span', { class: 'perm-note' }, cell.note) : ''));
+    })));
+  return h('table', { class: 'perm-table perm-area-table', 'data-area': area.id, 'aria-label': `${area.name}: what each agent may do` },
+    h('caption', { class: 'visually-hidden' }, `${area.name}: a row for each rule. A cell opens its details.`), tableHead(d, 'Rule'), h('tbody', {}, ...rows));
 }
 
-// The key: what each mark means, and the filter. A filter opens the areas with a matching cell and closes the rest.
-function key(ctx) {
-  const { d } = ctx;
-  const shown = () => (matchMedia(WIDE).matches ? d.agents : d.agents.filter((a) => a.name === picked));
-  const chips = h('div', { class: 'st-tabs perm-filters', role: 'tablist', 'aria-label': 'Show' }, ...FILTERS.map((f) => {
-    const b = h('button', { type: 'button', role: 'tab', class: 'st-tab', 'aria-selected': String(only === f.id), tabindex: only === f.id ? '0' : '-1', 'data-filter': f.id },
-      f.name);
-    b.addEventListener('click', () => {
-      only = f.id;
-      if (f.id !== 'all') {
-        const agents = shown();
-        for (const ar of d.areas) opened[ar.id] = ar.abilities.some((ab) => agents.some((a) => ab.cells[a.name].strength === f.id));
-        saveOpen();
-      }
-      ctx.redraw();
-    });
-    return b;
-  }));
-  const legend = h('ul', { class: 'perm-legend', 'aria-label': 'How strongly a rule holds, hardest first' },
-    ...(d.strengths || []).map((s) => h('li', {}, strMark(d, s.id, { words: true }), h('span', { class: 'when' }, s.short))));
-  const how = tip('How strongly it holds', legend);
-  return block('perm-key', h('h2', { class: 'st-h' }, 'How strongly it holds', how.btn), how.more, arrows(chips));
+// The one line under the overview: what the mark after a level means.
+function mixedLegend() {
+  return h('p', { class: 'when perm-legend perm-legend-mixed' }, h('span', { class: 'perm-legend-item' }, h('span', { class: 'perm-mixed-mark', 'aria-hidden': 'true' }, '…'), 'Some rules in the area are lower.'));
 }
 
-// The last changes made here (your household’s admin, or whoever manages Logos): who, when, from what to what.
-function changesBlock(d) {
+// The one line under an area's table: what the mark is, in the page's own words, and the lock.
+function legend(d) {
+  return h('p', { class: 'when perm-legend' }, h('span', { class: 'perm-legend-item' }, strMark(d, 'told'), strengthOf(d, 'told').short),
+    d.editable ? h('span', { class: 'perm-legend-item' }, h('span', { class: 'perm-lock', 'aria-hidden': 'true' }, icon(ICONS.lock)), 'Fixed rule') : '');
+}
+
+// The last changes made here (your household’s admin, or whoever manages Logos): who, when, from what to what. One row
+// under the table; it opens the list in a dialog.
+function changesRow(d) {
   if (!d.admin || !(d.changes || []).length) return null;
   const names = Object.fromEntries(d.agents.map((a) => [a.name, a.display_name]));
   const abName = Object.fromEntries(d.areas.flatMap((ar) => ar.abilities.map((ab) => [ab.id, ab.name])));
-  return block('perm-changes st-content', h('h2', { class: 'st-h' }, 'Recent changes'),
-    h('ul', { class: 'perm-change-list' }, ...d.changes.slice(0, 6).map((e) => h('li', {},
-      h('span', {}, `${names[e.agent] || e.agent}, ${abName[e.cell] || e.cell}: ${levelById(d, e.from)} → ${levelById(d, e.to)}${e.cancelled ? ` · ${e.cancelled === 1 ? '1 open homelab request' : `${e.cancelled} open homelab requests`} cancelled` : ''}`),
-      h('span', { class: 'when block' }, `${when(e.at)} · ${e.by}`)))));
+  const n = d.changes.length;
+  const list = () => h('ul', { class: 'perm-change-list' }, ...d.changes.map((e) => h('li', {},
+    h('span', {}, `${names[e.agent] || e.agent}, ${abName[e.cell] || e.cell}: ${levelById(d, e.from)} → ${levelById(d, e.to)}${e.cancelled ? ` · ${e.cancelled === 1 ? '1 open homelab request' : `${e.cancelled} open homelab requests`} cancelled` : ''}`),
+    h('span', { class: 'when block' }, `${when(e.at)} · ${e.by}`))));
+  return h('div', { class: 'st-list perm-changes' }, openRow({ title: 'Recent changes', short: `${n} ${n === 1 ? 'change' : 'changes'} · latest ${when(d.changes[0].at)}`,
+    cls: 'perm-changes-row', onOpen: () => sheet({ title: 'Recent changes', body: list() }) }));
 }
 
 // The banner, one for each agent with changes that wait for it to restart (and for a restart under way or just over):
@@ -451,11 +333,11 @@ function restartBanner(ctx, name) {
   bar);
 }
 
-// The scale, once, under the page's intro: what each level means.
+// The scale, once, behind the page's More: what each level means.
 const scaleMore = (d) => [
   'Worked out from what Logos and its services enforce now: each agent’s definition, its settings and the household’s add-ons.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
-  h('p', {}, 'Each cell’s mark says how strongly it holds, from Locked (impossible) to Told (only words to the AI). A cell is as strong as its weakest part; its details list every part.'),
+  h('p', {}, 'A cell that spans several rules shows the highest level, and how low the area goes. A rule marked with a speech bubble is only an instruction to the AI: nothing checks it.'),
   h('p', {}, 'A lowered agent is refused at once, and its routines stop. Where the tools it is shown must catch up, that waits for its next restart (Restart now, at the top, or any other restart). Lowering an agent never takes anything from its person. Nothing here gives an agent more than its definition does.'),
 ];
 const keepLine = (d) => (d.editable ? 'You can lower some cells; a lock marks the fixed ones.'
@@ -471,9 +353,15 @@ function scrollerOf(el) {
   return document.scrollingElement || document.documentElement;
 }
 
-export function permissionsPage(body) {
+// The desktop's breadcrumb past "Permissions" on an area's page: a link back, then the area (named once it is loaded).
+export function permissionsCrumb(id) {
+  return h('span', { class: 'perm-crumb' }, h('a', { href: HOME, class: 'perm-crumb-back' }, 'Permissions'),
+    h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'perm-crumb-area', 'data-area': id }, id));
+}
+
+export function permissionsPage(body, sub = '') {
   let alive = true;
-  // A search result or a link to a cell opens its area (read before reveal(), which takes the search's note away).
+  // A search result or a link to a cell opens its area's page (read before reveal(), which takes the search's note away).
   let find = null;
   try { find = JSON.parse(sessionStorage.getItem(FIND) || 'null'); } catch (e) { find = null; }
   const q = query();
@@ -482,17 +370,15 @@ export function permissionsPage(body) {
   const box = slot(loading('rows', 4));
   const top = slot();
   const pickHousehold = slot();
-  const tools = slot();
   const banners = slot();
-  const recent = slot();
   const toast = h('div', { class: 'perm-toast', role: 'status', 'aria-live': 'polite', hidden: '' });
   let toastTimer = null;
-  body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...pickHousehold.nodes, ...banners.nodes, ...tools.nodes, ...box.nodes, ...recent.nodes), toast);
-  const ctx = { d: null, redraw: () => {}, save: null, jobs: {}, busy: {} };
+  body.classList.add('perm-body');
+  body.replaceChildren(blocks({ cls: 'permissions-page', attrs: { 'aria-label': 'Permissions' } }, ...top.nodes, ...pickHousehold.nodes, ...banners.nodes, ...box.nodes), toast);
+  const ctx = { d: null, save: null, jobs: {}, busy: {}, anchor: '' };
   let poll = null;
   const hid = () => (ctx.d && ctx.d.household) || '';
 
-  // The banners: an agent with something waiting, or with a restart from here under way or just over.
   function drawBanners() {
     const d = ctx.d;
     // The household's table cannot be read (7 Dec, ``table`` from the server): said first, to everyone who sees the
@@ -626,66 +512,66 @@ export function permissionsPage(body) {
     return true;
   };
 
+  // Where the page is on screen stays put when it is drawn again (a saved change, a restart): the cell last opened is
+  // held where it was, else the scroll place as it was.
+  function keepPlace(fn) {
+    const sc = scrollerOf(body);
+    const top0 = sc.scrollTop;
+    const was = ctx.anchor ? body.querySelector(ctx.anchor) : null;
+    const at = was ? was.getBoundingClientRect().top : 0;
+    fn();
+    const settle = () => {
+      sc.scrollTop = top0;
+      const again = ctx.anchor ? body.querySelector(ctx.anchor) : null;
+      if (was && again) sc.scrollTop += again.getBoundingClientRect().top - at;
+    };
+    settle();
+    requestAnimationFrame(() => requestAnimationFrame(settle));       // and again once late layout (fonts, the banner) is done
+  }
+  // The page's names follow the area: the desktop's breadcrumb, the phone's top bar and its heading.
+  function chrome(area, d) {
+    if (!sub) return;
+    const back = `${HOME}${d.households && d.households.length > 1 ? `?household=${encodeURIComponent(d.household)}` : ''}`;
+    for (const a of document.querySelectorAll('.topbar-back, .subpage-back, .perm-crumb-back')) a.setAttribute('href', back);
+    const name = area ? area.name : 'Permissions';
+    for (const e of document.querySelectorAll('.perm-crumb-area, #screen-name, .subpage-head h1')) e.textContent = name;
+  }
+
   function draw() {
     const d = ctx.d;
     if (!d.agents || !d.agents.length) {
-      top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.' }));
+      top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do.' }));
       box.fill(emptyState({ icon: 'agents', heading: 'You have no agents in this household yet' }));
-      tools.fill(); recent.fill(); banners.fill();
+      banners.fill();
       return;
     }
-    top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do, and how strongly each rule holds.',
-      keep: keepLine(d), more: [...scaleMore(d), h('p', {}, 'What others, people and agents, can see about you: ', h('a', { href: '#/settings/privacy' }, 'Who can see what ›'))] }));
+    const area = sub ? d.areas.find((ar) => ar.id === sub) : null;
+    if (sub && !area) { location.replace(HOME); return; }
+    top.fill(intro({ title: 'Permissions', short: area ? '' : 'What each agent may read and do.', keep: keepLine(d),
+      more: area ? null : [...scaleMore(d), h('p', {}, 'What others, people and agents, can see about you: ', h('a', { href: '#/settings/privacy' }, 'Who can see what ›'))] }));
     takeJobs(d);
     drawBanners();
     const going = Object.keys(ctx.jobs).find((n) => RUNNING.includes(ctx.jobs[n].state));
     if (going && !poll) watch(going);
-    const wide = matchMedia(WIDE).matches;
-    if (!d.agents.some((a) => a.name === picked)) picked = (wantAgent && d.agents.some((a) => a.name === wantAgent)) ? wantAgent : d.agents[0].name;
-    const redraw = () => {
-      if (!alive) return;
-      const a = document.activeElement;
-      const focus = a && (a.dataset.filter || a.dataset.agent || a.dataset.fold) ? { filter: a.dataset.filter, agent: a.dataset.agent, fold: a.dataset.fold } : null;
-      // Where the tapped control sits on screen, so it stays there (4 Dec: on a phone, opening an area jumped the
-      // page elsewhere: everything is drawn again, the page is shorter for a moment and the scroll position is lost).
-      const held = ctx.pin || (focus && body.contains(a) ? { top: a.getBoundingClientRect().top } : null);
-      ctx.pin = null;
-      const scroller = held ? scrollerOf(body) : null;
-      const keepTop = scroller ? scroller.scrollTop : 0;
-      tools.fill(wide ? null : agentSwitch(d, redraw), key(ctx));
-      box.fill(...(wide ? grids(ctx) : rows(ctx)));
-      recent.fill(changesBlock(d));
-      if (focus) {
-        const sel = focus.fold ? `.perm-fold[data-fold="${focus.fold}"]` : focus.filter ? `.perm-filters [data-filter="${focus.filter}"]`
-          : `.perm-seg [data-agent="${focus.agent}"]`;
-        const again = body.querySelector(sel);
-        if (again) again.focus({ preventScroll: true });
-      }
-      const back = held && held.sel ? body.querySelector(held.sel) : null;
-      const target = back || (focus && body.contains(document.activeElement) ? document.activeElement : null);
-      if (scroller && target) {
-        const settle = () => { scroller.scrollTop += target.getBoundingClientRect().top - held.top; };
-        scroller.scrollTop = keepTop; settle();
-        requestAnimationFrame(() => requestAnimationFrame(settle));   // and again once late layout (fonts, the bar) is done
-      }
-    };
-    ctx.redraw = redraw;
-    redraw();
+    chrome(area, d);
+    keepPlace(() => box.fill(h('section', { class: `perm-who st-content${area ? ' perm-in-area' : ''}`, 'aria-label': area ? area.name : 'Permissions by area' },
+      scroller(d, area ? `${area.name}: what each agent may do` : 'What each agent may do, by area', area ? areaTable(ctx, area) : overview(ctx)),
+      area ? legend(d) : mixedLegend(), area ? null : changesRow(d))));
   }
 
   function households(d) {
     const hs = d.households || [];
     if (hs.length < 2) { pickHousehold.fill(); return; }
-    pickHousehold.fill(group('', { cls: 'perm-household', label: 'Household' }, setRow({ title: 'Household', short: 'Whose agents are shown',
+    // Not a group of the page's blocks: the table is not to be squeezed into a column beside it.
+    pickHousehold.fill(h('div', { class: 'perm-household-wrap st-content' }, group('', { cls: 'perm-household', label: 'Household' }, setRow({ title: 'Household', short: 'Whose agents are shown',
       control: choice({ name: 'perm-household', label: 'Household', value: d.household, options: hs.map((x) => ({ value: x.id, label: x.name })),
         onPick: (v) => {
           const q2 = query();
           q2.delete('cell'); q2.delete('agent');
           q2.set('household', v);
           history.replaceState(history.state, '', `${location.hash.split('?')[0]}?${q2}`);
-          picked = '';
           load(v);
-        } }) })));
+        } }) }))));
   }
 
   function load(hid) {
@@ -698,29 +584,46 @@ export function permissionsPage(body) {
     }).catch(() => { if (alive) box.fill(h('p', { class: 'none' }, 'The permissions could not be loaded just now.')); });
   }
 
-  // The area a search result or a link leads to: open, before the first drawing (and the cell shown on a desktop).
-  const first = (d) => {
-    const areaOf = wantCell ? d.areas.find((ar) => ar.abilities.some((ab) => ab.id === wantCell)) : null;
-    const byHeading = find && find.href === location.hash.split('?')[0] && find.heading ? d.areas.find((ar) => ar.name === find.heading) : null;
-    for (const ar of [areaOf, byHeading]) if (ar && !opened[ar.id]) { opened[ar.id] = true; saveOpen(); }
-    return areaOf;
+  // The area's page a link or a search result leads to, and the rule on it (the search's words are the rule's name).
+  const target = (d) => {
+    const ar = wantCell ? d.areas.find((x) => x.abilities.some((ab) => ab.id === wantCell)) : null;
+    if (ar) return { area: ar, cell: wantCell };
+    const named = find && find.href === location.hash.split('?')[0] && find.heading ? d.areas.find((x) => x.name === find.heading) : null;
+    if (!named) return null;
+    const ab = find.title ? named.abilities.find((x) => x.name === find.title) : null;
+    return { area: named, cell: ab ? ab.id : '' };
   };
   getJSON(q.get('household') ? `${PATH}?household=${encodeURIComponent(q.get('household'))}` : PATH).then((d) => {
     if (!alive) return;
     ctx.d = d;
-    const areaOf = first(d);
+    const to = sub ? null : target(d);
+    if (to) {
+      const q2 = new URLSearchParams();
+      if (q.get('household')) q2.set('household', q.get('household'));
+      if (to.cell) q2.set('cell', to.cell);
+      if (wantAgent) q2.set('agent', wantAgent);
+      const qs = q2.toString();
+      location.replace(`${HOME}/${to.area.id}${qs ? `?${qs}` : ''}`);
+      return;
+    }
     households(d);
     draw();
-    if (areaOf) {
-      const agent = wantAgent && d.agents.some((a) => a.name === wantAgent) ? wantAgent : picked || (d.agents[0] || {}).name;
-      const el = body.querySelector(`.perm-cell[data-ability="${wantCell}"][data-agent="${agent}"], .perm-value[data-ability="${wantCell}"]`);
-      if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); }
+    const area = sub ? d.areas.find((ar) => ar.id === sub) : null;
+    if (area && wantCell) {
+      const agent = wantAgent && d.agents.some((a) => a.name === wantAgent) ? wantAgent : (d.agents.find((a) => a.yours) || d.agents[0]).name;
+      const el = body.querySelector(`.perm-cell[data-ability="${wantCell}"][data-agent="${agent}"]`);
+      if (el) {
+        el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+        const tr = el.closest('tr');
+        tr.classList.add('perm-found');
+        setTimeout(() => tr.classList.remove('perm-found'), 2600);
+      }
     }
   }).catch((e) => {
     if (!alive) return;
     box.fill(h('p', { class: 'none' }, e && e.status === 403 ? 'You do not manage that household.' : 'The permissions could not be loaded just now.'));
   });
-  return () => { alive = false; clearTimeout(toastTimer); clearTimeout(poll); };
+  return () => { alive = false; clearTimeout(toastTimer); clearTimeout(poll); body.classList.remove('perm-body'); };
 }
 
 // The Settings list's line: how many agents.
