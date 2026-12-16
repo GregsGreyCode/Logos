@@ -2,15 +2,14 @@
 // About 25 seconds of reading (the recorder stops by itself at 45 s) makes a voice print, so the house speaker can tell
 // who is speaking (the household agent, by its own name, answers for you; your own agent answers only you). Logos keeps numbers describing the voice,
 // never the recording. The page:
-//   - a status card on top: Not set up / Learning (a ring: how far it is from switching on) / Recognising you, with the
-//     one next thing to do as its button; under it the privacy line, always in view, and "How it works ›" (a sheet
-//     with the long explanations);
-//   - two parts (setting.js tabs(): a row of tabs; on a wide desktop every part a block in the columns):
-//     Voice print (record, its quality, test it, start learning again, delete) and Learning (what the speaker heard,
-//     "That was me" / "Not me", and Help the speaker learn: voice-learn.js).
+//   - a status card on top: Not set up / Learning (its counts beside what it needs) / Recognising you, with how many
+//     samples it has; its scores behind its ⓘ; under it the privacy line, always in view, and "How it works ›";
+//   - then, in the columns every Settings page has (one on a phone and a laptop): Record more of my voice (not set up: the recorder itself), What it heard ("That was
+//     me" / "Not me"), Learn from my voice notes, Help the speaker learn (voice-learn.js), and More, which unfolds
+//     what is seldom wanted (test it, start learning again, forget the voice notes); Delete stays in view under it.
 // The wake words are the speaker's (Settings › Speaker, wake-words.js); who else has a voice print is on Household.
 import { h, api, getJSON, loading, ask, sheet, hhName } from './util.js';
-import { setRow, group, actionRow, button, blocks, tabs, toggle, PANEL_MEDIA } from './setting.js';
+import { setRow, group, actionRow, button, blocks, toggle, PANEL_MEDIA } from './setting.js';
 import { createRecorder } from './voice.js';
 import { voiceLearn } from './voice-learn.js';
 
@@ -66,45 +65,55 @@ export function yourVoice(body) {
   // The recorder: what to read and the microphone, shown once Record (or a test) is pressed.
   const recForm = h('div', { class: 'st-form voiceprint-rec', hidden: true }, what, prompt,
     h('form', { class: 'voiceprint-form', onsubmit: (e) => e.preventDefault() }, rec.mic, rec.bar));
-  const showRec = () => { recForm.hidden = false; };
+  // It sits where it was asked for: under Record, or under the tests in More.
+  const recHome = h('div', { class: 'vp-rec-home' }, recForm), recTest = h('div', { class: 'vp-rec-test' });
+  const showRec = (at = recHome) => { if (recForm.parentNode !== at) at.append(recForm); recForm.hidden = false; };
   const recordRow = actionRow({ title: 'Record more of my voice', short: 'A different room or distance helps.', label: 'Record', cls: 'voiceprint-record',
-    onClick: () => { showRec(); rec.mic.focus(); } });
+    onClick: () => { mode = 'enrol'; showRec(); rec.mic.focus(); } });
 
   // Voice print.
   const printBox = h('div', { class: 'voiceprint-now' });
-  const printGroup = group('', { label: 'Your voice print', list: printBox, after: [recForm, status, stateNote] });
+  const printGroup = group('', { label: 'Your voice print', list: printBox, after: [recHome, status] });
   // Testing uses the same microphone: the next recording is scored instead of added.
-  const testWith = (m, text) => { mode = m; testNote.textContent = text; showRec(); rec.start(); };
-  const testBox = group('Test it', { label: 'Test it', after: testNote },
-    actionRow({ title: 'Your own voice', short: 'Say anything for five seconds, then tap ■.', label: 'Test', btnAttrs: { 'aria-label': 'Test: me' },
+  const testWith = (m, text) => { mode = m; testNote.textContent = text; showRec(recTest); rec.start(); };
+  // More: what is seldom wanted (test it, start learning again, forget the voice notes, delete), folded away under one row.
+  const testRows = [
+    actionRow({ title: 'Test my own voice', short: 'Say anything for five seconds, then tap ■.', label: 'Test', btnAttrs: { 'aria-label': 'Test: me' },
       onClick: () => testWith('me', 'Listening for you…') }),
-    actionRow({ title: 'Someone else', short: 'Hand it over: they say anything.', label: 'Test', btnAttrs: { 'aria-label': 'Test: someone else' },
-      onClick: () => testWith('other', 'Hand it over: someone else, say anything…') }));
-  const deleteBox = group('Delete', { label: 'Delete your voice print' },
-    actionRow({ title: 'Delete my voice print', label: 'Delete', danger: true, btnAttrs: { 'aria-label': 'Delete my voice print' },
-      keep: 'The house speaker stops recognising you until you record again.',
-      onClick: async () => {
-        if (!await ask({ title: 'Delete your voice print?', text: 'The house speaker will no longer recognise you. You can record it again at any time.', yes: 'Delete', danger: true })) return;
-        const r = await api('/api/v2/voiceprint', { method: 'DELETE' }).catch(() => null);
-        status.textContent = r && r.ok ? 'Your voice print was deleted.' : 'It could not be deleted just now.';
-        if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(checkRow); showPrint({ summary: null }); }
-      } }));
+    actionRow({ title: 'Test someone else', short: 'Hand it over: they say anything.', label: 'Test', btnAttrs: { 'aria-label': 'Test: someone else' },
+      onClick: () => testWith('other', 'Hand it over: someone else, say anything…') })];
+  const deleteRow = actionRow({ title: 'Delete my voice print', label: 'Delete', danger: true, btnAttrs: { 'aria-label': 'Delete my voice print' },
+    keep: 'The house speaker stops recognising you until you record again.',
+    onClick: async () => {
+      if (!await ask({ title: 'Delete your voice print?', text: 'The house speaker will no longer recognise you. You can record it again at any time.', yes: 'Delete', danger: true })) return;
+      const r = await api('/api/v2/voiceprint', { method: 'DELETE' }).catch(() => null);
+      status.textContent = r && r.ok ? 'Your voice print was deleted.' : 'It could not be deleted just now.';
+      if (r && r.ok) { testNote.textContent = ''; heardList.replaceChildren(checkRow); showPrint({ summary: null }); }
+    } });
+  let startRow = null, forgetRow = null;
+  const moreList = h('div', { class: 'vp-more-list', id: 'vp-more-list', hidden: true });
+  const moreRow = actionRow({ title: 'More', short: 'Test it, start again.', label: 'Show', cls: 'vp-more',
+    btnAttrs: { 'aria-expanded': 'false', 'aria-controls': 'vp-more-list' },
+    onClick: () => {
+      moreList.hidden = !moreList.hidden;
+      moreRow.button.textContent = moreList.hidden ? 'Show' : 'Hide';
+      moreRow.button.setAttribute('aria-expanded', String(!moreList.hidden));
+    } });
+  // Delete stays in view, with what it costs (what cannot be undone is never folded away).
+  const moreBox = group('', { label: 'More', list: h('div', {}, moreRow, moreList, deleteRow), after: [recTest, testNote, stateNote] });
+  const drawMore = () => moreList.replaceChildren(...[...testRows, startRow, forgetRow].filter(Boolean));
 
   // Learning: what the speaker heard, and Help the speaker learn (voice-learn.js).
   const checkRow = actionRow({ title: 'What it heard', short: 'The last 30 minutes.', label: 'Check', btnAttrs: { 'aria-label': 'Check what it heard' },
     more: 'To help it learn sooner: "That was me" adds one, "Not me" takes out one that was not you.',
     onClick: () => heard() });
   const heardList = h('div', { class: 'voiceprint-heard' });
-  const speakerBox = group('At the house speaker', { label: 'At the house speaker', list: heardList }, checkRow);
+  const speakerBox = group('', { label: 'At the house speaker', list: heardList }, checkRow);
   const learnBox = h('section', { class: 'st-block', 'aria-label': 'Help the speaker learn' });
   // Voice notes (5 Dec): the notes you record in Logos teach it your voice too, as a set of their own.
   const notesList = h('div', { class: 'vp-notes' });
   const notesNote = h('p', { class: 'when', role: 'status' });
   const notesBox = group('In your voice notes', { label: 'In your voice notes', list: notesList, after: notesNote });
-
-  const parts = tabs({ label: 'Your voice', parts: [
-    { id: 'print', name: 'Voice print', kids: [printGroup, testBox, deleteBox] },
-    { id: 'learning', name: 'Learning', kids: [speakerBox, notesBox, learnBox] }] });
 
   // What is kept, and that a recording could fool it, are never folded away (privacy): one line under the card. "How it
   // works ›" opens the long words: in the side panel on a desktop that has one, else in a sheet.
@@ -121,8 +130,9 @@ export function yourVoice(body) {
     sheet({ title: 'How it works', body: h('div', { class: 'st-details vp-how-text' }, ...howWords()) });
   });
 
-  testBox.hidden = deleteBox.hidden = speakerBox.hidden = notesBox.hidden = true;
-  body.replaceChildren(blocks({ cls: 'voice-page' }, h('div', { class: 'vp-head' }, card, privacy), parts.el, ...parts.panes));
+  speakerBox.hidden = notesBox.hidden = moreBox.hidden = true;
+  // In one order: where it stands, record, what it heard, the two things it learns from, More.
+  body.replaceChildren(blocks({ cls: 'voice-page' }, h('div', { class: 'vp-head' }, card, privacy), printGroup, speakerBox, notesBox, learnBox, moreBox));
 
   const learn = voiceLearn(learnBox, { onPrint: (summary) => showPrint({ summary }) });
   const quality = (q) => (q ? `I heard ${Number(q.speech || 0).toFixed(1)} s of speech${q.clipped ? ', too loud' : ''}, ${Number(q.snr || 0) >= 15 ? 'clean' : 'a little noisy'} (${Math.round(q.snr || 0)} dB).` : '');
@@ -148,7 +158,19 @@ export function yourVoice(body) {
   const fillHow = () => { if (howMore) howMore.replaceChildren(...howWords()); };
   fillHow();
 
-  // The card: where it is, and the one thing to do next.
+  // Its scores: your own recordings' range beside what it needs (no made-up grade). Behind the card's ⓘ.
+  function scoresOf(s) {
+    const pr = s.progress || { labelled: 0, days: 0, held: 0 };
+    const own = s.own ? `Your own samples score ${s.own[0].toFixed(2)} to ${s.own[1].toFixed(2)}.` : '';
+    const others = s.others ? ` ${s.others} other voices score at most ${Number(s.others_top).toFixed(2)}.` : '';
+    const speakerNeeds = s.speaker_threshold != null ? ` At the speaker it needs ${Number(s.speaker_threshold).toFixed(2)}.` : '';
+    return h('div', { class: 'voiceprint-details' },
+      h('p', {}, `${s.samples} samples: ${s.samples - s.speaker} from your recording, ${s.speaker} from the speaker (${pr.labelled} when you called your agent, on ${plural(pr.days || 0, 'day')}).`
+        + `${pr.held ? ` ${pr.held} did not sound like you and were held back.` : ''}`),
+      h('p', {}, `${own}${others} It needs ${s.threshold.toFixed(2)} for a recording here${s.tested_others ? ` (raised by ${s.tested_others} other voice${s.tested_others === 1 ? '' : 's'} you let it hear)` : ''}.${speakerNeeds}`));
+  }
+
+  // The card: where it is.
   function drawCard(s) {
     const rows = [];
     if (!s) {
@@ -158,17 +180,20 @@ export function yourVoice(body) {
       const pr = s.progress || { labelled: 0, window: 0, hits: 0, held: 0, missing: [] };
       const active = s.state === 'active';
       const lastN = pr.window ? `it would have recognised you ${pr.hits} of the last ${times(pr.window)}` : 'it has not tested itself yet';
+      const made = `${plural(s.samples, 'sample')}${s.since ? ` · ${active ? 'recognising' : 'learning'} since ${day(s.since)}` : ''}`;
       const row = active
         ? setRow({ title: 'Recognising you', cls: 'vp-state voiceprint-state vp-active',
-          short: pr.window ? `Recognised you ${pr.hits} of the last ${times(pr.window)} at the speaker.` : 'The house speaker knows your voice.',
+          short: `${pr.window ? `Recognised you ${pr.hits} of the last ${times(pr.window)} at the speaker.` : 'The house speaker knows your voice.'} ${made}.`,
           more: [`The house speaker knows your voice: ${lastN} at the speaker.`,
-            h('p', {}, 'Your own agent answers only you there, and ', hhName(), ' knows it is you who asked. If it gets worse, it goes back to learning and tells you.')] })
+            h('p', {}, 'Your own agent answers only you there, and ', hhName(), ' knows it is you who asked. If it gets worse, it goes back to learning and tells you.'),
+            scoresOf(s)] })
         : setRow({ title: 'Learning your voice', cls: 'vp-state voiceprint-state vp-learning',
-          short: 'Keep talking to the speaker: call your agent by its name.',
+          short: `Keep talking to the speaker: call your agent by its name. ${made}.`,
           keep: 'Until it switches on, your agent answers anyone, and nothing private is said out loud.',
           more: [`${plural(pr.labelled, 'recording')} from the speaker, ${lastN}. It switches on at ${Math.round(rulesOf.rate * 100)}%.`,
             ...(pr.missing && pr.missing.length ? [`Still needed: ${pr.missing.join('; ')}.`] : []),
-            'Every time you call your own agent by its name it learns a little more, from different distances and days. It tells you when it switches on.'] });
+            'Every time you call your own agent by its name it learns a little more, from different distances and days. It tells you when it switches on.',
+            scoresOf(s)] });
       if (!active) row.append(factsList(pr, rulesOf));
       rows.push(row);
     }
@@ -193,7 +218,8 @@ export function yourVoice(body) {
     const tested = pr.window ? `recognised ${pr.hits} of the last ${pr.window}` : 'not tested yet';
     const counts = setRow({ title: active ? 'Recognised in your voice notes' : 'From your voice notes', cls: `vp-notes-count${active ? ' vp-notes-active' : ''}`,
       short: !n.on && !pr.notes ? 'Nothing: it is switched off.'
-        : `${plural(pr.notes || 0, 'voice note')} on ${plural(pr.days || 0, 'day')} · ${tested}`,
+        : !active && n.on ? ''           // its counts are the list under it, once
+          : `${plural(pr.notes || 0, 'voice note')} on ${plural(pr.days || 0, 'day')} · ${tested}`,
       more: [active ? 'Logos can tell that a voice note is yours.'
         : `Logos can tell a voice note is yours once it has ${r.notes} of them from ${r.days} different days and recognises you in ${Math.round(r.rate * 100)}% of the last ${r.window}.`
           + `${pr.missing && pr.missing.length ? ` Still needed: ${pr.missing.join('; ')}.` : ''}`,
@@ -208,12 +234,13 @@ export function yourVoice(body) {
         keep: 'Only numbers describing your voice are kept, never the note.',
         more: 'When you send an agent a voice note from Logos while signed in, Logos also works out the numbers that describe the voice in it and adds them to your voice print. '
           + 'A note that does not sound like you (someone else talking into your phone) is held back.', control: sw }),
-      counts,
-      ...(pr.notes ? [actionRow({ title: 'Forget my voice notes', short: 'What they taught it goes; the rest stays.', label: 'Forget', danger: true,
+      counts];
+    forgetRow = (pr.notes ? [actionRow({ title: 'Forget my voice notes', short: 'What they taught it goes; the rest stays.', label: 'Forget', danger: true,
         cls: 'vp-notes-forget', btnAttrs: { 'aria-label': 'Forget what my voice notes taught' }, onClick: async () => {
           if (!await ask({ title: 'Forget your voice notes?', text: 'What Logos learned of your voice from your voice notes is deleted. The notes themselves stay in your chats.', yes: 'Forget', danger: true })) return;
           change({ forget: true }, 'What your voice notes taught it was deleted.');
-        } })] : [])];
+        } })] : [null])[0];
+    drawMore();
     notesList.replaceChildren(...rows);
   }
 
@@ -221,7 +248,7 @@ export function yourVoice(body) {
     const s = d.summary;
     drawCard(s);
     showNotes(s);
-    testBox.hidden = deleteBox.hidden = speakerBox.hidden = !s;
+    speakerBox.hidden = moreBox.hidden = !s;
     if (!s) {
       printBox.replaceChildren();          // not set up: the recorder itself, no row to open it
       showRec();
@@ -231,31 +258,16 @@ export function yourVoice(body) {
     }
     const pr = s.progress || { labelled: 0, days: 0, window: 0, hits: 0, held: 0, missing: [] };
     const active = s.state === 'active';
-    const rules = rulesOf;
-    // Its scores: your own recordings' range beside what it needs (no made-up grade).
-    const own = s.own ? `Your own samples score ${s.own[0].toFixed(2)} to ${s.own[1].toFixed(2)}.` : '';
-    const others = s.others ? ` ${s.others} other voices score at most ${Number(s.others_top).toFixed(2)}.` : '';
-    const speakerNeeds = s.speaker_threshold != null ? ` At the speaker it needs ${Number(s.speaker_threshold).toFixed(2)}.` : '';
-    const details = h('div', { class: 'voiceprint-details' },
-      h('p', {}, `${s.samples} samples: ${s.samples - s.speaker} from your recording, ${s.speaker} from the speaker (${pr.labelled} when you called your agent, on ${plural(pr.days || 0, 'day')}).`
-        + `${pr.held ? ` ${pr.held} did not sound like you and were held back.` : ''}`),
-      active ? '' : h('p', {}, `It switches on with ${rules.samples} recordings from the speaker on ${rules.days} different days, `
-        + `recognising you in ${Math.round(rules.rate * 100)}% of the last ${rules.window}, and never taking anyone else for you.`
-        + `${pr.missing && pr.missing.length ? ` Still needed: ${pr.missing.join('; ')}.` : ''}`),
-      h('p', {}, `${own}${others} It needs ${s.threshold.toFixed(2)} for a recording here${s.tested_others ? ` (raised by ${s.tested_others} other voice${s.tested_others === 1 ? '' : 's'} you let it hear)` : ''}.${speakerNeeds}`));
-    printBox.replaceChildren(
-      setRow({ title: 'Quality', cls: 'vp-quality', short: s.own ? `Your samples score ${s.own[0].toFixed(2)}–${s.own[1].toFixed(2)}; it needs ${s.threshold.toFixed(2)}` : 'Not tested yet',
-        more: details }),
-      setRow({ title: 'Voice print', cls: 'vp-made', short: `${plural(s.samples, 'sample')}${s.since ? ` · ${active ? 'recognising' : 'learning'} since ${day(s.since)}` : ''}` }),
-      recordRow,
-      ...(active || pr.window ? [actionRow({ title: 'Start learning again', short: 'Until it is sure of you again.', label: 'Start again',
-        btnAttrs: { 'aria-label': 'Start learning again' }, onClick: async () => {
-          if (!await ask({ title: 'Start learning again?', text: 'The speaker stops recognising you until it has tested itself again. What it has learned is kept.', yes: 'Start again' })) return;
-          const r = await api('/api/v2/voiceprint/state', { method: 'POST', body: { state: 'learning' } }).catch(() => null);
-          const got = r ? await r.json().catch(() => ({})) : {};
-          stateNote.textContent = r && r.ok ? 'It is learning your voice again.' : 'That did not work just now.';
-          if (r && r.ok) showPrint({ summary: got.summary });
-        } })] : []));
+    printBox.replaceChildren(recordRow);
+    startRow = active || pr.window ? actionRow({ title: 'Start learning again', short: 'Until it is sure of you again.', label: 'Start again',
+      btnAttrs: { 'aria-label': 'Start learning again' }, onClick: async () => {
+        if (!await ask({ title: 'Start learning again?', text: 'The speaker stops recognising you until it has tested itself again. What it has learned is kept.', yes: 'Start again' })) return;
+        const r = await api('/api/v2/voiceprint/state', { method: 'POST', body: { state: 'learning' } }).catch(() => null);
+        const got = r ? await r.json().catch(() => ({})) : {};
+        stateNote.textContent = r && r.ok ? 'It is learning your voice again.' : 'That did not work just now.';
+        if (r && r.ok) showPrint({ summary: got.summary });
+      } }) : null;
+    drawMore();
     what.textContent = 'Recording again adds to your voice print.';
     if (!add) recForm.hidden = true;       // just recorded: the recorder folds away behind its row
     add = true; label('Record more of my voice');

@@ -84,11 +84,12 @@ A recording made on a phone does not sound like the same person across a room at
 
 ## Your voice (Settings)
 
-The page (`gateway/ui/voice-page.js`): a **status card** on top (Not set up, Learning with its counts beside what it
-needs, or Recognising you); the privacy line under it, always in view, and **How it works ›** (the long explanations:
-the side panel on a desktop, a sheet on a phone). Then two tabs: **Voice print** (record, quality, test, start
-learning again, delete; not set up, the recorder itself) and **Learning** (what the speaker heard, Help the speaker
-learn). On a desktop 1500 px and wider there are no tabs: the two parts sit side by side in columns.
+The page (`gateway/ui/voice-page.js`): a **status card** on top, as wide as the page's columns (Not set up, Learning
+with its counts beside what it needs, or Recognising you) with how many samples it has and its scores behind its ⓘ;
+the privacy line under it, always in view, and **How it works ›** (the long explanations: the side panel on a desktop,
+a sheet on a phone). Then **Record more of my voice** (not set up: the recorder itself), **What it heard**, **Learn
+from my voice notes**, **Help the speaker learn**, and **More**, which unfolds what is seldom wanted: test it, start
+learning again, forget the voice notes. **Delete my voice print** stays in view under it.
 
 The **wake words** are on Settings › Speaker (`gateway/ui/wake-words.js`): each agent's names, your own agents leading
 to their settings to rename them; whoever may tune them also their sensitivity. Whether the speaker knows someone

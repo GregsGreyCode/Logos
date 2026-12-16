@@ -64,10 +64,8 @@ async function open(mob, admin) {
       wakes: 3, misses: 0, false: 1, maybes: 0, recent: [{ kind: 'false', at: now - 3600 }] }] } } : { json: { admin: false, phrases: [{ phrase: 'Hey Juno', agent: 'juno' }] } }));
   await page.route('**/api/v2/voice-learn/wake/reset', (r) => { st.reset += 1; return r.fulfill({ json: { ok: true } }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/settings/voice`); await page.waitForTimeout(2500);
-  await tab(page, 'Learning');
   return { page, ctx, st };
 }
-async function tab(page, name) { await page.getByRole('tab', { name, exact: true }).click(); await page.waitForTimeout(200); }
 const shot = async (page, name, full = true) => {
   await page.screenshot({ path: `${OUT}/${name}`, fullPage: full });
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); copyFileSync(`${OUT}/${name}`, `${SHOTS}/${name}`); }
@@ -87,7 +85,6 @@ ok(/This week: 42 things said to the speaker, 3 likely misheard \(7%\), 2 missed
 await sec.locator('.switch').click(); await page.waitForTimeout(600);
 ok(st.puts.at(-1) && st.puts.at(-1).on === true && await sw.isChecked(), 'switching on is saved');
 await page.reload(); await page.waitForTimeout(2500);
-await tab(page, 'Learning');
 const rows = sec.locator('.vl-clip');
 ok(await rows.count() === 3, `the kept clips are listed (${await rows.count()})`);
 const r0 = await rows.first().textContent();
@@ -146,7 +143,6 @@ await wk.locator('.st-row', { hasText: 'Reset tuning' }).locator('button.st-btn'
 await confirm(page);
 ok(st.reset === 1, 'the tuning can be reset, after asking');
 await page.goto(`http://127.0.0.1:${PORT}/#/settings/voice`); await page.waitForTimeout(2500);
-await tab(page, 'Learning');
 await page.locator('section[aria-label="Help the speaker learn"] button', { hasText: 'Delete all' }).click(); await page.waitForTimeout(300);
 await confirm(page);
 ok(st.all === 1 && await page.locator('section[aria-label="Help the speaker learn"] .vl-clip').count() === 0, 'Delete all, after asking');

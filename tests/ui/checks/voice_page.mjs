@@ -2,8 +2,7 @@
 //   - a status card on top in each state: Not set up (Record your voice print), Learning (a ring of how far along,
 //     "What it heard"), Recognising you (a full ring, nothing to do); and "Not on yet" when speech to text is off;
 //   - the privacy line under it, always in view, and "How it works ›": a sheet on a phone, the side panel on a desktop;
-//   - two tabs (Voice print, Learning): one part shown at a time, by click or arrow keys;
-//     on a wide desktop (1920) no tabs, the four parts side by side in columns;
+//   - the card as wide as the rows (or columns) under it; what is seldom wanted under More;
 //   - the wake words are on Settings › Speaker: each agent's names, your own agents' rows leading to their settings;
 //   - little text in view, nothing wider than a phone, no page errors.
 import { createRequire } from 'module';
@@ -58,7 +57,7 @@ for (const size of ['phone', 'desktop']) {
   let { ctx, page, errs } = await open(size, 'none');
   let c = await card(page).textContent();
   ok(/Not set up/.test(c) && await card(page).locator('button:not(.st-info)').count() === 0 && await page.locator('.voiceprint-record').count() === 0, `${size}: not set up, with no button on the card and no row to open the recorder`);
-  ok(await page.locator('.voiceprint-rec').isVisible() && (await tab(page, 'Voice print').getAttribute('aria-selected')) === 'true', `${size}: the recorder is there, under Voice print: one way to record`);
+  ok(await page.locator('.voiceprint-rec').isVisible() && await page.locator('.vp-more').isHidden(), `${size}: the recorder is there: one way to record, and nothing else yet`);
   ok(errs.length === 0, `${size} not set up: no page errors ${errs.join('|')}`);
   if (size === 'phone') await page.screenshot({ path: `${OUT}/voice-page-none-phone.png`, fullPage: true });
   await ctx.close();
@@ -74,7 +73,6 @@ for (const size of ['phone', 'desktop']) {
   ok(tb.height < 40 && fb.y >= tb.y + tb.height && fb.width > cb.width * 0.6, `${size}: the card's title is one line, its counts under the words across the card (title ${Math.round(tb.height)} px high)`);
   ok(await card(page).getByRole('button', { name: 'What it heard' }).count() === 0 && await page.locator('.vp-counts').count() === 0, `${size}: What it heard is once, under Learning; the counts once, on the card`);
   await page.route('**/api/v2/voiceprint/heard', (r) => r.fulfill({ json: { heard: [] } }));
-  if (await tab(page, 'Learning').isVisible()) await tab(page, 'Learning').click();
   await page.getByRole('button', { name: 'Check what it heard' }).click(); await page.waitForTimeout(500);
   ok(await page.locator('.voiceprint-heard-none').isVisible(), `${size}: Learning checks what the speaker heard`);
   await page.screenshot({ path: `${OUT}/voice-page-learning-${size}.png` });
@@ -105,17 +103,7 @@ for (const size of ['phone', 'desktop']) {
   ok(await how.isVisible() && /How it works/.test(await how.textContent()) && /switches on with 50 recordings from the speaker on 3 different days/.test(await how.textContent()),
     'phone: How it works opens a sheet with the long words');
   await how.locator('.pick-close').click(); await page.waitForTimeout(400);
-  const names = await page.locator('.st-tabs [role="tab"]').allTextContents();
-  ok(JSON.stringify(names) === JSON.stringify(['Voice print', 'Learning']), `phone: two tabs, both about your voice (${names})`);
-  const row = await page.locator('.st-tabs').evaluate((e) => ({ scroll: e.scrollWidth - e.clientWidth, right: e.getBoundingClientRect().right }));
-  ok(row.scroll <= 1 && row.right <= 412, `phone: the tabs fit the screen (${JSON.stringify(row)})`);
-  const shown = () => page.$$eval('.st-pane', (ps) => ps.filter((p) => p.getClientRects().length).map((p) => p.dataset.tab));
-  ok(JSON.stringify(await shown()) === '["print"]', 'phone: one part at a time, Voice print first');
-  await tab(page, 'Learning').click(); await page.waitForTimeout(500);
-  ok(JSON.stringify(await shown()) === '["learning"]' && (await tab(page, 'Learning').getAttribute('aria-selected')) === 'true', 'phone: a tab shows its part');
-  await page.locator('.st-tabs [aria-selected="true"]').focus();
-  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(300);
-  ok(JSON.stringify(await shown()) === '["print"]', 'phone: the arrow keys move along the tabs');
+  ok(await page.locator('.st-tabs, [role="tab"]').count() === 0, 'phone: no tabs: one column');
   ok(await page.locator('section[aria-label="People\'s voices"], section[aria-label="Guests"], section[aria-label="Wake words"]').count() === 0, 'phone: no wake words and no list of other people here');
   // The wake words are the speaker's: Settings › Speaker
   await page.goto(`${BASE}/#/settings/speaker`); await page.waitForSelector('section[aria-label="Wake words"] .vp-wake'); await page.waitForTimeout(400);
@@ -129,40 +117,29 @@ for (const size of ['phone', 'desktop']) {
   await wake.evaluate((e) => e.scrollIntoView({ block: 'center' })); await page.waitForTimeout(200);
   await page.screenshot({ path: `${OUT}/speaker-wake-words-phone.png` });
   await page.goto(`${BASE}/#/settings/voice`); await page.waitForSelector('.vp-status .vp-state'); await page.waitForTimeout(800);
-  await tab(page, 'Voice print').click(); await page.waitForTimeout(300);
   const n = await words(page);
-  ok(n < 190, `phone: little text in view (${n} words; the learning card's counts add ~25, was about 341 before the redesign)`);
+  ok(n < 220, `phone: little text on the whole page, which now holds what two tabs held (${n} words; one tab alone was about 341 before the redesign)`);
   ok(await fits(page), 'phone: nothing wider than the screen');
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await page.screenshot({ path: `${OUT}/voice-page-phone.png`, fullPage: true });
   await ctx.close();
 }
 
-// Desktop (1440): the tabs, and How it works in the side panel.
-{
-  const { ctx, page, errs } = await open('desktop', 'learning');
-  ok(await page.locator('.st-tabs').isVisible(), 'desktop: the tabs');
-  ok(!(await page.locator('.st-panel').isVisible()), 'desktop: no side panel until an ⓘ is pressed');
-  await page.locator('.vp-quality .st-info').click(); await page.waitForTimeout(150);
-  ok(/0\.81 to 0\.93/.test(await page.locator('.st-panel').textContent()), 'desktop: pressing a row\'s ⓘ shows its words in the panel');
+// Desktop (1440) and wide (1920): the card as wide as the rows or columns under it; How it works in the side panel.
+for (const size of ['desktop', 'wide']) {
+  const { ctx, page, errs } = await open(size, 'learning');
+  const boxes = await page.$$eval('.voice-page > :is(.st-group, .st-block)', (els) => els.filter((e) => e.getClientRects().length).map((e) => { const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right) }; }));
+  const cb = await card(page).boundingBox();
+  const left = Math.min(...boxes.map((b) => b.l)), right = Math.max(...boxes.map((b) => b.r));
+  ok(Math.abs(cb.x - left) <= 1 && Math.abs(cb.x + cb.width - right) <= 1, `${size}: the card is as wide as what is under it (${Math.round(cb.x)} to ${Math.round(cb.x + cb.width)}; the rows ${left} to ${right})`);
+  ok(await page.locator('.st-tabs, [role="tab"]').count() === 0 && await page.locator('.vp-quality, .vp-made').count() === 0, `${size}: no tabs and no status rows`);
+  ok(!(await page.locator('.st-panel').isVisible()), `${size}: no side panel until an ⓘ is pressed`);
+  await card(page).locator('.st-info').click(); await page.waitForTimeout(150);
+  ok(/0\.81 to 0\.93/.test(await page.locator('.st-panel').textContent()), `${size}: the card's ⓘ shows its scores in the panel`);
   await page.getByRole('button', { name: 'How it works ›' }).click(); await page.waitForTimeout(300);
-  ok(/switches on with 50 recordings/.test(await page.locator('.st-panel').textContent()) && await page.locator('.pick-panel').count() === 0, 'desktop: How it works › shows it in the side panel again');
-  await tab(page, 'Learning').click(); await page.waitForTimeout(300);
-  ok(await page.locator('section[aria-label="Help the speaker learn"]').isVisible() && await page.locator('.voiceprint-now').isHidden(), 'desktop: a tab shows its part');
-  ok(errs.length === 0, `desktop: no page errors ${errs.join('|')}`);
-  await page.screenshot({ path: `${OUT}/voice-page-desktop.png` });
-  await ctx.close();
-}
-
-// Wide desktop (1920): no tabs; the two parts in columns.
-{
-  const { ctx, page, errs } = await open('wide', 'learning');
-  ok(await page.locator('.st-tabs').isHidden(), 'wide: no tabs');
-  const panes = await page.$$eval('.st-pane', (ps) => ps.filter((p) => p.getClientRects().length).map((p) => ({ tab: p.dataset.tab, left: Math.round(p.getBoundingClientRect().left), w: Math.round(p.getBoundingClientRect().width) })));
-  ok(panes.length === 2 && new Set(panes.map((p) => p.left)).size >= 2 && panes.every((p) => p.w <= 560), `wide: the two parts side by side in columns (${JSON.stringify(panes)})`);
-  ok(await page.locator('.st-pane-h', { hasText: 'Learning' }).isVisible(), 'wide: each part under its own heading');
-  ok(errs.length === 0, `wide: no page errors ${errs.join('|')}`);
-  await page.screenshot({ path: `${OUT}/voice-page-wide.png`, fullPage: true });
+  ok(/switches on with 50 recordings/.test(await page.locator('.st-panel').textContent()) && await page.locator('.pick-panel').count() === 0, `${size}: How it works › shows it in the side panel again`);
+  ok(errs.length === 0, `${size}: no page errors ${errs.join('|')}`);
+  await page.screenshot({ path: `${OUT}/voice-page-${size}.png`, fullPage: size === 'wide' });
   await ctx.close();
 }
 

@@ -47,8 +47,8 @@ async function open(size, notes) {
   await page.goto(`${BASE}/#/settings/voice`);
   await page.waitForFunction(() => document.querySelector('.vp-status .vp-state'), null, { timeout: 15000 }).catch(() => {});
   await page.waitForTimeout(1000);
-  const tab = page.getByRole('tab', { name: 'Learning', exact: true });
-  if (await tab.count()) { await tab.click(); await page.waitForTimeout(400); }
+  const moreBtn = page.locator('.vp-more button.st-btn');          // Forget my voice notes is under More
+  if (await moreBtn.count() && await moreBtn.isVisible()) { await moreBtn.click(); await page.waitForTimeout(200); }
   return { ctx, page, errs, posts };
 }
 const box = (page) => page.locator('section[aria-label="In your voice notes"]');
@@ -57,9 +57,9 @@ const fits = (page) => page.$$eval('.settings-body *', (els) => els.every((e) =>
 for (const size of ['phone', 'desktop']) {
   // Learning from the notes.
   const { ctx, page, errs, posts } = await open(size, NOTES);
-  ok(await box(page).isVisible(), `${size}: "In your voice notes" is on the Learning tab`);
+  ok(await box(page).isVisible(), `${size}: "In your voice notes" is on the page`);
   const count = await page.locator('.vp-notes-count').textContent();
-  ok(/From your voice notes/.test(count) && /12 voice notes on 2 days/.test(count) && /recognised 11 of the last 12/.test(count), `${size}: the count in plain words (${count.slice(0, 110)})`);
+  ok(/From your voice notes/.test(count) && !/12 voice notes on 2 days/.test(count) && /Voice notes\s*12 of/.test(await page.locator('.vp-notes-count .vp-facts').innerText()) && /11 of the last 12/.test(count), `${size}: the counts once, as the list beside what they need (${count.slice(0, 110)})`);
   const facts = await page.locator('.vp-notes-count .vp-facts li').allTextContents();
   ok(facts.length === 3 && /Voice notes\s+12 of 30/.test(facts[0]) && /Different days\s+2 of 3/.test(facts[1]) && /11 of the last 12 \(92%\).*needs 95% of the last 30/.test(facts[2]),
     `${size}: its own facts beside what it needs (${facts.join(' | ')})`);

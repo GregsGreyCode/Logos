@@ -266,7 +266,8 @@ span.st-answer.st-answer { display: inline-flex; }
 }
 /* Settings › Your voice (voice-page.js): the status card with its ring, and the privacy line under it. */
 .vp-head { display: flex; flex-direction: column; gap: 10px; }
-@media (min-width: 1500px) { .st-blocks > .vp-head { max-width: 540px; } }
+/* the card is as wide as what is under it: one column, or every column of a wide screen */
+.vp-more-list > .st-row { padding: var(--st-row-pad, 12px) 0; border-top: 1px solid var(--line); }
 .vp-status { padding: 4px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
 .vp-status .st-row > .st-main { flex-wrap: nowrap; gap: 14px; }
 .vp-status .vp-state .st-title { font-size: 1.1rem; }
