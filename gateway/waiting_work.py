@@ -17,7 +17,7 @@ the AI computer being off, from ``.rerun_after_outage`` which were run again. Th
 Not in the list:
 
 - **web chat**: the message waits in the person's browser, not in Logos;
-- **the house speaker**: a request there is answered at once ("the AI computer is off"), never kept.
+- **the house speaker**: a request there gets no spoken answer when the model cannot answer, and is never kept.
 
 An item is ``{agent, kind: "message" | "job" | "noticeboard", what, since, next, gives_up, why}``, and ``heard`` (when
 its agent last reported) with ``quiet: true`` when that is too long ago to take the row as current. ``why`` (11 Dec)

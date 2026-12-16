@@ -882,16 +882,16 @@ def test_speaker_exchanges_wait_for_the_agents_plugin(tmp_path, monkeypatch):
 def test_a_held_turns_result_goes_to_the_plugin_as_data(tmp_path):
     f, _ = fast(tmp_path)
     f.queue_post("household", "hall off", "Not done: the AI computer is off.", "sam", True, outcome="not_done", why="off")
-    f.queue_post("household", "porch", "Kept: later.", "", True, outcome="kept", why="off", kept_id="ab12")
+    f.queue_post("household", "porch", "Not done: busy.", "", True, outcome="not_done", why="game")
     f.queue_post("household", "kitchen off", "Done.", "sam")
     a, b, c = asyncio.run(f.wait_posts("household", wait=0.05))
     assert a["outcome"] == "not_done" and a["why"] == "off" and a["asked_at"] == a["at"]
     assert a["answer"].endswith("Not done: the AI computer is off.") and a["answer"].startswith("At ")
-    assert b["kept_id"] == "ab12" and b["outcome"] == "kept"
+    assert b["why"] == "game" and b["outcome"] == "not_done" and "kept_id" not in b
     assert "outcome" not in c and "asked_at" not in c
     g, _ = fast(tmp_path)                               # held fields outlive a restart of Logos
-    f.queue_post("household", "again", "x", "", True, outcome="kept", why="testing", kept_id="z9")
-    assert fast(tmp_path)[0].posts["household"][-1]["kept_id"] == "z9"
+    f.queue_post("household", "again", "x", "", True, outcome="not_done", why="testing")
+    assert fast(tmp_path)[0].posts["household"][-1]["why"] == "testing"
 
 
 def test_the_plugin_forwards_the_result_and_survives_an_older_speaker_chat(monkeypatch, tmp_path):
@@ -910,9 +910,9 @@ def test_the_plugin_forwards_the_result_and_survives_an_older_speaker_chat(monke
             calls.append({"old": who})
             return True
     monkeypatch.setattr(p, "_speaker_chat", lambda: New)
-    held = {"heard": "h", "answer": "a", "who": "sam", "outcome": "kept", "why": "off", "kept_id": "k1", "asked_at": 5.0}
+    held = {"heard": "h", "answer": "a", "who": "sam", "outcome": "not_done", "why": "off", "asked_at": 5.0}
     assert p._post_one(held)
-    assert calls[-1] == {"who": "sam", "outcome": "kept", "why": "off", "kept_id": "k1", "asked_at": 5.0}
+    assert calls[-1] == {"who": "sam", "outcome": "not_done", "why": "off", "asked_at": 5.0}
     monkeypatch.setattr(p, "_speaker_chat", lambda: Old)
     assert p._post_one(held) and calls[-1] == {"old": "sam"}
 

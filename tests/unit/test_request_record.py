@@ -35,7 +35,6 @@ def _fresh_follow_ups():
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
-    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")     # the line and its record alone; the question after it (9 Dec) is tests/unit/test_voice_converse.py's
     return tmp_path
 
 
@@ -209,10 +208,10 @@ def test_the_model_is_off_because_a_game_is_running(home, monkeypatch, tmp_path,
     client = tvc.FakeClient([])
     f = tvc._fast(home)
     said, app, (rec,) = say(home, Links(client, model=LOCAL), f"set the kitchen lights to {SECRET}", fast=f)
-    assert said == "I couldn't do that myself, and the AI computer is busy with a game, so Home can't work it out right now."
+    assert said == ""                                                      # 16 Dec: nothing is said when the model cannot answer
     assert client.started == []                                            # never handed to the agent
     assert (rec["handled_by"], rec["outcome"], rec["reason"]) == ("nobody", "not_answered", "model_off_game")
-    assert stages(rec) == [("heard", "ok"), ("wake", "other"), ("logos", "no_match"), ("agent", "not_handed"), ("answer", "said")]
+    assert stages(rec) == [("heard", "ok"), ("wake", "other"), ("logos", "no_match"), ("agent", "not_handed"), ("answer", "nothing")]
     assert rec["path"][2]["reason"] == "sounded_like_one" and rec["path"][3] == {
         "stage": "agent", "outcome": "not_handed", "reason": "model_off_game", "model": "off"}
     assert rr.detail(rec, "Home") == "Not answered: the AI computer was busy with a game"
@@ -226,7 +225,7 @@ def test_the_model_is_off_and_logos_does_not_know_why(home, monkeypatch):
     client = tvc.FakeClient([])
     f = tvc._fast(home)
     said, _, (rec,) = say(home, Links(client), f"what is on at the {SECRET} tomorrow", fast=f)
-    assert said == "I couldn't do that myself, and the AI computer is off, so Home can't work it out right now."
+    assert said == ""
     assert client.started == [] and (rec["handled_by"], rec["outcome"], rec["reason"]) == ("nobody", "not_answered", "model_off")
     assert rec["path"][2]["outcome"] == "no_match" and rec["path"][2]["tried"] == [
         "timer", "basic", "routine", "list", "quick_command", "scene"]
@@ -246,28 +245,13 @@ def test_the_guard_says_off_and_it_is_said_at_once(home, monkeypatch):
     monkeypatch.setattr(metrics, "guard_health", guard)
     monkeypatch.setattr(agent_chat, "wake_model", never)
     said, _, (rec,) = say(home, Links(tvc.FakeClient([]), model=LOCAL), "what is on tomorrow")
-    assert said == vc.model_off_line("en", "model_off", "Home") and rec["reason"] == "model_off"
+    assert said == "" and rec["reason"] == "model_off"
 
 
-def test_the_model_off_line_in_french(home, read_in_time):
+def test_the_model_off_in_french_says_nothing_either(home, read_in_time):
     pc(home, running=False, game="a-game.exe")
     said, _, (rec,) = say(home, Links(tvc.FakeClient([]), model=LOCAL), "Mets la lumière de la cuisine en mode soirée")
-    assert said == ("Je n'ai pas pu le faire moi-même, et l'ordinateur de l'IA est occupé par un jeu : Home ne peut pas "
-                    "s'en occuper pour l'instant.")
-    assert rec["reason"] == "model_off_game"
-
-
-def test_the_model_off_lines_are_short_and_in_both_languages():
-    from gateway import speech_lang
-    for reason, lines in vc.MODEL_OFF_LINES.items():
-        assert reason in rr.REASONS and set(lines) == {"en", "fr"}
-        for lang in lines:
-            line = vc.model_off_line(lang, reason, "Home")
-            # (the model test's line names no agent: every agent waits)
-            assert ("Home" in line or reason == "model_testing") and len(line) < 140 and speech_lang.detect(line) == lang
-    assert "game" in vc.model_off_line("en", "model_off_game", "Home") and "jeu" in vc.model_off_line("fr", "model_off_game", "Home")
-    assert vc.model_off_line("de", "nonsense", "") == vc.MODEL_OFF_LINES["model_off"]["en"].format(name="the agent")
-    assert vc.spoken(vc.model_off_line("en", "model_off", "Home")) == vc.model_off_line("en", "model_off", "Home")
+    assert said == "" and rec["reason"] == "model_off_game"
 
 
 def test_the_model_on_changes_nothing(home, monkeypatch):

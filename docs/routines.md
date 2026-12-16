@@ -112,7 +112,7 @@ nothing to stop. A timer that is the last step is an ordinary timer and rings li
    **Unless the model is not free** (11 Dec; `gateway/routine_waits.py`): held for a model test, busy with a long
    line, or the AI computer off or on a game. Logos looks first, for both paths, and when it is not free the step is
    **parked**: Logos's own steps are done at once, the answer says "Movie time does the last step when the model
-   test is done, and puts the answer in the chat" (no "Shall I do it when it's back?"), and the message does not go
+   test is done, and puts the answer in the chat", and the message does not go
    to the agent. Every 30 seconds Logos asks again; when the model is free the step is handed to the agent once, in a
    conversation of its own, told when it was started, and its answer is posted in the chat ("Routine “Movie time”,
    its last step, done at 15:10 (it waited for the model): ..."). The routine is looked at again first: turned off,

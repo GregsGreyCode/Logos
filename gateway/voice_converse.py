@@ -114,33 +114,8 @@ def filler_only(words: str) -> bool:
     return len(t) == 1 and t[0] in FILLERS
 
 
-#: Logos could not do it itself and the agent cannot think: the AI computer is off, or busy with a game (6 Dec;
-#: gateway/model_ready.py knows which). Said at once, with the reason Logos actually knows, in place of "My model
-#: is switched off right now. Try again in a few minutes.", which named neither the layer that tried nor the reason.
-#: Nothing is promised for later by this line itself; since 9 Dec the speaker then asks "Shall I do it when it's
-#: back?" (gateway/speaker_kept.py) and keeps the request on a yes. By the record's reason (gateway/request_record.py).
-MODEL_OFF_LINES = {
-    "model_off_game": {
-        "en": "I couldn't do that myself, and the AI computer is busy with a game, so {name} can't work it out right now.",
-        "fr": "Je n'ai pas pu le faire moi-même, et l'ordinateur de l'IA est occupé par un jeu : {name} ne peut pas "
-              "s'en occuper pour l'instant."},
-    "model_off": {
-        "en": "I couldn't do that myself, and the AI computer is off, so {name} can't work it out right now.",
-        "fr": "Je n'ai pas pu le faire moi-même, et l'ordinateur de l'IA est éteint : {name} ne peut pas s'en occuper "
-              "pour l'instant."},
-    # 11 Dec: a model test on its own has the model until a set time (the model guard's hold). Short and plain.
-    "model_testing": {"en": "The model is being tested until {until}.", "fr": "Le modèle est en test jusqu'à {until}."},
-}
-#: The same, when the end time is not known.
-MODEL_TESTING_NOW = {"en": "The model is being tested right now.", "fr": "Le modèle est en test en ce moment."}
-
-
-def model_off_line(lang: str, reason: str, name: str, until: Optional[float] = None) -> str:
-    """The one line said when a request had to go to the agent and the model cannot answer. ``until``: when a model
-    test's hold ends (epoch seconds), said as the clock time here."""
-    lines = MODEL_TESTING_NOW if reason == "model_testing" and not until else MODEL_OFF_LINES.get(reason) or MODEL_OFF_LINES["model_off"]
-    at = time.strftime("%H:%M", time.localtime(until)) if until else ""
-    return lines.get(lang, lines["en"]).format(name=name or "the agent", until=at)
+#: The cue for the speaker's lights, sent with no words when the model cannot answer (16 Dec).
+RING_CANNOT = "cannot"
 
 
 INSTRUCTIONS = (
@@ -921,36 +896,53 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
 UNBACKED_NOTE_AFTER_S = 3.0
 NOT_DONE = {"off": "Not done: the AI computer is off.", "game": "Not done: the AI computer is busy with a game.",
             "testing": "Not done: the model was being tested.",
-            "kept_testing": "Kept: it will be done when the model test is over, and answered here.",
-            "down": "Not done: {name} could not be reached.",
-            # 9 Dec (gateway/speaker_kept.py): the person said yes to "Shall I do it when it's back?"
-            "kept": "Kept: it will be done when the AI computer is back, and answered here.",
-            "gave_up": "Not done: it was kept until the AI computer was back, and {name} could not do it then."}
-
-#: The speaker's "Shall I do it when it's back?" (gateway/speaker_kept.py), by speaker, until its yes or no: the
-#: request it is about. In memory only; unanswered, its chat gets the "Not done" line after KEEP_REPLY_S.
-_keep_q: dict = {}
-KEEP_REPLY_S = 45.0          # the question said aloud (some 8 s), then the reply heard and written
+            "down": "Not done: {name} could not be reached."}
 
 
-async def _keep_unanswered(app: Any, runtime: Any, device: str, qid: str) -> None:
-    """The question got no yes or no in time: the request is not kept, and its chat says "Not done", as before."""
-    await asyncio.sleep(KEEP_REPLY_S)
-    q = _keep_q.get(device)
-    if q and q.get("id") == qid:
-        _keep_q.pop(device, None)
-        await post_not_done(app, runtime, q["agent"], q["definition"], q["words"], q["why"], q["who"])
+LEFTOVER_KEPT = "speaker-kept.json"          # until 16 Dec the speaker kept requests here; none is kept any more
+LEFTOVER_WAIT_S = 120.0
+
+
+async def _clear_kept_file(app: Any) -> None:
+    """Once, at start: a request kept before 16 Dec gets the ordinary "Not done" line in its agent's chat (no phone
+    alert), and the file goes. Never the words in the log."""
+    async def go() -> None:
+        path = Path(os.environ.get("LOGOS_HOME") or str(Path(os.environ.get("HOME") or Path.home()) / ".logos")) / LEFTOVER_KEPT
+        if not path.exists():
+            return
+        try:
+            rows = [r for r in json.loads(path.read_text()) if isinstance(r, dict)]
+        except (OSError, ValueError):
+            rows = []
+        waited = 0.0
+        while (app.get("agent_links") is None or app.get("fast_home") is None) and waited < LEFTOVER_WAIT_S:
+            await asyncio.sleep(1.0)
+            waited += 1.0
+        links, n = app.get("agent_links"), 0
+        for r in rows:
+            try:
+                agent, words = str(r.get("agent") or ""), str(r.get("words") or "")
+                if links is not None and agent and words.strip():
+                    definition = await asyncio.to_thread(links.runtime.load, agent)
+                    if await post_not_done(app, links.runtime, agent, definition, words, "off", str(r.get("who") or "")):
+                        n += 1
+            except Exception as e:
+                logger.info("voice: a request kept before was not posted (%s)", type(e).__name__)
+        try:
+            path.unlink()
+        except OSError as e:
+            logger.warning("voice: the file of kept requests was not removed (%s)", type(e).__name__)
+        logger.info("voice: %d request(s) kept before were told in their chats as not done; the file is gone", n)
+
+    app["kept_file_task"] = asyncio.ensure_future(go())
 
 
 def not_done_text(why: str, agent_name: str) -> str:
     return NOT_DONE[why].format(name=agent_name or "the agent")
 
 
-_WHY_OF = {"kept_testing": "testing", "kept": "off"}      # the structured reason (org.logos.speaker "why") per key
-
-
 async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[str, Any], heard: str, why: str,
-                        username: str = "", kept_id: str = "") -> str:
+                        username: str = "") -> str:
     """Hand a turn the agent did not take to its plugin, for its chat: "queued" (it is asking now), "held" (it will
     be posted when the plugin next asks), or "" (not posted: no words, no chat, no queue)."""
     from gateway import matrix_host as mh
@@ -967,9 +959,7 @@ async def post_not_done(app: Any, runtime: Any, agent: str, definition: Mapping[
         who = await asyncio.to_thread(voice_id.display_name, username) if username else ""
         answer = not_done_text(why, str(definition.get("display_name") or agent))
         listening = fast.listening(agent)
-        await asyncio.to_thread(fast.queue_post, agent, heard, answer, who, True,
-                                outcome="kept" if why in ("kept", "kept_testing") else "not_done",
-                                why=_WHY_OF.get(why, why), kept_id=str(kept_id or ""))
+        await asyncio.to_thread(fast.queue_post, agent, heard, answer, who, True, outcome="not_done", why=why)
         if listening:
             logger.info("voice: %s's turn that was not done (%s) handed to its plugin for its chat", agent, why)
             return "queued"
@@ -1178,29 +1168,6 @@ async def handle_converse(request: "Any") -> "Any":
             return web.json_response({"speech": "", "conversation_id": str(body.get("conversation_id") or ""),
                                       "agent": agent, "continue": False})
         detection["how"] = "recheck"        # as a wake the second check let through, for the turn's learning and records
-    # The reply to "Shall I do it when it's back?" (9 Dec, gateway/speaker_kept.py): yes keeps the request until the
-    # model answers again, no drops it; anything else is a request of its own, and the question lapses by itself.
-    keep_q = _keep_q.pop(device, None)
-    if keep_q:
-        from gateway import speaker_kept
-        yes = speaker_kept.reply(text) if not fresh and started - keep_q["t"] <= KEEP_REPLY_S else None
-        if yes is None:                 # something else was asked: the first is not kept, and its chat says so now
-            asyncio.ensure_future(post_not_done(request.app, runtime, keep_q["agent"], keep_q["definition"],
-                                                keep_q["words"], keep_q["why"], keep_q["who"]))
-        else:
-            _chains.pop(device, None)
-            if yes:
-                kept_row = await asyncio.to_thread(speaker_kept.store_of(request.app).add, keep_q["agent"],
-                                                   keep_q["words"], keep_q["who"], keep_q["lang"], keep_q["at"])
-            asyncio.ensure_future(post_not_done(request.app, runtime, keep_q["agent"], keep_q["definition"],
-                                                keep_q["words"], ("kept_testing" if keep_q["why"] == "testing" else "kept") if yes else keep_q["why"], keep_q["who"],
-                                                str((kept_row or {}).get("id") or "") if yes else ""))
-            logger.info("voice: %s via %s: asked whether to do it when the model is back: %s", keep_q["agent"],
-                        device[:12], "kept" if yes else "not kept")
-            said_line = speaker_kept.line(speaker_kept.KEPT if yes else speaker_kept.DROPPED, keep_q["lang"])
-            return web.json_response({"speech": speaker_voice.said(request.app, keep_q["agent"], said_line),
-                                      "conversation_id": session_for(keep_q["agent"], device), "agent": keep_q["agent"],
-                                      "continue": False})
     if not fresh and wake_host.in_use() and (started - answered > FOLLOW_WINDOW_S or followups > MAX_FOLLOWUPS):
         logger.info("voice: %s: speech without the wake word %.0fs after the last answer: not answered", device[:12],
                     started - answered)
@@ -1592,7 +1559,19 @@ async def handle_converse(request: "Any") -> "Any":
             asyncio.ensure_future(asyncio.to_thread(_not_understood, fast, agent, without_wake(text, agent, definition),
                                                     definition))
 
-    def not_done(why: str, reason: str = "", until: Optional[float] = None) -> "web.Response":
+    def quiet_no(why: str) -> "web.Response":
+        """The model cannot answer (off, a game, a model test): the speaker says nothing and stops listening. ``ring``
+        is the cue for its lights (the integration flashes the ring once it knows the field; older ones ignore it)."""
+        chains.pop(device, None)
+        _asked_last.pop(device, None)
+        logger.info("voice: %s via %s: the model cannot answer (%s): nothing said", agent, device[:12], rr["reason"])
+        learned(why, "")
+        record(why, why, said=False)
+        went_wrong(why)
+        return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False,
+                                  "ring": RING_CANNOT})
+
+    def not_done(why: str, reason: str = "") -> "web.Response":
         # The agent never got the words: Logos puts them in its chat, so the request is not lost (3 Dec). Not
         # answered later: a line in the chat says it was not done, and why. ``reason``: why the model cannot
         # answer, as gateway/model_ready.py knows it (a game, or plainly off).
@@ -1602,24 +1581,10 @@ async def handle_converse(request: "Any") -> "Any":
         heard_words = without_wake(text, agent, definition)
         note_why = "game" if rr["reason"] == model_ready.GAME else "testing" if rr["reason"] == model_ready.TESTING else why
         asker = who.username if who is not None and who.known else ""
-        name = str(definition.get("speaker_name") or definition.get("display_name") or agent)
-        # 9 Dec (gateway/speaker_kept.py): the model cannot answer now, so the speaker asks whether to do it when it
-        # can. Yes keeps it; no, or no reply, and the chat gets its "Not done" line as before (_keep_unanswered).
-        from gateway import speaker_kept
-        if why == "off" and heard_words.strip() and speaker_kept.enabled():
-            qid = secrets.token_hex(4)
-            _keep_q[device] = {"id": qid, "t": time.monotonic(), "agent": agent, "words": heard_words, "who": asker,
-                               "lang": lang, "definition": definition, "why": note_why, "at": asked_at}
-            asyncio.ensure_future(_keep_unanswered(request.app, links.runtime, device, qid))
-            out = finish(why, f"{model_off_line(lang, rr['reason'], name, until)} {speaker_kept.line(speaker_kept.ASK, lang)}", why)
-            out.pop("said", None)
-            out["continue"] = True                              # the yes or no is heard without the name
-            chains[device] = (followups, time.monotonic())
-            _asked_last[device] = time.monotonic()
-            _keep_q[device]["t"] = time.monotonic()
-            return web.json_response(out)
         asyncio.ensure_future(post_not_done(request.app, links.runtime, agent, definition, heard_words, note_why, asker))
-        return answer(why, DOWN if why == "down" else model_off_line(lang, rr["reason"], name, until), why)
+        if why != "down":
+            return quiet_no(why)
+        return answer(why, DOWN, why)
 
     try:
         await links.health(agent)
@@ -1639,14 +1604,14 @@ async def handle_converse(request: "Any") -> "Any":
     ready = await model_ready.check(request.app, links.runtime, definition, backup)
     if ready["on"] is False:
         logger.info("voice: %s via %s: not handed over, the model cannot answer (%s)", agent, device[:12], ready["reason"])
-        return not_done("off", ready["reason"], ready.get("until"))
+        return not_done("off", ready["reason"])
     # A local model that was unloaded is loaded first, as for the web chat.
     woken_up = False
     try:
         async for payload in agent_chat.wake_model(
                 definition.get("model") or {}, links.runtime.runner.http, backup=backup):
             if payload.get("error_type") == agent_chat.MODEL_OFF:
-                return not_done("off", model_ready.why_off(request.app), model_ready.until(request.app))
+                return not_done("off", model_ready.why_off(request.app))
         woken_up = True
     except Exception as e:
         logger.warning("voice: waking the model failed: %s", e)
@@ -2075,5 +2040,4 @@ def register(app: "Any") -> None:
     app.router.add_post(PATH, handle_converse)
     app.on_startup.append(_start_probe)
     app.on_cleanup.append(_stop_probe)
-    from gateway import speaker_kept
-    speaker_kept.register(app)        # requests kept until the model is back, done then (9 Dec)
+    app.on_startup.append(_clear_kept_file)

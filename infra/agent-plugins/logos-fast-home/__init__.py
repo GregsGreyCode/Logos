@@ -752,7 +752,7 @@ def _post_one(p: dict) -> bool:
         if p.get("plain") and hasattr(chat, "post_plain"):
             return chat.post_plain(str(p.get("answer") or ""), room=str(p.get("room") or "")) is not False  # a routine's line
         said = (str(p.get("heard") or ""), str(p.get("answer") or ""), False)
-        extra = {k: str(p[k]) for k in ("outcome", "why", "kept_id") if p.get(k)}
+        extra = {k: str(p[k]) for k in ("outcome", "why") if p.get(k)}
         if p.get("asked_at"):
             extra["asked_at"] = float(p["asked_at"])
         if extra:                           # a held turn's result as data (12 Dec); an older speaker-chat: without it

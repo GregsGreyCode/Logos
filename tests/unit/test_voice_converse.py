@@ -483,12 +483,11 @@ def _message(post):
 
 def test_the_ai_computer_off_the_turn_is_held_for_the_agent_and_not_logged(home, monkeypatch, matrix, caplog):
     _model_off(monkeypatch)
-    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")      # as before 9 Dec: nothing is asked, nothing kept
     caplog.set_level("INFO")
     links = ChatLinks(FakeClient([]))
     f = _fast(home)
     out, app = _turn(links, HEARD, fast=f)
-    assert tts.unmark(out["speech"])[0] == vc.model_off_line("en", "model_off", "Home") and links._client.started == []
+    assert out["speech"] == "" and out["continue"] is False and out["ring"] == "cannot" and links._client.started == []
     assert matrix == []                                                                 # Logos sends nothing itself
     assert f.held("household") == 1
     assert stat.S_IMODE(_held_file(home).stat().st_mode) == 0o600                       # kept on disk, Logos only
@@ -517,7 +516,6 @@ def test_an_agent_that_cannot_be_reached_gets_the_turn_when_its_plugin_asks_agai
 
 def test_while_its_plugin_listens_the_turn_goes_to_it_at_once(home, monkeypatch, matrix):
     _model_off(monkeypatch)
-    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")      # as before 9 Dec: nothing is asked, nothing kept
     f = _fast(home)
     _plugin_gets(f)                                     # the plugin is polling
     assert f.listening("household")
@@ -659,7 +657,7 @@ def test_a_question_inside_the_answer_keeps_listening():
     assert not vc.keep_listening("thanks", "Is there anything else? I can help.")
 
 
-# -- 9 Dec: "Shall I do it when it's back?" (gateway/speaker_kept.py) -------------------------------------------------
+# -- 16 Dec: the model cannot answer: the speaker says nothing, and nothing is kept ---------------------------------
 
 def _turns(links, texts, fast, between=None):
     """Several turns at one speaker, one app; ``between(app)`` runs after the last."""
@@ -686,103 +684,51 @@ def _turns(links, texts, fast, between=None):
     return asyncio.run(run()), seen
 
 
-@pytest.fixture
-def keeping(home, monkeypatch):
-    from gateway import speaker_kept
-    monkeypatch.setenv("LOGOS_HOME", str(home / "logos-home"))
-    monkeypatch.delenv("LOGOS_SPEAKER_KEEP", raising=False)
-    vc._keep_q.clear()
-    vc._chains.clear()
-    yield speaker_kept
-    vc._keep_q.clear()
-
-
-def test_the_ai_computer_off_the_speaker_asks_and_a_yes_keeps_the_request_until_it_is_back(home, monkeypatch, matrix,
-                                                                                         keeping, caplog):
-    from gateway import agent_chat, model_ready
-    _model_off(monkeypatch)
+@pytest.mark.parametrize("reason, shown", [("model_off", "off"), ("model_off_game", "game"), ("model_testing", "testing")])
+def test_the_model_cannot_answer_the_speaker_says_nothing_keeps_nothing_and_the_chat_is_told(
+        home, monkeypatch, matrix, caplog, reason, shown):
+    from gateway import model_ready
     caplog.set_level("INFO")
+
+    async def cannot(app, runtime, definition, backup=False, clock=None):
+        return {"on": False, "reason": reason, "until": None}
+    monkeypatch.setattr(model_ready, "check", cannot)
     client = FakeClient([])
     f = _fast(home)
-
-    async def back(app):
-        store = keeping.store_of(app)
-        row, = store.waiting()
-        assert row["words"] == "email the plumber about friday" and row["agent"] == "household" and row["tries"] == 0
-        assert stat.S_IMODE(store.path.stat().st_mode) == 0o600
-        assert await keeping.look(app) == 0 and len(store.waiting()) == 1      # still off: it stays kept, not counted
-        assert client.started == []
-
-        async def on(model, http, backup=False):
-            return
-            yield
-        monkeypatch.setattr(agent_chat, "wake_model", on)
-
-        async def deltas(c, text, *, session_id, instructions, seen=None):
-            client.started.append((text, session_id, instructions))
-            yield "done", "Emailed the plumber."
-        monkeypatch.setattr(vc, "answer_deltas", deltas)
-        assert await keeping.look(app) == 1 and store.waiting() == []
-        return client.started
-
-    (first, second), seen = _turns(ChatLinks(client), ["email the plumber about friday", "Yes please"], f, back)
-    said = tts.unmark(first["speech"])[0]
-    assert said == vc.model_off_line("en", "model_off", "Home") + " Shall I do it when it's back?"
-    assert first["continue"] is True                                           # the yes is heard without the name
-    assert tts.unmark(second["speech"])[0] == keeping.KEPT["en"] and second["continue"] is False
-    post, = _plugin_gets(f)                                                    # one line in the chat: kept, not "Not done"
-    assert post["heard"] == "email the plumber about friday" and post["answer"].endswith(vc.NOT_DONE["kept"])
-    (text, session_id, told), = seen["between"]
-    assert text == "email the plumber about friday" and session_id.startswith("voice-household-kept-")
-    assert "said yes" in told and "not said aloud" in told
+    (first, second), _ = _turns(ChatLinks(client), ["email the plumber about friday", "yes please"], f)
+    assert first["speech"] == "" and first["continue"] is False and first["ring"] == "cannot"
+    assert client.started == []
+    assert "ring" not in second or second["ring"] == "cannot"                  # the next words are a request of their own
+    assert not (home / "logos-home" / "speaker-kept.json").exists() and not (home / "speaker-kept.json").exists()
+    post = _plugin_gets(f)[0]                                                  # the chat still says "Not done", with its reason
+    assert post["heard"] == "email the plumber about friday" and post["outcome"] == "not_done" and post["why"] == shown
+    assert post["answer"].endswith(vc.NOT_DONE[shown])
     assert not any("plumber" in r.getMessage() for r in caplog.records)        # never the words in the log
 
 
-@pytest.mark.parametrize("reply, line", [("No thanks", "DROPPED"), ("what time is it", None)])
-def test_a_no_or_anything_else_keeps_nothing(home, monkeypatch, matrix, keeping, reply, line):
+def test_the_model_found_off_at_the_load_is_quiet_too(home, monkeypatch, matrix):
     _model_off(monkeypatch)
     f = _fast(home)
-
-    async def kept(app):
-        return keeping.store_of(app).waiting()
-    (first, second), seen = _turns(ChatLinks(FakeClient([])), ["email the plumber", reply], f, kept)
-    assert seen["between"] == []
-    if line:
-        assert tts.unmark(second["speech"])[0] == getattr(keeping, line)["en"]
-        post, = _plugin_gets(f)
-        assert post["answer"].endswith("Not done: the AI computer is off.")
-    else:                                                                      # a request of its own, answered as one
-        assert tts.unmark(second["speech"])[0] not in (keeping.KEPT["en"], keeping.DROPPED["en"])
-        post = _plugin_gets(f)[0]                                              # and the first one's chat says so at once
-        assert post["heard"] == "email the plumber" and post["answer"].endswith("Not done: the AI computer is off.")
+    (out,), _ = _turns(ChatLinks(FakeClient([])), ["what is on tomorrow"], f)
+    assert out["speech"] == "" and out["continue"] is False and out["ring"] == "cannot"
+    assert _plugin_gets(f)[0]["answer"].endswith("Not done: the AI computer is off.")
 
 
-def test_a_kept_request_is_dropped_after_twelve_hours_and_after_three_failed_goes(tmp_path, keeping):
-    clock = Clock()
-    store = keeping.Store(tmp_path, clock)
-    a = store.add("household", "one", "gary", "en")
-    assert keeping.Store(tmp_path, clock).waiting()[0]["words"] == "one"       # outlives a restart
-    assert [store.tried(a["id"]) for _ in range(3)] == [1, 2, 3]
-    clock.t += keeping.KEEP_S + 1
-    assert store.waiting() == [] and keeping.Store(tmp_path, clock).waiting() == []
+def test_an_agent_that_is_down_is_still_told_aloud_and_has_no_ring(home, matrix):
+    (out,), _ = _turns(ChatLinks(None, down=True), [HEARD], _fast(home))
+    assert tts.unmark(out["speech"])[0] == vc.DOWN and "ring" not in out
 
 
-def test_a_kept_requests_answer_is_posted_as_done_late_and_alerts():
-    import importlib.util
-    from pathlib import Path
-    path = Path(vc.__file__).resolve().parent.parent / "infra" / "agent-plugins" / "logos-speaker-chat" / "__init__.py"
-    spec = importlib.util.spec_from_file_location("speaker_chat_kept_test", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    from gateway import speaker_kept
-    assert mod.KEPT_MARK == speaker_kept.SESSION_MARK
-    assert mod.is_speaker_session(speaker_kept.session_for("household", "ab12"), "household")
-    m = mod.content_for("email the plumber", "Emailed.", True, None, "Gary", kept=True)
-    assert m["msgtype"] == "m.text" and m["body"].startswith("🔊 Gary asked at the house speaker earlier, done now:")
-    assert m[mod.KEY]["kept"] is True and m[mod.KEY]["late"] is True
+def test_what_logos_does_itself_works_with_the_model_off(home, monkeypatch, matrix):
+    from gateway import fast_home_api as api
+    _model_off(monkeypatch)
+    f = _fast(home)
+    f.attempt = lambda *a, **k: api.Result(handled=True, reply="Kitchen lights on.", intent="on")
+    (out,), _ = _turns(ChatLinks(FakeClient([])), [HEARD], f)
+    assert tts.unmark(out["speech"])[0] == "Kitchen lights on." and "ring" not in out
 
 
-def test_not_done_and_kept_posts_carry_outcome_why_and_kept_id(home):
+def test_not_done_posts_carry_outcome_and_why(home):
     from types import SimpleNamespace as NS
     f = _fast(home)
     app = {"fast_home": f}
@@ -791,13 +737,51 @@ def test_not_done_and_kept_posts_carry_outcome_why_and_kept_id(home):
     orig = mh.uses_matrix
     mh.uses_matrix = lambda d: True
     try:
-        for why, outcome, shown in (("off", "not_done", "off"), ("game", "not_done", "game"),
-                                    ("kept", "kept", "off"), ("kept_testing", "kept", "testing"),
-                                    ("gave_up", "not_done", "gave_up")):
-            asyncio.run(vc.post_not_done(app, NS(), "household", definition, "lights", why, "",
-                                         "ab12" if outcome == "kept" else ""))
+        for why in ("off", "game", "testing", "down"):
+            asyncio.run(vc.post_not_done(app, NS(), "household", definition, "lights", why, ""))
             got, = f.posts["household"][-1:]
-            assert got["outcome"] == outcome and got["why"] == shown
-            assert got.get("kept_id", "") == ("ab12" if outcome == "kept" else "")
+            assert got["outcome"] == "not_done" and got["why"] == why and "kept_id" not in got
     finally:
         mh.uses_matrix = orig
+
+
+def test_a_request_kept_before_16_dec_is_told_as_not_done_and_the_file_goes(home, monkeypatch, matrix, caplog):
+    import json
+    import gateway.matrix_host as mh
+    caplog.set_level("INFO")
+    monkeypatch.setattr(mh, "uses_matrix", lambda d: True)
+    logos_home = home / "logos-home"
+    logos_home.mkdir()
+    monkeypatch.setenv("LOGOS_HOME", str(logos_home))
+    path = logos_home / vc.LEFTOVER_KEPT
+    path.write_text(json.dumps([{"id": "ab12", "agent": "household", "words": "email the plumber about friday",
+                                 "who": "", "lang": "en", "at": 1.0, "tries": 0}, "junk"]))
+    f = _fast(home)
+
+    async def run():
+        a = web.Application()
+        a["agent_links"] = ChatLinks(FakeClient([]))
+        a["fast_home"] = f
+        vc.register(a)
+        async with TestClient(TestServer(a)):
+            await asyncio.sleep(0.3)
+            await a["kept_file_task"]
+    asyncio.run(run())
+    assert not path.exists()
+    post, = _plugin_gets(f)
+    assert post["heard"] == "email the plumber about friday" and post["outcome"] == "not_done" and post["why"] == "off"
+    assert post["answer"].endswith("Not done: the AI computer is off.")
+    assert not any("plumber" in r.getMessage() for r in caplog.records)
+
+
+def test_no_leftover_file_nothing_happens(home, monkeypatch):
+    monkeypatch.setenv("LOGOS_HOME", str(home / "none"))
+
+    async def run():
+        a = web.Application()
+        a["agent_links"] = ChatLinks(FakeClient([]))
+        vc.register(a)
+        async with TestClient(TestServer(a)):
+            await asyncio.sleep(0.1)
+            await a["kept_file_task"]
+    asyncio.run(run())

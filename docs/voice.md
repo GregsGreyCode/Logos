@@ -419,19 +419,19 @@ is switched off right now." The whole picture is in
   has: the model guard's own state (`/guard/health`) and what the AI computer's watcher last reported
   (`model_pc.view`: a game running, the model server stopped). At most a tenth of a second is spent on
   it, the answer is reused for five seconds, and a check that fails or is late changes nothing: the
-  turn goes on as before. When the model cannot answer, one line is said at once, in English or
-  French, with the called agent's name:
-
-  | Logos knows | The speaker says |
-  | --- | --- |
-  | a game is running | "I couldn't do that myself, and the AI computer is busy with a game, so Home can't work it out right now." |
-  | the model server does not answer, no game known | "I couldn't do that myself, and the AI computer is off, so Home can't work it out right now." |
-
-  The same lines replace "My model is switched off right now. Try again in a few minutes." when the
-  model server is only found off at the load (`agent_chat.wake_model`). What follows is unchanged: the
-  request is noted in the agent's chat ("Not done: the AI computer is busy with a game." or "… is
-  off.", "In the chat" below), and it is not answered later: spoken requests are not queued. With the
-  model on, nothing changes.
+  turn goes on as before. When the model cannot answer (the AI computer is off, busy with a game, or held
+  for a model test), **the speaker says nothing and stops listening**. The reply to Home Assistant has no
+  words, `"continue": false` and one fixed field, `"ring": "cannot"`, a cue for the speaker's lights (an
+  integration that does not know the field ignores it). Home Assistant does not speak and does not
+  reopen the microphone. A request is never kept: it is noted in the agent's chat ("Not done: the AI
+  computer is busy with a game.", "… is off." or "… the model was being tested.", "In the chat" below, with
+  no alert of its own), the request record says `not_answered` with its reason, and nothing is answered
+  later. The same holds when the model server is only found off at the load (`agent_chat.wake_model`).
+  What Logos does itself (timers, lights, lists, routines, the time) works as ever, with the model on or
+  off. An agent that cannot be reached is still told aloud ("I can't reach my agent right now."). With
+  the model on, nothing changes. An old file of kept requests (`speaker-kept.json`, from before 16 Dec)
+  is cleared at start: each request in it gets its "Not done" line in its agent's chat, and the file
+  is deleted.
 - **Where it shows**: the agent's Activity (one line per request, "House speaker · Done by Logos
   (quick command) · 0.3 s"; open it for the stages), "done by Logos" on the exchanges Logos posts in
   the chat, and the agent's `recent_requests` tool for "why didn't that work?".
@@ -880,17 +880,6 @@ its scheduled messages go; for Home, the room everyone in the household shares),
   for at most a day, and removed as soon as the plugin has them. Logos never sends one itself: it holds
   no keys for the room, so it could only send it unencrypted. The alert follows Settings ›
   Notifications › At the house speaker, as for the agent's own posts. The words are never logged.
-- **"Shall I do it when it's back?" (9 Dec, `gateway/speaker_kept.py`)**: when the model cannot answer (the AI
-  computer is off, or busy with a game) the speaker says so and asks. The reply is heard without the name:
-  - **Yes** ("yes", "okay", "please", "oui"…): the speaker says "OK. I'll do it when it's back, and put the answer in
-    the chat." The chat gets "Kept: it will be done when the AI computer is back, and answered here." When the model
-    answers again (looked at every 30 seconds while something is kept), Logos hands the request to the agent, told
-    when it was asked and that a request only for that moment (a light, a timer) is not to be done late. The answer
-    is posted as "🔊 Asked at the house speaker earlier, done now:", a message that alerts. Nothing is said aloud.
-  - **No**, no reply within 45 seconds, or another request: not kept; the chat gets its "Not done" line as above.
-
-  Kept in `~/.logos/speaker-kept.json` (readable by Logos only): at most 20, for at most 12 hours, three goes each.
-  Not asked when the agent itself cannot be reached. Off with `LOGOS_SPEAKER_KEEP=off`.
 - A turn that sounded like a quick command but was not matched is counted (never its words): in the
   log, and as `logos_voice_quick_missed_total` on `/metrics`, to see which quick commands are worth
   adding. Its words are kept only in the household's quick-commands library file, for Settings › Quick
@@ -1914,7 +1903,7 @@ pipeline, still set to English in Home Assistant.
   (`gateway/speech_lang.py`: a count of the commonest short words of each language, accents as a
   tie-break; English when unclear). `voice/converse` then tells the agent "They spoke French: reply
   in French." (only then: the English instructions stay as they were, so the warm prompt holds), and
-  the speaker's own lines (the answer will be in the chat, the AI computer is off) are in French too.
+  the speaker's own lines (the answer will be in the chat) are in French too.
 - **Reading it:** a French answer is read by the agent's French voice. Settings › Speaker › **In
   French** chooses it per agent (four Piper voices: Siwis and Jessica, women; Tom and Pierre, men);
   until someone chooses, `speaker_voice_fr:` in the definition, else Tom for an agent with a man's

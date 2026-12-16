@@ -1306,8 +1306,7 @@ class FastHome:
     # the speaker's exchanges, for the agent's chat
 
     def queue_post(self, agent: str, heard: str, answer: str, who: str = "", hold: bool = False,
-                   plain: bool = False, room: str = "", by: str = "", outcome: str = "", why: str = "",
-                   kept_id: str = "") -> None:
+                   plain: bool = False, room: str = "", by: str = "", outcome: str = "", why: str = "") -> None:
         """A speaker exchange for the agent's plugin to post in its chat (its own client: encrypted).
 
         ``by`` (6 Dec): ``logos`` when Logos itself did what was asked (a quick command, a timer, a routine): the
@@ -1322,7 +1321,7 @@ class FastHome:
         next asks, for up to ``HOLD_S`` (``HOLD_MAX`` per agent, the oldest dropped first), also over a restart of
         Logos, and then goes out in order, saying when it was heard ("At 14:02.").
 
-        ``outcome`` (``not_done`` / ``kept``), ``why`` (off, game, testing, down, gave_up) and ``kept_id`` (12 Dec):
+        ``outcome`` (``not_done``) and ``why`` (off, game, testing, down) (12 Dec):
         the held turn's result as data, for the chat to show without reading the text."""
         now = self.clock()
         with self.lock:
@@ -1334,7 +1333,7 @@ class FastHome:
                 post.update(plain=True, room=str(room or ""))
             if by == "logos":
                 post["by"] = "logos"
-            for k, v in (("outcome", outcome), ("why", why), ("kept_id", kept_id)):
+            for k, v in (("outcome", outcome), ("why", why)):
                 if v:
                     post[k] = str(v)
             posts.append(post)
@@ -1381,7 +1380,7 @@ class FastHome:
                 self._save_held()
         return [{"heard": p["heard"], "answer": f"{when_heard(p['at'], now)} {p['answer']}", "who": p.get("who", ""),
                  "at": p["at"], "id": p.get("id", ""), "asked_at": p["at"],
-                 **{k: p[k] for k in ("by", "outcome", "why", "kept_id") if p.get(k)}}
+                 **{k: p[k] for k in ("by", "outcome", "why") if p.get(k)}}
                 if p.get("hold") else p for p in got]
 
     async def wait_posts(self, agent: str, wait: float = WAIT_S, acks: Optional[List[str]] = None) -> List[Dict[str, Any]]:
@@ -1421,7 +1420,7 @@ class FastHome:
                 try:
                     keep.append({"heard": str(r["heard"]), "answer": str(r["answer"]), "who": str(r.get("who") or ""),
                                  "at": float(r["at"]), "hold": True, "id": str(r.get("id") or secrets.token_hex(6)),
-                                 **{k: str(r[k]) for k in ("outcome", "why", "kept_id") if r.get(k)}})
+                                 **{k: str(r[k]) for k in ("outcome", "why") if r.get(k)}})
                 except (KeyError, TypeError, ValueError, AttributeError):
                     continue
             keep = _fresh(keep, now)[-HOLD_MAX:]
@@ -1432,7 +1431,7 @@ class FastHome:
     def _save_held(self) -> None:
         """Write the held turns, or remove the file when none are left. Never raises (they stay in memory)."""
         now = self.clock()
-        data = {a: [{k: p[k] for k in ("heard", "answer", "who", "at", "id", "outcome", "why", "kept_id") if k in p} for p in _fresh(ps, now) if p.get("hold")]
+        data = {a: [{k: p[k] for k in ("heard", "answer", "who", "at", "id", "outcome", "why") if k in p} for p in _fresh(ps, now) if p.get("hold")]
                 for a, ps in self.posts.items()}
         data = {a: rows for a, rows in data.items() if rows}
         path = self._held_path()

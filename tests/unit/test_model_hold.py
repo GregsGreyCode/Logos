@@ -296,16 +296,14 @@ def test_logos_knows_the_model_is_held_and_until_when():
     assert model_ready.held_until({"by": "test"}) is None and model_ready.held_until("x") is None
 
 
-def test_the_speaker_says_the_model_is_being_tested_and_until_when(tmp_path, monkeypatch):
+def test_the_speaker_says_nothing_when_the_model_is_being_tested(tmp_path, monkeypatch):
     from gateway import agent_chat, metrics, voice_converse as vc
     from tests.unit import test_request_record as trr
     from tests.unit import test_voice_converse as tvc
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.delenv("LOGOS_VOICE_AGENT", raising=False)
-    monkeypatch.setenv("LOGOS_SPEAKER_KEEP", "off")
     vc._chains.clear()
     end = time.time() + 2 * 3600
-    at = time.strftime("%H:%M", time.localtime(end))
 
     async def guard(runtime):
         return {"off": False, "off_since": None, "queue": None, "hold": {"until": end, "by": "test"}}
@@ -317,13 +315,11 @@ def test_the_speaker_says_the_model_is_being_tested_and_until_when(tmp_path, mon
     monkeypatch.setattr(agent_chat, "wake_model", never)
     client = tvc.FakeClient([])
     said, _, (rec,) = trr.say(tmp_path, trr.Links(client, model=trr.LOCAL), "what is on tomorrow")
-    assert said == f"The model is being tested until {at}."
+    assert said == ""                                                  # 16 Dec: nothing said, nothing kept
     assert client.started == [] and (rec["handled_by"], rec["outcome"], rec["reason"]) == ("nobody", "not_answered", "model_testing")
     from gateway import request_record as rr
     assert rr.detail(rec, "Home") == "Not answered: the model was being tested"
-    # short, plain, in both languages; and the line for the chat
-    assert vc.model_off_line("fr", "model_testing", "Home", end) == f"Le modèle est en test jusqu'à {at}."
-    assert vc.model_off_line("en", "model_testing", "Home") == "The model is being tested right now."
+    # the line for the chat
     assert vc.not_done_text("testing", "Home") == "Not done: the model was being tested."
 
 

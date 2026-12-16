@@ -95,9 +95,9 @@ being tested until 14:00. I'll answer when it's done.", and the answer comes by 
 oldest first. A scheduled job that falls in the window is queued and run when the test is done, the same day (the
 nightly tidy before 09:00; not the morning briefing, whose plain version goes out anyway). In a chat, the line
 where "AI computer off" would stand says "Being tested until 14:00. Messages will be answered after."; the logo's
-words and Settings › Needs attention say the same. At the house speaker a request that needs the agent is
-answered at once: "The model is being tested until 14:00." (and, as when the AI computer is off, "Shall I do it
-when it's back?"). What Logos does itself (timers, lights, lists, quick commands) works as ever. No notification
+words and Settings › Needs attention say the same. At the house speaker a request that needs the agent gets
+no spoken answer (as when the AI computer is off) and is not kept; its chat has "Not done: the model was being
+tested." What Logos does itself (timers, lights, lists, quick commands) works as ever. No notification
 is sent when such a test starts or ends.
 
 An agent made before 11 Dec (not made again since with `scripts/logos-agent up`; a deploy that changes the

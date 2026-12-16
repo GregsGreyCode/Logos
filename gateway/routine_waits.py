@@ -1,9 +1,8 @@
 """A routine's agent step that met a model that was not free, kept and done once afterwards (11 Dec).
 
 A routine's last step may be the agent's ("ask the agent ..."). Until now it was handed over at once, whatever the
-model was doing: at the house speaker the turn went on and, when the model was held, off or busy, the person was asked
-"Shall I do it when it's back?" about the *phrase* (gateway/speaker_kept.py), and in the chat the conversation was
-parked by the guard's refusal (infra/agent-plugins/logos-waitlist) and sent again without the routine's note. The step
+model was doing: at the house speaker the turn went on and, when the model was held, off or busy, it was not done, and in the chat
+the conversation was parked by the guard's refusal (infra/agent-plugins/logos-waitlist) and sent again without the routine's note. The step
 itself was never what waited.
 
 Now Logos looks first (:func:`free`, one place for both paths: ``routines_api._run``). When the model is held for a

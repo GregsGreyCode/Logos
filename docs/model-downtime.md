@@ -22,7 +22,7 @@ could not get the model is parked and done later, whatever the reason.
 | A message waited over 12 hours | A short note instead of an answer: ask again if you still need it. |
 | Scheduled jobs | The weekly digest runs again the same day; the nightly brain tidy before 09:00. The morning briefing has already sent its plain version at 07:15. |
 | Noticeboard requests | Checked again every half hour until the agent has read them. |
-| A request at the house speaker | Logos tries it itself first (timers, quick commands, lists, routines work without the model). What it cannot do would go to the agent: it looks whether the model can answer (`gateway/model_ready.py`: the guard's state and the AI computer's watcher) and says one line at once, with the reason it knows: "... the AI computer is busy with a game, so Home can't work it out right now." or "... the AI computer is off, ...". The request is noted in the agent's chat as not done; it is **not** answered later (docs/voice.md, "What handled a request") |
+| A request at the house speaker | Logos tries it itself first (timers, quick commands, lists, routines work without the model). What it cannot do would go to the agent: it looks whether the model can answer (`gateway/model_ready.py`: the guard's state and the AI computer's watcher). If not, **the speaker says nothing** and stops listening; its reply carries `"ring": "cannot"` as a cue for the lights. The request is noted in the agent's chat as not done, with the reason; it is **not** kept and **not** answered later (docs/voice.md, "What handled a request") |
 | Web chat (dashboard) | The message waits on the page (keep it open) and is sent by itself when the model server is back. The Logos logo shows it on every screen: grey while the AI computer is off. |
 
 ## Busy, tested, or too slow (11 Dec)
@@ -64,8 +64,7 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
   - **a sub-agent's request** (its failure would only fail one step of its parent's turn);
   - **a request that names no agent** (anything that reaches the guard without an agent's instructions);
   - the **model test's own requests** (never refused: the hold is theirs).
-  The **house speaker** is answered at once either way, as before ("The model is being tested until 14:00."),
-  and never kept.
+  The **house speaker** says nothing either way, and never keeps the request.
 - **The waiting list** (`logos-waitlist`) treats the refusal exactly as off: final for the turn (no retries, no
   "add a backup provider"), one plain line in the chat, the conversation kept in `waitlist.json` with `why`
   (`testing`, `busy`; never text), asked of `/guard/health` every 30 seconds, re-sent oldest first one at a time,
@@ -119,7 +118,7 @@ household's scheduled jobs were dropped this way after waiting over an hour behi
   Dropped with a line after 12 hours. Where nothing can be asked (the model is not Logos's local one, no answer
   from the guard in time) the step is handed over as before.
 - **Not changed**: noticeboard checks still retry by themselves every half hour (and are listed with their
-  reason); the house speaker is still answered at once and never kept; what is told to the group chat (only the
+  reason); the house speaker still says nothing and never keeps the request; what is told to the group chat (only the
   AI computer going off and coming back; no notice for a model test).
 
 ## The parts
@@ -224,7 +223,7 @@ widget and in the block's folded line.
   (`scripts/logos-agent up <name>`) and reports once. Then that read never happens for it again.
 - **Since 11 Dec** an item says why it is parked when that is not the AI computer being off (`why`: `testing`,
   `busy`, `timeout`; a column added to the stored list), and its row says when it is tried accordingly.
-- **Not in it**: web chat (the message waits in the browser) and the house speaker (answered at once, never kept).
+- **Not in it**: web chat (the message waits in the browser) and the house speaker (it says nothing and never keeps the request).
 - **Not built**: one releaser. Each agent still watches for the model and re-sends by itself.
 - **Sandbox rule `parked_work`**: `POST /api/v2/agent-parked` only, every agent.
 

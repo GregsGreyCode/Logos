@@ -31,7 +31,7 @@ Logos always tries first. Only what none of its fixed handlers recognise goes to
 | The robot vacuum | "hoover the hallway", "stop the hoover", "is it done?" | speaker, chat | `gateway/quick_vacuum.py`, `gateway/fast_home_api.py` |
 | Undo of a quick command | "undo", "no, the lounge", within two minutes | speaker, chat | `gateway/fast_home_api.py` |
 | The yes or no to "Want me to remember “…”?" | makes the words a quick command, or does not | speaker, chat | `gateway/fast_home_api.py` |
-| Saying the AI computer is off | one line, with the reason, in place of a wait | speaker | `gateway/model_ready.py`, `gateway/voice_converse.py` |
+| Staying quiet when the AI computer is off | no words, a cue for the lights, in place of a wait | speaker | `gateway/model_ready.py`, `gateway/voice_converse.py` |
 
 Only the whole request counts for these: "what time is my dentist appointment" is not "what time is
 it", and goes to the agent.
@@ -107,15 +107,11 @@ request ends the turn.
     a note in its chat.
 15. **Can the model answer?** Logos asks the model guard and the AI computer's watcher
     (`gateway/model_ready.py`; a tenth of a second at most, the answer reused for five seconds). If it
-    cannot, one line is said at once with the reason Logos knows:
-    - "I couldn't do that myself, and the AI computer is busy with a game, so Home can't work it out
-      right now."
-    - "I couldn't do that myself, and the AI computer is off, so Home can't work it out right now."
-
-    ("Home" is the called agent's name. In French when French was spoken.) The request is noted in
-    the agent's chat as not done, with the same reason. It is **not** answered later: a spoken request
+    cannot (off, a game, or a model test), the speaker says nothing and stops listening; its reply
+    carries `"ring": "cannot"` for the speaker's lights. The request is noted in the agent's chat as
+    not done, with the reason Logos knows. It is **not** kept or answered later: a spoken request
     is not queued. When Logos cannot tell, the turn goes on, and a model server that then turns out
-    not to answer gets the same line.
+    not to answer gets the same treatment.
 16. **Handed to the agent.** With a short prompt and only the speaker's tools when the words are
     about the house, lists, timers, the weather or reading the calendar; with everything otherwise.
     After 1.8 seconds with nothing to say, "One moment." (where speaking sooner is on). After 45
