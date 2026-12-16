@@ -185,6 +185,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "speaker_private": ("on", "off"),
          # Which hand holds the phone (5 Dec; Settings › Layout › Phone hand): "left" moves thumb controls to the left
          "hand": ("right", "left"),
+         # The computer's side menu (Settings › Layout › Side menu): a rail of icons that opens over the page, or kept open
+         "side_menu": ("icons", "open"),
          # The first-run setup (9 Dec; gateway/ui/onboarding.js, docs/onboarding.md): "todo" is written when an account
          # is first used (start_onboarding, below), so the page opens the setup by itself; "done" once its last step
          # was reached, "skipped" after Skip for now. An account without it (everyone from before) is never sent there.

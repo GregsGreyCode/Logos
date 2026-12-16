@@ -19,6 +19,7 @@ async function drag(page, sel, toX) {
 
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
 const page = await ctx.newPage();
+await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const b = await res.json(); b.prefs = { ...b.prefs, side_menu: 'open' }; r.fulfill({ response: res, json: b }); });   // these check the full menu (the rail is menu_rail.mjs)
 const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2500);
 let nav = await box(page, '.nav'), list = await box(page, '#rooms-rail');
@@ -77,6 +78,7 @@ await ctx.close();
 // A width chosen on a big screen does not swallow a smaller one; the slim menu and the phone have no grips.
 const small = await browser.newContext({ viewport: { width: 1120, height: 800 } });
 const sp = await small.newPage();
+await sp.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const b = await res.json(); b.prefs = { ...b.prefs, side_menu: 'open' }; r.fulfill({ response: res, json: b }); });   // these check the full menu (the rail is menu_rail.mjs)
 await sp.goto(`${BASE}#/chat`); await sp.waitForTimeout(1500);
 await sp.evaluate(() => { localStorage.setItem('logos.col.nav', '380'); localStorage.setItem('logos.col.chats', '560'); });
 await sp.reload(); await sp.waitForTimeout(2500);
@@ -85,6 +87,7 @@ ok(sn.width <= 336 && sl.width <= 448 && sf.width >= 200, `1120 wide with big wi
 await small.close();
 for (const [w, opts] of [[1000, {}], [412, { isMobile: true, hasTouch: true }]]) {
   const p = await browser.newPage({ viewport: { width: w, height: 850 }, ...opts });
+  await p.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const b = await res.json(); b.prefs = { ...b.prefs, side_menu: 'open' }; r.fulfill({ response: res, json: b }); });   // these check the full menu (the rail is menu_rail.mjs)
   await p.goto(`${BASE}#/chat`); await p.waitForTimeout(2200);
   ok(!(await p.locator('.col-grip.for-nav').isVisible()) && !(await p.locator('.col-grip.for-chats').isVisible()), `${w}: no grips`);
   await p.close();

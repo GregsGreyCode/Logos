@@ -120,6 +120,16 @@ again once it opens). It sits under *Your phone* on a phone and under *Your comp
 arranges the Home of the screen you are on. The Layout page also has Phone layout, the phone's Bottom bar and the
 computer's Sidebar; `#/settings/home` links open it too.
 
+**Settings › Layout › Side menu** (*Icons* or *Open*, per person, saved as the `side_menu` pref; Icons by default) is
+under *Your computer* and is not shown on a phone. With **Icons**, from 1100 px wide the side menu is a rail of 64 px:
+the logo and an icon for each screen, the current screen marked, an unread count or dot on the icon, and no group
+headings or Beta tags. Pointing at the rail (after 150 ms, so crossing it does not flash it) or moving the keyboard into it
+opens the full menu over the page, which does not move; leaving it, or Escape, closes it. On a touch screen a tap opens it,
+a tap on an item goes there and closes it, and a tap outside closes it. The names stay in the page for screen readers and
+show as tooltips while the rail is closed; with reduced motion in the system, or Animations off, the rail opens without sliding. With **Open** the menu stays
+open beside the page, at the width set by its edge. Between 600 and 1099 px the menu is the slim rail with a short name
+under each icon whatever the choice. Code: `gateway/ui/nav-rail.js`, the block at the end of `gateway/ui/app.css`.
+
 ## Moving a widget
 
 While arranging, the whole widget is what you pick up, not only its ⠿ handle: anywhere on it except its own controls

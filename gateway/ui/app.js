@@ -23,7 +23,9 @@ import * as push from './push.js';
 import * as reach from './reach.js';
 import * as appLock from './app-lock.js';     // before the first request: a locked session is met by the lock screen
 import { start as startColumnWidths } from './column-width.js';
+import { start as startNavRail } from './nav-rail.js';
 import * as rail from './rail.js';
+startNavRail();                                  // the side menu as a rail of icons, opening over the page (nav-rail.js)
 startColumnWidths();                              // the menu's and the chats list's chosen widths, before anything is drawn
 
 

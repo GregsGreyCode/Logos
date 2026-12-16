@@ -297,6 +297,13 @@ def test_phone_hand_is_right_or_left():
     assert not any(d._pref_ok("hand", v) for v in ("", "Left", "both", True, None))
 
 
+def test_side_menu_is_icons_or_open():
+    # Settings › Layout › Side menu: a rail of icons that opens over the page, or kept open
+    from gateway import dashboard_api as d
+    assert d._pref_ok("side_menu", "icons") and d._pref_ok("side_menu", "open")
+    assert not any(d._pref_ok("side_menu", v) for v in ("", "Icons", "closed", True, None))
+
+
 def test_widget_and_place_preferences_are_checked():
     from gateway import dashboard_api as d
     assert d._pref_ok("widgets", ["next", "weather"]) and d._pref_ok("widgets", [])

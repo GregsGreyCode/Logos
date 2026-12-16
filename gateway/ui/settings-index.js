@@ -30,6 +30,7 @@ export const ROWS = [
   {"p":"layout","t":"A place on each page","g":"Your phone","s":"Move the + separately on each page."},
   {"p":"layout","t":"Bottom bar","g":"Your phone","m":"On a phone, in this order: Home first, then up to 4 more, then your initial. The other screens are under your initial."},
   {"p":"layout","t":"Arrange Home","g":"Your computer","s":"Choose and order the widgets Home shows."},
+  {"p":"layout","t":"Side menu","g":"Your computer","s":"Icons, or the full menu.","v":"d"},
   {"p":"layout","t":"Sidebar","g":"Your computer","s":"The menu on the left.","m":"On a computer or tablet: Home first and Settings last, your screens between them in your order. The ones you take out are under More, just above Settings."},
   {"p":"notifications","s":"Alert: also on your phone. Quiet: here only. Off: not shown.","m":"Messages are end-to-end encrypted: an alert never has a person's words, only an agent's first words (see What an alert shows).","i":1},
   {"p":"notifications","t":"Phone notifications","g":"This phone","s":"Off for this phone.","m":"Turn them on to hear about new messages without opening Logos."},

@@ -91,8 +91,8 @@ const visible = (page) => page.evaluate(() => document.dispatchEvent(new Event('
     'settings: Top right unless chosen, a dropdown with the corner pictured beside it');
   await page.locator('.notify-on-screen').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${OUT}/desk/screen-notices-settings.png` });
-  const want = { tl: (b) => b.x >= 216 + 8 && b.x <= 216 + 24 && b.y >= 76 && b.y <= 90, tr: (b) => Math.abs(b.x + b.width - 1424) <= 2 && b.y <= 90,
-    br: (b) => Math.abs(b.x + b.width - 1424) <= 2 && Math.abs(b.y + b.height - (900 - 16)) <= 2, bl: (b) => b.x >= 224 && b.x <= 240 && Math.abs(b.y + b.height - 884) <= 2 };
+  const want = { tl: (b) => b.x >= 64 + 8 && b.x <= 64 + 24 && b.y >= 76 && b.y <= 90, tr: (b) => Math.abs(b.x + b.width - 1424) <= 2 && b.y <= 90,
+    br: (b) => Math.abs(b.x + b.width - 1424) <= 2 && Math.abs(b.y + b.height - (900 - 16)) <= 2, bl: (b) => b.x >= 72 && b.x <= 88 && Math.abs(b.y + b.height - 884) <= 2 };
   for (const corner of ['tl', 'br', 'bl', 'tr', 'tl']) {
     await page.locator('.notify-on-screen select[name="notice_corner"]').selectOption(corner); await page.waitForTimeout(300);
     const b = (await cards(page))[0];

@@ -5,6 +5,7 @@
 import { h, api } from './util.js';
 import { setRow, choice } from './setting.js';
 import { getPref } from './prefs.js';
+import { setSideMenu } from './nav-rail.js';
 
 export const LOOKS = [
   { id: 'glass', name: 'Calm glass', feel: 'Dark, translucent panels with a soft glow', modes: ['dark', 'light', 'auto'],
@@ -221,6 +222,7 @@ export function adopt(me) {
   setTextSize(p.text_mine, p.text_agent);
   setReadFont(p.read_font);
   setHand(p.hand || 'right');
+  setSideMenu(p.side_menu || 'icons');
   if (me && me.look) apply(me.look);
   else { paintColours(); paintBars(); }
   // Warm & personal gives each login one of its two colours, blue or amber, from the login's letters, so two people

@@ -11,6 +11,7 @@
 // The newest is nearest the bar; the page's content gets room under it so nothing is hidden. On a computer it stays in
 // the one stack, as before.
 import { getPref } from './prefs.js';
+import { navFlowWidth } from './nav-rail.js';
 
 export const CORNERS = { tr: 'Top right', tl: 'Top left', br: 'Bottom right', bl: 'Bottom left' };
 const MAX = 3;
@@ -158,9 +159,7 @@ function draw() {
 // screens differ (the menu narrows on a smaller window; the chat's box is only on the chat's screens).
 function place() {
   if (!stack) return;
-  const nav = document.querySelector('.nav');
-  const nb = nav && getComputedStyle(nav).display !== 'none' ? nav.getBoundingClientRect() : null;
-  stack.style.setProperty('--note-left', `${Math.round(nb && nb.width ? nb.right : 0) + 16}px`);
+  stack.style.setProperty('--note-left', `${Math.round(navFlowWidth()) + 16}px`);
   let bottom = 16;
   const vh = window.innerHeight;
   for (const el of document.querySelectorAll('#view form.composer, #view .chat-input, #view .composer')) {

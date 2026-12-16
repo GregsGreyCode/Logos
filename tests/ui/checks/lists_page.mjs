@@ -55,6 +55,7 @@ for (const phone of [true, false]) {
     const band = await page.locator('.lists-page > .page-band').boundingBox(), nb = await page.locator('.lists-new').boundingBox();
     ok(nb && nb.y >= band.y && nb.y + nb.height <= band.y + band.height && nb.x > band.x + band.width / 2, `${n}: New list in the header row, at its end`);
     ok(!(await page.locator('.lists-top').isVisible()), `${n}: no row above the lists while there is nothing to say`);
+    await page.mouse.move(900, 600);     // off the side menu, which opens over the page's left edge while the pointer is on it
     await page.locator('.page-band .st-info').click();
     ok(await page.locator('.lists-whose').isVisible(), `${n}: the ⓘ opens the line about the badges`);
     await page.locator('.page-band .st-info').click();

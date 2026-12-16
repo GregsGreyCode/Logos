@@ -6,6 +6,7 @@ const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const b = await res.json(); b.prefs = { ...b.prefs, side_menu: 'open' }; r.fulfill({ response: res, json: b }); });   // these check the full menu (the rail is menu_rail.mjs)
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
 const href = await page.locator('.void-field .agent-mark[data-href]').first().getAttribute('data-href');
 await page.evaluate((h) => { location.hash = h; }, href); await page.waitForTimeout(2500);

@@ -54,7 +54,9 @@ try {
   d.dataset.theme = mode === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : mode;
   // Phone hand (5 Dec): left-handed, the thumb controls are on the left from the first paint
   if (localStorage.getItem('logos-hand') === 'left') d.classList.add('handles-left');
-} catch (e) {}
+  // Side menu (Settings › Layout): a rail of icons unless kept open, from the first paint
+  if (localStorage.getItem('logos-side-menu') !== 'open') d.classList.add('nav-icons');
+} catch (e) { d.classList.add('nav-icons'); }
 </script>
 </head>
 <body>

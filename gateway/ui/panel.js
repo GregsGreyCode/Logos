@@ -7,6 +7,7 @@
 import { h, api, getJSON, icon, ICONS, dialog, ask, when } from './util.js';
 import { compareView, applyOps, KIND_ICON } from './panel-compare.js';
 import { setPanelDefault } from './column-width.js';
+import { navFlowWidth } from './nav-rail.js';
 
 export const DOCK = '(min-width: 1200px) and (min-height: 501px)';
 const KINDS = { compare: { label: 'Compare', width: 640, glyph: KIND_ICON, view: compareView } };
@@ -243,7 +244,7 @@ export function createPanels({ root }) {
   function fit() {
     if (!col) { html.classList.remove('panel-tuck'); return; }
     const panelW = col.getBoundingClientRect().width || 480;
-    const navW = (document.querySelector('.nav') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width;
+    const navW = navFlowWidth();
     const chatsW = parseInt(getComputedStyle(html).getPropertyValue('--chats-w'), 10) || 300;
     const wasTucked = html.classList.contains('panel-tuck');
     // The chats column (rail.js) is on from 1100 px unless the person hid it (13 Dec: it was the chat's pinned list from 1400).

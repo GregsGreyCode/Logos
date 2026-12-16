@@ -3,6 +3,7 @@
 // Updates and the rest; some only for admins). Each section is its own address (#/settings/devices…), so it can be linked to.
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName, aiNow, clockTime } from './util.js';
 import * as mx from './mx.js';
+import { setSideMenu } from './nav-rail.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, generalChatMine, setTextSize, setReadFont, lookIsMono, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
@@ -284,6 +285,12 @@ function layoutPage(admin) {
   const pickLayout = (value) => say(note, setPhoneMode(value));
   const onPhone = matchMedia(`(max-width: ${PHONE_MAX}px)`).matches;
   const arrange = () => openRow({ title: 'Arrange Home', short: 'Choose and order the widgets Home shows.', href: '#/home?edit=1', cls: 'arrange-home' });
+  // The computer's side menu: icons that open over the page, or kept open (nav-rail.js).
+  const menuRow = () => setRow({ title: 'Side menu', short: 'Icons, or the full menu.',
+    control: choice({ name: 'side_menu', label: 'Side menu', value: getPref('side_menu', 'icons') === 'open' ? 'open' : 'icons',
+      onPick: (v) => { setSideMenu(v); say(note, setPref('side_menu', v)); },
+      options: [{ value: 'icons', label: 'Icons', short: 'A slim bar that opens when you point at it' },
+        { value: 'open', label: 'Open', short: 'The full menu, always' }] }) });
   return [group('Your phone', { label: 'Your phone', after: note },
     setRow({ title: 'Phone layout', short: 'Home on your phone.',
       more: optionWords({ 'same as computer': "The phone shows the computer's widgets, at the same sizes, in the same order (down, then across).",
@@ -297,7 +304,7 @@ function layoutPage(admin) {
     ...plusRows(note),
     // F51: your phone's bottom bar, and (3 Dec) the side menu of a computer or tablet, each shown as it is (tab-bar-pick.js).
     tabBarRow(admin)),
-  group('Your computer', onPhone ? null : arrange(), sideBarRow(admin))];
+  group('Your computer', onPhone ? null : arrange(), onPhone ? null : menuRow(), sideBarRow(admin))];
 }
 
 function tips() {

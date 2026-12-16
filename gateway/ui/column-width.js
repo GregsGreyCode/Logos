@@ -2,11 +2,12 @@
 // Each has a grip on its right edge (app.css .col-grip): drag it, or focus it and use the arrow keys; a double
 // click puts the width back. Kept in this browser, not with the login: the right width depends on the screen.
 import { h } from './util.js';
+import { navFlowWidth } from './nav-rail.js';
 
-const navWidth = () => (document.querySelector('.nav') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width;
+const navWidth = navFlowWidth;       // the room the menu takes in the page: a rail's width while it opens over the page
 const COLS = [
   { key: 'nav', prop: '--nav-w', label: 'Menu width', std: 216, css: 216, min: 168, max: 380, share: 0.3, from: () => 0 },
-  { key: 'chats', prop: '--chats-w', label: 'Chats list width', std: 300, css: 300, min: 220, max: 560, share: 0.4, from: () => now('nav'),
+  { key: 'chats', prop: '--chats-w', label: 'Chats list width', std: 300, css: 300, min: 220, max: 560, share: 0.4, from: () => navFlowWidth(),
     cap: () => window.innerWidth - navWidth() - 520 },   // never so wide that the chat beside it drops under 520 px (13 Dec)
   // The side panel on the right (13 Dec, panel.js): measured from the right edge of the window; its standard width depends
   // on the kind of panel (setPanelDefault); never so wide that the chat beside it drops under 520 px.
