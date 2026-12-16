@@ -2121,7 +2121,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', str(len(out)))
                 self.send_header('Content-Disposition', 'attachment; filename="ann-agent-2026-12-07.logos-agent"'); self.end_headers(); self.wfile.write(out); return
             return self.send(code, json.dumps(out).encode(), 'application/json')
-        if p == '/api/v2/people': return self.send(200, json.dumps({**EXTRA.get(p, {'people': [], 'agents': []}), **PEOPLE_ADMIN}).encode(), 'application/json')
+        if p == '/api/v2/people':
+            # Who may use which agent, as the server says it: each their own, both the household's.
+            _pp = EXTRA.get(p, {'people': [], 'agents': []})
+            _pp = {**_pp, 'people': [{**q, 'agents': q.get('agents') or {'household': True, q['username']: True}} for q in _pp.get('people', [])],
+                   'agents': _pp.get('agents') or [{'name': 'bela', 'display_name': 'Béla’s agent'}, {'name': 'gary', 'display_name': 'Gary’s agent'}, {'name': 'household', 'display_name': 'Household agent'}]}
+            return self.send(200, json.dumps({**_pp, **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
         if p.startswith('/api/v2/skills') and skills_fake(p, self.path) is not None: return self.send(200, json.dumps(skills_fake(p, self.path)).encode(), 'application/json')
         if p == '/api/v2/me/chat-account':

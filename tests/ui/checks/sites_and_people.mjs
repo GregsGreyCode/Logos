@@ -25,7 +25,7 @@ for (const phone of [true, false]) {
   ok(await people.count() === 2 && await people.locator('.people-face').count() === 2 && await people.locator('.st-caret').count() === 2, `${n}: each person a row: their initial, name, chevron`);
   // 9 Dec: the line is what the person is here (role, agent) and what needs you; never "@name" or "you".
   { const lines = await people.locator('.st-short').allTextContents();
-    ok(lines.length === 2 && lines.every((t) => t && !/@|\byou\b/i.test(t)) && lines.some((t) => /^Has not signed in yet/.test(t)) && lines.every((t) => /No agent/.test(t)),
+    ok(lines.length === 2 && lines.every((t) => t && !/@|\byou\b/i.test(t)) && lines.some((t) => /^Has not signed in yet/.test(t)) && lines.every((t) => /Household agent/.test(t)),
       `${n}: with a line that says their role, agent and what needs you, no username and no "you" (${lines.join(' | ')})`); }
   ok(await page.locator('section[aria-label="Invited"] .st-row.person-link .people-face').count() === 1, `${n}: invited people in the same row style`);
   ok(await page.locator('.people-form').count() === 0 && await page.locator('.people-add-row .people-add-btn').isVisible(), `${n}: Add a person is a row with its button`);
