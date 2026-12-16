@@ -27,6 +27,7 @@ import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerGuidePage } from './speaker-guide.js';
 import { speakerPrivateGroup } from './speaker-private.js';
+import { speakerVersionsGroup } from './speaker-versions.js';
 import { skillsSummary } from './skills.js';
 import { permissionsPage, permissionsSummary } from './permissions.js';
 import { whoSeesWhatPage, whoSeesWhatLink } from './who-sees-what.js';
@@ -1640,7 +1641,7 @@ function speaker(body) {
   const top = slot();
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'speaker-page' },
-    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerTestsLink(), msg,
+    ...top.nodes, ...box.nodes, speakerPrivateGroup(), speakerButtonGroup(), speakerVersionsGroup(), speakerTestsLink(), msg,
     // How fast it answers (16 Dec: it stood in Settings › Metrics, which is about Prometheus): whoever manages Logos only.
     ...speakerSpeed().nodes));
   const urls = {};

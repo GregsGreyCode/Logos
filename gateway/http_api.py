@@ -581,6 +581,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _voice_id.register(app)
     from gateway import speaker_button as _speaker_button  # the speaker's button: hold to talk, double press (3 Dec)
     _speaker_button.register(app)
+    from gateway import speaker_versions as _speaker_versions  # firmware and integration versions in Settings › Speaker
+    _speaker_versions.register(app)
     from gateway import house_switches_api as _house_switches  # Settings › Switches and plugs: the ticked list (4 Dec)
     _house_switches.register(app)
     from gateway import wake_host as _wake_host  # Voice VW.1: the speaker wakes to each agent's name

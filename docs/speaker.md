@@ -819,6 +819,19 @@ a guest, and with no voice prints nothing is said).
 asks again no sooner than every ten minutes; a speaker without the firmware answers `no_firmware`. The log says how many
 speakers take the ring, never a name, a colour or a speaker's id.
 
+## Versions
+
+Settings › Speaker › **Versions** (the speaker's household's admins, and whoever manages Logos) lists each house speaker
+with its firmware version, and the Logos integration's version in Home Assistant. A speaker with a firmware update
+waiting shows "0.6.0 → 0.7.0" and "Update available", linked to that release's notes on GitHub; one being updated shows
+"Updating…"; a speaker on the official firmware shows "Official firmware", one that does not answer "Not reachable".
+Logos does not install the update: that is done in Home Assistant. With an integration older than 0.6.0 the group has one
+row saying to update it; with no Home Assistant, or no speakers, there is no group.
+
+Logos asks through the integration's read-only `logos.speaker_versions` (`gateway/speaker_versions.py`,
+`GET /api/v2/voice/speaker-versions`), the only call made, for the same speakers the timers use. The answer is kept for
+a minute; `?fresh=1` asks again. The page names speakers "Speaker 1", "Speaker 2" and sends no entity id to the browser.
+
 ## Agents speak up
 
 An agent can say something out loud without being asked: a reminder that is due, or the morning briefing.
