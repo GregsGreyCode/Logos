@@ -35,7 +35,7 @@ Assistant listening, and the fixed commands need the request alone. ``STT_TRIM=0
 The speaker's TV (16 Dec; the dashboard says whether it is on, ``POST /tv``, and unknown is off, then nothing below
 differs): a firmer trim (``find_trim(firm=True)``), the voice that said the name (:func:`opening_voice`), and the
 boundaries a command at the front of the sentence is judged by (:func:`find_bounds`, :func:`front_words`: word counts,
-numbers only, in the row the dashboard asks for). See docs/voice.md, "When a TV keeps the speaker listening".
+numbers only, in the row the dashboard asks for). See docs/speaker.md, "When a TV keeps the speaker listening".
 
 Ending the turn (7 Dec, off unless ``STT_END=1``; not yet tried on the real speaker). Home Assistant's own Wyoming
 client reads nothing until it has sent all the audio, so nothing here can end its listening. A client that reads
@@ -168,7 +168,7 @@ TRIM_VOICE_TRIES = 2           # at most two comparisons a request (50 to 90 ms 
 # Logos reads the TV's state (gateway/speaker_tv.py) and tells this service (POST /tv, kept :data:`TV_STATE_TTL_S`, so a
 # dashboard that stops saying so means "off"). Nothing below happens without it: unknown is off, and the cautious
 # values above apply exactly as before. The firm values below were chosen on the synthetic cases of tests/unit/
-# test_stt.py (figures in docs/voice.md); the real speaker is not yet measured.
+# test_stt.py (figures in docs/speaker.md); the real speaker is not yet measured.
 TV_STATE_TTL_S = 30.0          # the TV is "on" this long after the dashboard last said so
 TV_PAUSE_S = 0.6               # firm: a pause, unchanged. At 0.5 s with a 2.0 s tail, a soft afterthought of 0.8 s, 14 dB
                                # under the request, was taken for the TV in 60 of 60 synthetic cases; at 0.6 s, in none

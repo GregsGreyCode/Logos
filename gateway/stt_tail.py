@@ -1,7 +1,7 @@
 """Watching the end of a request for what is clearly not the person going on (speaker test ``tv_end``, 16 Dec).
 
 Home Assistant decides when the person has finished, and a TV that talks keeps it listening for up to about 15
-seconds (docs/voice.md, "A TV that keeps the speaker listening: Logos ends it"). This is the part that runs in the
+seconds (docs/speaker.md, "With a TV on, Logos ends the listening"). This is the part that runs in the
 speech-to-text container, on the audio as it arrives, and it only measures. It finds what :class:`gateway.stt.Turn`
 finds, a pause after the request (0.4 s, 20 dB under the request's loud level), and then keeps watching: when
 everything since the start of that pause has stayed at least ``quieter_db`` under the request's loud level (its

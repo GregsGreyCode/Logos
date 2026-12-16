@@ -361,9 +361,28 @@ Wrongly cutting you off is worse than keeping TV words, so each value leans towa
 listening, so with a TV on the answer can take up to about 15 seconds to start; Logos never mutes or changes the TV),
 and a TV about as loud as you (no pause and no difference to find; everything is kept).
 
+#### While the TV is on
+
+Logos reads whether the speaker's TV is on (`gateway/speaker_tv.py`, read only; which TV:
+[below](#speech-that-is-not-for-the-agent)). Unknown, unreachable or not found counts as off, and then nothing here
+applies. The speech to text is a separate process and hears a request first, so the dashboard reads the state every 4 s
+and tells it (`POST /tv`, `gateway/stt_host.py` `send_tv`); what it was told is stale after 30 s. While the TV is on,
+four things help, each a speaker test of its own, on by default:
+
+| Switch | What it does |
+| --- | --- |
+| `tv_firm_trim` | When the cautious trim above keeps everything, the same questions are asked with looser values (`find_trim(firm=True)`): a pause is 14 dB under the request (not 20), the rest is dropped when its loudest 0.2 s is 12 dB under (not 15), with up to 3 voice comparisons. The 0.6 s pause and the 2.5 s that must follow are unchanged. The price: someone going on about 12 dB softer after a pause can lose those words. |
+| `tv_opening_voice` | When neither trim cut, the first 2.5 s after the name are the reference and up to 4 later stretches of 2 s are compared with it (`opening_voice`). Two in a row that score under 0.15 are dropped, from the quietest moment of the first when that is a clear gap, else from its end. A request under about 2 s is never judged. It never says who is speaking. |
+| `tv_front_command` | When no fixed handler takes the whole sentence, the longest leading stretch of words is offered to the same handlers in the same order (`gateway/speaker_front.py`); the first that is taken is done and the rest is taken for the TV. A stretch is offered only where the sound shows a boundary (`find_bounds`: the level falls at least 6 dB for 0.4 s or more, and what follows is at least 5 dB under the request and 3 words long; 6 words and 10 dB when it begins with a continuing word such as "and", "in", "when"), or, without sound evidence, where the stretch is a sentence of its own with at least 6 words after it. Never a stretch that ends on an article, a preposition, "and" or a number, and never one with a word that cancels, removes, clears, locks or undoes. At most 3 stretches are offered; in doubt the request goes to the agent. |
+| `tv_tell_agent` | A turn that still reaches the agent gets one more rule beside "not for me" (`TV_ON_RULE`, `gateway/voice_converse.py`): what follows the request may be TV speech; act on the request at the start and ignore the rest. |
+
+In the record: `tv: true` and `firm: true` or `why: opening_voice` on the `heard` stage; `front: true` with `dropped`
+(words taken for the TV), or `front: false`, on the `logos` stage; `tv: true` on the `agent` stage. Numbers only. The
+values were set on made-up sound, not on a real speaker beside a real TV: the Tests page's counts are how to judge them.
+
 **In the record.** The `heard` stage has `listened` (seconds of audio Home Assistant sent), `stopped` (`pause`; `limit`
 when it ran to 14.5 s or more, worked out from the length; `complete` when Logos ended the listening itself), `trimmed`
-(seconds dropped) and `why` (`quieter` or `other_voice`). Activity shows it in the opened request: "Heard: 2.1 s of
+(seconds dropped) and `why` (`quieter`, `other_voice` or `opening_voice`). Activity shows it in the opened request: "Heard: 2.1 s of
 speech. Listened 14.9 s, stopped at the limit; dropped the last 11.6 s (quieter than the request)". These are there only
 when Logos's own speech to text heard the request and someone in the house has a voice print.
 
@@ -412,6 +431,28 @@ timer with its length, the time, the volume, a routine phrase, a light or one sc
 list, or words that end as if more is coming. The risk is cutting off a longer request whose first part is whole ("set a
 timer for five minutes … and thirty seconds"). `STT_LISTEN_MAX_S=10` (3 to 14) also stops the listening after that many
 seconds whatever is heard. Any one switch off is the default behaviour.
+
+### With a TV on, Logos ends the listening
+
+Off by default (speaker test `tv_end`, "End listening early when a TV keeps it open"): it is the riskiest of the TV
+changes. With it on, the listening ends about two seconds after your last word when only something much quieter has
+followed, where Home Assistant would have gone on for up to 15 s. It needs the integration (0.6.0 or later) with its
+speech to text entity chosen and "Let Logos end the listening" on; `STT_END` is not needed. All of these must hold, and
+the listening goes on as usual if any one fails:
+
+1. The switch is on and the speaker's TV is on (not known counts as off).
+2. The request has ended by Logos's own measure: a pause of 0.4 s that is 20 dB under the request's loud level.
+3. Since that pause began, everything has stayed at least 15 dB under the request for 2 s (`TV_END_QUIET_S`,
+   `gateway/stt_tail.py`; the route refuses a figure under `TV_END_QUIET_MIN_S`, 1.9 s). Anything louder drops that
+   pause, and the next one is looked for.
+4. Logos agrees (`gateway/voice_tv_end.py`): the words so far are more than the name alone, no more than 35
+   (`WORDS_TV`), and do not end as if more is coming. It answers yes or no, does nothing else, and never touches the TV.
+
+The final words are made from the audio up to that pause alone, so the TV's talk is not in them. The integration waits
+2 s for the answer (no answer is no), and the container asks at most three times a turn. The price: a 2 s pause in the
+middle of a long question, with the TV audible, loses the rest. A TV less than 20 dB under you leaves no pause, so
+nothing is asked. In the record: `stopped: tv_quiet`, `listened` and `trimmed` on the `heard` stage; `docker logs
+logos-stt` says "ended here: quiet after the request". Not tried on a real speaker beside a real TV.
 
 ## Voices
 
@@ -892,6 +933,9 @@ Tests**, for whoever manages Logos and the speaker's household admins (the `voic
 | Hearing | Hear a command said straight after the name (`gap_free_start`) | on | wake, speech to text |
 | Hearing | Drop what follows the request (`stt_trim`); `STT_TRIM` in the speaker file wins | on | speech to text |
 | Hearing | End listening at a whole request (`stt_end`); `STT_END` in the speaker file wins | off | speech to text |
+| Hearing | Drop the TV more firmly while it is on (`tv_firm_trim`) | on | speech to text |
+| Hearing | Keep the voice that said the name (`tv_opening_voice`), TV on only | on | speech to text |
+| Hearing | End listening early when a TV keeps it open (`tv_end`) | off | speech to text, Logos |
 | Hearing | Say when speech had no words (`unclear_sorry`) | on | Logos |
 | Hearing | Keep unclear speech for 2 hours (`unclear_capture`, timed) | off | speech to text, wake |
 | Understanding | One unclear word before on or off is "turn" (`turn_guess`): "Sun on the balcony" | on | Logos |
@@ -905,6 +949,7 @@ Tests**, for whoever manages Logos and the speaker's household admins (the `voic
 | Understanding | Names by how they sound (`names_by_sound`) | on | Logos |
 | Understanding | Whole requests by meaning (`meaning_match`) | on | Logos |
 | Understanding | Voice notes may be misheard (`voice_note_context`) | on | agents |
+| Understanding | A command at the front of the sentence (`tv_front_command`), TV on only | on | Logos, speech to text |
 | Answering | Routines change only when asked (`routines_asked_only`) | on | Logos |
 | Answering | Timers start only when asked (`timers_asked_only`) | on | Logos |
 | Answering | An answer of only details says it is in the chat (`details_in_chat`) | on | Logos |
@@ -914,6 +959,7 @@ Tests**, for whoever manages Logos and the speaker's household admins (the `voic
 | Answering | A failed timer tool backs no claim (`failed_tool_no_claim`) | on | Logos, agents |
 | Answering | The agent knows it may have misheard (`misheard_context`) | on | Logos |
 | Answering | A command that did nothing is tried once more (`firm_second_try`) | on | Logos |
+| Answering | The agent is told the TV is on (`tv_tell_agent`), TV on only | on | Logos |
 
 **Where the switches go.** One file, `~/.config/logos/speaker-tests.json` (owner-only), holds only what was changed; it
 is read again whenever it changes, so a flip applies at once. The wake word service gets its own copy in its state
