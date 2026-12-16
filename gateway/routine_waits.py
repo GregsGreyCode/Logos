@@ -230,11 +230,15 @@ async def run_one(app: Any, row: Mapping[str, Any]) -> str:
         at=_clock(float(row["at"])), now=time.strftime("%H:%M on %A")))
     store.set(row["id"], state="handing")                  # before the agent is called: a restart must not do it twice
     # Why this turn runs (gateway/turn_origin.py): the routine. What it may do is every family when a person made it,
-    # nothing when an agent did (what its steps could not do themselves is not its to ask the agent for).
+    # when an agent did in a turn a person's own ask was behind (its ticket said so when it made or changed the routine),
+    # nothing else (what its steps could not do themselves is not its to ask the agent for).
     from gateway import origin_ticket, turn_origin
     session = f"routine-{agent}-{row['id']}"
-    turn_origin.register_run(agent, session, f"routine:{row['routine']}",
-                             origin_ticket.FAMILIES if str((mine.get("by") or {}).get("kind")) == "person" else ())
+    by = mine.get("by") or {}
+    touched = mine.get("touched")                           # an agent changed it since: only in a person's own turn
+    person = ((str(by.get("kind")) == "person" or (str(by.get("kind")) == "agent" and by.get("asked") is True))
+              and (not isinstance(touched, dict) or touched.get("asked") is True))
+    turn_origin.register_run(agent, session, f"routine:{row['routine']}", origin_ticket.FAMILIES if person else ())
     outcome, tools, answer = "failed", 0, ""
     try:
         async for kind, value in voice_converse.answer_deltas(client, str(row["ask"]), session_id=session,

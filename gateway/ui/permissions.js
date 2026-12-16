@@ -8,7 +8,8 @@
 // "Discard changes?" when closed unsaved), and a toast saying what changed, with Undo; where it is fixed, a lock and why.
 // What enforces a cell, where it is set and how strongly it holds (Locked, Checked, Setting, Told) sit behind a closed
 // "Technical details" in that dialog. A rule that is only an instruction to the AI carries a speech-bubble mark; one line
-// under the table says so. Recent changes (admin) is one row under the table that opens the list in a dialog.
+// under the table says so. Recent changes (admin) is one row under the table that opens the list in a dialog, and "How
+// turns start" (admin) the one under it that opens its own page (#/settings/permissions/origins, origins.js).
 // Whoever manages Logos, or someone who sees more than one household (a household admin of another), picks one at the top
 // (?household=…); a household admin is shown only the households they are in or manage. A link to a cell
 // (?cell=calendar.own_write&agent=…) or a Settings search result lands on its area's page with the cell in focus.
@@ -19,6 +20,7 @@
 // agent's own settings page, gateway/ui/agent-settings.js). Nothing restarts by itself.
 import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, when, ask } from './util.js';
 import { setRow, intro, group, openRow, slot, choice, foldMore, blocks, tip } from './setting.js';
+import { originsPage, ORIGINS_NAME } from './origins.js';
 
 const PATH = '/api/v2/permissions';
 const HOME = '#/settings/permissions';
@@ -277,7 +279,9 @@ function legend(d) {
 // The last changes made here (your household’s admin, or whoever manages Logos): who, when, from what to what. One row
 // under the table; it opens the list in a dialog.
 function changesRow(d) {
-  if (!d.admin || !(d.changes || []).length) return null;
+  if (!d.admin) return null;
+  const origins = openRow({ title: ORIGINS_NAME, cls: 'perm-origins-row', href: `${HOME}/origins` });
+  if (!(d.changes || []).length) return h('div', { class: 'st-list perm-changes' }, origins);
   const names = Object.fromEntries(d.agents.map((a) => [a.name, a.display_name]));
   const abName = Object.fromEntries(d.areas.flatMap((ar) => ar.abilities.map((ab) => [ab.id, ab.name])));
   const n = d.changes.length;
@@ -285,7 +289,7 @@ function changesRow(d) {
     h('span', {}, `${names[e.agent] || e.agent}, ${abName[e.cell] || e.cell}: ${levelById(d, e.from)} → ${levelById(d, e.to)}${e.cancelled ? ` · ${e.cancelled === 1 ? '1 open homelab request' : `${e.cancelled} open homelab requests`} cancelled` : ''}`),
     h('span', { class: 'when block' }, `${when(e.at)} · ${e.by}`))));
   return h('div', { class: 'st-list perm-changes' }, openRow({ title: 'Recent changes', short: `${n} ${n === 1 ? 'change' : 'changes'} · latest ${when(d.changes[0].at)}`,
-    cls: 'perm-changes-row', onOpen: () => sheet({ title: 'Recent changes', body: list() }) }));
+    cls: 'perm-changes-row', onOpen: () => sheet({ title: 'Recent changes', body: list() }) }), origins);
 }
 
 // The banner, one for each agent with changes that wait for it to restart (and for a restart under way or just over):
@@ -356,10 +360,11 @@ function scrollerOf(el) {
 // The desktop's breadcrumb past "Permissions" on an area's page: a link back, then the area (named once it is loaded).
 export function permissionsCrumb(id) {
   return h('span', { class: 'perm-crumb' }, h('a', { href: HOME, class: 'perm-crumb-back' }, 'Permissions'),
-    h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'perm-crumb-area', 'data-area': id }, id));
+    h('span', { class: 'set-crumb-sep', 'aria-hidden': 'true' }, ' › '), h('span', { class: 'perm-crumb-area', 'data-area': id }, id === 'origins' ? ORIGINS_NAME : id));
 }
 
 export function permissionsPage(body, sub = '') {
+  if (sub === 'origins') return originsPage(body);
   let alive = true;
   // A search result or a link to a cell opens its area's page (read before reveal(), which takes the search's note away).
   let find = null;

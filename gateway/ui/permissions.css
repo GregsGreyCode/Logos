@@ -93,6 +93,13 @@
 .perm-legend { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; }
 .perm-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .perm-changes { margin-top: 4px; }
+/* How turns start (origins.js): the same table; counts line up, a zero is a quiet dash, the groups sit apart. */
+.origins-who { gap: 22px; }
+.origins-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.origins-count { font-variant-numeric: tabular-nums; }
+.origins-zero { color: var(--muted); }
+.origins-table { min-width: calc(180px + 92px * var(--perm-n, 3)); }
+.origins-table th.perm-rule { width: 38%; }
 
 /* the dialog */
 .perm-tech .st-fold-body .st-fold-body { margin-top: 4px; }

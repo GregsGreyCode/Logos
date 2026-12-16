@@ -5,6 +5,7 @@ The chat server is a fake that answers like the real one (``sender``, ``room_id`
 ``M_NOT_FOUND``); nothing here has run inside a live agent or against a live chat server."""
 import asyncio
 import base64
+import sys
 import importlib.util
 import json
 import stat
@@ -22,6 +23,7 @@ from gateway import origin_ticket as ot
 from gateway import turn_origin as to
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "infra" / "agent-plugins"))          # logos_note.py: what the plugins pass each other
 PLUGIN = ROOT / "infra" / "agent-plugins" / "logos-origin" / "__init__.py"
 ALERT = b"a-test-alert-key-0123456789abcdef"
 KEY = ot.key_for(ALERT)
@@ -204,7 +206,7 @@ def test_a_chat_message_from_the_agents_person_is_that_person(tmp_path):
     o, chat, _ = origins(tmp_path)
     chat.say(EVENT)
     got = o.claim("gary", "s1", "t", "matrix", event_id=EVENT, room=ROOM)
-    assert got == to.Claim("person:gary")
+    assert got == to.Claim("person:gary", event=EVENT)
     agent, room, event, thread = chat.asked[0]
     assert (agent, room, event) == ("gary", ROOM, EVENT) and thread is threading.current_thread()
 
@@ -326,7 +328,8 @@ def test_every_issue_leaves_one_line_of_fixed_words(tmp_path):
     assert [(r["origin"], r.get("why", ""), r.get("renewal", False)) for r in rows] == [
         ("person", "", False), ("person", "", True), ("job", "", False), ("unknown", "replayed", False),
         ("unknown", "no_event", False)]
-    assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal"} for r in rows)
+    assert all(set(r) <= {"at", "agent", "origin", "platform", "turn", "why", "renewal", "job"} for r in rows)
+    assert rows[2]["job"] == "other"                                       # a job that is not one of Logos's own: no name
     text = (tmp_path / to.FILE).read_text()
     for private in (EVENT, ROOM, GARY, "gary:", "person:", "j1", WORDS, "session"):
         assert private not in text
@@ -421,7 +424,7 @@ def test_a_slow_chat_server_gives_an_unknown_ticket_at_once(tmp_path, monkeypatc
     assert rows[-1]["why"] == "matrix_down"
 
 
-def test_timer_and_routine_bodies_lose_the_ticket_at_the_door(tmp_path, monkeypatch):
+def test_a_timer_body_loses_the_ticket_at_the_door_and_a_routine_body_keeps_it_for_the_routines_door(tmp_path, monkeypatch):
     from gateway import routines_api, timers_api
     seen = []
 
@@ -436,7 +439,8 @@ def test_timer_and_routine_bodies_lose_the_ticket_at_the_door(tmp_path, monkeypa
         {"agent": "gary", "op": "timer", "action": "list"}])
     assert [s for s, _ in got] == [200, 200, 200]
     assert seen == [{"agent": "gary", "op": "timer", "action": "set", "seconds": 60},
-                    {"agent": "gary", "op": "routine", "action": "delete", "id": "r1"}, {"agent": "gary", "op": "timer", "action": "list"}]
+                    {"agent": "gary", "op": "routine", "action": "delete", "id": "r1", "origin": "ticket"},
+                    {"agent": "gary", "op": "timer", "action": "list"}]
 
 
 # ── the services drop the argument ───────────────────────────────────────────────────────────────────────────
@@ -566,7 +570,10 @@ class Gateway:
         if self.fail:
             return {}
         self.n += 1
-        return {"ticket": f"ticket-{self.n}", "exp": int(time.time() + 600), "kind": self.kind}
+        out = {"ticket": f"ticket-{self.n}", "exp": int(time.time() + 600), "kind": self.kind}
+        if body.get("events") and self.kind == "person":            # the gateway picks the first candidate that verifies
+            out["event"] = body["events"][0]["event"]
+        return out
 
 
 @pytest.fixture
@@ -607,7 +614,7 @@ def test_a_chat_turn_asks_for_the_event_it_answers_and_its_calls_carry_the_ticke
     assert op.turn_starts(session_id="s1", turn_id="t1", user_message=WORDS, platform="matrix") is None
     (ask,) = op.gw.asked
     assert ask == {"op": "origin", "session_id": "s1", "turn": "t1", "platform": "matrix", "parent_session_id": "",
-                   "event_id": EVENT, "room": ROOM, "renew": False, "job": ""}
+                   "events": [{"event": EVENT, "room": ROOM, "reaction": False}], "renew": False, "job": ""}
     assert WORDS not in json.dumps(ask) and GARY not in json.dumps(ask)
     assert tool(op) == {"action": "modify", "args": {"_origin": "ticket-1"}}
     assert tool(op, "mcp__house__set_lights", {"_origin": "mine"}) == {"action": "modify", "args": {"_origin": "ticket-1"}}
@@ -672,7 +679,7 @@ def test_a_turn_that_outlasts_its_ticket_asks_again_for_the_same_session_and_tur
     op._turns[key]["asked"] -= 100
     assert tool(op)["args"]["_origin"] == "ticket-2"
     renew = op.gw.asked[1]
-    assert (renew["session_id"], renew["turn"], renew["event_id"], renew["renew"]) == ("s1", "t1", EVENT, True)
+    assert (renew["session_id"], renew["turn"], [e["event"] for e in renew["events"]], renew["renew"]) == ("s1", "t1", [EVENT], True)
     op._turns[key]["exp"] = time.time() + 400
     assert tool(op)["args"]["_origin"] == "ticket-2" and len(op.gw.asked) == 2          # plenty left: not asked
     # asked again, the gateway cannot be reached: the old ticket is used while it is good, then none
@@ -711,7 +718,8 @@ def test_turns_in_different_conversations_do_not_share_a_ticket(op):
     op.turn_starts(session_id="sa", turn_id="t1", user_message="one", platform="matrix")
     op.turn_starts(session_id="sb", turn_id="t1", user_message="two", platform="matrix")
     op.turn_starts(session_id="sa", turn_id="t2", user_message="x", platform="cron")
-    assert [(a["session_id"], a["turn"], a["event_id"]) for a in op.gw.asked] == [("sa", "t1", "$a"), ("sb", "t1", "$b"), ("sa", "t2", "")]
+    assert [(a["session_id"], a["turn"], [e["event"] for e in a["events"]]) for a in op.gw.asked] == [
+        ("sa", "t1", ["$a"]), ("sb", "t1", ["$b"]), ("sa", "t2", [])]
     assert {tool(op, sid="sa", turn="t1")["args"]["_origin"], tool(op, sid="sb", turn="t1")["args"]["_origin"],
             tool(op, sid="sa", turn="t2")["args"]["_origin"]} == {"ticket-1", "ticket-2", "ticket-3"}
     assert tool(op, sid="sa", turn="t1")["args"]["_origin"] == "ticket-1"
@@ -722,32 +730,83 @@ def test_a_cron_turn_a_helper_and_a_started_run_send_no_event(op):
     op.turn_starts(session_id="s1", turn_id="t1", user_message=WORDS, platform="cron")
     op.turn_starts(session_id="s2", turn_id="t2", user_message=WORDS, platform="subagent", parent_session_id="s1")
     op.turn_starts(session_id="voice-x", turn_id="t3", user_message=WORDS, platform="api_server")
-    assert [(a["platform"], a["parent_session_id"], a["event_id"]) for a in op.gw.asked] == [
-        ("cron", "", ""), ("subagent", "s1", ""), ("api_server", "", "")]
+    assert [(a["platform"], a["parent_session_id"], a["events"]) for a in op.gw.asked] == [
+        ("cron", "", []), ("subagent", "s1", []), ("api_server", "", [])]
 
 
-def test_a_message_is_matched_by_its_words_then_by_order_and_only_once(op):
+def events_of(op, n=-1):
+    return [e["event"] for e in op.gw.asked[n]["events"]]
+
+
+def test_the_plugin_offers_the_words_matched_message_first_then_the_others_and_the_gateway_picks(op):
     admit(op, event="$m1", text="first one")
     admit(op, event="$m2", text="second one")
+    admit(op, event="$m3", text="third one")
     op.turn_starts(session_id="s1", turn_id="t1", user_message="[Speaker: x] second one", platform="matrix")
-    op.turn_starts(session_id="s1", turn_id="t2", user_message="a photo, no words", platform="matrix")     # the oldest not taken
-    op.turn_starts(session_id="s1", turn_id="t3", user_message="something else", platform="matrix")        # nothing left
-    assert [a["event_id"] for a in op.gw.asked] == ["$m2", "$m1", ""]
+    assert events_of(op) == ["$m2", "$m1", "$m3"]                    # the words first, then the others, oldest first
+    op.turn_starts(session_id="s1", turn_id="t2", user_message="a photo, no words", platform="matrix")
+    assert events_of(op) == ["$m1", "$m3"]                           # $m2 was taken (the gateway picked it)
+    op.turn_starts(session_id="s1", turn_id="t3", user_message="something else", platform="matrix")
+    assert events_of(op) == ["$m3"]                                  # offered, never claimed on a guess: Logos decides
 
 
-def test_a_message_re_sent_after_an_outage_is_the_same_event_and_a_reaction_has_none(op):
+def test_a_message_logos_did_not_pick_stays_open_and_at_most_five_are_offered(op):
+    op.gw.kind = "unknown"                                           # the gateway picked none of them
+    for i in range(8):
+        admit(op, event=f"$m{i}", text=f"message {i}")
+    op.turn_starts(session_id="s1", turn_id="t1", user_message="message 6", platform="matrix")
+    assert events_of(op) == ["$m6", "$m0", "$m1", "$m2", "$m3"]
+    assert not any(r["used"] for r in op._admitted["agent:main:matrix:dm:" + ROOM])
+    assert tool(op)["args"]["_origin"] == "ticket-1" and len(op.gw.asked) == 1       # (an unknown one is asked again later)
+
+
+def test_a_renewal_asks_about_the_event_logos_picked_only(op):
+    admit(op, event="$m1", text="first one")
+    admit(op, event="$m2", text="second one")
+    op.turn_starts(session_id="s1", turn_id="t1", user_message="second one", platform="matrix")
+    op._turns[("s1", "t1")]["exp"] = time.time() + op.RENEW_S - 5
+    op._turns[("s1", "t1")]["asked"] -= 100
+    tool(op)
+    assert events_of(op, 0) == ["$m2", "$m1"] and events_of(op, 1) == ["$m2"] and op.gw.asked[1]["renew"] is True
+
+
+def test_a_message_re_sent_after_an_outage_is_the_same_event_first_and_a_reaction_turn_without_a_hint_offers_nothing_new(op):
     admit(op)
     op.turn_starts(session_id="s1", turn_id="t1", user_message=WORDS, platform="matrix")
     op.turn_starts(session_id="s1", turn_id="t2", user_message=WORDS, platform="matrix")                  # hermes /retry: same words
     op.turn_starts(session_id="s1", turn_id="t3", user_message="Explain that more.", platform="matrix")    # a reaction's turn
-    assert [a["event_id"] for a in op.gw.asked] == [EVENT, EVENT, ""]
+    assert [[e["event"] for e in a["events"]] for a in op.gw.asked] == [[EVENT], [EVENT], []]
 
 
-def test_a_late_message_that_matches_nothing_is_not_taken_by_a_later_turn(op):
+def test_a_late_message_that_matches_nothing_is_not_offered_to_a_later_turn(op):
     admit(op, text="hello")
     op._admitted["agent:main:matrix:dm:" + ROOM][0]["at"] -= op.LATE_S + 5
     op.turn_starts(session_id="s1", turn_id="t1", user_message="not the words", platform="matrix")
-    assert op.gw.asked[0]["event_id"] == ""
+    assert op.gw.asked[0]["events"] == []
+
+
+def test_a_turn_a_reaction_started_offers_the_reactions_own_event(op):
+    from logos_note import note_reaction
+    note_reaction(ROOM, "$agentmessage", "$reaction1")               # logos-reactions, just before it starts the turn
+    admit(op, event="$agentmessage", text="Explain that more.")
+    op.turn_starts(session_id="s1", turn_id="t1", user_message="Explain that more.", platform="matrix")
+    assert op.gw.asked[0]["events"] == [{"event": "$reaction1", "room": ROOM, "reaction": True}]
+    assert tool(op)["args"]["_origin"] == "ticket-1"
+    admit(op, event="$again", text="Explain another thing.")         # no reaction behind: the message itself
+    op.turn_starts(session_id="s1", turn_id="t2", user_message="Explain another thing.", platform="matrix")
+    assert op.gw.asked[1]["events"] == [{"event": "$again", "room": ROOM, "reaction": False}]
+
+
+def test_a_noted_reaction_is_taken_once_and_forgotten():
+    import logos_note as ln
+    ln.note_reaction(ROOM, "$m", "$r")
+    assert ln.take_reaction(ROOM, "$m") == "$r" and ln.take_reaction(ROOM, "$m") == ""
+    ln.note_reaction(ROOM, "$m", "not-an-event")
+    ln.note_reaction("", "$m", "$r")
+    assert ln.take_reaction(ROOM, "$m") == "" and ln.take_reaction("", "$m") == ""
+    ln.note_reaction(ROOM, "$m", "$r")
+    ln._REACTIONS[(ROOM, "$m")] = ("$r", time.time() - ln.REACTION_KEEP_S - 1)
+    assert ln.take_reaction(ROOM, "$m") == ""
 
 
 def test_only_matrix_messages_are_noted_and_only_some(op):
@@ -824,3 +883,241 @@ def test_a_parked_step_of_a_routine_an_agent_made_may_do_nothing(fresh_registry,
     assert asyncio.run(trw.rw.look(app)) == 1
     ((_, kw),) = client.started
     assert fresh_registry.get("household", kw["session_id"]) == (f"routine:{a['id']}", ())
+
+
+# ── the gateway picks among the candidates ──────────────────────────────────────────────────────────────────────
+
+def cand(*events, reaction=()):
+    return [to.Candidate(e, ROOM, e in reaction) for e in events]
+
+
+def test_the_gateway_takes_the_first_candidate_that_is_a_persons(tmp_path):
+    o, chat, _ = origins(tmp_path)
+    chat.say("$stranger", sender="@stranger:example.org")
+    chat.say("$other", sender="@household-agent:example.org")
+    chat.say("$mine")
+    chat.say("$mine2")
+    got = o.claim("gary", "s1", "t", "matrix", events=cand("$stranger", "$mine", "$mine2"))
+    assert got == to.Claim("person:gary", event="$mine")
+    assert [e for _, _, e, _ in chat.asked] == ["$stranger", "$mine"]               # it stops at the first that counts
+    assert o.claim("gary", "s2", "t", "matrix", events=cand("$mine", "$mine2")) == to.Claim("person:gary", event="$mine2")   # $mine is s1's
+
+
+def test_with_no_candidate_that_counts_nothing_is_guessed(tmp_path):
+    o, chat, _ = origins(tmp_path)
+    chat.say("$stranger", sender="@stranger:example.org")
+    chat.say("$agent", sender="@household-agent:example.org")
+    assert o.claim("gary", "s1", "t", "matrix", events=cand("$stranger", "$nope")) == to.Claim("unknown", (), "sender_not_person")
+    assert o.claim("gary", "s1", "t", "matrix", events=cand("$stranger", "$agent")) == to.Claim("agent")
+    assert o.claim("gary", "s1", "t", "matrix", events=[]).why == "no_event"
+
+
+def test_no_more_than_five_candidates_are_fetched(tmp_path):
+    o, chat, _ = origins(tmp_path)
+    for i in range(9):
+        chat.say(f"$s{i}", sender="@stranger:example.org")
+    chat.say("$last")
+    o.claim("gary", "s1", "t", "matrix", events=cand(*[f"$s{i}" for i in range(9)], "$last"))
+    assert len(chat.asked) == to.MAX_CANDIDATES
+    assert to.candidates([{"event": f"$e{i}", "room": ROOM} for i in range(30)]) == cand(*[f"$e{i}" for i in range(5)])
+    assert to.candidates("nope") == [] and to.candidates([1, None, {"event": "$a"}]) == [to.Candidate("$a", "")]
+
+
+def test_a_reaction_is_a_persons_event_when_it_is_one_and_offered_as_one(tmp_path):
+    o, chat, _ = origins(tmp_path)
+    chat.say("$r1")
+    chat.events["$r1"]["type"] = "m.reaction"
+    chat.say("$msg")
+    chat.events["$msg"]["type"] = "m.room.message"
+    chat.say("$agentr", sender="@household-agent:example.org")
+    chat.events["$agentr"]["type"] = "m.reaction"
+    assert o.claim("gary", "s2", "t", "matrix", events=cand("$r1")).why == "bad_event"                  # a reaction offered as a message
+    assert o.claim("gary", "s1", "t", "matrix", events=cand("$r1", reaction=("$r1",))) == to.Claim("person:gary", event="$r1")
+    assert o.claim("gary", "s3", "t", "matrix", events=cand("$msg", reaction=("$msg",))).why == "bad_event"   # a message offered as a reaction
+    assert o.claim("gary", "s4", "t", "matrix", events=cand("$agentr", reaction=("$agentr",))) == to.Claim("agent")
+    assert o.claim("gary", "s5", "t", "matrix", events=cand("$r1", reaction=("$r1",))).why == "replayed"   # one reaction, one turn
+
+
+def test_the_door_takes_candidates_and_says_which_it_picked(tmp_path, monkeypatch):
+    o, chat, clock = origins(tmp_path)
+    chat.say("$stranger", sender="@stranger:example.org")
+    chat.say(EVENT)
+    got, _, _ = door(tmp_path, monkeypatch, [
+        {"agent": "gary", "op": "origin", "session_id": "s1", "turn": "t1", "platform": "matrix",
+         "events": [{"event": "$stranger", "room": ROOM}, {"event": EVENT, "room": ROOM}]}], make=(o, chat, clock))
+    ((status, out),) = got
+    assert status == 200 and out["kind"] == "person" and out["event"] == EVENT
+
+
+# ── the log names Logos's own jobs, and counts ──────────────────────────────────────────────────────────────────
+
+def test_a_job_is_named_in_the_log_only_when_it_is_one_of_logos_own(tmp_path):
+    o, _, _ = origins(tmp_path)
+    o.issue("gary", "cron_morning-briefing_20261216_090000", "t1", "cron")
+    o.issue("gary", "local-abc", "t2", "cron", job="someones reminder to call mum")
+    o.issue("gary", "local-abc", "t3", "cron")
+    o.issue("gary", "local-abc", "t4", "cron", job="person:gary")
+    rows = [json.loads(l) for l in (tmp_path / to.FILE).read_text().splitlines()]
+    assert [r["job"] for r in rows] == ["morning-briefing", "other", "other", "other"]
+    assert [ot.read(KEY, o.issue("gary", "x", "t", "cron", job="consolidate")["ticket"], "gary", now=NOW)["origin"]][0] == "job:consolidate"
+    assert to.clean({"origin": "person", "job": "consolidate"}).get("job") is None
+    assert to.job_label("probe") == "probe" and to.job_label("../x") == "other" and to.job_label(None) == "other"
+
+
+def test_the_counts_are_per_agent_by_kind_with_reasons_and_job_names(tmp_path):
+    o, chat, clock = origins(tmp_path)
+    chat.say(EVENT)
+    o.issue("gary", "s1", "t1", "matrix", events=cand(EVENT))
+    o.issue("gary", "s1", "t1", "matrix", events=cand(EVENT), renewal=True)                  # a renewal is not a turn
+    o.issue("gary", "s2", "t2", "matrix", events=cand(EVENT))                               # replayed
+    o.issue("gary", "s9", "t9", "matrix")                                                   # no event
+    o.issue("gary", "cron_consolidate_20261216_090000", "t3", "cron")
+    o.issue("gary", "cron_mine_20261216_090000", "t4", "cron")
+    clock.t += 2 * 86400
+    o.issue("gary", "s10", "t10", "matrix")
+    o.issue("bela", "s11", "t11", "cron")
+    out = to.counts(o.observed.recent(7), [("gary", "Gary's agent"), ("household", "Household")], clock())
+    gary, house = out["agents"]
+    assert gary["name"] == "gary" and gary["display_name"] == "Gary's agent"
+    assert gary["week"] == {"person": 1, "unknown": 3, "job": 2} and gary["day"] == {"unknown": 1}
+    assert gary["why"] == {"replayed": 1, "no_event": 2} and gary["jobs"] == {"consolidate": 1, "other": 1}
+    assert house["week"] == {} and out["kinds"] == list(to.KINDS)
+    blob = json.dumps(out)
+    assert "t1" not in blob.replace("t10", "") and "s1" not in blob and EVENT not in blob
+
+
+def test_a_turn_that_got_a_better_ticket_on_retry_counts_once_as_what_it_became(tmp_path):
+    o, chat, clock = origins(tmp_path)
+    o.issue("gary", "s1", "t1", "matrix", events=cand("$late"))                              # the chat server did not know it yet
+    chat.say("$late")
+    clock.t += 20
+    o.issue("gary", "s1", "t1", "matrix", events=cand("$late"), renewal=True)
+    assert to.counts(o.observed.recent(7), [("gary", "G")], clock())["agents"][0]["week"] == {"person": 1}
+
+
+# ── the origins page's route ─────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_origins_route_is_counts_for_admins_only(tmp_path, monkeypatch):
+    from gateway import agent_chat, permissions as perms
+    from gateway import dashboard_api as d
+    o, chat, clock = origins(tmp_path, clock=Clock(time.time()))
+    o.issue("gary", "cron_consolidate_20261216_090000", "t1", "cron")
+    users = {"admin": {"username": "sam", "role": "admin"}, "member": {"username": "bela", "role": "member"}}
+    monkeypatch.setattr(d, "_user", lambda request: users[request.headers["X-Who"]])
+    monkeypatch.setattr(agent_chat, "runtime_of", lambda backend: types.SimpleNamespace(env={}))
+    monkeypatch.setattr(agent_chat, "sync_definitions", lambda runtime, db: {"gary": ["gary"], "household": []})
+    monkeypatch.setattr(perms, "load_agents", lambda runtime: {"gary": {"display_name": "Gary's agent"}, "household": {}})
+    monkeypatch.setattr(d, "auth_db", None, raising=False)
+
+    async def run():
+        app = web.Application()
+        app[to.KEY] = o
+        app.router.add_get("/api/v2/permissions/origins", perms.handle_origins)
+        async with TestClient(TestServer(app)) as c:
+            a = await c.get("/api/v2/permissions/origins", headers={"X-Who": "admin"})
+            m = await c.get("/api/v2/permissions/origins", headers={"X-Who": "member"})
+            return a.status, await a.json(), m.status
+    status, out, member = asyncio.run(run())
+    assert status == 200 and member == 403
+    assert [a["name"] for a in out["agents"]] == ["gary", "household"]
+    assert out["agents"][0]["jobs"] == {"consolidate": 1} and out["agents"][0]["display_name"] == "Gary's agent"
+
+
+# ── every sandboxed agent reaches the door for its ticket, and for nothing else ────────────────────────────────
+
+def test_an_agent_without_lights_or_timers_still_gets_the_door_for_tickets_only():
+    assert api.uses_door({}) and api.uses_door({"sandbox": True, "timers": False}) and not api.uses_door({"sandbox": False})
+    assert not api.uses_quick({"timers": False}) and api.uses_quick({}) and not api.uses_quick({"sandbox": False})
+
+
+def test_the_door_gives_a_tickets_only_agent_the_ticket_and_nothing_else(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "valid", lambda agent, tok, env=None: tok == "good")
+    o, chat, clock = origins(tmp_path)
+
+    async def run():
+        app = web.Application()
+        app["fast_home"] = types.SimpleNamespace(env={}, definition=lambda agent: {"name": agent, "timers": False})
+        app[to.KEY] = o
+        app.router.add_post(api.PATH, api.handle_agent)
+        out = []
+        async with TestClient(TestServer(app)) as c:
+            for b in ({"agent": "sam", "op": "origin", "session_id": "s1", "platform": "cron"},
+                      {"agent": "sam", "op": "timer", "action": "list"}, {"agent": "sam", "op": "try", "text": "lights off"},
+                      {"agent": "sam", "op": "routine", "action": "list"}, {"agent": "sam", "op": "wait"}):
+                r = await c.post(api.PATH, json=b, headers={"Authorization": "Bearer good"})
+                out.append(r.status)
+        return out
+    assert asyncio.run(run()) == [200, 403, 403, 403, 403]
+
+
+def test_the_fast_home_plugin_offers_nothing_to_an_agent_with_the_ticket_scope(monkeypatch, tmp_path):
+    spec = importlib.util.spec_from_file_location("fh_scope_probe", ROOT / "infra" / "agent-plugins" / "logos-fast-home" / "__init__.py")
+    mod = importlib.util.module_from_spec(spec)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    spec.loader.exec_module(mod)
+    for k, v in (("LOGOS_FAST_HOME_TOKEN", "t"), ("LOGOS_FAST_HOME_URL", "http://door.invalid/x"), ("LOGOS_AGENT_NAME", "sam")):
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("LOGOS_FAST_HOME_SCOPE", raising=False)
+    assert mod.available() is True
+    monkeypatch.setenv("LOGOS_FAST_HOME_SCOPE", "origin")
+    assert mod.available() is False and not any(mod.settings().values())
+    monkeypatch.delenv("LOGOS_FAST_HOME_SCOPE")
+    for k in ("LOGOS_FAST_HOME_TOKEN", "LOGOS_FAST_HOME_URL", "LOGOS_AGENT_NAME"):
+        monkeypatch.delenv(k)
+    (tmp_path / ".env").write_text("LOGOS_FAST_HOME_TOKEN=t\nLOGOS_FAST_HOME_URL=http://door.invalid/x\nLOGOS_AGENT_NAME=sam\n"
+                                   "LOGOS_FAST_HOME_SCOPE=origin\n")
+    assert mod.available() is False
+
+
+# ── who made a routine ───────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_routine_made_in_a_persons_turn_says_so_and_one_made_otherwise_does_not(tmp_path):
+    from gateway import routines_api as ra
+    o, chat, _ = origins(tmp_path)
+    app = {to.KEY: o}
+    sign = lambda origin, agent="gary", **kw: ot.sign(KEY, agent, origin, "t", now=time.time(), **kw)      # noqa: E731
+    assert ra.asked_by_person(app, "gary", sign("person:gary")) is True
+    assert ra.asked_by_person(app, "gary", sign("speaker:assist_satellite.kitchen")) is True
+    assert ra.asked_by_person(app, "gary", sign("accepted:12")) is True
+    for no in (sign("job:consolidate"), sign("unknown"), sign("agent"), sign("routine:a1", may=["lights"]), sign("person:gary", "bela"),
+               "", None, "forged.ticket", ot.sign(KEY, "gary", "person:gary", "t", now=time.time() - 3600)):
+        assert ra.asked_by_person(app, "gary", no) is False
+    assert ra.asked_by_person({}, "gary", sign("person:gary")) is False                     # no way to read a ticket: no claim of one
+
+
+def _agent_made(tmp_path, monkeypatch, origin):
+    """A routine the agent makes through the door, in a turn with this origin (None: no ticket), and the parked step of it."""
+    from tests.unit import test_routine_waits as trw
+    app, f, model, client, house = trw._setup(tmp_path, monkeypatch)
+    o, _, _ = origins(tmp_path / "origin", clock=Clock(time.time()))
+    app[to.KEY] = o
+    body = {"action": "create", "name": "By agent", "phrases": ["by agent"], "steps": [trw.CINEMA, trw.ASK]}
+    if origin:
+        body["origin"] = ot.sign(KEY, "household", origin, "t", now=time.time())
+    out = asyncio.run(trw.api.agent_op(app, "household", body))
+    assert out["done"] is True, out
+    return trw, app, model, client, trw.api.store(app, "household").all()[0]
+
+
+@pytest.mark.parametrize("origin,asked", [("person:gary", True), ("speaker:assist_satellite.kitchen", True), ("job:consolidate", False),
+                                          ("unknown", False), ("agent", False), (None, False)])
+def test_a_routine_the_agent_makes_records_whether_a_persons_turn_was_behind_it(fresh_registry, tmp_path, monkeypatch, origin, asked):
+    trw, app, model, client, a = _agent_made(tmp_path, monkeypatch, origin)
+    assert a["by"] == {"kind": "agent", "name": "household", "asked": asked}
+    asyncio.run(trw.api.start(app, "household", trw.HOUSEHOLD, a, "by agent", chat="!film:example.org"))
+    model.ok = True
+    assert asyncio.run(trw.rw.look(app)) == 1
+    ((_, kw),) = client.started
+    assert fresh_registry.get("household", kw["session_id"]) == (f"routine:{a['id']}", tuple(sorted(ot.FAMILIES)) if asked else ())
+
+
+def test_an_agent_that_changes_a_routine_leaves_its_maker_and_its_own_hand_is_kept_beside(tmp_path, monkeypatch):
+    trw, app, model, client, a = _agent_made(tmp_path, monkeypatch, "person:gary")
+    st = trw.api.store(app, "household")
+    mine = st.change(a["id"], {"enabled": False}, {"kind": "agent", "name": "household", "asked": False})
+    assert mine["by"] == a["by"] and mine["touched"] == {"kind": "agent", "name": "household", "asked": False}
+    assert st.all()[0]["touched"] == mine["touched"]
+    assert "touched" not in st.change(a["id"], {"enabled": True})                            # a person's edit on the page takes it off
+    old = trw.ro.check_by({"kind": "agent", "name": "household"})                           # a routine from before: no `asked`
+    assert old == {"kind": "agent", "name": "household"}
+    assert trw.ro.check_by({"kind": "agent", "name": "household", "asked": "yes"}) == old

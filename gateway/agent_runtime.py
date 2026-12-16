@@ -1441,7 +1441,13 @@ class AgentRuntime:
             cur.pop(rn.TOKEN_ENV, None)
             cur.pop(rn.URL_ENV, None)
         fq = _sibling("fast_home_api")
-        if fq.uses_quick(agent):
+        if fq.uses_door(agent):
+            # Every agent in a sandbox reaches the door for its turn tickets (docs/turn-origin.md); the scope says
+            # whether that is all (no lights, no timers).
+            if fq.uses_quick(agent):
+                cur.pop(fq.SCOPE_ENV, None)
+            else:
+                cur[fq.SCOPE_ENV] = "origin"
             # Quick commands (1 Dec): lights at once, with the agent's own house permissions (gateway/fast_home_api.py);
             # timers (2 Dec, gateway/timers_api.py) through the same door, for every agent.
             cur[fq.TOKEN_ENV] = fq.token_for(agent["name"], key=at.key(self.env))
@@ -1450,6 +1456,7 @@ class AgentRuntime:
         else:
             cur.pop(fq.TOKEN_ENV, None)
             cur.pop(fq.URL_ENV, None)
+            cur.pop(fq.SCOPE_ENV, None)
         pw = _sibling("parked_work")
         if pw.uses_parked(agent):
             # Every agent tells Logos what it parked until the AI computer is back (gateway/parked_work.py).
@@ -2114,7 +2121,7 @@ class AgentRuntime:
         else:
             rules.pop("agent_rename", None)
         fq = _sibling("fast_home_api")
-        if fq.uses_quick(agent) and "fast_home" in rules:    # quick commands: that one path only
+        if fq.uses_door(agent) and "fast_home" in rules:    # quick commands and turn tickets: that one path only
             point("fast_home", self.fast_home_url(), rest_rules=[("POST", fq.PATH)])
         else:
             rules.pop("fast_home", None)

@@ -3,11 +3,13 @@
 Three hooks, none of which ever blocks or raises:
 
 - ``post_gateway_admission``: remembers each chat message hermes lets in (its Matrix event id, the room and who sent it), by
-  conversation. It answers nothing, so a message goes on exactly as before.
+  conversation; for a turn a reaction started (logos-reactions), the reaction's own event stands for the message. It
+  answers nothing, so a message goes on exactly as before.
 - ``pre_llm_call``: at the start of a turn asks Logos for the turn's ticket (``op: origin`` on the one door the sandbox may
   reach, the same as logos-fast-home), sending the session and turn, the platform, the parent session of a helper, and for
-  a chat message the event id and room of the message the turn answers. Logos checks the event itself, as the agent, and
-  decides the origin; the plugin only reports what it saw.
+  a chat turn the candidate events of the conversation (at most :data:`MAX_CANDIDATES`: the one whose words match the
+  turn first, then the others not yet taken). Logos checks each event itself, as the agent, picks the first that is one
+  of the agent's people's, and decides the origin; the plugin guesses nothing and only reports what it saw.
 - ``pre_tool_call``: on the calls that change things (:data:`MCP_GATED`, :data:`PLUGIN_GATED`) puts the ticket in the
   call's ``_origin`` argument, **replacing whatever the model wrote there**; with no ticket it sets ``_origin`` to "" so a
   model cannot supply one. A turn that outlasts its ticket asks for a new one (the same session and turn); a turn whose
@@ -30,7 +32,7 @@ import sys as _sys
 _HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
     _sys.path.insert(0, _HERE)
-from logos_note import without_notes  # noqa: E402
+from logos_note import take_reaction, without_notes  # noqa: E402
 
 logger = logging.getLogger("logos.origin")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
@@ -40,7 +42,8 @@ RENEW_S = 120            # a ticket with less left than this is asked for again 
 RETRY_UNKNOWN_S = 15     # an ``unknown`` ticket, or none, is asked for again after this long, at the next gated call
 KEEP = 300               # tickets and events kept in memory
 EVENT_KEEP_S = 12 * 3600 # an admitted message that no turn has claimed is forgotten after this
-LATE_S = 1800            # a turn whose words match no admitted message takes the oldest unclaimed one only if this recent
+LATE_S = 1800            # an admitted message whose words do not match the turn is still a candidate when this recent
+MAX_CANDIDATES = 5       # events offered to Logos for one turn (it checks each with the chat server)
 ARG = "_origin"
 
 #: The calls that change things: server -> tools, as hermes names them (``mcp__house__set_lights``).
@@ -54,9 +57,9 @@ MCP_GATED = {
 PLUGIN_GATED = ("set_timer", "cancel_timer", "create_routine", "change_routine", "delete_routine")
 
 _lock = threading.Lock()
-_admitted: dict = {}     # conversation key -> [{"event", "room", "sender", "key", "at", "used"}], oldest first
-_last: dict = {}         # session id -> the event its last turn claimed (a re-sent message is the same event)
-_turns: dict = {}        # (session id, turn id) -> {"platform", "parent", "event", "room", "ticket", "exp", "kind", "at", "asked"}
+_admitted: dict = {}     # conversation key -> [{"event", "room", "sender", "key", "at", "used", "reaction"}], oldest first
+_last: dict = {}         # session id -> the event its last turn took (a re-sent message is the same event)
+_turns: dict = {}        # (session id, turn id) -> {"platform", "parent", "job", "cands", "hit", "event", "room", "reaction", "ticket", "exp", "kind", "at", "asked"}
 _conf: dict = {"at": 0.0, "got": {}}
 
 
@@ -140,10 +143,11 @@ async def admitted(session_key=None, platform=None, source=None, message_id=None
         if str(platform or "") != "matrix" or not session_key or not event.startswith("$") or not room:
             return None
         now = time.time()
+        reaction = take_reaction(room, event)          # a turn a person's reaction started: the reaction is the event to check
         with _lock:
-            rows = [r for r in _admitted.get(str(session_key), []) if now - r["at"] < EVENT_KEEP_S and r["event"] != event]
-            rows.append({"event": event, "room": room, "sender": str(source.get("user_id") or ""), "key": _key(text),
-                         "at": now, "used": False})
+            rows = [r for r in _admitted.get(str(session_key), []) if now - r["at"] < EVENT_KEEP_S and r["event"] != (reaction or event)]
+            rows.append({"event": reaction or event, "room": room, "sender": str(source.get("user_id") or ""), "key": _key(text),
+                         "at": now, "used": False, "reaction": bool(reaction)})
             _admitted[str(session_key)] = rows[-20:]
             if len(_admitted) > KEEP:
                 for k in sorted(_admitted, key=lambda k: _admitted[k][-1]["at"])[:len(_admitted) - KEEP]:
@@ -153,31 +157,46 @@ async def admitted(session_key=None, platform=None, source=None, message_id=None
     return None
 
 
-def _event_of(session_id: str, user_message) -> dict:
-    """The admitted message this turn answers: the one whose words the turn begins with or holds, else (a photo, a
-    batch) the oldest not yet taken and recent; a turn that re-sends the session's last message (an outage's retry) has
-    that one again. {} when there is none."""
+def _candidates(session_id: str, user_message) -> tuple:
+    """The admitted messages this turn may answer, for Logos to check: ``([{"event", "room", "reaction"}], [events whose words
+    the turn holds])``. First the session's last one again when the turn re-sends it (an outage's retry), then the messages
+    whose words the turn begins with or holds, newest first, then the others not yet taken and recent, oldest first; at most
+    :data:`MAX_CANDIDATES`. Nothing is taken here: Logos says which one it was (:func:`_took`). Empty when there is none."""
     key, now = _key(user_message), time.time()
     conv = session_key(session_id)
     with _lock:
         rows = [r for r in _admitted.get(conv, []) if now - r["at"] < EVENT_KEEP_S] if conv else []
         pool = [r for r in rows if not r["used"]]
-        hit = [r for r in pool if r["key"] and r["key"] in key]
-        pick = hit[-1] if hit else None
-        if pick is None:
-            last = _last.get(session_id)
-            if last and key and last["key"] == key and now - last["at"] < EVENT_KEEP_S:
-                return dict(last)
-            pick = next((r for r in pool if now - r["at"] < LATE_S), None)
-        if pick is None:
-            return {}
-        for r in (hit or [pick]):
-            r["used"] = True
-        _last[session_id] = dict(pick)
-        if len(_last) > KEEP:
-            for k in sorted(_last, key=lambda k: _last[k]["at"])[:len(_last) - KEEP]:
-                _last.pop(k, None)
-        return dict(pick)
+        hit = [r for r in reversed(pool) if r["key"] and r["key"] in key]
+        rest = [r for r in pool if r not in hit and now - r["at"] < LATE_S]
+        last = _last.get(session_id)
+        again = [dict(last)] if last and key and last["key"] == key and now - last["at"] < EVENT_KEEP_S else []
+        out, seen = [], set()
+        for r in again + hit + rest:
+            if r["event"] not in seen and len(out) < MAX_CANDIDATES:
+                seen.add(r["event"])
+                out.append({"event": r["event"], "room": r["room"], "reaction": bool(r.get("reaction"))})
+        return out, [r["event"] for r in hit]
+
+
+def _took(session_id: str, turn: dict, event: str) -> None:
+    """Logos picked ``event`` of the candidates: it is taken (with the other messages the turn's words matched, as a batch
+    of one request), and a re-send of the turn's words later is the same event. Call with the lock held."""
+    pick = next((c for c in turn["cands"] if c["event"] == event), None)
+    if pick is None:
+        return
+    turn.update(event=pick["event"], room=pick["room"], reaction=pick["reaction"])
+    now = time.time()
+    taken = set(turn["hit"] if event in turn["hit"] else [event])
+    for rows in _admitted.values():
+        for r in rows:
+            if r["event"] in taken:
+                r["used"] = True
+                if r["event"] == event:
+                    _last[session_id] = dict(r)
+    if len(_last) > KEEP:
+        for k in sorted(_last, key=lambda k: _last[k]["at"])[:len(_last) - KEEP]:
+            _last.pop(k, None)
 
 
 # ── the ticket ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -189,8 +208,10 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
         if turn is None:
             return
         turn["asked"] = time.monotonic()
+        # The event Logos picked before is the only one asked about again; until one was picked, every candidate.
+        events = [{"event": turn["event"], "room": turn["room"], "reaction": turn["reaction"]}] if turn["event"] else list(turn["cands"])
         body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"], "job": turn.get("job", ""),
-                "parent_session_id": turn["parent"], "event_id": turn["event"], "room": turn["room"], "renew": renew}
+                "parent_session_id": turn["parent"], "events": events, "renew": renew}
     out = _post(body)
     ticket = out.get("ticket")
     if not isinstance(ticket, str) or not ticket:
@@ -199,6 +220,8 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
         turn = _turns.get((session_id, turn_id))
         if turn is not None:
             turn.update(ticket=ticket, exp=float(out.get("exp") or 0), kind=str(out.get("kind") or ""), at=time.time())
+            if isinstance(out.get("event"), str) and out["event"] and not turn["event"]:
+                _took(session_id, turn, out["event"])
 
 
 def _job() -> str:
@@ -218,11 +241,11 @@ def turn_starts(session_id=None, turn_id=None, user_message=None, platform=None,
             return None
         sid, tid, platform = str(session_id), str(turn_id or ""), str(platform or "")
         parent = str(parent_session_id or "")
-        found = _event_of(sid, user_message) if platform == "matrix" and not parent else {}
+        cands, hit = _candidates(sid, user_message) if platform == "matrix" and not parent else ([], [])
         job = _job() if platform == "cron" else ""
         with _lock:
-            _turns[(sid, tid)] = {"platform": platform, "parent": parent, "job": job, "event": found.get("event", ""),
-                                  "room": found.get("room", ""), "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
+            _turns[(sid, tid)] = {"platform": platform, "parent": parent, "job": job, "cands": cands, "hit": hit, "event": "",
+                                  "room": "", "reaction": False, "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
             if len(_turns) > KEEP:
                 for k in sorted(_turns, key=lambda k: _turns[k]["asked"])[:len(_turns) - KEEP]:
                     _turns.pop(k, None)
@@ -239,8 +262,8 @@ def ticket_for(session_id: str, turn_id: str) -> str:
     with _lock:
         turn = _turns.get(key)
         if turn is None:                      # a turn whose start was not seen: Logos is told only what is known
-            turn = _turns[key] = {"platform": "", "parent": "", "event": "", "room": "", "ticket": "", "exp": 0.0,
-                                  "kind": "", "at": 0.0, "asked": 0.0}
+            turn = _turns[key] = {"platform": "", "parent": "", "job": "", "cands": [], "hit": [], "event": "", "room": "",
+                                  "reaction": False, "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
         left = turn["exp"] - now
         waited = time.monotonic() - turn["asked"] > RETRY_UNKNOWN_S          # never one wait after another on every call
         again = waited and (not turn["ticket"] or left < RENEW_S or (turn["kind"] == "unknown" and now - turn["at"] > RETRY_UNKNOWN_S))

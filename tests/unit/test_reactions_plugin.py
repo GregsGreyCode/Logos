@@ -65,6 +65,9 @@ def adapter_class():
         async def edit_message(self, chat_id, message_id, content, *, finalize=False):
             return types.SimpleNamespace(success=True)
 
+        def _is_duplicate_event(self, event_id):
+            return False
+
         async def _handle_choice_picker_reaction(self, room_id, reacts_to, key, sender):
             return reacts_to in self.prompts
 
@@ -295,3 +298,31 @@ def test_a_reaction_in_a_side_conversation_stays_in_it(rx, monkeypatch):
     monkeypatch.setattr(rx, "_message", broken)                      # not readable: the main chat, as before
     assert run(a._handle_choice_picker_reaction(ROOM, eid, next(iter(rx.COMMANDS)), GARY)) is True
     assert a.relations[-1] == {}
+
+
+def test_a_turn_a_reaction_starts_tells_logos_which_reaction_it_was(rx, monkeypatch):
+    """The reaction's own event id (hermes asks if it is a duplicate before it calls the handlers) goes to logos-origin, so
+    Logos can check the person's reaction (docs/turn-origin.md)."""
+    import logos_note
+    cls = adapter_class()
+    a, eid = sent_reply(rx, cls)
+
+    async def react(event_id, emoji):
+        a._is_duplicate_event(event_id)                 # what hermes's _on_reaction does first, in the same task
+        return await a._handle_choice_picker_reaction(ROOM, eid, emoji, GARY)
+    assert run(react("$react1", "❓")) is True
+    assert a.handled[-1].message_id == eid and logos_note.take_reaction(ROOM, eid) == "$react1"
+    mine = {"$q": (GARY, "When is it our turn for the bins?")}
+
+    async def own_text(adapter, room_id, event_id, sender):
+        return mine[event_id][1]
+    monkeypatch.setattr(rx, "_own_text", own_text)
+
+    async def again():
+        a._is_duplicate_event("$react2")
+        return await a._handle_choice_picker_reaction(ROOM, "$q", "🔁", GARY)
+    assert run(again()) is True
+    fresh = a.handled[-1].message_id
+    assert fresh.startswith("$q#again-") and logos_note.take_reaction(ROOM, fresh) == "$react2"
+    run(react("$react3", "👍"))                         # a reaction that starts no turn leaves nothing behind
+    assert logos_note.take_reaction(ROOM, eid) == ""

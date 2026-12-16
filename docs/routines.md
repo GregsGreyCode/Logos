@@ -199,10 +199,14 @@ cron jobs):
 
     {"version": 1, "routines": [
       {"id": "a3f9c2d1e0", "name": "Tea time", "enabled": true,
-       "by": {"kind": "agent", "name": "household"}, "at": 1765000000.0, "changed": 1765000000.0,
+       "by": {"kind": "agent", "name": "household", "asked": true}, "at": 1765000000.0, "changed": 1765000000.0,
        "trigger": {"kind": "phrase", "phrases": ["it's tea time", "tea time"]},
        "steps": [{"kind": "timer", "seconds": 180, "label": "tea"},
                  {"kind": "say", "text": "Your teas are ready"}]}]}
+
+`by` says who made it: a person (`{"kind": "person", "name"}`), or an agent with `asked`, whether the turn it
+did it in was a person's own (read from the turn's origin ticket, [turn-origin.md](turn-origin.md); no `asked` reads as
+false). An agent's later change is kept the same way as `touched`. It is a record: it decides only what a parked last step may ask of the agent.
 
 A row that no longer passes the checks (a hand edit, a kind from a newer Logos) is left out when the file is read:
 it is not shown and never runs, and stays in the file as it is, so a fix or a rollback brings it back. The last runs are beside it in `routine-runs.json`. Nothing a routine says, and no

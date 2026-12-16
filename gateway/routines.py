@@ -359,11 +359,14 @@ def check_steps(raw: Any) -> List[Dict[str, Any]]:
     return steps
 
 
-def check_by(by: Any) -> Dict[str, str]:
-    """Who made it: ``{"kind": "agent" | "person", "name": ...}``."""
+def check_by(by: Any) -> Dict[str, Any]:
+    """Who made it: ``{"kind": "agent" | "person", "name": ...}``. An agent's also says whether a person's own turn
+    was behind it (``"asked": true | false``, from the turn's origin ticket, gateway/routines_api.py); a routine
+    from before has no ``asked``, which reads as false."""
     kind, name = (str(by.get("kind") or ""), str(by.get("name") or "")) if isinstance(by, Mapping) else ("", "")
     if kind == "agent" and _AGENT.match(name):
-        return {"kind": "agent", "name": name}
+        asked = by.get("asked")
+        return {"kind": "agent", "name": name, **({"asked": asked} if isinstance(asked, bool) else {})}
     if kind == "person" and _PERSON.match(name):
         return {"kind": "person", "name": name}
     raise Invalid("Who made it is not known.")
@@ -538,8 +541,10 @@ class Store:
             self._save(rows + [new])
         return new
 
-    def change(self, aid: str, body: Any) -> Dict[str, Any]:
-        """What ``body`` names is changed; the rest stays. KeyError when it is no longer there."""
+    def change(self, aid: str, body: Any, by: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        """What ``body`` names is changed; the rest stays, who made it too. ``by`` (an agent's change) is kept as
+        ``touched``: the last agent's hand on it and whether a person's own turn was behind that; a person's change
+        (no ``by``) takes it off. KeyError when it is no longer there."""
         with _lock:
             rows = self.all()
             old = next((a for a in rows if a["id"] == aid), None)
@@ -547,7 +552,8 @@ class Store:
                 raise KeyError(aid)
             mine = check(body, old)
             self._clash(rows, mine, aid)
-            new = {**old, **mine, "changed": self.clock()}
+            new = {**{k: v for k, v in old.items() if k != "touched"}, **mine,
+                   **({"touched": check_by(by)} if by is not None else {}), "changed": self.clock()}
             self._save([new if a["id"] == aid else a for a in rows])
         return new
 
@@ -675,6 +681,7 @@ def _stored(row: Any) -> Optional[Dict[str, Any]]:
         mine = check({k: row.get(k) for k in _KEYS})
         at = float(row.get("at") or 0)
         return {"id": row["id"], **mine, "by": check_by(row.get("by")), "at": at,
-                "changed": float(row.get("changed") or at)}
+                "changed": float(row.get("changed") or at),
+                **({"touched": check_by(row["touched"])} if row.get("touched") else {})}
     except (Invalid, TypeError, ValueError):
         return None

@@ -22,6 +22,7 @@ and a reaction on anything not in it is left alone. A reaction taken away again 
 """
 from __future__ import annotations
 
+import contextvars
 import functools
 import json
 import logging
@@ -34,7 +35,7 @@ import sys as _sys
 _HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
     _sys.path.insert(0, _HERE)
-from logos_note import from_logos  # noqa: E402
+from logos_note import from_logos, note_reaction  # noqa: E402
 
 logger = logging.getLogger("logos.reactions")
 ADAPTER_MODULE_SUFFIX = "platforms__matrix.adapter"
@@ -67,6 +68,10 @@ HELP = ("React to any of my messages and I'll see it the next time we talk. I do
         "- 👎 that wasn't right: I note it and learn from it\n"
         "- ❤️ that was just right: I note that too\n"
         "Any other emoji, like 👍, just tells me how it landed.")
+
+# The id of the reaction event being handled (hermes's _on_reaction has it; the handlers below are not given it). A turn this
+# plugin starts from it tells logos-origin (note_reaction), so Logos checks the person's reaction itself.
+_REACTION = contextvars.ContextVar("logos_reaction_event", default="")
 
 NOTES: dict = {}               # session id -> [{"text", "at"}]
 _lock = threading.Lock()
@@ -238,6 +243,7 @@ async def resend(adapter, room_id: str, event_id: str, sender: str) -> bool:
     event = await adapter._build_inbound_event(room_id, sender, fresh, body, content, where, ctx=ctx)
     if event is not None:
         _log("resend", room=room_id[:12])
+        note_reaction(room_id, event.message_id, _REACTION.get())
         await adapter.handle_message(event)
     return True
 
@@ -272,6 +278,7 @@ async def on_reaction(adapter, room_id: str, reacts_to: str, key: str, sender: s
             event.reply_to_text = text
             event.reply_to_author_id = getattr(adapter, "_user_id", None)
             _log("command", emoji=emoji, room=room_id[:12])
+            note_reaction(room_id, event.message_id, _REACTION.get())
             await adapter.handle_message(event)
         return True
     wrote = write_lesson(name, emoji, text)
@@ -314,6 +321,15 @@ def patch(cls) -> None:
             logger.warning("reactions: %s", e)
             return False
 
+    duplicate = getattr(cls, "_is_duplicate_event", None)
+
+    # hermes's _on_reaction asks this about the reaction's own event id before it calls the handlers (which are not given
+    # it), and runs them in the same task: the id is kept for the rest of that task. (Looked up on the class at each call,
+    # so it holds whenever the adapter bound its handlers. A message's task keeps its own id the same way, and nothing reads it.)
+    def _is_duplicate_event(self, event_id):
+        _REACTION.set(str(event_id or ""))
+        return duplicate(self, event_id)
+
     send_reaction = getattr(cls, "_send_reaction", None)
     relation = getattr(cls, "_apply_relation_metadata", None)
 
@@ -323,6 +339,8 @@ def patch(cls) -> None:
     def _apply_relation_metadata(self, msg_content, *args, reply_to=None, **kwargs):
         return relation(self, msg_content, *args, reply_to=real_id(reply_to), **kwargs)
 
+    if duplicate is not None:
+        cls._is_duplicate_event = _is_duplicate_event
     if send_reaction is not None:
         cls._send_reaction = _send_reaction
     if relation is not None:

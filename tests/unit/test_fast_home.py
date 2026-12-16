@@ -1191,12 +1191,19 @@ def test_a_lights_agent_gets_its_token_address_and_one_sandbox_path(repo, monkey
     assert "fast_home" in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
     cur = dict(l.split("=", 1) for l in r.env_file(r.load("alpha"), "logos-home-alpha").splitlines() if "=" in l)
     assert cur[api.TOKEN_ENV] == api.token_for("alpha", key=art._sibling("alert_text").key(r.env))
-    # ... and closes when timers are switched off too.
+    assert api.SCOPE_ENV not in cur
+    # ... with timers switched off too it stays, for the turn tickets alone (docs/turn-origin.md): the scope says so ...
     (repo / "agents" / "alpha.yaml").write_text(LAMPS.replace("house: {enabled: true, domains: [light, scene]}\n",
                                                               "timers: false\n"))
+    assert "fast_home" in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
+    cur = dict(l.split("=", 1) for l in r.env_file(r.load("alpha"), "logos-home-alpha").splitlines() if "=" in l)
+    assert cur[api.TOKEN_ENV] and cur[api.URL_ENV] == "http://172.17.0.1:8091" + api.PATH and cur[api.SCOPE_ENV] == "origin"
+    # ... and an agent outside a sandbox has no door at all.
+    (repo / "agents" / "alpha.yaml").write_text(LAMPS.replace("house: {enabled: true, domains: [light, scene]}\n",
+                                                              "sandbox: false\n"))
     assert "fast_home" not in yaml.safe_load(r.policy_path("alpha", r.load("alpha")).read_text())["network_policies"]
     cur = dict(l.split("=", 1) for l in r.env_file(r.load("alpha"), "logos-home-alpha").splitlines() if "=" in l)
-    assert api.TOKEN_ENV not in cur and "logos-fast-home" in art.LOGOS_PLUGINS
+    assert api.TOKEN_ENV not in cur and api.SCOPE_ENV not in cur and "logos-fast-home" in art.LOGOS_PLUGINS
 
 
 def test_an_unreachable_light_is_said_plainly_not_done():

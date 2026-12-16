@@ -532,7 +532,7 @@ def test_the_agent_makes_lists_changes_and_deletes_its_own(tmp_path, monkeypatch
     made = op({"action": "create", "name": "Tea time", "phrases": ["it's tea time"],
                "steps": [{"kind": "timer", "seconds": 180, "label": "tea"}, {"kind": "say", "text": "Your teas are ready"}]})
     assert made["done"] and "the Routines page, under “When you say”" in made["tell"]
-    assert made["routine"]["by"] == {"kind": "agent", "name": "household"}
+    assert made["routine"]["by"] == {"kind": "agent", "name": "household", "asked": False}      # no ticket: no person behind it
     assert "3 minute tea timer, then say “Your teas are ready”" in made["tell"]
     listed = op({"action": "list"})
     assert [a["sentence"] for a in listed["routines"]] == [made["routine"]["sentence"]]

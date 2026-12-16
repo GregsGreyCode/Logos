@@ -446,8 +446,9 @@ network_policies:
                                    # chat message goes to Logos first, and "kitchen lights off" is done at once
                                    # with the agent's own house permissions; learning and undo. The dashboard,
                                    # one path, POST only. Timers (gateway/timers_api.py) come through the same
-                                   # door, so it is kept for every agent with a sandbox, lights or not; removed
-                                   # only for an agent with `timers: false` and no lights.
+                                   # door, so it is kept for every agent with a sandbox, lights or not; so are
+                                   # the agents' turn tickets (docs/turn-origin.md), which an agent with no lights
+                                   # and `timers: false` gets alone (the door refuses it everything else).
     endpoints:
       - host: 192.0.2.1
         port: 8091

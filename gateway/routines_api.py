@@ -737,6 +737,17 @@ def spoken_refusal(agent: str) -> Optional[Dict[str, Any]]:
     return {"done": False, "tell": SPOKEN_NO}
 
 
+def asked_by_person(app: Any, agent: str, ticket: Any) -> bool:
+    """Whether the turn the agent made or changed a routine in was a person's own (the ticket's origin: a person, the
+    speaker or an accepted request), read and checked here with Logos's key. False for no ticket, a bad one, an
+    old one, another agent's. Blocking-light: a signature and a clock. Records a fact; refuses nothing."""
+    try:
+        from gateway import origin_ticket as ot, turn_origin
+        return ot.by_person(ot.read(turn_origin.of(app).signing_key(), ticket, agent)) if ticket else False
+    except Exception:
+        return False
+
+
 async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     """``op: routine`` {action: list | options | create | change | delete, ...} from the agent's plugin. What it
     answers is for the agent: ``done``, and ``tell`` (what to say, or why not)."""
@@ -771,10 +782,11 @@ async def agent_op(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, A
                             "not_now cannot be used in a step now: say why if asked."}
         if action in ("create", "change"):
             parts = await asyncio.to_thread(prepare, app, agent, definition, _from_agent(body))
+            by = {"kind": "agent", "name": agent, "asked": asked_by_person(app, agent, body.get("origin"))}
             if action == "create":
-                a = await asyncio.to_thread(st.create, parts, {"kind": "agent", "name": agent})
+                a = await asyncio.to_thread(st.create, parts, by)
             else:
-                a = await asyncio.to_thread(st.change, str(body.get("id") or ""), parts)
+                a = await asyncio.to_thread(st.change, str(body.get("id") or ""), parts, by)
             shown = await asyncio.to_thread(_view, app, agent, a, definition)
             logger.info("routines: %s %s one (%d step%s)", agent, "made" if action == "create" else "changed",
                         len(a["steps"]), "" if len(a["steps"]) == 1 else "s")
