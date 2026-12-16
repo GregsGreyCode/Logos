@@ -68,7 +68,8 @@
 [data-look="clay"] .topbar, [data-look="clay"] .chat-head, [data-look="clay"] .page > header.page-band, [data-look="clay"] .chat.void > .void-band
   { border-bottom-color: transparent; }
 [data-look="clay"] .topbar, [data-look="clay"] .chat-head, [data-look="clay"] .page > header.page-band, [data-look="clay"] .chat.void > .void-band { background: var(--ground); }
-[data-look="clay"] .nav { background: transparent; border-right-color: transparent; }
+:root[data-look="clay"] { --rail-ground: transparent; }   /* the chats column beside the menu is the same ground (app.css) */
+[data-look="clay"] .nav { background: var(--rail-ground); border-right-color: transparent; }
 [data-look="clay"] .composer { background: transparent; border-top-color: transparent; }
 @media (min-width: 600px) { [data-look="clay"] .agent-bar.one-bar { background: var(--ground); } }
 /* Current place */

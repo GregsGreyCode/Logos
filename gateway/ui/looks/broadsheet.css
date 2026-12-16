@@ -55,7 +55,8 @@
   [data-look="broadsheet"] .topbar, [data-look="broadsheet"] .chat-head, [data-look="broadsheet"] .page > header.page-band,
   [data-look="broadsheet"] .chat.void > .void-band { background: var(--ground); border-bottom: 3px double var(--ink); }
   [data-look="broadsheet"] .chat-head.with-bar { border-bottom: 0; }
-  [data-look="broadsheet"] .nav { background: var(--ground); border-right: 1px solid var(--ink); }
+  :root[data-look="broadsheet"] { --rail-ground: var(--ground); }   /* the chats column beside the menu is the same ground (app.css) */
+  [data-look="broadsheet"] .nav { background: var(--rail-ground); border-right: 1px solid var(--ink); }
 }
 [data-look="broadsheet"] .page.notifications > .subpage-head { width: auto; max-width: none; }
 

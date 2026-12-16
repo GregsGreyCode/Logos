@@ -43,7 +43,8 @@
 [data-look="pop"][data-theme="dark"] .card, [data-look="pop"][data-theme="dark"] .home-list-card { border-color: var(--line); }
 [data-look="pop"] .feed-item, [data-look="pop"] .row-item { border-color: var(--line); }
 /* The menu: chunky pills; the current one filled pink with an outline */
-[data-look="pop"] .nav { background: var(--ground); border-right: 2px solid var(--ink); }
+:root[data-look="pop"] { --rail-ground: var(--ground); }   /* the chats column beside the menu is the same ground (app.css) */
+[data-look="pop"] .nav { background: var(--rail-ground); border-right: 2px solid var(--ink); }
 [data-look="pop"][data-theme="dark"] .nav { border-right-color: var(--line); }
 [data-look="pop"] .nav-links a { border: 2px solid transparent; border-radius: var(--r-ctl); font-weight: 800; }
 [data-look="pop"] .nav-links a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }

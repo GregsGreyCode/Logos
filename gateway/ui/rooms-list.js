@@ -6,6 +6,7 @@ import { pager, pageOf, clampPage } from './pager.js';
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
 import { mark, groupAvatar, moods, MOODS, baseMood } from './agents-void.js';
+import { agentColour } from './appearance.js';
 
 const scrollerOf = (el) => {
   for (let p = el; p && p !== document.body; p = p.parentElement) {
@@ -143,22 +144,28 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
       }
       const picture = (r) => (r.kind === 'agent' ? mark(r.agent, { size: 'tiny', mood: moodNow[r.agent.name] || baseMood(r.agent) })
         : groupAvatar(r.agent));
+      // An agent's row has the group row's second line and time on a computer (the column); the phone and the middle widths keep
+      // the compact row, picture, name and count.
+      const roomy = window.matchMedia('(min-width: 1100px)').matches;
       const scroller = scrollerOf(convBox), kept = scroller ? scroller.scrollTop : 0;   // the page keeps its place on redraw (13 Dec)
       const rowOfChat = (r) => {
-        const compact = r.kind === 'agent';
+        const isAgent = r.kind === 'agent';
         const mood = moodNow[r.agent.name] || baseMood(r.agent);
-        const row = h('a', { href: r.link, class: `void-group with-pic${compact ? ' compact' : ''}${r.fresh ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '', 'data-agent': r.kind === 'agent' ? r.agent.name : null },
-          h('span', { class: 'void-pic' }, picture(r), r.fresh ? h('span', { class: 'void-dot', role: r.unread ? null : 'img', 'aria-label': r.unread ? null : 'New messages', 'aria-hidden': r.unread ? 'true' : null }) : null,
+        const row = h('a', { href: r.link, class: `void-group with-pic${isAgent && !roomy ? ' compact' : ''}${r.fresh ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '', 'data-agent': r.kind === 'agent' ? r.agent.name : null },
+          // An agent's picture carries its own colour (Settings › Chat look › Colour) as a soft disc behind its mark, whatever its
+          // state: the state is the dot. No colour set: the picture is as it was.
+          h('span', { class: `void-pic${isAgent && agentColour(r.agent.name) ? ' tinted' : ''}`, style: isAgent ? `--mark: var(--agent-${r.agent.name}, var(--${r.agent.name}, var(--accent)))` : null }, picture(r), r.fresh ? h('span', { class: 'void-dot', role: r.unread ? null : 'img', 'aria-label': r.unread ? null : 'New messages', 'aria-hidden': r.unread ? 'true' : null }) : null,
             // The agent's state is a small dot on its picture (the top bar that said it is gone from the desktop chat).
-            compact ? h('span', { class: `void-status mood-${mood}`, 'data-agent': r.agent.name, role: 'img', 'aria-label': MOODS[mood], title: MOODS[mood] }) : null),
+            isAgent ? h('span', { class: `void-status mood-${mood}`, 'data-agent': r.agent.name, role: 'img', 'aria-label': MOODS[mood], title: MOODS[mood] }) : null),
           h('span', { class: 'void-group-body' },
             // A muted chat: the bell with a line through it after its name; hold it (right click) to mute or unmute.
             h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name), mutedMark(r.roomId),
               r.kind === 'group' && r.members ? h('span', { class: 'void-count', role: 'img', 'aria-label': `${r.members} members`, title: `${r.members} members` }, icon(ICONS.people), String(r.members)) : null,
-              compact ? null : h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
+              isAgent && !roomy ? null : h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
               r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
-            compact ? null : h('span', { class: 'void-group-last' },
-              r.text ? `${r.who && r.who !== 'You' ? `${r.who}: ` : r.who === 'You' ? 'You: ' : ''}${r.text}` : 'Nothing said yet')));
+            // The same second line for an agent as for a group; an agent's own words need no name before them.
+            isAgent && !roomy ? null : h('span', { class: 'void-group-last' },
+              r.text ? `${r.who === 'You' ? 'You: ' : r.kind === 'group' && r.who ? `${r.who}: ` : ''}${r.text}` : 'Nothing said yet')));
         muteOnHold(row, r.roomId);
         return h('div', { class: 'void-item' }, row);
       };
@@ -166,9 +173,10 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
       const agentsLabel = headLink ? h('a', { href: '#/chat', class: 'void-sec-link', 'aria-current': here === '#/chat' ? 'page' : null }, 'Agents') : 'Agents';
       const showGroups = groupRows.length || invites.length || !filtering;
       convBox.replaceChildren(
-        ...(toggle || search ? [h('div', { class: 'void-tools' }, search, toggle)] : []),
-        ...(agentRows.length ? [h('section', { class: 'void-sec', 'data-sec': 'agents', 'aria-label': 'Agents' }, secHead(agentsLabel), ...agentRows.map(rowOfChat))] : []),
-        ...(showGroups ? [h('section', { class: 'void-sec', 'data-sec': 'groups', 'aria-label': 'Groups' }, secHead('Groups', newBtn),
+        ...(search ? [h('div', { class: 'void-tools' }, search)] : []),
+        // "Unread" sits on the first heading's line, to the right of it (the Groups one when no agent is left to show).
+        ...(agentRows.length ? [h('section', { class: 'void-sec', 'data-sec': 'agents', 'aria-label': 'Agents' }, secHead(agentsLabel, toggle), ...agentRows.map(rowOfChat))] : []),
+        ...(showGroups ? [h('section', { class: 'void-sec', 'data-sec': 'groups', 'aria-label': 'Groups' }, secHead('Groups', agentRows.length ? null : toggle, newBtn),
           ...invites.map((r) => h('div', { class: 'void-group invite' },
             h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, inviteName(r)), h('span', { class: 'void-unread' }, 'Invited')),
             h('span', { class: 'void-group-last' }, inviter(r) ? `${inviter(r)} invited you` : 'You are invited'),
@@ -177,7 +185,7 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
               h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => { e.target.disabled = true; try { await c.leave(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(refresh, 800); } }, 'Decline')))),
           ...visible.map(rowOfChat),
           pager({ total: groupRows.length, size: SHOWN, page: convView.page, label: 'Groups', top: () => convBox, onPage: (to) => { convView.page = to; return refresh(); } }))] : []),
-        ...(!agentRows.length && !showGroups ? [h('p', { class: 'none' }, 'No chat matches.')] : []));
+        ...(!agentRows.length && !showGroups ? [h('div', { class: 'void-sec-head' }, h('p', { class: 'none void-sec-title' }, 'No chat matches.'), toggle)] : []));
       paintMoods();
       applyHere();
       if (onDraw) onDraw();            // the column (rail.js) puts the open agent's conversations back under its row

@@ -2020,8 +2020,18 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .home-msg-head .when { flex: none; }
 .home-msg-text { color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .void-group-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.void-group-head .void-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.void-group-head .when { flex: none; font-size: var(--t-xs); }
+.void-group-head { gap: 0; }
+.void-group-head .void-group-name { flex: 1 0.0001 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a narrow row the name is the last thing to go: the people count and then the time give way first, each leaving
+   no gap behind (the space before each is inside it). The unread count stays. */
+.void-group-head .when { flex: none; white-space: nowrap; font-size: var(--t-xs); }
+/* Whole or gone, never a sliver: by the row's own width the people count goes first, then the time. */
+.void-group-head { container: chat-row-head / inline-size; }
+@container chat-row-head (max-width: 214px) { .void-group-head .void-count { display: none; } }
+@container chat-row-head (max-width: 176px) { .void-group-head .when { display: none; } }
+.void-group-head .when::before { content: ""; display: inline-block; width: 10px; }
+.void-group-head .void-count::before { content: ""; flex: none; width: 7px; }
+.void-group-head .void-unread { margin-left: 6px; }
 .void-unread { flex: none; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink);
   font-size: var(--t-xs); font-weight: 700; text-align: center; line-height: 20px; }
 .void-group-last { color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2651,14 +2661,25 @@ html.dialog-open { overflow: hidden; }
   .chat.void > .void-band { grid-column: 2; grid-row: 1; }
   .chat.void > .void-field { grid-column: 2; grid-row: 2; height: clamp(320px, 62vh, 640px); max-width: none; margin: 24px 40px 0; }
   .chat.void > .void-groups { grid-column: 1; grid-row: 1 / -1; position: sticky; top: 0; align-self: start; width: var(--chats-w); max-width: none;
-    height: 100vh; height: 100dvh; max-height: none; overflow-y: auto; box-sizing: border-box; margin: 0; padding: 20px;
-    background: var(--raised); border-right: 1px solid var(--line); }
+    height: 100vh; height: 100dvh; max-height: none; overflow-y: auto; box-sizing: border-box; margin: 0; padding: 8px 4px 20px;
+    background: var(--rail-ground); border-right: 1px solid var(--line); }
   .chat.void > .void-ask, .chat.void > .void-how { left: var(--chats-w); }
   /* The chats column in the app shell (13 Dec, rail.js): the same list on every Agents screen, outside the view that is drawn
      again, so it stays put and keeps its place. The Agents page then has only the floating agents (rail-fed). */
   html.rail-on:not(.rail-hidden):not(.panel-tuck) .rooms-rail:not([hidden]) { display: flex; flex-direction: column; flex: 0 0 var(--chats-w); width: var(--chats-w); min-width: 0;
-    position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: 20px;
-    background: var(--raised); border-right: 1px solid var(--line); }
+    position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; overflow-y: auto; box-sizing: border-box; padding: 8px 4px 20px;
+    background: var(--rail-ground); border-right: 1px solid var(--line); }
+  /* One surface with the menu: the same ground as the rail (--rail-ground, set by the looks that give the menu another)
+     and no line of its own between them, only the one hairline between the column and the page. Opened over the column
+     the menu keeps its edge. */
+  html.rail-shown .nav:not(.open) { border-right-color: transparent; }
+  /* Rows and headings start on the same edge: a row's picture sits 7 px in (1 border + 6 padding), so the headings
+     take the same inset instead of the rows hanging 15 px past them. A 36 px picture and the small padding leave a
+     220 px column enough for a group's whole name beside its unread count. */
+  .rooms-rail .void-group, .chat.void > .void-groups .void-group { padding-left: 6px; padding-right: 6px; }
+  .rooms-rail .void-group.with-pic, .chat.void > .void-groups .void-group.with-pic { gap: 8px; }
+  .rooms-rail .void-pic, .chat.void > .void-groups .void-pic { width: 36px; height: 36px; }
+  .rooms-rail .void-sec-head, .chat.void > .void-groups .void-sec-head { padding: 0 7px; }
   html.rail-hidden .rooms-rail, html.panel-tuck .rooms-rail { display: none !important; }
   .rooms-rail > .void-groups { position: static; display: flex; flex-direction: column; gap: 6px; max-height: none; overflow: visible; width: 100%;
     max-width: none; margin: 0; padding: 0; box-sizing: border-box; }
@@ -2671,7 +2692,7 @@ html.dialog-open { overflow: hidden; }
   .rooms-rail .void-group { position: relative; }
   .rooms-rail .void-group[aria-current="page"]::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--accent); }
   /* An agent's conversations under its row. */
-  .rail-nest { display: flex; flex-direction: column; margin: -2px 0 2px 35px; padding-left: 2px; border-left: 1px solid var(--line); }   /* 13 Dec: the line under the avatar, the rows from it (more room for their times) */
+  .rail-nest { display: flex; flex-direction: column; margin: -2px 0 2px 25px; padding-left: 2px; border-left: 1px solid var(--line); }   /* the line under the avatar (its centre: 1 border + 6 padding + 18), the rows from it (more room for their times) */
   .rail-nest .conv-link { min-height: 44px; box-sizing: border-box; padding-left: 10px; align-items: center; }
   .rail-nest .mx-new { display: inline-flex; align-items: center; min-height: 44px; padding-left: 10px; font-size: var(--t-sm); text-decoration: none; }
   .rail-nest .mx-new:hover { text-decoration: none; color: var(--ink); }
@@ -2773,27 +2794,35 @@ html.dialog-open { overflow: hidden; }
 /* The chats list in two sections (13 Dec): Agents (fixed order, compact rows) and Groups (latest first, + New group in its head). */
 .void-sec { display: flex; flex-direction: column; gap: 6px; }
 .void-sec + .void-sec { margin-top: 10px; }
-.void-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
-.void-sec-title { margin: 0; }
+.void-sec-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.void-sec-title { margin: 0; flex: 1 1 auto; min-width: 0; }
 .void-sec-link { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; }
 .void-sec-link:hover { color: var(--ink); }
 .void-sec-link[aria-current="page"] { color: var(--accent-text); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
 .void-sec-head .void-new { display: inline-flex; align-items: center; min-height: 44px; }
 .void-item { display: block; position: relative; }
 .void-group.compact { padding-top: 6px; padding-bottom: 6px; }
-.void-count { display: inline-flex; align-items: center; flex: none; gap: 3px; font-size: var(--t-xs); color: var(--muted); }
+.void-count { display: inline-flex; align-items: center; flex: 0 100000 auto; min-width: 0; overflow: hidden; white-space: nowrap; gap: 3px; font-size: var(--t-xs); color: var(--muted); }
 .void-count .icon { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .void-status { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--raised, var(--surface)); background: var(--muted); }
 .void-status.mood-awake, .void-status.mood-thinking, .void-status.mood-waking { background: var(--ok); }
 .void-status.mood-thinking, .void-status.mood-waking { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 40%, transparent); }
 .void-status.mood-waiting { background: var(--warn-ink); }
 .void-status.mood-off, .void-status.mood-unplugged { background: var(--bad); }
-.void-tools .void-unread-toggle { min-height: 44px; }
-.void-tools .chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
+.void-tools .chip, .void-sec-head .chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
   color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; }
-.void-tools .chip.on { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.void-tools .chip.on, .void-sec-head .chip.on { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
 .void-tools .void-search { min-height: 44px; }
-.void-tools .void-filter-n { opacity: 1; }
+.void-tools .void-filter-n, .void-sec-head .void-filter-n { opacity: 1; }
+/* "Unread" in a heading's line: a 30 px pill, still a 44 px target (its hit area reaches past the pill, over the heading's own line). */
+.void-sec-head .void-unread-toggle { position: relative; overflow: visible; flex: none; min-height: 30px; padding: 0 12px; }
+.void-sec-head .void-unread-toggle::before { content: ""; position: absolute; inset: -7px -4px; }
+/* An agent's picture in its colour (--mark): a disc and a thin ring of it behind the mark, and the mark itself in it
+   whatever the state (the state is the dot on the picture; a stopped agent's mark is no longer grey here). */
+.void-pic.tinted::before { content: ""; position: absolute; inset: 3px; border-radius: 50%;
+  background: color-mix(in srgb, var(--mark) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 45%, transparent); }
+.void-pic.tinted .agent-mark.tiny { position: relative; opacity: 1; }
+.void-pic.tinted .agent-mark.mood-off .mark-glyph, .void-pic.tinted .agent-mark.mood-unplugged .mark-glyph { background: var(--mark); opacity: 0.6; }
 .void-group.with-pic { flex-direction: row; align-items: center; gap: 12px; }
 .void-group.with-pic > .agent-mark, .void-avatar { flex: none; }
 .void-group.with-pic > .agent-mark .mark-label { display: none; }
@@ -4686,7 +4715,7 @@ body.touring .page { padding-bottom: 96px; }
 /* The menu and the chats column can be made wider or narrower (10 Dec): a grip on the right edge of each, dragged or
    moved with the arrow keys; a double click puts the width back. Kept in this browser (column-width.js). The grips are
    in the body, not in the columns: a look that blurs a column's background would otherwise clip them. */
-:root { --nav-w: 216px; --chats-w: 300px; }
+:root { --nav-w: 216px; --chats-w: 300px; --rail-ground: var(--surface); }   /* the menu's ground; the chats column beside it uses it too */
 .col-grip { display: none; position: fixed; top: 0; bottom: 0; z-index: 6; width: 9px; margin-left: -4px; cursor: col-resize; touch-action: none; }
 /* At rest (11 Dec, the owner: "I can't see the vertical line to the right of the menu"): a hairline down the edge and a
    short handle half way down, in every look, so it is plain the edge can be moved; the accent bar still comes on hover. */

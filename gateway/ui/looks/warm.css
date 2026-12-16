@@ -37,7 +37,8 @@
 [data-look="warm"] .tabs button { border-radius: 20px; font-weight: 700; }
 [data-look="warm"] .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 [data-look="warm"] .nav, [data-look="warm"] .topbar, [data-look="warm"] .tabbar { border-color: transparent; }
-[data-look="warm"] .nav { background: var(--ground); }
+:root[data-look="warm"] { --rail-ground: var(--ground); }   /* the chats column beside the menu is the same ground (app.css) */
+[data-look="warm"] .nav { background: var(--rail-ground); }
 [data-look="warm"] .nav-links a { border-radius: var(--r-ctl); font-weight: 700; }
 [data-look="warm"] .nav-links a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
 [data-look="warm"] .pill, [data-look="warm"] .badge, [data-look="warm"] .chip { border-radius: 999px; }

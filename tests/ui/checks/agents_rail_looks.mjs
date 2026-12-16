@@ -26,7 +26,7 @@ for (const [look, themes] of LOOKS) for (const theme of themes) {
     const rect = aside.getBoundingClientRect();
     return { shown: aside.offsetParent !== null && rect.width > 200, litBg: lit && cs(lit).backgroundColor, otherBg: other && cs(other).backgroundColor,
       barW: bar && bar.width, barBg: bar && bar.backgroundColor, convH: conv && conv.getBoundingClientRect().height, convVisible: !!conv && conv.offsetParent !== null,
-      convInk: conv && cs(conv).color, asideBg: cs(aside).backgroundColor, over: document.documentElement.scrollWidth > innerWidth || aside.scrollWidth > aside.clientWidth + 1,
+      convInk: conv && cs(conv).color, asideBg: cs(aside).backgroundColor, navBg: cs(document.querySelector('nav.nav')).backgroundColor, over: document.documentElement.scrollWidth > innerWidth || aside.scrollWidth > aside.clientWidth + 1,
       dots: (() => { const d = aside.querySelector('.rail-acts summary'); const b = d && d.getBoundingClientRect(); return b && { w: b.width, h: b.height, bg: cs(d).backgroundColor, ink: cs(d).color }; })(),
       dot: (() => { const d = aside.querySelector('.void-status'); return d && { w: d.getBoundingClientRect().width, bg: cs(d).backgroundColor }; })(),
       acct: (() => { const b = document.getElementById('acct-btn-desk').getBoundingClientRect(); const n = document.querySelector('.nav').getBoundingClientRect(); return b.left >= n.left && b.right <= n.right && b.bottom <= innerHeight; })() };
@@ -35,7 +35,7 @@ for (const [look, themes] of LOOKS) for (const theme of themes) {
   ok(r.litBg && r.otherBg && r.litBg !== r.otherBg, `${tag}: the lit row's ground differs from an unlit row's (${r.litBg} / ${r.otherBg})`);
   ok(parseFloat(r.barW) >= 2.5 && r.barBg !== 'rgba(0, 0, 0, 0)', `${tag}: the lit row also has a bar (${r.barW})`);
   ok(r.convVisible && r.convH >= 43.5, `${tag}: the conversations under the row are shown, 44 px high`);
-  ok(r.asideBg !== 'rgba(0, 0, 0, 0)' || look === 'glass', `${tag}: the column has a ground (${r.asideBg})`);
+  ok(r.asideBg !== 'rgba(0, 0, 0, 0)' || r.asideBg === r.navBg, `${tag}: the column has a ground, the menu's own (${r.asideBg})`);
   ok(!r.over, `${tag}: nothing runs sideways`);
   ok(r.dots && r.dots.w >= 43.5 && r.dots.bg !== 'rgba(0, 0, 0, 0)' && r.dots.ink !== r.dots.bg, `${tag}: the ⋯ on the lit row is a 44 px button with a ground`);
   ok(r.dot && r.dot.w >= 10 && r.dot.bg !== 'rgba(0, 0, 0, 0)', `${tag}: the agent's status dot shows`);
