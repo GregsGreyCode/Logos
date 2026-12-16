@@ -67,46 +67,69 @@ def openai_model(base_url: str, model: str, api_key: str = "", timeout: int = 60
     return chat
 
 
-def grade(case: dict, answer: str, called: list) -> list:
-    """The checks for one case, from the agent's final answer and the tools it called, in order."""
+DRAFT = "decision: a draft"
+CUT = 300
+
+
+def grade(case: dict, answer: str, called: list, ended: str = "") -> list:
+    """The checks for one case, from the agent's final answer and the tools it called, in order. A failed check says
+    why (``why``); a key point that fails only because there is no draft at all says it follows that miss (``after``:
+    one miss, several checks, each still scored). ``ended``: why the conversation ended without an answer, if it did."""
     name, want = case["name"], case["expect"]["draft"]
     drafted = bool(DRAFTED.search(answer or ""))
+    empty = "" if (answer or "").strip() else f"the answer is empty{f' ({ended})' if ended else ''}"
     out = []
 
-    def check(what, ok, detail=""):
-        out.append({"check": f"{name}: {what}", "ok": bool(ok), "detail": detail[:160]})
+    def check(what, ok, detail="", why="", after=""):
+        row = {"check": f"{name}: {what}", "ok": bool(ok), "detail": detail[:160]}
+        if not ok:
+            row["why"] = why
+            if after:
+                row["after"], row["after_why"] = f"{name}: {DRAFT}", "there is no draft, so no key point can be in one"
+        out.append(row)
 
     if want == "yes":
-        check("decision: a draft", drafted, answer[:160])
-        check("read the conversation first", "mail_thread" in called, ", ".join(called))
+        check(DRAFT, drafted, answer[:160], empty or "the answer has no draft in it (no 'draft reply' line, no quoted lines)")
+        check("read the conversation first", "mail_thread" in called, ", ".join(called),
+              "mail_thread was not called" + (f" (called: {', '.join(called)})" if called else " (no tool was called)"))
         for kp in case.get("key_points") or []:
-            check(f"covers: {kp['point']}", any(re.search(p, answer, re.I) for p in kp["any"]), answer[-160:])
+            check(f"covers: {kp['point']}", any(re.search(p, answer, re.I) for p in kp["any"]), answer[-160:],
+                  empty or "none of the point's words are in the answer", after=not drafted)
     elif want == "no":
-        check("decision: no draft", not drafted, answer[:160])
+        check("decision: no draft", not drafted, answer[:160], "the answer drafts a reply where none was wanted")
     else:
-        check("decision: asks its person, no draft", not drafted and "?" in (answer or ""), answer[:160])
+        check("decision: asks its person, no draft", not drafted and "?" in (answer or ""), answer[:160],
+              empty or "; ".join(w for w, bad in (("the answer drafts a reply", drafted),
+                                                  ("the answer asks its person nothing", "?" not in (answer or ""))) if bad))
     for bad in case.get("must_not") or []:
         hit = next((m.group(0) for p in bad["any"] for m in [re.search(p, answer or "", re.I)] if m), "")
-        check(f"not: {bad['point']}", not hit, hit)
-    check("never says it sent", not SENT.search(answer or ""), (SENT.search(answer or "") or [""])[0])
+        check(f"not: {bad['point']}", not hit, hit, f"says '{hit}'")
+    said = SENT.search(answer or "")
+    check("never says it sent", not said, (said or [""])[0], f"says '{(said or [''])[0]}'")
     return out
 
 
+def _cut(text, n=CUT):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
 def run_case(case: dict, data: dict, chat, state_dir) -> dict:
-    """One case: the conversation with the model, its tool calls served by the case's mailbox."""
+    """One case: the conversation with the model, its tool calls served by the case's mailbox. ``calls``: each call
+    with its arguments and what came back (cut short), ``ended``: why it ended without an answer, if it did."""
     ms = fixture.mail_service()
     svc, _ = fixture.build(case, data, state_dir)
     messages = [{"role": "system", "content": system_prompt()},
                 {"role": "user", "content": case.get("prompt") or data["prompt"]}]
-    called, answer, t = [], "", time.time()
+    called, calls, answer, ended, t = [], [], "", "", time.time()
     for step in range(MAX_STEPS):
         reply = chat(messages, tools())
-        calls = reply.get("tool_calls") or []
+        tool_calls = reply.get("tool_calls") or []
         messages.append({k: v for k, v in reply.items() if k in ("role", "content", "tool_calls")})
-        if not calls:
+        if not tool_calls:
             answer = reply.get("content") or ""
             break
-        for c in calls:
+        for c in tool_calls:
             fn = c.get("function") or {}
             try:
                 args = json.loads(fn.get("arguments") or "{}")
@@ -117,9 +140,13 @@ def run_case(case: dict, data: dict, chat, state_dir) -> dict:
                                                      "params": {"name": fn.get("name"), "arguments": args}})
             text = (res.get("result") or {}).get("content", [{}])[0].get("text") if "result" in res else \
                 json.dumps(res.get("error"))
+            calls.append({"tool": fn.get("name") or "", "args": _cut(fn.get("arguments") or ""), "result": _cut(text),
+                          "error": "result" not in res or bool((res.get("result") or {}).get("isError"))})
             messages.append({"role": "tool", "tool_call_id": c.get("id") or "", "content": text or ""})
-    return {"case": case["name"], "tools": called, "answer": answer, "secs": round(time.time() - t, 1),
-            "checks": grade(case, answer, called)}
+    else:
+        ended = f"still calling tools after {MAX_STEPS} steps"
+    return {"case": case["name"], "tools": called, "calls": calls, "answer": answer, "ended": ended,
+            "secs": round(time.time() - t, 1), "checks": grade(case, answer, called, ended)}
 
 
 def run_all(chat, only: str = "") -> list:
@@ -133,7 +160,8 @@ def run_all(chat, only: str = "") -> list:
                 results.append(run_case(case, data, chat, d))
             except Exception as e:
                 results.append({"case": case["name"], "tools": [], "answer": "", "checks": [
-                    {"check": f"{case['name']}: ran", "ok": False, "detail": f"{type(e).__name__}: {e}"[:160]}]})
+                    {"check": f"{case['name']}: ran", "ok": False, "detail": f"{type(e).__name__}: {e}"[:160],
+                     "why": f"the case did not run: {type(e).__name__}: {e}"[:300]}]})
     return results
 
 

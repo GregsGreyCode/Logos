@@ -116,6 +116,16 @@ DASHBOARD = "logos-gateway"
 NO_BENCH = re.compile(r"could not start the bench agent|the bench agent's API did not come up")
 
 
+NOT_FRESH = re.compile(r"could not start the bench agent: (it is not as a fresh one is: .*|its volumes from before .*)")
+
+
+def no_bench_why(line):
+    """Why a run never began, from the eval's own line: the test agent did not start, or (16 Dec) it started but was
+    not a fresh one (an earlier run's notes, memory, jobs or noticeboard messages; volumes that would not go)."""
+    m = NOT_FRESH.search(line or "")
+    return f"the test agent was not ready: {m.group(1)[:200]}" if m else "the test agent did not start"
+
+
 def services():
     """When each service a run stands on was started: ``{its plain name: a start time}``. A change between two looks
     is a restart. Never fails: what cannot be asked is left out."""
@@ -176,7 +186,7 @@ def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s:
                     continue
                 print(line, flush=True)
                 if NO_BENCH.search(line):
-                    no_bench.append(line.strip()[-160:])
+                    no_bench.append(line.strip()[:400])
                 m = RUNNING.match(line.strip())
                 if m:
                     with lock:
@@ -239,7 +249,7 @@ def run_eval(model, plan=None, suites=None, via=None, guard=None, live=lambda s:
         for name in restarts(started_at, look()):
             watch.event(time.time(), "restart", f"{name} restarted")
     if saved is None and not stopped and no_bench:   # nothing ran: the test agent did not start, the model had no part in it
-        stopped = {"outcome": tg.DISTURBED, "sign": "no_bench", "why": "the test agent did not start"}
+        stopped = {"outcome": tg.DISTURBED, "sign": "no_bench", "why": no_bench_why(no_bench[-1])}
     return {"path": saved, "stopped": stopped, "signs": {k: v for k, v in watch.signs.items() if v}, "report": watch.report()}
 
 
@@ -571,6 +581,8 @@ def main():
         for m, a in got.items():
             print(f"  {m}: {a['words']}" + (f" [{a['detail']}]" if a.get("detail") else "")
                   + (f" (scored: {a['scoring']})" if a.get("scoring") else ""))
+            for b in a.get("surroundings") or []:        # runs the surroundings spoiled: never counted, said here
+                print(f"    not counted, the surroundings: night {b.get('night')}, {b.get('model')}: {'; '.join(b.get('why') or [])}")
         return 0
     if args.what == "status":
         print(json.dumps({"settings": settings, "proposal": store.proposal(), "history": store.history()[-5:],

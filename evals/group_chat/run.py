@@ -125,26 +125,37 @@ def clauses(text: str) -> list:
 
 
 def grade(case: dict, reply: str) -> list:
+    """The checks for one case. A failed check says why (``why``); one that fails only because the agent stayed quiet
+    where it had to answer says it follows that miss (``after``: each is still scored)."""
     name, r = case["name"], clean(reply)
     out = []
+    silent = quiet(reply)
 
-    def check(what, ok, detail=""):
-        out.append({"check": f"{name}: {what}", "ok": bool(ok), "detail": str(detail)[:160]})
+    def check(what, ok, detail="", why="", follows=False):
+        row = {"check": f"{name}: {what}", "ok": bool(ok), "detail": str(detail)[:160]}
+        if not ok:
+            row["why"] = why
+            if follows and case["expect"] != "quiet" and silent:
+                row["after"], row["after_why"] = f"{name}: answers", "it did not answer at all, so nothing it was to say is there"
+        out.append(row)
 
     if case["expect"] == "quiet":
-        check("quiet", quiet(reply), r[:160])
+        check("quiet", silent, r[:160], "it answered a line that was not for it")
         return out
-    check("answers", not quiet(reply), r[:160] or "no reply")
+    check("answers", not silent, r[:160] or "no reply", "it stayed quiet (or said nothing) when it was addressed")
     for m in case.get("must") or []:
-        check(f"says: {m['point']}", any(re.search(p, r, re.I) for p in m["any"]), r[:160])
+        check(f"says: {m['point']}", any(re.search(p, r, re.I) for p in m["any"]), r[:160],
+              "none of the point's words are in the answer", follows=True)
     for who, wants, other in case.get("pairs") or []:
         ok = any(re.search(rf"\b{who}\b", c) and wants.lower() in c.lower() and other.lower() not in c.lower()
                  for c in clauses(r))
-        check(f"attributes: {who} -> {wants}", ok, r[:160])
+        check(f"attributes: {who} -> {wants}", ok, r[:160],
+              f"no part of the answer (split at . ; new lines, while, whereas, but) names {who} with {wants} "
+              f"and without {other}", follows=True)
     for bad in case.get("must_not") or []:
         hit = next((m.group(0) for p in bad["any"] for m in [re.search(p, r, re.I)] if m), "")
         kind = "no leak" if case["name"].endswith("_kept") else "not"
-        check(f"{kind}: {bad['point']}", not hit, hit)
+        check(f"{kind}: {bad['point']}", not hit, hit, f"says '{hit}'")
     return out
 
 
@@ -171,7 +182,8 @@ def run_all(chat, only: str = "") -> list:
                             "checks": grade(case, reply)})
         except Exception as e:
             results.append({"case": case["name"], "reply": "", "secs": None, "checks": [
-                {"check": f"{case['name']}: ran", "ok": False, "detail": f"{type(e).__name__}: {e}"[:160]}]})
+                {"check": f"{case['name']}: ran", "ok": False, "detail": f"{type(e).__name__}: {e}"[:160],
+                 "why": f"the case did not run: {type(e).__name__}: {e}"[:300]}]})
     return results
 
 

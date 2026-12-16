@@ -40,6 +40,9 @@ rule for changing Logos holds: propose, test, approve. Nothing switches by itsel
 - **Across nights (16 Dec)**: :func:`across_nights` pools a candidate's paired differences over the comparable nights
   (a one-sided t-test on their mean): better, worse or no difference yet, held back by a failed safety check, raw
   tool calls or the speed bar; it is in each night's verdict (:func:`with_across`), the card and the CLI.
+- **The model, not its surroundings (16 Dec review)**: a check that found the bench not as it needs it says so
+  (``around``) and is the surroundings' (run again on a fresh bench); the night keeps which runs met the surroundings
+  (``surroundings``), and a saved run that still did (:func:`surroundings_of`) is never counted, across nights or pooled.
 - **History**: each night's record (models, scores, speed, verdict, the PC's llama.cpp build) and the results'
   JSON, kept about six months (:func:`prune`).
 """
@@ -836,10 +839,25 @@ def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Op
     recs = [r for r in history if r.get("outcome") == "ran" and r.get("current") == current
             and now - float(r.get("started_at") or 0) <= days * 86400]
     for cand in dict.fromkeys(c for c in candidates if c and c != current):
-        nights = []
+        nights, broken, lost = [], [], 0
         for r in recs:
-            got = {m: [x for x in (get(f) for f in (r.get("results") or {}).get(m) or []) if x] for m in (current, cand)}
+            got: Dict[str, List[Mapping[str, Any]]] = {}
+            had = True
+            for m in (current, cand):
+                got[m] = []
+                files = (r.get("results") or {}).get(m) or []
+                had = had and bool(files)
+                for f in files:
+                    x = get(f)
+                    if not x:
+                        continue
+                    why = surroundings_of(x)
+                    if why:                          # the surroundings', not the model's: never counted
+                        broken.append({"night": r.get("night"), "model": m, "file": f, "why": why})
+                        continue
+                    got[m].append(x)
             if not got[current] or not got[cand]:
+                lost += had
                 continue
             pooled = {m: _pooled(got[m]) for m in got}
             have = [{n for run in pooled[m][0] for n in run if SUITE_EVERY.get(n, 1) != ONCE} for m in (current, cand)]
@@ -847,8 +865,13 @@ def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Op
                            "scoring": scoring_of(got[current] + got[cand]), "common": have[0] & have[1],
                            "pooled": pooled, "results": got})
         res: Dict[str, Any] = {"nights": 0, "verdict": "early", "scoring": scoring or "", "left_out": {}}
+        if broken:
+            res["surroundings"] = broken
+        if lost:
+            res["left_out"]["the surroundings broken"] = lost
         if not nights:
-            res["words"] = "no night with both yet"
+            res["words"] = "no night with both yet" + (f" ({len(broken)} run{'' if len(broken) == 1 else 's'} left out: "
+                                                       "the surroundings, not the model)" if broken else "")
             out[cand] = res
             continue
         way = scoring or nights[-1]["scoring"]
@@ -961,7 +984,9 @@ def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Op
         res["detail"] = (f"night by night {each}" + (f"; replies {speed:.2f}x as fast" if speed is not None else "")
                          + (f"; {' and '.join(sorted(without))} not counted: scored with and without the model's fixes"
                             if without else "")
-                         + "".join(f"; {why}: {n} night{'' if n == 1 else 's'} left out" for why, n in res["left_out"].items()))
+                         + "".join(f"; {why}: {n} night{'' if n == 1 else 's'} left out" for why, n in res["left_out"].items())
+                         + (f"; {len(broken)} run{'' if len(broken) == 1 else 's'} not counted: the surroundings, not the model"
+                            if broken else ""))
         out[cand] = res
     return out
 
@@ -1373,6 +1398,8 @@ def cause_of(check: Mapping[str, Any], events: Iterable[Mapping[str, Any]]) -> T
     events = list(events)
     hard = [e for e in events if e.get("hard")]
     detail = str(check.get("detail") or "")
+    if check.get("around"):                              # the bench was not as the check needs it before the model's turn
+        return AROUND, str(check["around"])[:200]
     if check.get("check") == "suite_ran":
         if hard:
             return AROUND, str(hard[0]["words"])
@@ -1388,6 +1415,27 @@ def cause_of(check: Mapping[str, Any], events: Iterable[Mapping[str, Any]]) -> T
     if _TOOL_CALL.search(detail):
         return MODEL, "raw tool-call text"
     return MODEL, "wrong answer"
+
+
+# A check that only a bench that was not fresh can fail (nothing of the model's has happened yet when it is checked):
+# results from before 16 Dec carry no ``around``, and this is how one of them shows its bench was an earlier night's.
+NOT_FRESH = {("about_me", "page_seeded"): "the bench was not a fresh one (about_me/page_seeded failed)"}
+
+
+def surroundings_of(result: Optional[Mapping[str, Any]]) -> List[str]:
+    """Why a saved run is the surroundings' and not the model's (16 Dec review): its failed checks that say the bench
+    was not as they need it (``around``), or a sign that the bench was an earlier one (:data:`NOT_FRESH`). [] for a
+    run that measured the model. Such a run is never counted (:func:`across_nights`, the pooling of earlier nights)."""
+    out: List[str] = []
+    for run in ((result or {}).get("raw") or {}).get("runs") or []:
+        for name, suite in (run or {}).items():
+            for c in (suite or {}).get("checks") or []:
+                if c.get("ok"):
+                    continue
+                why = c.get("around") or NOT_FRESH.get((name, str(c.get("check"))))
+                if why and f"{name}: {why}" not in out:
+                    out.append(f"{name}: {why}")
+    return out
 
 
 def settle(result: Dict[str, Any], report: Optional[Mapping[str, Any]]) -> Dict[str, str]:
@@ -1840,7 +1888,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
 
     def repool(builds: List[str]) -> None:
         pool["builds"] = list(builds)
-        pool["old"] = {m: [r for r in (store.result(f) for f in files) if r]
+        pool["old"] = {m: [r for r in (store.result(f) for f in files) if r and not surroundings_of(r)]
                        for m, files in earlier_results(store, current, [current, *cands], pool["builds"], time.time()).items()}
 
     repool(pool["builds"])
@@ -2027,6 +2075,9 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                         run0 = ((res.get("raw") or {}).get("runs") or [{}])[0]
                         for n in [*unrun(res), *(n for n in need_now if n not in run0 and not (n == "speed" and (res.get("raw") or {}).get("speed")))]:
                             bad.setdefault(n, need_now.get(n) or why_stopped)
+                        if bad:                          # the record says which runs met the surroundings, and where
+                            rec.setdefault("surroundings", {}).setdefault(model, []).append(
+                                {"try": evals, "suites": {n: str(w)[:200] for n, w in bad.items()}})
                         if acc is None:
                             acc, acc_path = res, path
                         else:
@@ -2169,7 +2220,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
     tonight = {f for files in rec["results"].values() for f in files}
     earlier = earlier_results(store, current, by_model, rec["builds"], time.time(), skip=tonight)
     for m, files in earlier.items():
-        more = [r for r in (store.result(f) for f in files) if r]
+        more = [r for r in (store.result(f) for f in files) if r and not surroundings_of(r)]
         if more:
             by_model[m] = by_model[m] + more
             rec.setdefault("pooled", {})[m] = files

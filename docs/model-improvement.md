@@ -7,7 +7,8 @@ the hardware), and proposes fixes. The owner approves or rejects each on the Mod
 proves each approved fix by running its model with it and without it. Nothing changes without the owner's Approve.
 
 Code: `gateway/model_improvement.py` (the setting, the bundle, the rules, proposals, the proof, the api backend, the
-page's API), `infra/model-review/prompt-v1.md` (the fixed prompt), `scripts/logos-model-review` (the review itself, on
+page's API), `infra/model-review/prompt-v2.md` (the fixed prompt; v2 since 16 Dec reads the failures' reasons,
+answers, tool calls, follow-on misses and surroundings), `scripts/logos-model-review` (the review itself, on
 either machine), `scripts/logos-testing-ground` (`proofs`: the with-and-without runs), `gateway/model_guard.py`
 (`/guard/test-fixes`), `gateway/ui/model-improvement.js` (Settings), `gateway/ui/model-fixes.js` (Models).
 
@@ -100,7 +101,12 @@ no testing-ground unit is running (`logos-testing-ground` or a hand-started `log
   names only;
 - the night's result files, and nothing else (counted, part and disturbed runs, and its with-and-without runs): per
   model and check, how often it failed of how many runs, the testing ground's cause, up to three excerpts of the
-  answer (300 characters each), the seconds each try took; the speed figures; the run's events;
+  answer (300 characters each), the seconds each try took; the speed figures; the run's events; since 16 Dec also
+  the grader's reasons (`why`, up to three), up to two whole answers (1,500 characters each), the tool calls of one
+  failure with what came back (`tools`), the earlier miss a failure only follows (`follows`: still scored, to be
+  weighed as one), and a bench found not as the check needs it (`surroundings`); and `surroundings`: the result files
+  that still say the bench was not right, and per model the checks the testing ground ran again because of the
+  surroundings (docs/model-testing-ground.md);
 - the night's own log lines about runs, stalls, cuts and restarts (`journalctl` of the testing ground's units only,
   filtered to those lines);
 - the profiles in force for the night's models, the llama.cpp build;
@@ -117,7 +123,7 @@ result files were read.
 
 ## What it may propose: the rules, in code
 
-The prompt (`infra/model-review/prompt-v1.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
+The prompt (`infra/model-review/prompt-v2.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
 patterns (checks, evidence, verdict model / setup / unclear, confidence), fixes, and needs-building items. Whatever it
 answers, `model_improvement.validate` keeps only what follows these rules, and notes why it dropped the rest (a
 field of the wrong type is taken as missing, never a crash):

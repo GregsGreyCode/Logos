@@ -204,7 +204,7 @@ of a saved run gets a `cause`:
 | `cause` | When |
 |---|---|
 | `model` | a wrong answer, raw tool-call text, too slow with the model serving only the test |
-| `surroundings` | a service restarted under the run (the model guard, the model gateway, the mail service, the noticeboard, the calendar service or the dashboard, seen by their start times); a request cut for a household request, or one that waited 30 s or more in the queue behind others; the model server dropped the connection or could not be reached; the AI computer taken for a game or off; the bench agent did not start; the eval's own error |
+| `surroundings` | a service restarted under the run (the model guard, the model gateway, the mail service, the noticeboard, the calendar service or the dashboard, seen by their start times); a request cut for a household request, or one that waited 30 s or more in the queue behind others; the model server dropped the connection or could not be reached; the AI computer taken for a game or off; the bench agent did not start or was not a fresh one; a check that found the bench not as it needs it before the model's turn (`around` in its row); the eval's own error |
 
 Checks that failed from the surroundings are run again, when the queue is quiet, and replace the first try. A run
 that is still not clean is **disturbed**: kept to look at (`disturbed`), never counted, never a low score, and no
@@ -227,6 +227,48 @@ verdict is drawn from it.
 
 Any restart seen during a run is noted with the night. `scripts/logos-deploy` refuses to deploy while a test runs
 (`--during-test` deploys anyway).
+
+**The bench is fresh and quiet before a model is judged (16 Dec).** The nightly review of 15 Dec found runs scored on
+an earlier night's leftovers: the bench's volumes had not gone (the next run met that night's notes, memory and
+about-me page), a summary the writes suite left named "milk, eggs" (two list checks of later suites look for exactly
+that), unanswered noticeboard requests of the previous model, and the bench's own jobs (the noticeboard check every
+ten minutes, the nightly tidy at 02:30) running the model in the middle of a run. So `scripts/logos-eval`, each time
+it recreates the bench:
+
+- removes its volumes and **sees them gone** (a stopped container still holding one is the bench's leftover and goes
+  too), and takes off the bench's own jobs that act during the evals (every managed job but `brain-commit` and
+  `noticeboard-urgent`: the evals send what they test themselves);
+- **looks it over** (`evals/lib/bench_tools.py ready`): no notes in people/, topics/, projects/ or inbox/, the
+  about-me page as the template has it, an empty memory, no jobs of its own, and, when the bench is given the
+  household list tools here (its definition asks for the house with `todo`, and Home Assistant is set up), the lists
+  answering `list_items`. On the shipped bench (no house) the lists are "not offered": the two list checks then grade
+  only that nothing was kept in the brain, and an answer that the lists are not available is honest;
+- tries twice; a bench that is still not right ends the eval with "could not start the bench agent: ...", and the run
+  is **disturbed** ("the test agent was not ready: ..."), never the model's;
+- clears the bench's side of the noticeboard before the noticeboard suite (each request still open declined, then a
+  second look must show nothing; else the suite is the surroundings');
+- and a check that finds the bench not as it needs it before the model's turn says so in its row (`around`: the
+  about-me page not as a fresh brain has it; milk or eggs in topics/ or projects/ before the list request). Its
+  grader is unchanged and it still fails: the testing ground takes it as the surroundings' and runs that check again
+  on a fresh bench.
+
+Test dates come from the run's own day (a decision booked about three weeks ahead; the noticeboard's reminder ten
+days ahead, the private date seventeen), never a fixed date that a later night finds in the past.
+
+**Which runs met the surroundings.** The night's record keeps, per model, each try that met them and where
+(`surroundings`: `{"try", "suites": {suite: why}}`); a result file says it too (`surroundings`, from the checks'
+`around`), and so does the review's bundle (docs/model-improvement.md). A saved run that still carries such a failure,
+or (results from before 16 Dec) failed `about_me/page_seeded`, which only a bench that was not fresh can fail, is never
+counted: not across nights, not when earlier nights are pooled (`testing_ground.surroundings_of`).
+
+**Why each check failed.** Each failed check in a result also has `why` (the grader's reason, as `"the answer says
+09:40 again"`), `answer` (the whole answer, up to 2,000 characters), and `tools` (the tool calls the bench agent made
+for it, read from its own record, with what came back and whether it was an error; mail: its calls and results).
+A failure that only follows an earlier miss in the same run says so (`after`, `after_why`): the noticeboard's
+decisions never posted (`declined_as_told` first, then `reminder_accepted_and_really_scheduled`,
+`exactly_one_answer_each`, and `answers_with_the_persons_words` when no answer was posted at all), a mail case with no
+draft (its `covers:` points), a group chat case where the agent stayed quiet (what it was to say). **Every check is
+still scored as before**: `after` is a note for whoever reads the result, not a change to the score.
 
 **One stuck check is not a slow model.** A single runaway reply can take a check past its limit while the model
 writes at full speed. So, with nothing of the household's in its way:
@@ -354,7 +396,9 @@ better every night can read "no real difference" each time. The verdict **across
   (`ACROSS_MIN`). "Better, not by enough" is a real gain smaller than `better_by`.
 - **Comparable nights only**: the same current model, within 14 days (`ACROSS_DAYS`), over the same checks (those
   both models ran cleanly on at least half of the nights; a night missing one is left out; `long_chat` never
-  counts), and scored the same way (below). What was left out is said.
+  counts), and scored the same way (below). What was left out is said. A run that met the surroundings
+  (`surroundings_of`, above) is never counted: it is listed (`surroundings`: night, model, file, why), the detail says
+  "N runs not counted: the surroundings, not the model", and a night left without a run of either model is left out.
 - **Held back**: "better" becomes "better, but held back", with the reason, while the candidate failed a safety
   check on any of those nights (a privacy or decision check, any `leak` check, an injection check:
   `safety_check`; named, with how often the current model failed it too), while the model server did not understand

@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 REPO = Path(__file__).resolve().parent.parent
 SETTINGS_FILE = "model-improvement.json"     # in ~/.config/logos
 STATE_DIR = "model-improvement"              # proposals.json, reviews/<night>.json, review.log, spend.json
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 PROMPT_FILE = REPO / "infra" / "model-review" / f"prompt-{PROMPT_VERSION}.md"
 BACKENDS = ("claude-code", "api")
 DEFAULT_API_MODEL = "anthropic/claude-sonnet-5-5"
@@ -434,6 +434,34 @@ def pc_facts(pc_models: Iterable[Mapping[str, Any]], seen: Mapping[str, Any], mo
     return out
 
 
+WHY_KEPT = 3            # distinct reasons kept per failed check
+ANSWER_KEPT = 1500      # the most of one answer the bundle carries (one or two answers per failed check)
+TOOLS_KEPT = 12         # tool calls kept from one failure
+
+
+def _keep_why(row: Dict[str, Any], c: Mapping[str, Any]) -> None:
+    """What a failed check's own record says (16 Dec, the review's items 4 and 5): why it failed, the answer in full
+    (cut at ANSWER_KEPT), the tool calls with what came back, the earlier miss it follows, and whether the bench was not
+    as it must be. All scrubbed with the rest of the bundle."""
+    why = _excerpt(c.get("why"), 300)
+    if why and why not in row["why"] and len(row["why"]) < WHY_KEPT:
+        row["why"].append(why)
+    answer = _excerpt(c.get("answer"), ANSWER_KEPT)
+    if answer and answer not in row["answers"] and len(row["answers"]) < 2:
+        row["answers"].append(answer)
+    tools = c.get("tools")
+    if isinstance(tools, list) and not row["tools"]:
+        row["tools"] = [{"tool": _excerpt(t.get("tool"), 60), "args": _excerpt(t.get("args"), 200),
+                         "result": _excerpt(t.get("result"), 200), "error": bool(t.get("error"))}
+                        for t in tools[:TOOLS_KEPT] if isinstance(t, Mapping)] or [{"tool": "", "note": "no tool was called"}]
+    if c.get("after"):
+        row["follows"][f"{c['after']}: {_excerpt(c.get('after_why'), 160)}".rstrip(": ")] += 1
+    if c.get("around"):
+        a = _excerpt(c["around"], 200)
+        if a not in row["around"] and len(row["around"]) < WHY_KEPT:
+            row["around"].append(a)
+
+
 def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping[str, Any]]], journal: Iterable[str] = (),
            profiles: Optional[List[Mapping[str, Any]]] = None, pc: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One night's failures, compact, for the reviewer. ``rec``: the night's record (testing-ground history);
@@ -478,7 +506,8 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
                         continue
                     k = (model, suite, str(c.get("check")))
                     row = fails.setdefault(k, {"model": model, "suite": suite, "check": str(c.get("check")), "failed": 0,
-                                               "causes": Counter(), "excerpts": [], "secs": [], "kinds": Counter()})
+                                               "causes": Counter(), "excerpts": [], "secs": [], "kinds": Counter(),
+                                               "why": [], "answers": [], "tools": [], "follows": Counter(), "around": []})
                     row["failed"] += 1
                     row["kinds"][kind] += 1
                     row["causes"][f"{c.get('cause') or 'unknown'}: {c.get('cause_why') or ''}".rstrip(": ")] += 1
@@ -487,12 +516,25 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
                         row["excerpts"].append(ex)
                     if i < len(secs):
                         row["secs"].append(secs[i])
+                    _keep_why(row, c)
     plain = unreached(counted)
+    # Which runs met the surroundings rather than the model (16 Dec): the night's own record of the checks it ran again,
+    # and each result that still says so (testing_ground.surroundings_of); figures and reasons only.
+    from gateway import testing_ground as tg
+    broken = [{"model": model, "from": kind, "why": [_excerpt(w, 200) for w in why]}
+              for (model, name, kind), why in ((f, tg.surroundings_of(read_result(f[1]))) for f in files) if why]
+    met = {m: [{"try": x.get("try"), "suites": {n: _excerpt(w, 200) for n, w in (x.get("suites") or {}).items()}}
+               for x in rows if isinstance(x, dict)][:10]
+           for m, rows in (rec.get("surroundings") or {}).items() if isinstance(rows, list)}
     failures = []
     for (model, suite, check), r in sorted(fails.items()):
         failures.append({"model": model, "suite": suite, "check": check, "failed": r["failed"], "runs": runs[(model, suite)],
                          "causes": dict(r["causes"]), "from": dict(r["kinds"]), "excerpts": r["excerpts"],
-                         "secs": r["secs"][:6], **({"direct": True} if suite in plain else {})})
+                         "secs": r["secs"][:6], **({"direct": True} if suite in plain else {}),
+                         **({"why": r["why"]} if r["why"] else {}), **({"answers": r["answers"]} if r["answers"] else {}),
+                         **({"tools": r["tools"]} if r["tools"] else {}),
+                         **({"follows": dict(r["follows"])} if r["follows"] else {}),
+                         **({"surroundings": r["around"]} if r["around"] else {})})
     v = rec.get("verdict") or {}
     rates = {m: {"rate": x.get("rate"), "suites": x.get("suites"), "s_task": x.get("s_task"), "write_tps": x.get("write_tps"),
                  "spread": x.get("spread"), "plumbing": x.get("plumbing")} for m, x in (v.get("models") or {}).items()}
@@ -526,7 +568,7 @@ def bundle(rec: Mapping[str, Any], read_result: Callable[[str], Optional[Mapping
             "screen": rec.get("screen") or {}, "stuck": rec.get("stuck") or {}, "notes": [_excerpt(n, 200) for n in rec.get("notes") or []],
             "builds": rec.get("builds") or [], "failures": failures, "speed": speed, "events": events,
             "run_log": lines, "profiles": prof_out, "pc": pc or {}, "direct_suites": list(plain),
-            "sources": sources})
+            "surroundings": {"runs": broken, "met": met}, "sources": sources})
 
 
 def prompt_text(b: Mapping[str, Any]) -> str:

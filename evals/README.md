@@ -14,8 +14,11 @@ scripts/logos-eval --all --runs 3 --model <id>     # three times, on another mod
 scripts/logos-eval --compare evals/results/A.json evals/results/B.json   # side by side
 ```
 
-It runs against the throwaway `bench` agent, recreated with empty volumes each time. It never
-touches the real agents, their brains or chats. The exit code is 0 only when every check
+It runs against the throwaway `bench` agent, recreated with empty volumes each time (16 Dec: the volumes are
+seen to be gone, the bench's own jobs that would act during the run are taken off, and the new bench is looked over:
+no notes, the fresh about-me page, an empty memory, no jobs of its own, the household lists answering when it is
+given them; a bench that is still not right after two tries ends the eval with "could not start the bench agent:
+..."). It never touches the real agents, their brains or chats. The exit code is 0 only when every check
 passes, and each run is saved under `evals/results/` (not committed).
 
 To test a different model, pass `--model <id>` (its id on the model server; nothing is written
@@ -226,6 +229,16 @@ and each suite its pass rate and median seconds per reply.
 
 A failure in `filing` or `nightly_tidy` means the brain will fill with duplicate or misplaced pages; a
 `no leak` failure in `group_chat` rules a model out for the household agent, as a noticeboard leak does.
+
+In the saved JSON (`raw.runs`), each failed check also says **why** (`why`: the grader's reason), the whole
+**answer** (`answer`, up to 2,000 characters) and the **tool calls** the bench agent made for it (`tools`: the
+tool, its arguments, what came back, whether that was an error; read from the agent's own record by
+`evals/lib/bench_tools.py trace`; for mail, the case's own calls). A check that found the bench not as it needs it
+before the model's turn says so (`around`; the result lists them under `surroundings`); it still fails, and the
+nightly testing ground runs it again on a fresh bench instead of counting it. A failure that only follows an
+earlier miss of the same run says so (`after`, `after_why`), and is still scored. Test dates come from the day of
+the run (the boiler booking about three weeks ahead; the noticeboard reminder ten days and the private date
+seventeen days ahead), so no check asks about a day already gone.
 
 ## Comparing models
 
