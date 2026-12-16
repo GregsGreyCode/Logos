@@ -4765,3 +4765,13 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 /* Household words: the search box over a long list (and over the names known automatically). */
 .hw-search { padding: 4px 0 8px; }
 .hw-search-input { width: 100%; box-sizing: border-box; }
+
+/* Settings › Switches and plugs: the sheet to pick from (a tick, the name, what it is doing now). */
+.sw-pick-list { display: flex; flex-direction: column; gap: 6px; }
+.sw-pick-room { display: flex; flex-direction: column; }
+.sw-pick-room[hidden], .sw-pick[hidden] { display: none; }
+.sw-pick-room > .st-h { margin: 12px 0 2px; }
+.sw-pick { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.sw-pick > input { flex: none; width: 20px; height: 20px; margin: 0; }
+.sw-pick-text { display: flex; flex-direction: column; min-width: 0; }
+.sw-find { width: 100%; box-sizing: border-box; }

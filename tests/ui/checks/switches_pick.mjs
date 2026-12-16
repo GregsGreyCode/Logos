@@ -1,5 +1,5 @@
-// Settings › Switches and plugs (4 Dec): the household's admin ticks which switches and plugs Logos may turn on and
-// off. None ticked to begin with; the ticks are saved together (Save), the row in Settings says how many; and in
+// Settings › Switches and plugs: the page lists what Logos may switch (none to begin with), each with Remove; Add
+// opens everything Home Assistant has to pick from. A change is saved at once; the row in Settings says how many; and in
 // Settings › Permissions the cell "Switches and plugs" can be lowered for an agent (Act and tell, Read, No access)
 // while the never-list beside it stays fixed. Phone and desktop. Made-up names. Honours $PORT.
 import { createRequire } from 'module';
@@ -29,51 +29,48 @@ for (const phone of [true, false]) {
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   const row = page.locator('a.set-row[href="#/settings/switches"]');
   ok(await row.count() === 1 && /Switches and plugs/.test(await row.textContent()), `${n}: a Switches and plugs row in Settings`);
-  ok(/None chosen/.test(await row.locator('.set-value').textContent()), `${n}: it says none is chosen`);
-  await page.goto(`${BASE}/#/settings/switches`); await page.waitForSelector('.sw-row', { timeout: 8000 }).catch(() => {});
-  await page.waitForTimeout(400);
+  ok(/None allowed/.test(await row.locator('.set-value').textContent()), `${n}: it says none is allowed`);
+  await page.goto(`${BASE}/#/settings/switches`); await page.waitForSelector('.sw-add', { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(600);
   const rows = page.locator('.sw-row');
-  ok(await rows.count() === 4, `${n}: one row for each switch and plug (${await rows.count()})`);
-  ok(await page.locator('.sw-row input:checked').count() === 0, `${n}: none is ticked to begin with`);
-  const heads = await page.locator('.sw-room .st-h').allTextContents();
+  const text = () => page.locator('.st-blocks').innerText();
+  ok(await rows.count() === 0 && /Logos may switch nothing yet/.test(await text()), `${n}: none allowed to begin with: the page lists nothing, and says so`);
+  ok(await page.locator('.sw-key, .sw-save, .sw-row .switch').count() === 0 && !/Turned on here means/.test(await text()), `${n}: no key line, no toggles, no Save row`);
+  ok((await page.locator('.st-intro').innerText()).split('\n').filter(Boolean).length <= 1 || /^Allow only what is safe/.test(await page.locator('.st-intro').innerText()), `${n}: one line at the top`);
+  // Add: everything Home Assistant has, by room, to tick
+  await tap(page.locator('.sw-add-btn')); await page.waitForSelector('.sw-sheet');
+  const addSheet = page.locator('.sw-sheet');
+  ok(await addSheet.locator('.sw-pick').count() === 4, `${n}: Add offers each switch and plug (${await addSheet.locator('.sw-pick').count()})`);
+  const heads = await addSheet.locator('.sw-pick-room .st-h').allTextContents();
   ok(heads.join('|') === 'Living room|Office|No room', `${n}: by room, those in no room last (${heads.join('|')})`);
-  const plug = page.locator('.sw-row[data-id="switch.example_plug"]');
-  ok(/Example plug/.test(await plug.textContent()) && /It’s off now/.test(await plug.textContent()), `${n}: a row says its name and whether it is on`);
-  ok(/It’s on now/.test(await page.locator('.sw-row[data-id="switch.example_lamp_plug"]').textContent()), `${n}: one on says it is on now`);
-  const key = page.locator('.sw-key');
-  ok(await key.isVisible() && /Turned on here means Logos may switch it/.test(await key.innerText()), `${n}: above the list, what a switch turned on means`);
-  const kb = await key.boundingBox(), fb = await page.locator('.sw-room').first().boundingBox();
-  ok(kb && fb && kb.y + kb.height <= fb.y + 1, `${n}: the key is above the rooms`);
-  ok(!/switch\.example/.test(await page.locator('.st-blocks').innerText()), `${n}: names only, no entity ids on the page`);
-  const save = page.locator('.sw-save-btn');
-  ok(await save.isDisabled() && /None chosen/.test(await page.locator('.sw-save').textContent()), `${n}: Save waits for a change`);
-  const sizes = await page.locator('.sw-row .switch').evaluateAll((els) => els.map((e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; }));
-  ok(sizes.every(([w, hh]) => w >= 40 && hh >= 24), `${n}: each has a switch to tick (${JSON.stringify(sizes[0])})`);
-  ok(await plug.locator('input').getAttribute('aria-label') === 'Logos may switch Example plug (Living room)', `${n}: the switch says what it allows`);
-  await tap(plug.locator('.switch')); await tap(page.locator('.sw-row[data-id="switch.example_fan_plug"] .switch'));
-  await page.waitForTimeout(150);
-  ok(/2 chosen/.test(await page.locator('.sw-save').textContent()) && /2 changes not saved yet/.test(await page.locator('.sw-save').textContent())
-    && !(await save.isDisabled()) && puts.length === 0, `${n}: two ticked: counted, not saved until Save`);
-  const sb = await save.boundingBox();
-  await save.scrollIntoViewIfNeeded();
-  ok(sb && sb.width >= 40 && sb.height >= (phone ? 36 : 24), `${n}: Save is a real button (${sb && Math.round(sb.width)}×${sb && Math.round(sb.height)})`);
-  await tap(save); await page.waitForTimeout(700);
-  ok(puts.length === 1 && JSON.stringify(puts[0].switches) === JSON.stringify(['switch.example_fan_plug', 'switch.example_plug']), `${n}: Save sends the whole list once (${JSON.stringify(puts)})`);
-  ok(/Saved\. Logos may switch the 2 chosen/.test(await page.locator('.sw-msg').textContent()), `${n}: it says what was saved`);
-  ok(await page.locator('.sw-row input:checked').count() === 2 && await save.isDisabled(), `${n}: the ticks stay, nothing left to save`);
+  const plug = addSheet.locator('.sw-pick[data-id="switch.example_plug"]');
+  ok(/Example plug/.test(await plug.textContent()) && /off now/.test(await plug.textContent()) && /on now/.test(await addSheet.locator('.sw-pick[data-id="switch.example_lamp_plug"]').textContent()),
+    `${n}: each says its name and whether it is on`);
+  ok(!/switch\.example/.test(await addSheet.innerText()), `${n}: names only, no entity ids`);
+  ok(await addSheet.locator('.fs-save').isDisabled(), `${n}: Add waits for a tick`);
+  await tap(plug.locator('input')); await tap(addSheet.locator('.sw-pick[data-id="switch.example_fan_plug"] input'));
+  ok(puts.length === 0, `${n}: nothing is saved until Add`);
+  await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}switches-add-${n}.png` });
+  await tap(addSheet.locator('.fs-save')); await page.waitForTimeout(800);
+  ok(puts.length === 1 && JSON.stringify(puts[0].switches) === JSON.stringify(['switch.example_fan_plug', 'switch.example_plug']), `${n}: Add sends the list once (${JSON.stringify(puts)})`);
+  ok(/Logos may switch the 2 added/.test(await page.locator('.sw-msg').textContent()) && await page.locator('.sw-sheet').count() === 0, `${n}: it says what was added, and the sheet closes`);
+  ok(await rows.count() === 2 && /Living room · off now/.test(await page.locator('.sw-row[data-id="switch.example_plug"]').textContent()), `${n}: the page lists the two it may switch, each with its room and state`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: nothing sideways`);
-  await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}switches-pick-${n}.png`, fullPage: true });
+  await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}switches-pick-${n}.png`, fullPage: phone });
+  await tap(page.locator('.sw-add-btn')); await page.waitForSelector('.sw-sheet');
+  ok(await page.locator('.sw-sheet .sw-pick').count() === 2, `${n}: Add now offers only the other two`);
+  await tap(page.locator('.sw-sheet .fs-cancel')); await page.waitForTimeout(300);
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1500);
-  ok(/2 chosen/.test(await page.locator('a.set-row[href="#/settings/switches"] .set-value').textContent()), `${n}: the Settings row now says 2 chosen`);
-  // Unticking one, and one that is gone from Home Assistant.
+  ok(/2 allowed/.test(await page.locator('a.set-row[href="#/settings/switches"] .set-value').textContent()), `${n}: the Settings row now says 2 allowed`);
+  // Removing one, and one that is gone from Home Assistant.
   await resetTicks(['switch.example_plug', 'switch.example_gone']);
   await page.goto(`${BASE}/#/settings/switches`); await page.waitForSelector('.sw-row', { timeout: 8000 }).catch(() => {});
   await page.waitForTimeout(400);
-  ok(await page.locator('.sw-gone .sw-row').count() === 1 && /No longer in Home Assistant/.test(await page.locator('.sw-gone').textContent()), `${n}: one chosen before and gone since is shown apart`);
-  await tap(page.locator('.sw-gone .sw-row .switch')); await page.waitForTimeout(100);
-  await tap(page.locator('.sw-save-btn')); await page.waitForTimeout(700);
-  ok(JSON.stringify(puts[puts.length - 1].switches) === JSON.stringify(['switch.example_plug']) && await page.locator('.sw-gone').count() === 0, `${n}: unticked and saved, it is gone from the page`);
-  ok(/Saved\. Logos may switch the one chosen/.test(await page.locator('.sw-msg').textContent()), `${n}: one left`);
+  const gone = page.locator('.sw-row[data-id="switch.example_gone"]');
+  ok(await gone.count() === 1 && /No longer in Home Assistant/.test(await gone.textContent()), `${n}: one allowed before and gone since says so`);
+  await tap(gone.locator('button.st-btn')); await page.waitForTimeout(800);
+  ok(JSON.stringify(puts[puts.length - 1].switches) === JSON.stringify(['switch.example_plug']) && await gone.count() === 0, `${n}: Remove saves at once, and it is gone from the page`);
+  ok(/may no longer switch/.test(await page.locator('.sw-msg').textContent()) && await rows.count() === 1, `${n}: one left`);
 
   // ── the Permissions cell ──
   await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-table', { timeout: 10000 }).catch(() => {});
@@ -106,7 +103,7 @@ for (const phone of [true, false]) {
   ok(!errs.length, `${n}: no page errors (${errs.join('; ')})`);
   await ctx.close();
 }
-// All five looks on a 360 px phone (5 Dec): the key and the "It's on now" lines show, nothing spills sideways.
+// Every look on a 360 px phone: the allowed row and Add show, nothing spills sideways.
 await resetTicks(['switch.example_plug']);
 for (const look of ['glass', 'hud', 'warm', 'paper', 'pop', 'blueprint', 'broadsheet', 'clay', 'contrast', 'amber'].filter(keepLook)) {
   for (const theme of ({ hud: ['dark'], blueprint: ['dark'], amber: ['dark'], broadsheet: ['light'] })[look] || ['light', 'dark']) {
@@ -117,12 +114,12 @@ for (const look of ['glass', 'hud', 'warm', 'paper', 'pop', 'blueprint', 'broads
     await page.evaluate(([l, t]) => { const d = document.documentElement; d.dataset.look = l; d.dataset.theme = t; d.dataset.mode = t; }, [look, theme]);
     await page.waitForTimeout(300);
     const t = `360 ${look} ${theme}`;
-    ok(await page.locator('.sw-key').isVisible() && await page.locator('.sw-row').count() === 4, `${t}: the key and the four rows`);
+    ok(await page.locator('.sw-add-btn').isVisible() && await page.locator('.sw-row').count() === 1, `${t}: the allowed row, and Add`);
     const fit = await page.locator('.sw-row').evaluateAll((els) => els.every((e) => {
-      const r = e.getBoundingClientRect(), sw = e.querySelector('.switch').getBoundingClientRect(), s = e.querySelector('.st-short');
+      const r = e.getBoundingClientRect(), sw = e.querySelector('button.st-btn').getBoundingClientRect(), s = e.querySelector('.st-short');
       return sw.right <= r.right + 1 && sw.left >= 0 && s && s.getBoundingClientRect().right <= sw.left + 1;
     }));
-    ok(fit, `${t}: each row's line stays beside its switch, inside the row`);
+    ok(fit, `${t}: each row's line stays beside its Remove, inside the row`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && !errs.length, `${t}: nothing sideways, no page errors`);
     await page.screenshot({ path: `${OUT}/switches-look-${look}-${theme}.png`, fullPage: true });
     await ctx.close();
