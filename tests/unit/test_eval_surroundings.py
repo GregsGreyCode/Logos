@@ -127,18 +127,21 @@ def test_household_lists_given_to_the_bench_must_answer_before_the_run(tmp_path,
 class Docker:
     """`docker` as the bench's volumes see it: ``held`` tries before a volume can go; stopped containers that mount it."""
 
-    def __init__(self, held=0, exited=()):
+    def __init__(self, held=0, exited=(), reader=()):
         self.vols, self.held, self.exited, self.calls = {"logos-home-bench", "logos-brain-bench"}, held, list(exited), []
+        self.reader = list(reader)                 # the dashboard's brain reader, up and holding the brain volume
 
     def __call__(self, argv):
         self.calls.append(argv)
         out = SimpleNamespace(stdout="", returncode=0)
         if argv[:2] == ["docker", "ps"]:
-            out.stdout = "\n".join(self.exited) if "status=exited" in argv else ""
+            out.stdout = "\n".join(self.exited if "status=exited" in argv else
+                                   self.reader if "label=logos.brainfs=1" in argv and "volume=logos-brain-bench" in argv else [])
         elif argv[:2] == ["docker", "rm"]:
             self.exited = [c for c in self.exited if c != argv[-1]]
+            self.reader = [c for c in self.reader if c != argv[-1]]
         elif argv[:3] == ["docker", "volume", "rm"]:
-            if self.held <= 0 and not self.exited:
+            if self.held <= 0 and not self.exited and not (self.reader and argv[-1] == "logos-brain-bench"):
                 self.vols.discard(argv[-1])
         elif argv[:3] == ["docker", "volume", "inspect"]:
             out.returncode = 0 if argv[-1] in self.vols else 1
@@ -154,6 +157,9 @@ def test_the_bench_volumes_are_seen_to_go_and_a_stopped_leftover_is_removed_with
     d = Docker(exited=["c0ffee"])
     assert ev.volumes_gone(names, tries=3, run=d, sleep=lambda s: None) == []
     assert ["docker", "rm", "-f", "c0ffee"] in d.calls
+    d = Docker(reader=["b7a1n"])                   # 16 Dec on the server: the brain reader held the brain volume
+    assert ev.volumes_gone(names, tries=3, run=d, sleep=lambda s: None) == []
+    assert ["docker", "rm", "-f", "b7a1n"] in d.calls
     stuck = Docker(held=99)
     assert ev.volumes_gone(names, tries=3, run=stuck, sleep=lambda s: None) == names
 

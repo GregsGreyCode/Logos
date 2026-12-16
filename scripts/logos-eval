@@ -206,16 +206,19 @@ def quiet_jobs():
 
 
 def volumes_gone(names, tries=20, wait=3.0, run=None, sleep=time.sleep):
-    """The bench's volumes removed, and seen to be gone: the names still there after ``tries`` (16 Dec: a volume
-    still held by the sandbox that was going was not removed, nothing said so, and the next run met the notes, the
-    memory and the about-me page an earlier night left). A stopped container that still mounts one is the bench's
-    own leftover and is removed with it."""
+    """The bench's volumes removed, and seen to be gone: the names still there after ``tries`` (16 Dec: the
+    dashboard's brain reader, ``logos-brainfs-bench``, a read-only container that stays up half an hour after each
+    use, held the brain volume; ``docker volume rm`` failed, nothing said so, and the night's first run met the notes,
+    the memory and the about-me page an earlier night left, six nights out of seven). The brain reader (it starts
+    again by itself when next asked, gateway/brain_reader.py) and a stopped container that still mounts one are the
+    bench's own leftovers and are removed with it."""
     run = run or sh
     left = list(names)
     for i in range(tries):
         for v in left:
-            for c in run(["docker", "ps", "-aq", "--filter", f"volume={v}", "--filter", "status=exited"]).stdout.split() + \
-                    run(["docker", "ps", "-aq", "--filter", f"volume={v}", "--filter", "status=created"]).stdout.split():
+            holders = [c for flt in (["status=exited"], ["status=created"], ["label=logos.brainfs=1"])
+                       for c in run(["docker", "ps", "-aq", "--filter", f"volume={v}", *(x for f in flt for x in ("--filter", f))]).stdout.split()]
+            for c in dict.fromkeys(holders):
                 run(["docker", "rm", "-f", c])
             run(["docker", "volume", "rm", v])
         left = [v for v in left if run(["docker", "volume", "inspect", v]).returncode == 0]
