@@ -161,7 +161,7 @@ export const ROWS = [
   {"p":"metrics","s":"Prometheus or Grafana at home can read how the agents are doing.","k":"Numbers only: never a message, a person, a room or a key.","m":"Which agents are running, how many messages each sent today, whether the AI computer answers, and how often scheduled jobs ran (a routine by a code, never its name). The full list is in the docs. Prometheus must send the token; without it the address does not exist.","i":1},
   {"p":"metrics","t":"Metrics","s":"Off"},
   {"p":"improvement","s":"A stronger model reviews each test night and proposes model fixes.","m":"The fixes it proposes wait on Models › Manage › Model fixes for Approve or Reject. The next test night runs the model with and without each approved fix, and keeps it only if it clearly helps. It can only propose the fixes Logos applies from settings (sampling, presence penalty, thinking levels, the loop watch, the cost of a picture, healing tool calls). Anything else goes on the backlog as something to build.","i":1},
-  {"p":"improvement","t":"Model improvement","s":"Off"},
+  {"p":"improvement","t":"Review each test night"},
   {"p":"health","t":"Model server","g":"Checks","s":"Answering"},
   {"p":"health","t":"Disk","g":"Checks","k":"For the details, run logos doctor on the server."},
   {"p":"health","t":"Agents","g":"Checks","k":"For the details, run logos doctor on the server."},

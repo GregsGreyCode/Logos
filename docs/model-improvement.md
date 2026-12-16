@@ -23,10 +23,14 @@ On, one choice: the **reviewer**.
 | Reviewer | Where it runs | What it needs |
 | --- | --- | --- |
 | Claude Code | another machine that is always on and has the Claude Code CLI signed in, with ssh to the Logos server | the timer below on that machine |
-| Paid model | the Logos server itself | a key in `~/.config/logos/models.env`, a model id, a monthly limit |
+| Paid model | the Logos server itself | a key, a model id, a monthly limit, all set on the page |
 
 Kept in `~/.config/logos/model-improvement.json` (owner-only): `{"on", "backend", "api_model", "api_monthly_usd",
 "changed"}`. API: `GET/PUT /api/v2/models/improvement` (admin, models capability).
+
+The page's Reviewer row says when the Claude Code machine last asked for a night to review (each `pending` call is
+noted in `model-improvement/asked.json`), and says so in view once it has not asked for 45 minutes. The Last review
+row says what the review proposed and links to Model fixes.
 
 ### The claude-code reviewer: a timer on the machine with the CLI
 
@@ -62,10 +66,10 @@ has; a key without a passphrase (or an agent) is needed, since the timer runs un
 
 ### The api reviewer: the server reviews by itself
 
-1. Put the provider's key in `~/.config/logos/models.env` (mode 600): `ANTHROPIC_API_KEY=…` (or `OPENAI_API_KEY`,
-   `OPENROUTER_API_KEY`), the file the [model gateway](model-gateway.md) reads.
-2. Settings › Model improvement: Reviewer **Paid model**, the model (`anthropic/claude-sonnet-5-5` by default) and the
-   monthly limit (3 dollars by default).
+Settings › Model improvement: Reviewer **Paid model**, the model (`anthropic/claude-sonnet-5-5` by default), the
+monthly limit (3 dollars by default) and the provider's key. The key is saved in `~/.config/logos/models.env`
+(mode 600, the file the [model gateway](model-gateway.md) reads) as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or
+`OPENROUTER_API_KEY`, and is never sent back to the page.
 
 The dashboard looks every five minutes; once a night's record is complete and has no review, it starts the review
 as its own systemd user unit (`logos-model-review`, `scripts/logos-model-review run`). Before each call its worst case

@@ -2,7 +2,9 @@
 // off on every install, like Metrics. On, a stronger model reviews each finished test night and proposes model fixes
 // (shown on Models › Manage › Model fixes, each with Approve or Reject), and the next test night proves each approved
 // one with and without it. The only choice here is the reviewer: Claude Code on another machine, or a paid model from
-// this server (then its model and monthly limit, the key being in models.env). How to set each up is behind the ⓘ.
+// this server (then its model, its monthly limit and its key, which is saved from here and never shown again). Claude
+// Code's row says when that machine last asked for work; the last review says what it proposed and links to Model
+// fixes. How to set each up is behind the ⓘ.
 // For whoever manages the models.
 import { h, api, getJSON, loading, emptyState, clockTime } from './util.js';
 import { group, setRow, toggle, choice, slot, intro } from './setting.js';
@@ -14,7 +16,16 @@ const BACKENDS = [
   { value: 'api', label: 'Paid model', short: 'From this server, with an API key' },
 ];
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const when = (ts) => { const d = new Date(ts * 1000); return `${d.getDate()} ${MONTH[d.getMonth()]} ${clockTime(ts)}`; };
+const STALE = 45 * 60;        // the reviewer asks every 15 minutes: three missed and it is said in view
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 'es'}`;
+function seenWords(ts) {
+  if (!ts) return { short: 'On another machine that has it', keep: ['It has not asked for a night to review yet.'] };
+  const ago = Math.max(0, Date.now() / 1000 - ts);
+  if (ago > STALE) return { short: 'On another machine that has it', keep: [`Not seen since ${when(ts)}.`] };
+  const m = Math.round(ago / 60);
+  return { short: m < 1 ? 'Asked for work just now' : `Asked for work ${m} min ago`, keep: [] };
+}
+function when(ts) { const d = new Date(ts * 1000); return `${d.getDate()} ${MONTH[d.getMonth()]} ${clockTime(ts)}`; }
 
 export function backendWord(b) { return (BACKENDS.find((x) => x.value === b) || { label: b }).label; }
 
@@ -30,7 +41,7 @@ const SETUP = {
     'Its log is on that machine: ~/.local/state/logos/model-review.log.',
   ],
   api: [
-    'Put the provider\'s key in models.env, in Logos\' settings folder on this server (ANTHROPIC_API_KEY=…, readable by its owner only).',
+    'The provider\'s key is saved in models.env, in Logos\' settings folder on this server, readable by its owner only. It is never shown again.',
     'This server runs the review itself once a test night has finished. The agents still never use a paid model.',
   ],
 };
@@ -49,20 +60,21 @@ export function improvementPage() {
     return out;
   };
   function rows(d) {
-    const sw = toggle({ label: 'Model improvement', checked: d.on, onChange: async (on) => {
+    const sw = toggle({ label: 'Review each test night', checked: d.on, onChange: async (on) => {
       const got = await put({ on });
       if (!got) { sw.input.checked = !on; return; }
       draw(got, true);
     } });
-    const out = [setRow({ title: 'Model improvement', short: d.on ? 'On' : 'Off',
+    const out = [setRow({ title: 'Review each test night',
       keep: d.on ? ['Test results leave this server for the reviewer: never a chat, a brain or mail.'] : [], control: sw, cls: 'mi-switch' })];
     if (!d.on) return out;
     const pick = choice({ name: 'mi-backend', label: 'Reviewer', options: BACKENDS, value: d.backend, onPick: async (b) => {
       const got = await put({ backend: b });
       if (got) draw(got, true); else if (pick.setValue) pick.setValue(d.backend);
     } });
-    out.push(setRow({ title: 'Reviewer', short: (BACKENDS.find((x) => x.value === d.backend) || {}).short || '',
-      more: SETUP[d.backend] || [], control: pick, cls: 'mi-backend' }));
+    const seen = d.backend === 'claude-code' ? seenWords(d.reviewer_seen) : { short: (BACKENDS.find((x) => x.value === d.backend) || {}).short || '', keep: [] };
+    out.push(setRow({ title: 'Reviewer', short: seen.short, keep: seen.keep,
+      more: SETUP[d.backend] || [], control: pick, cls: `mi-backend${seen.keep.length ? ' mi-missing' : ''}` }));
     if (d.backend === 'api') {
       const model = h('input', { type: 'text', class: 'st-input mi-model', value: d.api_model, 'aria-label': 'Paid model', spellcheck: 'false', autocomplete: 'off' });
       model.addEventListener('change', async () => { const got = await put({ api_model: model.value.trim() }); if (got) draw(got, true); else model.value = d.api_model; });
@@ -70,10 +82,20 @@ export function improvementPage() {
       const cap = h('input', { type: 'number', class: 'st-input mi-cap', min: '0', max: '100', step: '1', value: String(d.api_monthly_usd), 'aria-label': 'Monthly limit in dollars' });
       cap.addEventListener('change', async () => { const got = await put({ api_monthly_usd: Number(cap.value) }); if (got) draw(got, true); else cap.value = String(d.api_monthly_usd); });
       out.push(setRow({ title: 'Monthly limit', short: `$${Number(d.api_spent_usd || 0).toFixed(2)} spent this month`, keep: ['A review that could go past it is not sent.'], control: cap, cls: 'mi-cap-row' }));
-      out.push(setRow({ title: 'Key', short: d.api_key ? 'In models.env' : 'Missing', keep: d.api_key ? [] : ['No review runs until the key is in models.env.'],
-        more: SETUP.api, cls: `mi-key${d.api_key ? '' : ' mi-missing'}` }));
+      const key = h('input', { type: 'password', class: 'st-input mi-key-input', 'aria-label': 'Key', autocomplete: 'off', spellcheck: 'false',
+        placeholder: d.api_key ? 'Replace the key' : 'Paste the key' });
+      key.addEventListener('change', async () => {
+        if (!key.value.trim()) return;
+        const got = await put({ api_key: key.value.trim() });
+        if (got) draw(got, true);
+      });
+      out.push(setRow({ title: 'Key', short: d.api_key ? 'Saved' : 'Missing', keep: d.api_key ? [] : ['No review runs until a key is saved.'],
+        more: SETUP.api, control: key, cls: `mi-key${d.api_key ? '' : ' mi-missing'}` }));
     }
-    out.push(setRow({ title: 'Last review', short: d.last_review ? `${when(d.last_review.at)} · ${backendWord(d.last_review.backend)}` : 'None yet', cls: 'mi-last' }));
+    const lr = d.last_review;
+    const found = lr ? [lr.proposed ? `${count(lr.proposed, 'fix')} proposed` : 'nothing proposed', lr.needs_building ? `${lr.needs_building} to build` : ''].filter(Boolean).join(', ') : '';
+    out.push(setRow({ title: 'Last review', short: lr ? `${when(lr.at)} · ${found}` : 'None yet', cls: 'mi-last',
+      control: h('a', { class: 'btn quiet small mi-fixes', href: '#/models/manage?at=fixes' }, 'Model fixes') }));
     return out;
   }
   function draw(d, keepPlace) {

@@ -660,3 +660,27 @@ def test_the_claude_code_reviewer_runs_with_a_config_folder_of_its_own(tmp_path,
         (d / ".credentials.json").write_text('{"token": "new"}')              # the CLI renewed it
     assert not d.exists() and json.loads((home / ".credentials.json").read_text()) == {"token": "new"}
     assert "--setting-sources" in mod.claude_argv() and "--tools" in mod.claude_argv()
+
+
+def test_the_reviewer_asking_is_noted_for_the_page(tmp_path):
+    assert mi.last_asked(tmp_path) is None
+    mi.note_asked(tmp_path, now=1_800_000_000)
+    assert mi.last_asked(tmp_path) == 1_800_000_000
+
+
+def test_a_key_saved_from_the_page_keeps_the_other_lines(tmp_path):
+    import os
+    import pytest
+    f = tmp_path / "models.env"
+    f.write_text("# keys\nOPENAI_API_KEY=old-openai-key\nANTHROPIC_API_KEY=old-one\n")
+    env = {"LOGOS_MODELS_ENV": str(f)}
+    mi.set_key("anthropic", " new-key-0123456789 ", env)
+    assert f.read_text() == "# keys\nOPENAI_API_KEY=old-openai-key\nANTHROPIC_API_KEY=new-key-0123456789\n"
+    assert oct(os.stat(f).st_mode & 0o777) == "0o600"
+    assert mi.keys(env) == {"openai": "old-openai-key", "anthropic": "new-key-0123456789"}
+    for bad in ("", "short", "has space in it", "line\nbreak-0123456", 'quote"0123456789'):
+        with pytest.raises(ValueError):
+            mi.set_key("anthropic", bad, env)
+    with pytest.raises(ValueError):
+        mi.set_key("nobody", "new-key-0123456789", env)
+    assert "new-key-0123456789" in f.read_text()

@@ -929,6 +929,19 @@ def keep_review(rec: Mapping[str, Any], b: Mapping[str, Any], checked: Mapping[s
     return review
 
 
+def note_asked(folder: Optional[Path] = None, now: Optional[float] = None) -> None:
+    """The Claude Code reviewer asked for a night to review (``logos-model-review pending``): when, for the page."""
+    try:
+        _write(Path(folder or state_dir()) / "asked.json", {"at": int(now if now is not None else time.time())})
+    except OSError:
+        pass
+
+
+def last_asked(folder: Optional[Path] = None) -> Optional[int]:
+    at = _read(Path(folder or state_dir()) / "asked.json", {}).get("at")
+    return int(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+
+
 def last_review(folder: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     d = reviews_dir(folder)
     rows = [_read(p, {}) for p in d.glob("*.json")] if d.exists() else []
@@ -1213,6 +1226,41 @@ def keys(env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     return found
 
 
+_KEY = re.compile(r"^[\x21-\x7e]{8,400}$")
+
+
+def set_key(provider: str, key: str, env: Optional[Mapping[str, str]] = None) -> None:
+    """Put a paid provider's key in ``models.env`` (owner-only), leaving every other line as it is. ValueError with
+    words for a key that cannot be one."""
+    from gateway import model_gateway
+    env = os.environ if env is None else env
+    name = next((k for k, v in model_gateway.PAID_PROVIDERS.items() if v == provider), None)
+    key = str(key or "").strip()
+    if not name:
+        raise ValueError("There is no such provider.")
+    if not _KEY.match(key) or any(c in key for c in "\"'#"):
+        raise ValueError("That does not look like a key.")
+    path = model_gateway.keys_file(env)
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        lines = []
+    keep = [ln for ln in lines if not (not ln.strip().startswith("#") and ln.split("=", 1)[0].strip() == name)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{secrets.token_hex(4)}.tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write("\n".join(keep + [f"{name}={key}"]) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def call_api(prompt: str, settings: Mapping[str, Any], folder: Optional[Path] = None, env: Optional[Mapping[str, str]] = None,
              opener: Callable[..., Any] = urllib.request.urlopen) -> Tuple[str, Dict[str, Any]]:
     """Ask the paid model (Anthropic's Messages API, or an OpenAI-style one) once, within its monthly cap. The
@@ -1306,7 +1354,9 @@ async def _settings_view(app: Any) -> Dict[str, Any]:
     has_key = await asyncio.to_thread(lambda: bool(keys().get(s["api_model"].split("/", 1)[0])))
     return {"on": s["on"], "backend": s["backend"], "api_model": s["api_model"], "api_monthly_usd": s["api_monthly_usd"],
             "api_key": has_key, "api_spent_usd": await asyncio.to_thread(spent, folder),
-            "last_review": {"at": last["at"], "backend": last.get("backend")} if last else None}
+            "reviewer_seen": await asyncio.to_thread(last_asked, folder),
+            "last_review": {"at": last["at"], "backend": last.get("backend"), "proposed": len(last.get("proposals") or []),
+                            "needs_building": len(last.get("needs_building") or [])} if last else None}
 
 
 async def _handle_get_settings(request: Any):
@@ -1315,7 +1365,8 @@ async def _handle_get_settings(request: Any):
 
 
 async def _handle_put_settings(request: Any):
-    """PUT /api/v2/models/improvement {on?, backend?, api_model?, api_monthly_usd?}."""
+    """PUT /api/v2/models/improvement {on?, backend?, api_model?, api_monthly_usd?, api_key?}. The key goes to
+    ``models.env`` for the paid model's provider and is never sent back."""
     import asyncio
     from aiohttp import web
     from gateway import dashboard_api
@@ -1327,6 +1378,8 @@ async def _handle_put_settings(request: Any):
     old = await asyncio.to_thread(load_settings, path)
     try:
         new = clean_settings(body, old)
+        if isinstance(body, dict) and "api_key" in body:
+            await asyncio.to_thread(set_key, new["api_model"].split("/", 1)[0], body["api_key"])
     except ValueError as e:
         return web.json_response({"error": str(e)}, status=400)
     user = dashboard_api._user(request) or {}

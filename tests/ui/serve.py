@@ -587,13 +587,16 @@ def proposals_api(p, body):
 # Settings › Model improvement: off at first; /__model_improvement resets it (set: fields), GET lists what was saved.
 MI = {'v': None, 'asked': []}
 def _mi(): return {'on': False, 'backend': 'claude-code', 'api_model': 'anthropic/claude-sonnet-5-5', 'api_monthly_usd': 3.0,
-                   'api_key': False, 'api_spent_usd': 0.0, 'last_review': None}
+                   'api_key': False, 'api_spent_usd': 0.0, 'reviewer_seen': None, 'last_review': None}
 def improvement_api(method, body):
     if MI['v'] is None: MI['v'] = _mi()
     if method == 'GET': return 200, MI['v']
     MI['asked'].append(body)
     if 'backend' in body and body['backend'] not in ('claude-code', 'api'): return 400, {'error': 'The reviewer is Claude Code or a paid model.'}
     if 'api_model' in body and '/' not in str(body['api_model']): return 400, {'error': 'A paid model is written provider/model, e.g. anthropic/claude-sonnet-5-5.'}
+    if 'api_key' in body:
+        if len(str(body['api_key'])) < 8: return 400, {'error': 'That does not look like a key.'}
+        MI['v']['api_key'] = True
     MI['v'].update({k: body[k] for k in ('on', 'backend', 'api_model', 'api_monthly_usd') if k in body})
     return 200, MI['v']
 def testing_ground_api(method, p, body):

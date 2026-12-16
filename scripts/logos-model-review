@@ -162,6 +162,8 @@ def cmd_server(args):
                           "proposals": mi.load_proposals()}, indent=1, ensure_ascii=False))
         return 0
     if args.what == "pending":
+        if backend == "claude-code":
+            mi.note_asked()                            # the page says when the reviewer last asked
         rec = find(store) if backend != "off" else None
         print(json.dumps({"on": backend != "off", "backend": backend, "night": rec.get("night") if rec else None,
                           "key": mi.review_key(rec) if rec else None}))

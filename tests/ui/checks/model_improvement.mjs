@@ -25,7 +25,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.waitForTimeout(300);
   const text = async (sel) => (await page.locator(sel).evaluate((e) => { const c = e.cloneNode(true); c.querySelectorAll('.st-info, .st-more').forEach((b) => b.remove()); document.body.append(c); const t = c.innerText; c.remove(); return t; })).replace(/\s+/g, ' ').trim();
 
-  ok(/Model improvement Off/.test(await text(ROW('mi-switch'))) && !(await page.locator(`${ROW('mi-switch')} [role="switch"]`).isChecked()), `${n}: off at first`);
+  ok(/^Review each test night$/.test(await text(ROW('mi-switch'))) && !(await page.locator(`${ROW('mi-switch')} [role="switch"]`).isChecked()), `${n}: off at first`);
   ok(await page.locator(ROW('mi-backend')).count() === 0, `${n}: off, nothing more to set`);
   if (!mob) {
     const row = await page.locator('a[href="#/settings/improvement"]').first().innerText().catch(() => '');
@@ -38,7 +38,17 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   ok(await until(async () => (await asked()).some((b) => b.on === true)), `${n}: the switch is saved`);
   await page.waitForSelector(ROW('mi-backend'));
   ok(/never a chat, a brain or mail/.test(await text(ROW('mi-switch'))), `${n}: on, what leaves the server is said in view`);
-  ok(/Reviewer On another machine that has it/.test(await text(ROW('mi-backend'))), `${n}: Claude Code is the reviewer to begin with`);
+  ok(/Reviewer On another machine that has it It has not asked for a night to review yet\./.test(await text(ROW('mi-backend'))), `${n}: Claude Code is the reviewer to begin with, and has not asked yet`);
+  ok(/Last review None yet/.test(await text(ROW('mi-last'))) && await page.locator(`${ROW('mi-last')} a.mi-fixes`).getAttribute('href') === '#/models/manage?at=fixes', `${n}: no review yet, and the way to Model fixes`);
+  // the reviewer asked 6 minutes ago and its last review proposed two fixes; then not seen for a day
+  const now = Math.floor(Date.now() / 1000);
+  await reset({ on: true, reviewer_seen: now - 360, last_review: { at: now - 7200, backend: 'claude-code', proposed: 2, needs_building: 1 } });
+  await page.reload(); await page.waitForSelector(ROW('mi-backend'));
+  ok(/Reviewer Asked for work 6 min ago/.test(await text(ROW('mi-backend'))), `${n}: when the reviewer last asked (${await text(ROW('mi-backend'))})`);
+  ok(/· 2 fixes proposed, 1 to build/.test(await text(ROW('mi-last'))), `${n}: what the last review found (${await text(ROW('mi-last'))})`);
+  await reset({ on: true, reviewer_seen: now - 86400 });
+  await page.reload(); await page.waitForSelector(ROW('mi-backend'));
+  ok(/Not seen since \d+ \w+ /.test(await text(ROW('mi-backend'))), `${n}: a reviewer gone quiet is said in view`);
   const all = await page.locator(SEC).innerText();
   ok(!/install-timer/.test(all), `${n}: the set-up is not in view`);
   await page.locator(`${ROW('mi-backend')} .st-info`).click();
@@ -56,15 +66,19 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   }
   ok(await until(async () => (await asked()).some((b) => b.backend === 'api')), `${n}: the reviewer is saved`);
   await page.waitForSelector(ROW('mi-key'));
-  ok(/Key Missing No review runs until the key is in models\.env\./.test(await text(ROW('mi-key'))), `${n}: a missing key is said in view`);
+  ok(/Key Missing No review runs until a key is saved\./.test(await text(ROW('mi-key'))), `${n}: a missing key is said in view`);
+  await page.locator(`${SEC} input.mi-key-input`).fill('sk-example-0123456789');
+  await page.locator(`${SEC} input.mi-key-input`).blur();
+  ok(await until(async () => /^Key Saved$/.test(await text(ROW('mi-key')))), `${n}: the key is saved from the page`);
+  ok(await page.locator(`${SEC} input.mi-key-input`).inputValue() === '' && !/sk-example/.test(await page.locator(SEC).innerHTML()), `${n}: the key is not shown again`);
   ok(/Monthly limit \$0\.00 spent this month/.test(await text(ROW('mi-cap-row'))), `${n}: the monthly limit and what was spent`);
   await page.locator(`${SEC} input.mi-model`).fill('claude');
   await page.locator(`${SEC} input.mi-model`).press('Enter');
   await page.locator(`${SEC} input.mi-model`).blur();
   ok(await until(async () => /provider\/model/.test(await page.locator(`${SEC} p[role="status"]`).innerText())), `${n}: a model not written provider/model is refused, with why`);
-  const tall = await page.locator(`${SEC} .switch, ${SEC} input.mi-model, ${SEC} input.mi-cap, ${SEC} [data-choice="mi-backend"]`)
+  const tall = await page.locator(`${SEC} .switch, ${SEC} input.mi-model, ${SEC} input.mi-cap, ${SEC} input.mi-key-input, ${SEC} a.mi-fixes, ${SEC} [data-choice="mi-backend"]`)
     .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
-  ok(tall.length >= 4 && tall.every((x) => x >= 44), `${n}: everything to tap is 44 px tall (${tall.join(',')})`);
+  ok(tall.length >= 6 && tall.every((x) => x >= 44), `${n}: everything to tap is 44 px tall (${tall.join(',')})`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/model-improvement-${n}-api.png`, fullPage: false });
   // off again: back to one row
