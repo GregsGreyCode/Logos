@@ -573,6 +573,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _timers_api.register(app)
     from gateway import speaker_timers as _speaker_timers  # Logos's timers on the speakers' LED ring, ringing there (3 Dec)
     _speaker_timers.register(app)
+    from gateway import speaker_ring as _speaker_ring  # the ring's colour, and "the model is off" (16 Dec)
+    _speaker_ring.register(app)
     from gateway import routines_api as _routines  # a phrase, then steps: a timer, a line said (6 Dec)
     _routines.register(app)
     from gateway import voice_id as _voice_id           # Voice VO.2: who is speaking; Settings › Your voice

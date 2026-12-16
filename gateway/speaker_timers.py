@@ -274,6 +274,8 @@ async def handle_sync(request: Any) -> Any:
     pusher = request.app.get("speaker_timers")
     if pusher is not None:
         pusher.poke(force=True)
+    from gateway import speaker_ring
+    speaker_ring.poke(request.app, force=True)      # the ring's colours and "model off", in that order (16 Dec)
     logger.info("speaker timers: a speaker or Home Assistant came back; timers sent again")
     return web.json_response({"ok": True})
 

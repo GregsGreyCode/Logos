@@ -570,6 +570,8 @@ async def handle_agent_colour(request: web.Request) -> web.Response:
     if not _HEX.match(colour):
         return web.json_response({"error": "bad_colour"}, status=400)
     await asyncio.to_thread(auth_db.set_agent_colour, name, colour.lower(), user["username"])
+    from gateway import speaker_ring
+    speaker_ring.poke(request.app)                  # the house speakers' ring changes colour too
     return web.json_response({"name": name, "colour": colour.lower()})
 
 
@@ -3339,10 +3341,17 @@ async def _watch_ai(app: web.Application) -> None:
             try:
                 runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
                 if runtime is not None:
+                    seen = None
                     for name in await asyncio.to_thread(runtime.defined):
                         definition = await asyncio.to_thread(runtime.load, name)
-                        if await model_server_up(app, definition) is not None:
+                        seen = await model_server_up(app, definition)
+                        if seen is not None:
                             break                        # one server is enough: there is one AI computer
+                    if seen is not None:
+                        # The house speakers' ring shows "the model cannot answer" (gateway/speaker_ring.py): off when
+                        # the server does not answer (off, or a game) or the guard holds it for a model test.
+                        from gateway import speaker_ring
+                        speaker_ring.model_seen(app, seen is False or bool(await testing_until(app)))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

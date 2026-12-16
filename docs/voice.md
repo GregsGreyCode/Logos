@@ -1740,6 +1740,58 @@ on it (no tool again), and no timer ever existed. Now:
 - **Counted**: the request's record has reason `claimed_no_tool` (`handled_by: logos` when Logos did it); Activity
   joins it to the agent's run, and What failed and why counts it as the agent's.
 
+### The LED ring: the agent's colour, and when Logos cannot answer (16 Dec)
+
+The ring shows which agent you called, how it is going, and when Logos cannot answer. It needs the Logos integration
+0.5.0 and the new Logos firmware on the speaker. The official looks for timers, volume, mute and the button are
+unchanged.
+
+What a person sees:
+
+| When | The ring |
+| --- | --- |
+| After the wake word | The slow chase, in the agent's colour |
+| Listening, thinking, replying | The same colour; listening follows your voice, thinking breathes, replying glows softly |
+| A voice Logos did not know | The reply is shown in white |
+| The model cannot answer, nothing else to show | The whole ring breathes faintly in red |
+| Logos asked and could not answer | One red flash, and the speaker says nothing |
+
+**The colour is the one the agent already has** in Logos (the colour set in Settings, the same for everyone). There is
+no second setting. An agent nobody gave a colour to keeps the speaker's own colour. Black counts as no colour. A very
+dark or nearly white colour is sent as it is: the firmware makes the brightest part full, so a dark colour looks
+brighter and a nearly white one looks white.
+
+What Logos sends, through the integration's `logos.speaker_ring` (called through Home Assistant, as timers are):
+
+1. **The map**: every name an agent answers to at the speaker (its wake words, its spoken name, its own name) and its
+   colour. The integration uses it to colour the ring at the wake word, before any answer. A name that two agents
+   claim is left out.
+2. **The colour**, to each house speaker: the colour of the agent that answers it by default.
+3. **The model**: red while the model cannot answer, normal again when it can.
+
+When: when Logos starts; when an agent's colour changes (at once), or its name (within a minute); and when Home Assistant
+starts or a speaker comes back (`POST /api/v2/voice/speakers`). Then everything is sent again, in this order: the
+map, each speaker's colour, then "model off" if it is. A change made in a burst is one call.
+
+Each answer from the speaker also carries `"colour": [r, g, b]` (the agent that answered), and `"guest": true` when the
+voice was not recognised as anyone who lives here (the same case the agent is told to treat as a guest; "not sure" is
+not a guest, and with no voice prints at all nothing is said). In a streamed answer both are on the first line,
+before the first words.
+
+The model's state comes from the check of the AI computer that already runs every minute for Notifications and the
+logo, so nothing new asks. It counts as off when the model server does not answer (the computer is off, a game
+stopped it) or the model is held for a model test. The ring goes red only after it has been seen off for a minute, so
+a quick reload does not turn it red. It goes back at the first look that finds it on.
+
+**Switch**: `SPEAKER_RING=off` in `~/.config/logos/speaker` turns all of it off: nothing is pushed, and answers carry no
+`colour` or `guest`. The default is on. There is no page for it.
+
+**Older integration or firmware**: with no `logos.speaker_ring` in Home Assistant (integration older than 0.5.0), Logos says
+so once in its log, asks again no sooner than every ten minutes (or when Home Assistant or a speaker comes back), and
+nothing else changes. A speaker without the new firmware answers `no_firmware`; that is noted once. The log says how
+many speakers take the ring ("speaker ring: 1 of 2 speakers take the ring (no_firmware)"), never a name, a colour or a
+speaker's id. See `gateway/speaker_ring.py`.
+
 ### The time, the date, the volume and "never mind" (3 Dec)
 
 With "Prefer handling commands locally" off, everything said at the speaker reaches Logos. Timers and lights were

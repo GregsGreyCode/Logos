@@ -1049,7 +1049,7 @@ async def _basics(app: Any, agent: str, definition: Mapping[str, Any], text: str
 
 async def handle_converse(request: "Any") -> "Any":
     from aiohttp import web
-    from gateway import agent_chat, model_ready, request_record
+    from gateway import agent_chat, model_ready, request_record, speaker_ring
 
     if not authorised(request.headers.get("Authorization", "")):
         raise web.HTTPUnauthorized(text='{"error":"unauthorised"}', content_type="application/json")
@@ -1182,6 +1182,7 @@ async def handle_converse(request: "Any") -> "Any":
     stats: Stats = request.app["voice_stats"]
     measured: dict = {}
     learn: dict = {"who": None, "done": False}       # for gateway/voice_learn.py, after the turn
+    ringx: dict = {}                                 # for the speaker's LED ring: "colour", "guest" (gateway/speaker_ring.py)
     # A routine whose last step asks the agent (6 Dec, gateway/routines_api.py): the request, what Logos already
     # answered for its other steps, and the note that tells the agent what this is.
     routine: dict = {"ask": "", "said": "", "note": ""}
@@ -1297,7 +1298,7 @@ async def handle_converse(request: "Any") -> "Any":
         went_wrong(outcome)
         # The honest line asks about Logos's best guess (7 Dec, firm_second_try): its yes or no is heard too.
         return {"speech": speech, "said": said, "conversation_id": session_id, "agent": agent,
-                "continue": outcome in ("ok", misheard.OUTCOME) and keep_listening(text, said, followups)}
+                "continue": outcome in ("ok", misheard.OUTCOME) and keep_listening(text, said, followups), **ringx}
 
     def went_wrong(outcome: str) -> None:
         """Speaker test learn_from_retries (7 Dec): Logos did not do it and the agent made no house call that worked:
@@ -1334,7 +1335,7 @@ async def handle_converse(request: "Any") -> "Any":
         else:
             _asked_last.pop(device, None)
         return web.json_response({"speech": speaker_voice.said(request.app, agent, got.reply) if got.reply else "",
-                                  "conversation_id": session_id, "agent": agent, "continue": got.ask})
+                                  "conversation_id": session_id, "agent": agent, "continue": got.ask, **ringx})
 
     # A timer ringing: "stop", "OK", "thanks" stop it at once, before anything else (2 Dec). Woken by the stop
     # word itself (a wake word only while one rings): that stopped it already, whatever was said after (3 Dec).
@@ -1385,7 +1386,17 @@ async def handle_converse(request: "Any") -> "Any":
         return answer("down", DOWN, "down")
 
     # VO.2: who is speaking, from their voice (gateway/voice_id.py). A personal agent answers only its people.
+    ring_for: dict = {}
+
+    async def ring_fields() -> None:
+        ring_for["who"] = who
+        try:
+            ringx.update(await asyncio.to_thread(speaker_ring.converse_fields, request.app, agent, who))
+        except Exception as e:                       # never the speaker's problem
+            logger.info("voice: ring colour not read (%s)", type(e).__name__)
+
     who = await voice_id.identify(request.app, text)
+    await ring_fields()
     timing["heard"] = getattr(who, "heard", None) if who is not None else None    # Logos's speech to text: its times
     # Timers (2 Dec; gateway/timers_api.py): "set a pasta timer for 8 minutes", "how long left?", "cancel the
     # timer" are done at once, without the agent, for anyone at the speaker (a guest cooking too). Before the voice
@@ -1442,6 +1453,9 @@ async def handle_converse(request: "Any") -> "Any":
         if owners is not None and definition.get("role") != "household" and suspect in owners:
             return answer("refused", impostor.refusal(voice_id.display_name(suspect)), "refused")
     learn["who"] = who
+    if who is not ring_for.get("who"):               # the check of a claimed name changed it
+        ringx.clear()
+        await ring_fields()
     refused = voice_id.refusal(definition, who)
     if refused and "household agent can help" in refused:     # pointed to the household agent: by its name, read now
         # Its display name (as renamed in Agents › Settings), not its wake name, which a rename may leave as it was.
@@ -1569,7 +1583,7 @@ async def handle_converse(request: "Any") -> "Any":
         record(why, why, said=False)
         went_wrong(why)
         return web.json_response({"speech": "", "conversation_id": session_id, "agent": agent, "continue": False,
-                                  "ring": RING_CANNOT})
+                                  "ring": RING_CANNOT, **ringx})
 
     def not_done(why: str, reason: str = "") -> "web.Response":
         # The agent never got the words: Logos puts them in its chat, so the request is not lost (3 Dec). Not
@@ -1855,6 +1869,9 @@ async def handle_converse(request: "Any") -> "Any":
             timing["first_at"] = time.time()
         timing["filler"] = timing["filler"] or filler
         line = {"type": "speech", "speech": speaker_voice.said(request.app, agent, words), **({"filler": True} if filler else {})}
+        if not timing.get("ring_sent"):                 # the colour and the guest flag go on the first line, before any words
+            timing["ring_sent"] = True
+            line.update(ringx)
         await resp.write((json.dumps(line) + "\n").encode())
 
     if said_first:
@@ -1924,7 +1941,11 @@ async def handle_converse(request: "Any") -> "Any":
     said = out.pop("said", "") or ""
     rest = rest_after(said, spoken(early)) if early and out["speech"] else said
     if rest:
-        await resp.write((json.dumps({"type": "speech", "speech": speaker_voice.said(request.app, agent, rest)}) + "\n").encode())
+        line = {"type": "speech", "speech": speaker_voice.said(request.app, agent, rest)}
+        if not timing.get("ring_sent"):
+            timing["ring_sent"] = True
+            line.update(ringx)
+        await resp.write((json.dumps(line) + "\n").encode())
     await resp.write((json.dumps({"type": "end", **out}) + "\n").encode())
     await resp.write_eof()
     return resp
