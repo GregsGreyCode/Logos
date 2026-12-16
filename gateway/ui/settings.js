@@ -2,7 +2,6 @@
 // the groups You, Connected, Voice and home and Logos: Appearance, Notifications, Chats & devices, Permissions,
 // Updates and the rest; some only for admins). Each section is its own address (#/settings/devices…), so it can be linked to.
 import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName, aiNow, clockTime } from './util.js';
-import { moods, MOODS } from './agents-void.js';
 import * as mx from './mx.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, generalChatMine, setTextSize, setReadFont, lookIsMono, setHand, LOOKS, current as currentLook } from './appearance.js';
 import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
@@ -1899,19 +1898,25 @@ function attentionCard(problems) {
   return card;
 }
 
-// The Agents group: one row per agent you may use, in the words the Agents screen uses for its state.
+// The Agents group: what is about every agent (Sites, Skills, Permissions). An agent's own settings open from the
+// agent, and from the Household page, where each household lists its agents; About me is yours, in the You group.
 // The list is drawn again at each page opened, so what it last showed is drawn at once and then brought up to date
 // (16 Dec: the rows arriving late pushed the groups under them down the screen at every click).
 let agentsSeen = null;
 function agentsGroup(agentsP, sitesP, id = null) {
   const sec = h('section', { class: 'set-group', 'aria-label': 'Agents' }, h('h2', { class: 'set-group-title' }, 'Agents'), loading('rows', 2));
-  const paint = ({ agents, sites, mood }) => {
+  const paint = ({ agents, sites }) => {
     // About me (issue #99): your own agent's about-me.md, how you like to be answered, opened in the brain editor.
     const own = agents.find((a) => !a.shared);
-    sec.replaceChildren(sec.firstChild, ...agents.map((a) => row({ href: `#/agents/${encodeURIComponent(a.name)}/settings`, name: a.display_name,
-      dot: h('span', { class: `dot ${a.name}`, style: `background: var(--agent-${a.name}, var(--${a.name}, var(--accent)))` }),
-      value: MOODS[mood[a.name]] || (a.running === false ? MOODS.off : a.model_up === false ? MOODS.unplugged : MOODS.asleep), cls: ' set-agent' })),
-    ...(own ? [row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' })] : []),
+    // About me is drawn into the You group, once this section is in the list.
+    const aboutMe = () => {
+      const you = sec.parentNode && sec.parentNode.querySelector('section[aria-label="You"]');
+      if (!you) return;
+      for (const old of you.querySelectorAll('.set-about-me')) old.remove();
+      if (own) you.append(row({ href: `#/brain/${encodeURIComponent(own.name)}/about-me.md`, name: 'About me', glyph: 'user', value: 'How your agent answers you', cls: ' set-about-me' }));
+    };
+    aboutMe(); setTimeout(aboutMe, 0);
+    sec.replaceChildren(sec.firstChild,
     ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
     ...(agents.length ? [row({ href: '#/skills', name: 'Skills', glyph: 'store', value: skillsSummary().catch(() => ''), cls: ' set-skills' })] : []),
     ...(agents.length ? [row({ href: '#/settings/permissions', name: 'Permissions', glyph: 'lock', value: permissionsSummary().catch(() => ''), cls: ' set-permissions', current: id === 'permissions' })] : []));
@@ -1922,8 +1927,7 @@ function agentsGroup(agentsP, sitesP, id = null) {
   Promise.all([agentsP, sitesP.catch(() => null)]).then(async ([d, sites]) => {
     const agents = (d && d.agents) || [];
     if (!agents.length && !sites) { agentsSeen = null; sec.remove(); return; }
-    const mood = await moods(agents).catch(() => ({}));
-    agentsSeen = { agents, sites, mood };
+    agentsSeen = { agents, sites };
     paint(agentsSeen);
   }).catch(() => { if (!agentsSeen) sec.remove(); });
   return sec;

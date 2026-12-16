@@ -32,7 +32,7 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
     return hits();
   };
   await page.goto(`${BASE}/#/settings${mob ? '' : '/tips'}`);
-  await page.waitForSelector('.set-index a.set-agent', { timeout: 15000 }).catch(() => {});
+  await page.waitForSelector('.set-index a.set-skills', { timeout: 15000 }).catch(() => {});
 
   // Two levels: a row on a page.
   let got = await search('DÂTES from Email');

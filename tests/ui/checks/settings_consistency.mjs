@@ -87,9 +87,10 @@ async function settle(page) {
 const listed = await (async () => {
   const { ctx, page } = await open(true);
   await page.goto(`${BASE}/#/settings`);
-  await page.waitForSelector('.set-index a.set-agent', { timeout: 15000 }).catch(() => {});
   await page.waitForSelector('.set-index a.set-skills', { timeout: 8000 }).catch(() => {});
-  const hrefs = await page.$$eval('.set-index a[href]:not(.set-elsewhere):not(.set-about-me)', (as) => [...new Set(as.map((a) => a.getAttribute('href')))]);
+  // Each agent's own page opens from the Household page (and from the agent), not from the Settings list.
+  const hrefs = [...await page.$$eval('.set-index a[href]:not(.set-elsewhere):not(.set-about-me)', (as) => [...new Set(as.map((a) => a.getAttribute('href')))]),
+    '#/agents/household/settings', '#/agents/gary/settings'];
   await ctx.close();
   // Settings' own pages: not a screen of its own a row opens (Skills, since 5 Dec: skills_screen.mjs and the skills checks).
   return hrefs.filter((x) => x.startsWith('#/settings') || x.startsWith('#/agents/'));

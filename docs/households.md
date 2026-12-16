@@ -229,6 +229,8 @@ under Manage (`#/people`; an old `#/settings/households` link opens it), drawn b
 households' part from `gateway/ui/households.js`:
 
 - each household's **people**, a row each, opening the person's page;
+- each household's **agents**: its own first, then its people's, a row each, opening that agent's settings
+  (`#/agents/<name>/settings`). Settings has no row per agent: an agent's settings open from here and from the agent;
 - the **household** itself: its name, its agent, its add-ons, and Delete for an empty one;
 - **Invited** and **Removed**;
 - **Manage**: Add a person (a form in a sheet; the link to hand over is shown on the page once), History (what admins

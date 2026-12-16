@@ -87,6 +87,12 @@ for (const phone of [true, false]) {
     await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(500);
   };
   await page.route('**/api/v2/households**', s.handle);
+  // Who may use which agent (the people list says): Alex and Sam each their own, both the household's.
+  const person = (u, name, own) => ({ username: u, display_name: name, is_admin: u === 'alex', is_you: false, household_admin: [], signed_in_before: true,
+    agents: { household: u !== 'kim', 'alex-agent': own === 'alex-agent', 'sam-agent': own === 'sam-agent' } });
+  await page.route(/\/api\/v2\/people$/, (r) => r.fulfill({ json: { is_admin: true, invited: [], removed: [],
+    people: [person('alex', 'Alex', 'alex-agent'), person('sam', 'Sam', 'sam-agent'), person('kim', 'Kim', '')],
+    agents: [{ name: 'alex-agent', display_name: 'Alex’s agent' }, { name: 'household', display_name: 'Household agent' }, { name: 'sam-agent', display_name: 'Sam’s agent' }] } }));
 
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
   ok(await page.locator('a.set-row[href="#/settings/households"]').count() === 0, `${n}: no Households row in Settings any more`);
@@ -97,6 +103,12 @@ for (const phone of [true, false]) {
   ok(/Household agent · Running/.test(await first.locator('.hh-agent').textContent()), `${n}: the household's agent and whether it runs`);
   ok(await firstPeople.locator('.person-link').count() === 2 && (await firstPeople.locator('.person-link a').first().getAttribute('href')) === '#/people/alex', `${n}: its people listed, each opening their page`);
   ok(await firstPeople.locator('select, .st-pick, .switch').count() === 0, `${n}: nothing is changed about a person from the list`);
+  const firstAgents = page.locator('.hh-agents[data-household="household"]');
+  const links = await firstAgents.locator('.hh-agent-link a, a.hh-agent-link').evaluateAll((as) => as.map((x) => x.getAttribute('href')));
+  ok(await firstAgents.locator('.hh-agent-link').count() === 3 && links.includes('#/agents/household/settings') && links.includes('#/agents/alex-agent/settings'),
+    `${n}: the household's agents listed, its own and its people's, each opening its settings (${links})`);
+  const pb = await firstPeople.boundingBox(), ab = await firstAgents.boundingBox(), cb = await first.boundingBox();
+  ok(pb && ab && cb && pb.y < ab.y && (phone ? ab.y < cb.y : true), `${n}: agents after the people`);
   ok(/Not in a household/.test(await page.locator('.hh-outside').textContent()) && /Kim/.test(await page.locator('.hh-outside').textContent()), `${n}: who is in none`);
   ok(await page.locator('.people-list').isHidden(), `${n}: nobody is listed twice`);
   if (phone) ok(await page.locator('.topbar .topbar-back[href="#/settings"]').isVisible(), `${n}: a back arrow to Settings`);
@@ -121,6 +133,8 @@ for (const phone of [true, false]) {
   await move('kim', 'The Rivers');
   await move('sam', 'The Rivers');
   ok(await riversPeople.locator('.person-link').count() === 2 && await firstPeople.locator('.person-link').count() === 1, `${n}: the page shows people in the household they are in`);
+  ok(await page.locator('.hh-agents[data-household="household"] .hh-agent-link').count() <= 3 && await page.locator('.hh-agents[data-household="rivers"] a[href="#/agents/household/settings"]').count() === 0,
+    `${n}: another household's own agent is not listed under this one`);
   ok(await page.locator('.hh-outside').count() === 0, `${n}: no "Not in a household" when everyone is in one`);
   ok(await first.locator('.hh-setup').count() === 0, `${n}: the first household's agent is not set up from here`);
   await page.screenshot({ path: `${OUT}/households-moved-${n}.png`, fullPage: phone });

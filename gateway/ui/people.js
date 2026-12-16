@@ -83,6 +83,8 @@ export async function peopleView(root, [who], state) {
   if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'Household', back: '#/settings', backLabel: 'Settings' });
   const title = h('h1', {}, 'Household', h('span', { class: 'beta-tag' }, 'Beta'));
   const everyone = group('People', { cls: 'people-list', label: 'People' }, loading('rows', 2));
+  const allAgents = group('Agents', { cls: 'hh-agents', label: 'Agents' });
+  allAgents.hidden = true;
   const invitedBox = group('Invited', { cls: 'people-invited', label: 'Invited' });
   const removedBox = group('Removed', { cls: 'people-removed', label: 'Removed' });
   const made = h('div', { class: 'people-made' });
@@ -100,10 +102,17 @@ export async function peopleView(root, [who], state) {
   const line = (p) => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name);
     return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent', voiceOf(p)].filter(Boolean).join(' · '); };
   const rowOf = (p) => personRow(p, line(p), !!STATE[p.state] || !(p.is_you || p.signed_in_before));
+  // A household's agents (households.js asks): its own, and its people's, each opening its settings.
+  const agentRowsOf = (x) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
+    const others = new Set(((homes && homes.households) || []).filter((y) => y.id !== x.id && y.agent).map((y) => y.agent));
+    return ((d && d.agents) || []).filter((a) => a.name === x.agent || (!others.has(a.name) && (x.members || []).some((m) => by.has(m.username) && (by.get(m.username).agents || {})[a.name])))
+      .sort((p, q) => (q.name === x.agent) - (p.name === x.agent)).map(agentRow); };     // the household's own first
+  const agentRow = (a) => openRow({ title: a.display_name, href: `#/agents/${encodeURIComponent(a.name)}/settings`, cls: 'hh-agent-link', attrs: { 'data-agent': a.name },
+    label: `${a.display_name}: its settings` });
   // The rows of a household's members (households.js asks): each as this page knows them.
   const rowsOf = (members) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
     return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
-  const part = can('households') ? householdsPart({ peopleRows: rowsOf, onData: (x) => { homes = x; draw(); } }) : null;
+  const part = can('households') ? householdsPart({ peopleRows: rowsOf, agentRows: agentRowsOf, onData: (x) => { homes = x; draw(); } }) : null;
   if (part) manage.list.append(part.add);
 
   function draw() {
@@ -113,6 +122,8 @@ export async function peopleView(root, [who], state) {
     everyone.hidden = !!many;
     title.firstChild.textContent = many > 1 ? 'Households' : 'Household';
     everyone.list.replaceChildren(...(many ? [] : d.people.map(rowOf)));     // never the same person in two lists, shown or not
+    allAgents.hidden = !!many || !(d.agents || []).length;                    // no households read: every agent in one list
+    allAgents.list.replaceChildren(...(many ? [] : (d.agents || []).map(agentRow)));
   }
 
   async function load() {
@@ -187,7 +198,7 @@ export async function peopleView(root, [who], state) {
 
   root.replaceChildren(h('div', { class: 'page people-page' }, h('header', {}, title),
     blocks({ cls: 'people-blocks', attrs: { 'aria-label': 'Household' } },
-      made, everyone, ...(part ? part.nodes : []), invitedBox, removedBox, manage, ...(part ? [part.msg] : []))));
+      made, everyone, allAgents, ...(part ? part.nodes : []), invitedBox, removedBox, manage, ...(part ? [part.msg] : []))));
   await load();
   return () => { alive = false; if (part) part.stop(); if (closeForm) closeForm(); };
 }

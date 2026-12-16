@@ -52,13 +52,11 @@ for (const phone of [true, false]) {
   ok(await page.locator('.set-attention .set-attention-row').count() === 3, `${n}: a day later it is back`);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 
-  // 6. The Agents group: one row per agent, in the Agents screen's words, to its settings.
+  // 6. The Agents group: what is about every agent. Each agent's own settings open from the Household page.
   await page.goto(`${BASE}/#/settings/tips`); await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(2500);
   const agents = page.locator('section[aria-label="Agents"]');
-  const arows = await agents.locator('.set-agent').allTextContents();
-  ok(arows.length === 2 && arows.every((t) => /Idle|Ready|Unplugged|Not running|Thinking|Waiting on you|Waking up/.test(t)), `${n}: an Agents group, each with its state (${arows.join(' | ')})`);
-  ok(!arows.some((t) => /Asleep|Awake/.test(t)), `${n}: an idle agent reads "Idle", not "Asleep" (13 Dec)`);
-  ok(await agents.locator('a[href="#/agents/gary/settings"]').count() === 1, `${n}: each opens that agent's settings`);
+  ok(await page.locator('.set-index a[href^="#/agents/"]').count() === 0, `${n}: no row per agent in the Settings list`);
+  ok(await page.locator('section[aria-label="You"] .set-about-me').count() === 1 && await agents.locator('.set-about-me').count() === 0, `${n}: About me is in the You group`);
   ok(/14 allowed, 1 denied/.test(await agents.locator('.set-sites').textContent()), `${n}: and Sites, summed up in one row`);
 
   // 4. Search: by name and by value.
