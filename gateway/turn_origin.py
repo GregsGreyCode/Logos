@@ -15,7 +15,7 @@ origin the ticket carries (:meth:`Origins.claim`) and signs it (gateway/origin_t
    ``no_record``, ``changed`` (the name is Logos's, the instructions are not) or ``off_time``. Only ever a job: what it
    says of itself can name it, never raise it. The evidence comes from inside the agent; see docs/turn-origin.md.
 4. **A chat message** (Matrix: the plugin saw the event id, room and sender when hermes admitted it) **or a reaction**
-   (❓ or 🔁 on a message: the event of the reaction itself): the plugin sends the candidate events of the conversation
+   (❓, ❔, 🔁 or 🔄 on a message: the event of the reaction itself): the plugin sends the candidate events of the conversation
    (:data:`MAX_CANDIDATES` at most, the one whose words match first) and the gateway picks. It fetches each as the agent
    (``GET /rooms/{room}/event/{id}``), and the first that counts as a person's wins: its sender is one of the agent's
    people (their chat ids; no guessing from the name), it is not older than :data:`EVENT_MAX_AGE_S`, and no other
