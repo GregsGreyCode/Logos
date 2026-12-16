@@ -30,7 +30,7 @@ person's agent goes to its person as well as to the gate's approvers; either may
 
 Everything is counted and written down in the gate's own log (``~/.config/logos/homelab-gate.json``): who (which
 agent, and who it says asked), what, when, the HTTP status. A search's words and a page's text are not kept.
-Whoever manages Logos sees the connectors and each agent's spaces in Settings › Home connectors:
+Whoever manages Logos sees the connectors and each agent's spaces in Household › Home connectors:
 
     GET    /api/v2/homelab/connectors                 what is set up, the requests, each agent's spaces
     DELETE /api/v2/homelab/spaces/{agent}/{space}     take a space away from an agent
@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 # A household asks for a handful of titles on a busy evening. Ten a day leaves room for that and stops an agent
 # that went round in a loop long before it fills the disk. Tries that failed count too.
-REQUESTS_PER_DAY = 10                      # unless Settings › Home connectors says another number (PER_DAY_KEY)
+REQUESTS_PER_DAY = 10                      # unless Household › Home connectors says another number (PER_DAY_KEY)
 PER_DAY_KEY = "JELLYSEERR_REQUESTS_PER_DAY"
 LOOKS_PER_HOUR = 30                        # Jellyseerr searches and lists, per agent
 DOCMOST_READS_PER_HOUR = 60                # Docmost lists, searches and page parts, per agent
@@ -312,7 +312,7 @@ class NotSetUp(Exception):
 def docmost_conf(env: Mapping[str, str]) -> Dict[str, Any]:
     """{"url", "email", "password", "offered": [as written], "folded": {…}} from ~/.config/logos/docmost. Raises
     NotSetUp (with what is missing) when there is no login or no DOCMOST_SPACES: then no space is offered."""
-    path = hg.config_dir(env) / DOCMOST_FILE
+    path = hg.connector_dir(env) / DOCMOST_FILE
     try:
         text = path.read_text()
     except FileNotFoundError:
@@ -347,9 +347,10 @@ def docmost_status(env: Mapping[str, str]) -> Dict[str, Any]:
 
 
 def still_offered(env: Mapping[str, str], req: Mapping[str, Any]) -> bool:
-    """Whether the space a question is about is still named in DOCMOST_SPACES (asked again when it is answered)."""
+    """Whether the space a question is about is still named in DOCMOST_SPACES of the household it was asked in (asked
+    again when it is answered)."""
     try:
-        folded = docmost_conf(env)["folded"]
+        folded = docmost_conf(hg.household_env(env, req.get("household")))["folded"]
     except NotSetUp:
         return False
     return bool(({_fold(req.get("space_name")), _fold(req.get("space_slug"))} - {""}) & folded)
@@ -490,7 +491,8 @@ def _book(conf: Mapping[str, Any]) -> Book:
     key = (conf["url"], conf["email"], conf["password"])
     with _MEMORY:
         if key not in _BOOKS:
-            _BOOKS.clear()                  # the login changed: the old session and its lists go
+            if len(_BOOKS) >= 8:            # one a household's login; a changed login leaves its old one behind
+                _BOOKS.clear()
             _BOOKS[key] = Book(conf)
         return _BOOKS[key]
 
@@ -581,6 +583,7 @@ def docmost_ask(env: Mapping[str, str], agent: str, agent_def: Mapping[str, Any]
         hg._tidy(data, now)
         out, req, line = hg._ask(env, data, now, agent, action, approvers, True, kind="space",
                                  extra={"space": space["id"], "space_name": space["name"], "space_slug": space["slug"],
+                                        "household": Path(env[hg.CONNECTOR_HOME]).name if env.get(hg.CONNECTOR_HOME) else "",
                                         **({"person": agent_def.person} if agent_def.person else {})})
     if req is not None:
         out = {**out, "tell": SPACE_ASKED.format(who=hg._who(approvers), name=space["name"])}
@@ -702,8 +705,8 @@ def _plain_status(st: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float] = None,
-         off: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
-    """For Settings › Home connectors. ``agents``: {name: display name} of the agents that have the connectors;
+         off: Optional[Mapping[str, str]] = None, only: Optional[set] = None) -> Dict[str, Any]:
+    """For Household › Home connectors. ``agents``: {name: display name} of the agents that have the connectors;
     ``off``: {name: "none" | "read"} for those lowered in Settings › Permissions. Reads the
     files and the gate's store only: nothing on the home network is called, so "set up" does not mean "answering"."""
     now = time.time() if now is None else now
@@ -714,6 +717,9 @@ def view(env: Mapping[str, str], agents: Mapping[str, str], now: Optional[float]
                     and now - float(l.get("ts") or 0) < 86400) for a in agents}
     waiting = [r for r in data["requests"].values() if r.get("kind") == "space" and now - float(r.get("ts") or 0) < hg.ASK_KEEP_S]
     names = {**{a: a for a in data["grants"]}, **agents}        # an agent that no longer uses the gate keeps its row
+    if only is not None:                                        # one household's page: its agents and what they asked
+        names = {a: n for a, n in names.items() if a in only}
+        made = [l for l in made if l.get("agent") in only]
     return {
         "jellyseerr": {**_plain_status(js.status(env)), "setup": setup_view(env, "jellyseerr"), "per_day": per_day(env),
                        "remove": SETUP["jellyseerr"]["remove"]["label"],
@@ -765,7 +771,7 @@ def plain_problem(problem: str) -> str:
 
 
 def _setup_path(env: Mapping[str, str], name: str) -> Path:
-    return hg.config_dir(env) / SETUP[name]["file"]()
+    return hg.connector_dir(env) / SETUP[name]["file"]()
 
 
 def _env_lines(path: Path) -> List[str]:
@@ -782,7 +788,7 @@ def _env_pairs(lines: List[str]) -> Dict[str, str]:
 def per_day(env: Mapping[str, str]) -> int:
     """How many Jellyseerr requests an agent may make in a day: the number saved on the page, or REQUESTS_PER_DAY."""
     try:
-        n = int(_env_pairs(_env_lines(hg.config_dir(env) / js.CONFIG_FILE)).get(PER_DAY_KEY, "").strip())
+        n = int(_env_pairs(_env_lines(hg.connector_dir(env) / js.CONFIG_FILE)).get(PER_DAY_KEY, "").strip())
     except ValueError:
         return REQUESTS_PER_DAY
     return n if 1 <= n <= 50 else REQUESTS_PER_DAY
@@ -805,6 +811,8 @@ def remove_setup(env: Mapping[str, str], name: str) -> None:
 
 def _write_env(path: Path, lines: List[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.name != "logos":                    # a household's own folder: its owner only
+        os.chmod(path.parent, 0o700)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
@@ -923,37 +931,56 @@ async def handle_setup(request: Any) -> Any:
         return web.json_response({"error": "no_backend"}, status=503)
     if name not in SETUP:
         return web.json_response({"error": "not_found"}, status=404)
+    hid = await asyncio.to_thread(_household, runtime.env, request)
+    if hid is None:
+        return web.json_response({"error": "not_found", "message": "There is no such household."}, status=404)
+    env = hg.household_env(runtime.env, hid)
     if request.method == "POST":
-        return web.json_response(await asyncio.to_thread(test_setup, runtime.env, name))
+        return web.json_response(await asyncio.to_thread(test_setup, env, name))
     from gateway.dashboard_api import _user
     if request.method == "DELETE":
-        await asyncio.to_thread(remove_setup, runtime.env, name)
+        await asyncio.to_thread(remove_setup, env, name)
         with _MEMORY:
             _BOOKS.clear()
-        hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_removed", "action": name})
+        hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_removed", "action": name, "household": hid})
         return await handle_view(request)
     try:
         body = await request.json()
     except ValueError:
         body = None
     try:
-        await asyncio.to_thread(save_setup, runtime.env, name, body)
+        await asyncio.to_thread(save_setup, env, name, body)
     except BadArgs as e:
         return web.json_response({"error": str(e)}, status=400)
     with _MEMORY:
         _BOOKS.clear()                                 # a changed login: the old session goes
-    hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_setup", "action": name})
+    hg._audit((_user(request) or {}).get("id") or None, {"event": "connector_setup", "action": name, "household": hid})
     return await handle_view(request)
+
+
+def _household(env: Mapping[str, str], request: Any) -> Optional[str]:
+    """The household a request is about (``?household=<id>``): the first when none is named or the install has no
+    households; None for one that is not there."""
+    from gateway import households as hh
+    hid = str(request.query.get("household") or "").strip()
+    if not hid or hid == hh.FIRST:
+        return hh.FIRST
+    data = hh.read(env) or {}
+    known = {str(x.get("id") or "") for x in data.get("households") or [] if isinstance(x, Mapping)}
+    return hid if hh.ID_RE.match(hid) and hid in known else None
 
 
 @rbac.require_admin("homelab_approve")
 async def handle_view(request: Any) -> Any:
-    """GET /api/v2/homelab/connectors"""
+    """GET /api/v2/homelab/connectors?household=<id>: one household's connectors and its agents."""
     import asyncio
     from aiohttp import web
     runtime = hg._runtime(request.app)
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
+    hid = await asyncio.to_thread(_household, runtime.env, request)
+    if hid is None:
+        return web.json_response({"error": "not_found", "message": "There is no such household."}, status=404)
 
     def gather() -> Dict[str, Any]:
         from gateway import permission_table
@@ -965,16 +992,17 @@ async def handle_view(request: Any) -> Any:
             except Exception:
                 continue
             if hg.uses_connectors(a):
+                home = str(permissions.agent_household(runtime.env, a) or "")
+                if home != hid:                        # another household's agent: its own page
+                    continue
                 agents[name] = str(a.get("display_name") or name)
                 top[name] = "tell" if hg.may_ask(a) else "read"
-                try:
-                    households[name] = str(permissions.agent_household(runtime.env, a) or "")
-                except Exception:
-                    households[name] = ""
+                households[name] = home
                 level = permission_table.level_of(runtime.env, name, hg.CONNECTORS_CELL)
                 if level in ("none", "read"):
                     off[name] = level
-        out = view(runtime.env, agents, off=off)
+        out = view(hg.household_env(runtime.env, hid), agents, off=off, only=set(agents))
+        out["household"] = hid
         for row in out["agents"]:                      # what it may do now, and the most its definition gives it
             row["top"] = top.get(row["name"], "")
             row["household"] = households.get(row["name"], "")

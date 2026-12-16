@@ -21,7 +21,7 @@ import { quickCommandsPage, quickTitle, quickListHref, QUICK_LIST_HREF } from '.
 import { switchesPage, switchesSummary } from './switches.js';
 import { healthPage, healthSummary } from './health.js';
 import { backupsPage, backupsSummary } from './backups.js';
-import { homeConnectorsPage, homeConnectorsSummary } from './home-connectors.js';
+import { homeConnectorsSummary, connectorsHref } from './home-connectors.js';
 import { shopifyPage, shopifySummary } from './shopify-page.js';
 import { speakerButtonGroup } from './speaker-button.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
@@ -70,7 +70,6 @@ const SECTIONS = [
   { id: 'quick', name: 'Commands and wordings', icon: 'bulb', group: null, href: QUICK_LIST_HREF },
   { id: 'switches', name: 'Switches and plugs', icon: 'plug', group: 'Voice and home', admin: 'house_switches' },   // which ones Logos may switch (4 Dec)
   // Jellyseerr and Docmost spaces through the homelab gate: what is set up, and each agent's spaces (7 Dec).
-  { id: 'connectors', name: 'Home connectors', icon: 'external', group: 'Voice and home', admin: 'homelab_approve' },
   // Logos (4 Dec: no Help group): What's new and Tips for everyone, then the admin pages.
   { id: 'whatsnew', name: "What's new", icon: 'update', group: 'Logos' },     // what changed in Logos, for everyone (1 Dec)
   { id: 'updates', name: 'Updates', icon: 'update', group: 'Logos', admin: 'updates' },
@@ -1826,7 +1825,6 @@ function statusOf(id, state) {
   if (id === 'metrics') return getJSON('/api/v2/metrics').then((d) => v(d.enabled ? 'On' : 'Off'));
   if (id === 'health') return healthSummary();
   if (id === 'backups') return backupsSummary();
-  if (id === 'connectors') return homeConnectorsSummary();
   if (id === 'shopify') return shopifySummary();
   if (id === 'speaker') return getJSON('/api/v2/speaker').then((d) => {
     const a = (d.agents || []).find((x) => x.speaks) || (d.agents || [])[0];
@@ -2025,7 +2023,9 @@ function gather(state) {
   const fromRow = (id, href) => status[id] && status[id].then((s) => (s && s.problem ? { key: id, text: s.problem, href } : null));
   const problems = [
     fromRow('updates', '#/settings/updates'), fromRow('notifications', '#/settings/notifications'),
-    fromRow('email', '#/settings/email'), fromRow('speaker', '#/settings/speaker'), fromRow('connectors', '#/settings/connectors'),
+    fromRow('email', '#/settings/email'), fromRow('speaker', '#/settings/speaker'),
+    // Home connectors are on each household's page: a set-up that does not work is still said here.
+    can('homelab_approve') ? homeConnectorsSummary().then((s) => (s && s.problem ? { key: 'connectors', text: s.problem, href: connectorsHref() } : null)).catch(() => null) : null,
     // The AI computer off, and an agent that is not running.
     agentsP.then((d) => {
       const all = (d && d.agents) || [];
@@ -2124,7 +2124,6 @@ export async function settingsView(root, [section, sub], state) {
   else if (id === 'switches') done = switchesPage(body);
   else if (id === 'health') done = healthPage(body);
   else if (id === 'backups') done = backupsPage(body);
-  else if (id === 'connectors') done = homeConnectorsPage(body);
   else if (id === 'shopify') body.replaceChildren(blocks(...shopifyPage()));
   else if (id === 'calendar') done = energyPage(body);
   else if (id === 'whatsnew') done = whatsNewPage(body);     // the tips are on Your account; #/settings/tips lands there

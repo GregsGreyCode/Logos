@@ -19,16 +19,23 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   page.on('request', (r) => { if (r.method() === 'DELETE') deletes.push(new URL(r.url()).pathname); });
   await page.goto(`${BASE}/api/v2/homelab/connectors?reset=1`);
 
-  // The Settings list: its row, with what it says now
-  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
-  const link = page.locator('.set-row[href="#/settings/connectors"]');
-  ok(await link.count() === 1, `${n}: Settings lists Home connectors`);
+  // The Household page: the household's card has its row, with what it says now. Settings has none.
+  await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1500);
+  ok(await page.locator('.set-index a[href*="connectors"]').count() === 0, `${n}: Settings has no Home connectors row`);
+  await page.goto(`${BASE}/#/people`); await page.waitForSelector('.hh-card .hh-connectors'); await page.waitForTimeout(600);
+  const link = page.locator('.hh-card[data-household="household"] .hh-connectors');
+  ok(await link.count() === 1, `${n}: the household's card lists Home connectors`);
   ok(/Both set up/.test(await link.innerText()), `${n}: its row says "Both set up" (${(await link.innerText()).replace(/\n/g, ' | ')})`);
-
+  await link.locator('a, button').first().click(); await page.waitForTimeout(1500);
+  ok(page.url().endsWith('#/people/_connectors/household'), `${n}: it opens the household's own connectors page`);
   await page.goto(`${BASE}/#/settings/connectors`); await page.waitForTimeout(1800);
-  const body = page.locator('.settings-body');
+  ok(page.url().endsWith('#/people/_connectors/household'), `${n}: an old Settings link opens it too`);
+  await page.waitForSelector('section.hc-jellyseerr');
+  ok(await page.locator('.st-intro').count() === 0 && !/What the agents can use|They never get/.test(await page.locator('.hc-host').innerText()), `${n}: no lines over the page`);
+  ok(await page.locator('section.hc-jellyseerr .hc-status button[aria-controls]').count() === 1, `${n}: how it is kept safe is behind the row's ⓘ`);
+  const body = page.locator('.hc-host');
   const jelly = await page.locator('section.hc-jellyseerr').innerText();
-  ok(/Set up\s+Agents can search, and request films and series\./.test(jelly), `${n}: Jellyseerr is set up, in plain words`);
+  ok(/Set up\s+(?:i\s+)?Agents can search, and request films and series\./.test(jelly), `${n}: Jellyseerr is set up, in plain words`);
   ok(await page.locator('section.hc-jellyseerr .st-title', { hasText: /^Jellyseerr$/ }).count() === 0 && await page.locator('section.hc-docmost .st-title', { hasText: /^Docmost spaces$/ }).count() === 0, `${n}: a heading is not said again as its first row`);
   // set up on the page: the address shows, a key or a password never does; the fields are typed in one sheet
   const J = 'section.hc-jellyseerr';
@@ -59,7 +66,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const bela = page.locator('section.hc-agent[data-agent="bela"]');
   ok(/Recipes/.test(await bela.innerText()) && /Approved by bela/.test(await bela.innerText()), `${n}: a person's agent's space, approved by its person`);
   const mine = page.locator('section.hc-agent[data-agent="gary"]');
-  ok(/Access\s+Searches, and reads spaces it already has/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered to looking says so, as its Access`);
+  ok(/Access\s+(?:i\s+)?Searches, and reads spaces it already has/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered to looking says so, as its Access`);
   ok(await page.locator('section.hc-agent .hc-access').count() === 3 && await page.locator('section.hc-agent .hc-today').count() === 3, `${n}: each agent's access and requests today`);
   const dm = await page.locator('section.hc-docmost').innerText();
   ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /until you approve a space for one\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
@@ -96,7 +103,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   };
   await pickAccess('bela', 'none', 'No access');
   ok(await until(async () => (await hcAsked()).some((x) => x[0] === 'access' && x[1].agent === 'bela' && x[1].level === 'none' && x[1].cell === 'network.connectors' && x[1].household === 'household')), `${n}: an agent's access is saved as its Permissions cell`);
-  ok(await until(async () => /Access\s+The connectors refuse it/.test(await page.locator('section.hc-agent[data-agent="bela"]').innerText())), `${n}: and the row says what it may do now`);
+  ok(await until(async () => /Access\s+(?:i\s+)?The connectors refuse it/.test(await page.locator('section.hc-agent[data-agent="bela"]').innerText())), `${n}: and the row says what it may do now`);
   if (!mob) ok(await page.locator('section.hc-agent[data-agent="household"] .hc-access option').count() === 2, `${n}: an agent whose definition only looks is not offered more`);
   // The daily limit, in the connector's sheet
   await page.locator('section.hc-jellyseerr .hc-open').click(); await page.waitForSelector('.hc-sheet');
@@ -111,11 +118,13 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // Nothing set up, and a config that is wrong
   await page.goto(`${BASE}/api/v2/homelab/connectors?unset=1`);
+  await page.goto(`${BASE}/#/people`); await page.waitForSelector('.hh-card .hh-connectors'); await page.waitForTimeout(600);
+  ok(/Needs a look/.test(await page.locator('.hh-card .hh-connectors').first().innerText()), `${n}: a wrong config shows on the household's card`);
   await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(1800);
-  ok(/Needs a look/.test(await page.locator('.set-row[href="#/settings/connectors"]').innerText()), `${n}: a wrong config shows on the Settings list`);
-  await page.goto(`${BASE}/#/settings/connectors`); await page.waitForTimeout(1800);
+  ok(await page.locator('.set-attention a[href="#/people/_connectors/household"]').count() === 1, `${n}: and among what needs a look in Settings`);
+  await page.goto(`${BASE}/#/people/_connectors/household`); await page.waitForTimeout(1800);
   ok(/Not set up/.test(await page.locator('section.hc-jellyseerr').innerText()) && !/on the server|docs/.test(await page.locator('section.hc-jellyseerr').innerText()) && await page.locator('section.hc-jellyseerr .hc-test').count() === 0 && !/~\/\.config/.test(await page.locator('section.hc-jellyseerr').innerText()), `${n}: not set up says where it is set up, with no file path`);
-  ok(/Not working\s+The email and password are missing\./.test(await page.locator('section.hc-docmost').innerText()) && !/DOCMOST_/.test(await page.locator('section.hc-docmost').innerText()), `${n}: a wrong config says what is missing, without setting names`);
+  ok(/Not working\s+(?:i\s+)?The email and password are missing\./.test(await page.locator('section.hc-docmost').innerText()) && !/DOCMOST_/.test(await page.locator('section.hc-docmost').innerText()), `${n}: a wrong config says what is missing, without setting names`);
   ok(await page.locator('section.hc-agent').count() === 0 && await page.locator('section.hc-recent').count() === 0, `${n}: no agents and no requests are drawn then`);
   // set Jellyseerr up from nothing: the address, then the key
   ok(/Set up/.test(await page.locator(`${J} .hc-open`).innerText()) && /Address\s+None yet/.test(await page.locator(J).innerText()), `${n}: nothing saved: "Set up"`);

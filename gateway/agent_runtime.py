@@ -1368,10 +1368,10 @@ class AgentRuntime:
         return self.alert_url().replace(_sibling("alert_text").PATH, _sibling("agent_panels").PATH)
 
     def connectors_of(self, agent: Mapping[str, Any]) -> list:
-        """The connectors this agent gets tools for: those with a config on this machine, when it may use them
+        """The connectors this agent gets tools for: those its household has set up, when it may use them
         (the household agent with the gate, a person's own agent). [] for anyone else, or when none is set up."""
         hg = _sibling("homelab_gate")
-        return hg.connectors_set_up(self.env) if hg.uses_connectors(agent) else []
+        return hg.connectors_set_up(hg.agent_env(self.env, agent)) if hg.uses_connectors(agent) else []
 
     def homelab_url(self) -> str:
         """Where the household agent reaches the homelab gate (gateway/homelab_gate.py): the dashboard, like the alerts."""

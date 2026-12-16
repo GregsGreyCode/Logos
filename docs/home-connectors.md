@@ -66,8 +66,8 @@ connector is on as soon as its file is there.
 
 ### Set it up
 
-In Settings › Home connectors: the **Address** and the **API key**, then **Test**. The page writes the file
-below; writing it by hand on the Logos machine, as the user Logos runs as, does the same:
+In Household › Home connectors: the **Address** and the **API key**, then **Test**. The page writes the file
+below (the first household's; another household's is in its own folder, see Household › Home connectors); writing it by hand on the Logos machine, as the user Logos runs as, does the same:
 
 ```sh
 cat > ~/.config/logos/jellyseerr <<'EOF'
@@ -119,7 +119,7 @@ person's agent's own person (`for_known`), or what the household agent said, whi
 check, as it never sees the chat. In `~/.config/logos/homelab-gate.json`
 (0600, 30 days) and in the audit log (`homelab_jelly_requested`, `homelab_jelly_failed`). Whoever
 manages Logos sees each request in Notifications ("Requested in Jellyseerr. No approval is needed for
-these") and the latest ten in Settings › Home connectors.
+these") and the latest ten in Household › Home connectors.
 
 A search is counted (`jelly_look`) but its words are not kept. Refusals are kept (`refused_limit`,
 `refused_read_only`, `refused_unknown`).
@@ -148,8 +148,8 @@ approved for the agent. A setup with no `DOCMOST_SPACES` line behaves exactly as
 
 ### Set it up
 
-In Settings › Home connectors: the **Address**, **Email**, **Password** and **Spaces on offer**, then **Test**
-(it says when a named space is not found). The page writes `~/.config/logos/docmost` and leaves its other
+In Household › Home connectors: the **Address**, **Email**, **Password** and **Spaces on offer**, then **Test**
+(it says when a named space is not found). The page writes `~/.config/logos/docmost` (the first household's; another household's is in its own folder) and leaves its other
 lines alone; by hand, add one line to that file (it already holds `DOCMOST_URL`, `DOCMOST_EMAIL` and
 `DOCMOST_PASSWORD` if the web reader uses Docmost; if not, add those too, and `chmod 600` the file):
 
@@ -217,9 +217,18 @@ So the limit that Docmost itself keeps is the membership of Logos's own user. Lo
 a token being limited: `DOCMOST_SPACES` and the approvals are checked in Logos at each call. Use
 both.
 
-## Settings › Home connectors
+## Household › Home connectors
 
-For whoever manages Logos (`homelab_approve`):
+For whoever manages Logos (`homelab_approve`). **Each household has its own set-up and its own page**, opened from
+the household's card on the Household page (`#/people/_connectors/<household>`; an old `#/settings/connectors` link
+opens the first household's). A household's agents (its household agent and its people's own agents) use only their
+household's connectors. The first household's files are the ones in `~/.config/logos` (`jellyseerr`, `docmost`);
+another household's are in `~/.config/logos/households/<household>/` (a folder of mode 0700), the same two names,
+mode 0600. The connectors' own calls below (`/api/v2/homelab/connectors…`) take `?household=<id>` (none: the first
+household); Access and Take away are about one agent, so they need none.
+
+The page has no text over it: what keeps a connector safe is behind its first row's ⓘ.
+
 
 - Jellyseerr and Docmost spaces: set up, not set up, or what is wrong, in plain words. "Set up" means what is
   saved reads well; only **Test** calls the service, once, and says whether it connects.

@@ -796,7 +796,7 @@ APPLIES_AT_CALL = {"calendar.types": "Applies at once: Logos checks it each time
                    "network.connectors": "Applies at once: Logos's homelab gate checks it at each call; nothing "
                                          "restarts. Lowering it also cancels the Docmost spaces it asked for that "
                                          "still wait for an answer; the spaces it already has stay until taken away "
-                                         "in Settings › Home connectors.",
+                                         "in Household › Home connectors.",
                    "network.alerts": "Applies at once: Logos writes a small file the alerts service reads at each "
                                      "call; nothing restarts, so no alert from the homelab is missed.",
                    "model.advisor": "Applies at once: Logos writes a small file the advisor reads at each call; nothing "
@@ -1621,8 +1621,8 @@ def _connectors(g: Agent, f: Facts) -> dict:
         return cell("none", "Cannot use Jellyseerr or read Docmost spaces.", where, src,
                     parts=[setting_off(g, "The homelab gate is switched off." if household else "The connectors are switched off for it.",
                                        "homelab.enabled" if household else "connectors")])
-    if not homelab_gate.connectors_set_up(f.env):
-        return cell("none", "Neither Jellyseerr nor Docmost spaces is set up on this machine, so there is nothing to use.",
+    if not homelab_gate.connectors_set_up(homelab_gate.agent_env(f.env, g.a)):
+        return cell("none", "Neither Jellyseerr nor Docmost spaces is set up for its household, so there is nothing to use.",
                     "the Logos machine's own settings (docs/home-connectors.md)", src,
                     parts=[part("Nothing is set up: no tools, and the gate answers \"not set up\".", "setting",
                                 "the Logos machine's own settings (docs/home-connectors.md)")])

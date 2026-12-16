@@ -12,7 +12,7 @@ Both post to the one dashboard path this sandbox may reach (``LOGOS_HOMELAB_URL`
 sends an address, a command or a parameter: only the action's id.
 
 And the connectors, through the same path (gateway/home_connectors.py, docs/home-connectors.md), each offered
-only when ``LOGOS_HOMELAB_CONNECTORS`` names it (written by ``up`` when the machine has its config):
+only when ``LOGOS_HOMELAB_CONNECTORS`` names it (written by ``up`` when its household has its config):
 
 * ``jellyseerr_search``, ``jellyseerr_request``, ``jellyseerr_requests``: films and series. A request goes
   straight through; Logos counts and records each one.

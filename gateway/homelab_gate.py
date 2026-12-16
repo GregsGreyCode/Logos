@@ -175,6 +175,31 @@ def config_dir(env: Mapping[str, str]) -> Path:
     return Path(base) / "logos"
 
 
+CONNECTOR_HOME = "LOGOS_CONNECTOR_HOME"    # set by household_env: the folder with one household's connector files
+
+
+def connector_dir(env: Mapping[str, str]) -> Path:
+    """Where a household's connector files are (jellyseerr, docmost): the config folder itself for the first
+    household, ``households/<id>`` in it for another. Which household is said by :func:`household_env`."""
+    return Path(env[CONNECTOR_HOME]) if env.get(CONNECTOR_HOME) else config_dir(env)
+
+
+def household_env(env: Mapping[str, str], hid: Any) -> Mapping[str, str]:
+    """``env`` for one household's connectors: each household has its own set-up, so one household's agents never
+    reach another's services. The first household (and an install without households) keeps the config folder."""
+    from gateway import households as hh
+    hid = str(hid or "")
+    if not hid or hid == hh.FIRST or not hh.ID_RE.match(hid):
+        return env
+    return {**env, CONNECTOR_HOME: str(config_dir(env) / "households" / hid)}
+
+
+def agent_env(env: Mapping[str, str], agent_def: Mapping[str, Any]) -> Mapping[str, str]:
+    """``env`` for the connectors of the household this agent belongs to."""
+    from gateway import permissions
+    return household_env(env, permissions.agent_household(env, agent_def))
+
+
 def _plain(value: Any, n: int) -> str:
     return " ".join(str(value or "").split())[:n]
 
@@ -600,7 +625,7 @@ def decide(env: Mapping[str, str], rid: str, decision: str, user: Mapping[str, A
             logger.info("homelab: %s let %s read a Docmost space", me, req["agent"])
             return 200, {"ok": True, "decision": "approve",
                          "message": f"Approved. It can now read the Docmost space {req.get('space_name')}. "
-                                    "Take it away again in Settings › Home connectors."}, line
+                                    "Take it away again in Household › Home connectors."}, line
         if action is None or action["kind"] != "change":
             line = _log(data, now, req["agent"], "failed", req, by=me, rid=rid, status=0)
             save(env, data)
@@ -732,13 +757,13 @@ ASKS_OFF_TELL = " (Requesting and asking are turned off for you in Settings › 
 
 
 def connectors_set_up(env: Mapping[str, str]) -> List[str]:
-    """Which connectors have a config on this machine: ``up`` writes them into the sandbox (CONNECTORS_ENV) so the
+    """Which connectors have a config for this household (``env`` from :func:`household_env` or :func:`agent_env`): ``up`` writes them into the sandbox (CONNECTORS_ENV) so the
     plugin offers only those tools. Looks at the files only; whether a config is good is said at each call."""
     out = []
-    if (config_dir(env) / "jellyseerr").exists():
+    if (connector_dir(env) / "jellyseerr").exists():
         out.append("jellyseerr")
     try:
-        text = (config_dir(env) / "docmost").read_text()
+        text = (connector_dir(env) / "docmost").read_text()
     except OSError:
         text = ""
     if any(l.strip().startswith("DOCMOST_SPACES=") and l.strip().split("=", 1)[1].strip() for l in text.splitlines()):
@@ -809,7 +834,7 @@ async def handle_gate(request: "Any") -> "Any":
             return web.json_response({"error": "turned_off", "done": False, "reason": "turned_off",
                                       "tell": CONNECTORS_OFF_TELL}, status=403)
         asks_off = level == "read" and may_ask(agent_def)
-        out, req, line = await asyncio.to_thread(home_connectors.handle, env, agent, agent_def, op,
+        out, req, line = await asyncio.to_thread(home_connectors.handle, agent_env(env, agent_def), agent, agent_def, op,
                                                  body.get("action"), body.get("args"), who,
                                                  None, may_ask(agent_def) and not asks_off)
     if out.get("reason") == "read_only" and (lowered or asks_off):

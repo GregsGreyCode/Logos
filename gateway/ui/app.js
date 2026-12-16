@@ -270,6 +270,8 @@ async function route() {
   if (location.hash.startsWith('#/updates')) { history.replaceState(null, '', '#/settings/updates'); }
   // Settings › Households is part of the Household page (10 Dec); old links still work.
   if (/^#\/settings\/households(\/|$)/.test(location.hash)) history.replaceState(history.state, '', '#/people');
+  // Home connectors are on each household's page; old links still work.
+  if (/^#\/settings\/connectors(\/|\?|$)/.test(location.hash)) history.replaceState(history.state, '', '#/people/_connectors/household');
   // Skills left Settings for a screen of its own (5 Dec); old links still work.
   if (/^#\/settings\/skills(\/|$)/.test(location.hash)) history.replaceState(history.state, '', location.hash.replace('#/settings/skills', '#/skills'));
   // Settings › Home is called Layout (5 Dec); old links still work.

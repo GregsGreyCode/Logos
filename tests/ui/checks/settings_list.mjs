@@ -25,7 +25,7 @@ ok(await page.locator('.set-profile', { hasText: 'Gary' }).count() === 1, 'your 
 const look = await page.locator('.set-row', { hasText: 'Appearance' }).locator('.set-value').textContent();
 ok(/^(Glass|HUD|Warm) · (Dark|Light|Auto)$/.test(look), `each row says what it is set to (Appearance: ${look})`);
 // The You group's order (4 Dec, the household admin's): Who can see what under Quick commands, above Tips.
-const YOU = ['Appearance', 'Layout', 'Notifications', 'Sign-in'];   // Who can see what: once, at the foot of Your account (9 Dec)
+const YOU = ['Appearance', 'Layout', 'Notifications', 'Sign-in', 'About me'];   // Who can see what: once, at the foot of Your account (9 Dec)
 //   // Sign-in always, since the app lock (5 Dec)
 // (regrouped 4 Dec: Connected, Voice and home and Help took the rest)
 const youOrder = await page.$$eval('.set-index .set-group', (gs) => {

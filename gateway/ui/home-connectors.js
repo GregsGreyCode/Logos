@@ -1,19 +1,22 @@
-// Settings › Home connectors (7 Dec; gateway/home_connectors.py, docs/home-connectors.md): for whoever manages Logos.
-// Whether Jellyseerr and the Docmost spaces are set up on the server, what the agents requested lately, which Docmost
+// Household › Home connectors (gateway/home_connectors.py, docs/home-connectors.md): for whoever manages Logos. Each
+// household has its own set-up and its own page, opened from its card on the Household page.
+// Whether Jellyseerr and the Docmost spaces are set up for it, what its agents requested lately, which Docmost
 // spaces each agent may read, and Take away for one. A connector is set up here: the fields it needs come from the
 // server (home_connectors.SETUP) and are typed in one sheet; a key or a password is written and never shown again.
 // Test calls the service once with what is saved. A new space is given by answering the agent's question in
 // Notifications.
 import { h, api, getJSON, when, loading, emptyState, ask, formSheet } from './util.js';
-import { intro, group, setRow, actionRow, blocks, slot, valueButton, choice } from './setting.js';
+import { group, setRow, actionRow, blocks, slot, valueButton, choice } from './setting.js';
 import { holdPlace } from './models.js';
 
 const PATH = '/api/v2/homelab/connectors';
 
 // The row of the Settings list ({value, problem}, as settings.js statusOf): how many are set up; a config that is
 // there but cannot be used is a problem.
-export function homeConnectorsSummary() {
-  return getJSON(PATH).then((d) => {
+const of = (household) => (household ? `?household=${encodeURIComponent(household)}` : '');
+export const connectorsHref = (household) => `#/people/_connectors/${encodeURIComponent(household || 'household')}`;
+export function homeConnectorsSummary(household = '') {
+  return getJSON(PATH + of(household)).then((d) => {
     const all = [['Jellyseerr', d.jellyseerr || {}], ['Docmost spaces', d.docmost || {}]];
     const broken = all.filter(([, c]) => !c.set_up && c.problem);
     const on = all.filter(([, c]) => c.set_up).length;
@@ -23,10 +26,11 @@ export function homeConnectorsSummary() {
 }
 
 const state = (c, on) => (c.set_up ? on : c.problem ? c.problem : '');
+const SAFE = 'The agents never get an address or a key: Logos makes each call for them.';
 const HINT = { url: 'http://…', list: 'Names, with commas between' };
 
-export function homeConnectorsPage(body_) {
-  const body = body_;
+export function homeConnectorsPage(body_, { household = '' } = {}) {
+  const body = body_, Q = of(household);
   let alive = true;
   const msg = h('p', { class: 'when hc-msg', role: 'status' });
   const list = slot(loading('rows', 4));
@@ -45,7 +49,7 @@ export function homeConnectorsPage(body_) {
       { value: 'read', label: 'Look only', short: 'Searches, and reads spaces it already has' }, { value: 'none', label: 'No access', short: 'The connectors refuse it' }];
     const spaces = agents.map((a) => group(a.display_name, { label: `${a.display_name}: connectors`, cls: 'hc-agent', attrs: { 'data-agent': a.name },
       note: a.waiting.length ? `Asked for ${a.waiting.join(', ')}: answer in Notifications.` : '' },
-    a.top ? setRow({ title: 'Access', short: (LEVELS.find((l) => l.value === a.level) || {}).short || '', cls: 'hc-access',
+    a.top ? setRow({ title: 'Access', short: (LEVELS.find((l) => l.value === a.level) || {}).short || '', cls: 'hc-access', more: ['The same setting as Settings › Permissions, Home network.'],
       control: choice({ name: `hc-access-${a.name}`, label: `${a.display_name}: access`, value: a.level,
         options: LEVELS.filter((l) => l.value !== 'tell' || a.top === 'tell'), onPick: (v) => setAccess(a, v) }) }) : null,
     j.set_up ? setRow({ title: 'Film requests today', short: `${a.requests_today} of ${j.per_day}`, cls: 'hc-today' }) : null,
@@ -61,6 +65,7 @@ export function homeConnectorsPage(body_) {
       group('Jellyseerr', { label: 'Jellyseerr', cls: 'hc-jellyseerr' },
         setRow({ title: j.set_up ? 'Set up' : j.problem ? 'Not working' : 'Not set up', cls: `hc-status${j.problem && !j.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!j.set_up) },
           short: state(j, 'Agents can search, and request films and series.'),
+          more: [SAFE, 'An agent can look up a film or series and request one; every request is listed here and in Notifications.'],
           keep: j.set_up ? [`Requests need no approval. At most ${j.per_day} a day for each agent.`] : [] }),
         ...setup('jellyseerr', j), remove('jellyseerr', j, (j.setup || []).some((f) => (f.kind === 'secret' ? f.saved : f.kind !== 'number' && f.value)))),
       j.set_up || recent.length ? group('Latest requests', { label: 'Latest requests', cls: 'hc-recent' },
@@ -68,6 +73,7 @@ export function homeConnectorsPage(body_) {
       group('Docmost spaces', { label: 'Docmost spaces', cls: 'hc-docmost' },
         setRow({ title: dm.set_up ? 'Set up' : dm.problem ? 'Not working' : 'Not set up', cls: `hc-status${dm.problem && !dm.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!dm.set_up) },
           short: state(dm, `On offer: ${(dm.offered || []).join(', ')}.`),
+          more: [SAFE, 'A space is approved for an agent in Notifications, by you, or for a person’s own agent by that person. You can take it away here.'],
           keep: dm.set_up ? ['Agents see these names only, until you approve a space for one. Read only.'] : [] }),
         ...setup('docmost', dm), remove('docmost', dm, (dm.offered || []).length > 0)),
       ...(j.set_up || dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []));
@@ -100,7 +106,7 @@ export function homeConnectorsPage(body_) {
             if (f.kind === 'secret' ? v : v !== (f.value || '')) body[f.id] = v;
           }
           if (!Object.keys(body).length) return true;
-          const r = await api(`${PATH}/${name}`, { method: 'PUT', body }).catch(() => null);
+          const r = await api(`${PATH}/${name}${Q}`, { method: 'PUT', body }).catch(() => null);
           const out = r ? await r.json().catch(() => ({})) : {};
           if (!r || !r.ok) return out.error || 'That did not save just now.';
           delete tested[name]; msg.textContent = '';
@@ -115,7 +121,7 @@ export function homeConnectorsPage(body_) {
     rows.push(actionRow({ title: 'Connection test', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
       attrs: { 'data-connector': name }, btnAttrs: { 'aria-label': `Test ${name === 'docmost' ? 'Docmost' : 'Jellyseerr'}` },
       onClick: async () => {
-        const r = await api(`${PATH}/${name}/test`, { method: 'POST' }).catch(() => null);
+        const r = await api(`${PATH}/${name}/test${Q}`, { method: 'POST' }).catch(() => null);
         tested[name] = r && r.ok ? await r.json().catch(() => ({ ok: false, words: 'That could not be tested just now.' })) : { ok: false, words: 'That could not be tested just now.' };
         if (last) holdPlace(body_, () => draw(last));
       } }));
@@ -129,7 +135,7 @@ export function homeConnectorsPage(body_) {
   }
   async function disconnect(name, c) {
     if (!await ask({ title: `${c.remove}?`, text: name === 'docmost' ? 'The agents can no longer see or read any Docmost space, at once.' : 'The agents can no longer search or request in Jellyseerr, at once. Its address and key are deleted from Logos.', yes: c.remove, danger: true })) return;
-    const r = await api(`${PATH}/${name}`, { method: 'DELETE' }).catch(() => null);
+    const r = await api(`${PATH}/${name}${Q}`, { method: 'DELETE' }).catch(() => null);
     if (!r || !r.ok) { msg.textContent = 'That could not be done just now.'; return; }
     delete tested[name]; msg.textContent = '';
     const out = await r.json().catch(() => null);
@@ -142,16 +148,11 @@ export function homeConnectorsPage(body_) {
     load();
   }
   function load() {
-    return getJSON(PATH).then(draw, () => {
+    return getJSON(PATH + Q).then(draw, () => {
       if (alive) list.fill(group('', { label: 'Home connectors' }, emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })));
     });
   }
   body.replaceChildren(blocks({ cls: 'hc-page' },
-    intro({ title: 'Home connectors', short: 'What the agents can use on the home network: Jellyseerr and Docmost.',
-      keep: ['They never get an address or a key: Logos makes each call for them.'],
-      more: ['The household agent and each person’s own agent. Each agent’s Access here is the same setting as Settings › Permissions, Home network.',
-        'Jellyseerr: an agent can look up a film or series and request one; every request is listed here and in Notifications.',
-        'Docmost: a space is approved for an agent in Notifications, by you, or for a person’s own agent by that person. You can take it away here.'] }),
     ...list.nodes, msg));
   load();
   return () => { alive = false; };

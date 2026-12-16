@@ -8,6 +8,7 @@ import { h, api, getJSON, loading, subpage, can, emptyState, formSheet } from '.
 import { group, openRow, actionRow, blocks, choice } from './setting.js';
 import { householdsPart } from './households.js';
 import { auditCard } from './people-audit.js';
+import { homeConnectorsPage, homeConnectorsSummary, connectorsHref } from './home-connectors.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
   .split(/\s+/)[0].replace(/[^a-z0-9-]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 31);
@@ -68,7 +69,7 @@ function linkBox(token, expires, page = 'invite', address = '') {
     } }, 'Copy the link'), note));
 }
 
-export async function peopleView(root, [who], state) {
+export async function peopleView(root, [who, ...rest], state) {
   // Members never open it (the household admin, 4 Dec): the names other screens need come from /api/v2/me/people.
   if (!can('people_view')) {
     if (!matchMedia('(min-width: 820px)').matches) subpage({ title: 'Household', back: '#/settings', backLabel: 'Settings' });
@@ -77,6 +78,7 @@ export async function peopleView(root, [who], state) {
     return null;
   }
   if (who === HISTORY) return historyView(root);
+  if (who === CONNECTORS) return connectorsView(root, rest[0]);
   if (who) return personView(root, who, state);
   let alive = true, d = null, homes = null, closeForm = null;
   // On a phone the page is reached from Settings: its back arrow goes there (28 Nov).
@@ -102,6 +104,10 @@ export async function peopleView(root, [who], state) {
   const line = (p) => { const uses = d.agents.filter((a) => p.agents && p.agents[a.name]).map((a) => a.display_name);
     return [STATE[p.state] || (p.is_you || p.signed_in_before ? '' : 'Has not signed in yet'), role(p), uses.length ? uses.join(', ') : 'No agent', voiceOf(p)].filter(Boolean).join(' · '); };
   const rowOf = (p) => personRow(p, line(p), !!STATE[p.state] || !(p.is_you || p.signed_in_before));
+  // A household's Home connectors row: how many are set up, opening its page.
+  const connectorsRow = (hid) => { const row = openRow({ title: 'Home connectors', href: connectorsHref(hid), cls: 'hh-connectors', value: '…' });
+    homeConnectorsSummary(hid).then((s) => { const v = row.querySelector('.st-value'); if (v && alive) v.textContent = s.value; }).catch(() => {});
+    return row; };
   // A household's agents (households.js asks): its own, and its people's, each opening its settings.
   const agentRowsOf = (x) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
     const others = new Set(((homes && homes.households) || []).filter((y) => y.id !== x.id && y.agent).map((y) => y.agent));
@@ -112,7 +118,8 @@ export async function peopleView(root, [who], state) {
   // The rows of a household's members (households.js asks): each as this page knows them.
   const rowsOf = (members) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
     return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
-  const part = can('households') ? householdsPart({ peopleRows: rowsOf, agentRows: agentRowsOf, onData: (x) => { homes = x; draw(); } }) : null;
+  const part = can('households') ? householdsPart({ peopleRows: rowsOf, agentRows: agentRowsOf,
+    connectorsRow: can('homelab_approve') ? (x) => connectorsRow(x.id) : () => null, onData: (x) => { homes = x; draw(); } }) : null;
   if (part) manage.list.append(part.add);
 
   function draw() {
@@ -207,6 +214,18 @@ export async function peopleView(root, [who], state) {
 // Its own page (10 Dec: the table took most of the People page). "_history" is no one's username (a username starts
 // with a letter).
 const HISTORY = '_history';
+// One household's home connectors (home-connectors.js): what its agents can use on its home network.
+const CONNECTORS = '_connectors';
+async function connectorsView(root, hid) {
+  const homes = await getJSON('/api/v2/households').catch(() => null);
+  const all = (homes && homes.households) || [];
+  const home = all.find((x) => x.id === hid);
+  const head = subpage({ title: all.length > 1 && home ? `Home connectors: ${home.name}` : 'Home connectors', back: '#/people', backLabel: 'Household' });
+  const body = h('div', { class: 'st-scope hc-host' });
+  root.replaceChildren(h('div', { class: 'page people-page people-connectors' }, head, body));
+  if (!can('homelab_approve')) { body.append(emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })); return null; }
+  return homeConnectorsPage(body, { household: hid || '' });
+}
 function historyView(root) {
   const head = subpage({ title: 'History', back: '#/people', backLabel: 'Household' });
   root.replaceChildren(h('div', { class: 'page people-page people-history' }, head, can('people') ? auditCard()

@@ -899,3 +899,41 @@ def test_the_daily_limit_is_set_on_the_page_and_a_connector_can_be_disconnected(
     hc.remove_setup(env, "docmost")
     text = (hg.config_dir(env) / hc.DOCMOST_FILE).read_text()
     assert "DOCMOST_SPACES" not in text and "DOCMOST_PASSWORD=" in text and not hc.docmost_status(env)["set_up"]
+
+
+# ── one set-up per household ─────────────────────────────────────────────────────────────────
+def test_each_household_has_its_own_set_up(env):
+    """The first household keeps the config folder; another has its own folder, so neither sees the other's."""
+    other = hg.household_env(env, "rivers")
+    assert hg.household_env(env, "household") is env and hg.household_env(env, "") is env
+    assert hg.household_env(env, "../etc") is env                          # not an id: never a path of its choosing
+    assert hg.connector_dir(other) == hg.config_dir(env) / "households" / "rivers"
+    hc.save_setup(other, "jellyseerr", {"url": "http://films.example:5055", "key": API_KEY})
+    assert hg.connectors_set_up(other) == ["jellyseerr"] and hg.connectors_set_up(env) == []
+    assert js.config(other)["url"] == "http://films.example:5055"
+    assert not (hg.config_dir(env) / "jellyseerr").exists()
+    assert oct((hg.connector_dir(other) / "jellyseerr").stat().st_mode & 0o777) == "0o600"
+    hc.save_setup(env, "jellyseerr", {"url": "http://other.example:5055", "key": "another-key", "per_day": "3"})
+    assert hc.per_day(env) == 3 and hc.per_day(other) == hc.REQUESTS_PER_DAY
+    hc.remove_setup(other, "jellyseerr")
+    assert hg.connectors_set_up(other) == [] and hg.connectors_set_up(env) == ["jellyseerr"]
+
+
+def test_a_space_question_is_checked_against_its_own_household(env):
+    other = hg.household_env(env, "rivers")
+    hc.save_setup(other, "docmost", {"url": "http://docs.example", "email": "reader@example.com", "password": "made-up",
+                                     "spaces": "Recipes"})
+    req = {"kind": "space", "space_name": "Recipes", "space_slug": "recipes"}
+    assert hc.still_offered(env, {**req, "household": "rivers"})
+    assert not hc.still_offered(env, req)                                  # the first household offers none
+
+
+def test_the_view_lists_only_the_households_agents(env):
+    out = hc.view(env, {"alex-agent": "Alex's agent"}, only={"alex-agent"})
+    assert [a["name"] for a in out["agents"]] == ["alex-agent"]
+
+
+def test_a_households_folder_is_its_owners_only(env):
+    other = hg.household_env(env, "rivers")
+    hc.save_setup(other, "jellyseerr", {"url": "http://films.example:5055", "key": API_KEY})
+    assert oct(hg.connector_dir(other).stat().st_mode & 0o777) == "0o700"

@@ -56,6 +56,8 @@ class Failed(Exception):
 # ── the config, written by whoever manages Logos ─────────────────────────────────────────────
 
 def config_path(env: Mapping[str, str]) -> Path:
+    if env.get("LOGOS_CONNECTOR_HOME"):                # one household's own set-up (gateway/homelab_gate.py household_env)
+        return Path(env["LOGOS_CONNECTOR_HOME"]) / CONFIG_FILE
     base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".config")
     return Path(base) / "logos" / CONFIG_FILE
 
