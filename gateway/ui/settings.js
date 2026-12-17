@@ -25,6 +25,7 @@ import { backupsPage, backupsSummary } from './backups.js';
 import { homeConnectorsSummary, connectorsHref } from './home-connectors.js';
 import { shopifyPage, shopifySummary } from './shopify-page.js';
 import { speakerButtonGroup } from './speaker-button.js';
+import { musicSpeakerRow } from './music-speaker.js';
 import { speakerTestsLink, speakerTestsPage } from './speaker-tests.js';
 import { speakerGuidePage } from './speaker-guide.js';
 import { speakerUsingLink, speakerUsingPage } from './speaker-using.js';
@@ -1197,45 +1198,14 @@ function spotifyPage(body) {
     box.fill(steps(d), group('Your account', { cls: 'sp-account' }, mine, nowRow, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
   }
 
-  // The household's speaker: one of the Spotify Connect speakers Spotify offers this account now.
+  // The household's speaker (music-speaker.js): whoever sees their household's card chooses it there (Household), and
+  // this row leads to it; anyone else of the household chooses it here.
   function playsOn(d, again) {
-    const chosen = d.player && d.player.name ? d.player : null;
-    const devices = d.devices || [];
-    const pick = async (name, id) => {
-      msg.say('Saving…', 'wait');
-      const r = await api('/api/v2/spotify/player', { method: 'PUT', body: { name, id } }).catch(() => null);
-      msg.say(r && r.ok ? (name ? `Music plays on ${name}.` : 'No speaker chosen.') : r ? await errOf(r) : 'Not saved: Logos did not answer.', r && r.ok ? 'good' : 'bad');
-      load();
-    };
-    // One row, Music plays on; its value opens the speakers Spotify offers now (they were rows of the page).
-    let close = null;
-    const shut = () => { if (close) close(); close = null; };
-    const choose = (name, id) => { shut(); pick(name, id); };
-    const look = () => h('button', { type: 'button', class: 'btn quiet small sp-look', onclick: () => { shut(); reopen = true; msg.say(''); load(); } }, 'Look again');
-    const list = () => {
-      const rows = [];
-      let why = '';
-      if (again) why = 'Connect your Spotify again to see its speakers.';
-      else if (d.devices_error) why = 'Spotify could not be reached just now.';
-      else if (!devices.length) why = 'No speaker is awake: Spotify lists a speaker only while it is awake. Start any song on it from the Spotify app once, then look again.';
-      else {
-        for (const dev of devices) {
-          const is = !!chosen && (dev.id === chosen.id || dev.name === chosen.name);
-          rows.push(setRow({ title: dev.name, short: is ? `${dev.type || 'Speaker'} · chosen` : dev.type || '', cls: `sp-device${is ? ' on' : ''}`, attrs: { 'data-device': dev.id },
-            control: is ? null : button('Choose', () => choose(dev.name, dev.id), { attrs: { 'aria-label': `Play music on ${dev.name}` } }) }));
-        }
-        why = 'A speaker missing? Start any song on it from the Spotify app once, then look again.';
-      }
-      if (chosen) rows.push(setRow({ title: 'None', short: '“Play some jazz” does nothing until one is chosen again.', cls: 'sp-device sp-clear',
-        control: button('Choose', () => choose('', ''), { attrs: { 'aria-label': 'Choose no speaker for music' } }) }));
-      return h('div', { class: 'st-scope sp-sheet' }, rows.length ? h('div', { class: 'st-list' }, ...rows) : null,
-        h('p', { class: `when ${devices.length && !again ? 'sp-missing' : 'sp-none'}` }, why), again ? null : h('div', { class: 'row' }, look()));
-    };
-    const open = () => { close = sheet({ title: 'Music plays on', body: list() }); };
-    const row = setRow({ title: 'Music plays on', cls: 'sp-player',
-      keep: [d.household ? `For everyone in ${d.household}.` : 'For everyone here.'],
-      control: valueButton({ value: chosen ? chosen.name : 'Not chosen yet', label: 'Music plays on', cls: 'sp-player-pick', onOpen: open }) });
-    if (reopen) { reopen = false; setTimeout(() => { if (alive) open(); }, 0); }
+    if (can('households')) return group('', { cls: 'sp-speakers', label: 'Speaker for music' },
+      openRow({ title: 'Music plays on', value: d.player && d.player.name ? d.player.name : 'Not chosen yet', href: '#/people', cls: 'sp-player sp-player-link',
+        short: d.household ? `For everyone in ${d.household}. In Household.` : 'In Household.' }));
+    const row = musicSpeakerRow({ d, again, say: (t, k) => msg.say(t, k), reload: (again2) => { reopen = !!again2; load(); }, reopen, alive: () => alive });
+    reopen = false;
     return group('', { cls: 'sp-speakers', label: 'Speaker for music' }, row);
   }
 

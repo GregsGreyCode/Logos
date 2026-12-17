@@ -80,6 +80,11 @@ anything.
 The rule is always the same function: `households.homes()` gives `{person: household id}`; two people may see each
 other's things only when theirs are equal. A person in no household sees only their own.
 
+## Music
+
+The viewer's own household's card also has **Music plays on** (the speaker its music plays on, see
+[music.md](music.md)), once Spotify is added to this Logos.
+
 ## Add-ons
 
 Switches on each household's card on the Household page:

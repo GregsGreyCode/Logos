@@ -119,7 +119,7 @@ async def handle_get(request: web.Request) -> web.Response:
     hid, home, others = await asyncio.to_thread(_home, request, username)
     out: dict = {"configured": bool(spotify.app_id(env)), "can_configure": not spotify.app_id(env) or rbac.is_admin(me, "people"),
                  "callback": CALLBACK, "account": spotify.account(env, username),
-                 "stale": spotify.stale(env, username), "household": home, "in_household": hid != "",
+                 "stale": spotify.stale(env, username), "household": home, "household_id": hid, "in_household": hid != "",
                  "player": spotify.player(env, hid) if hid != "" else {},
                  "others": [name for n, name in others if spotify.connected(env, n)], "devices": None}
     # 10 Dec: Spotify lets in only the accounts listed at the app. Someone it refused keeps seeing that, with who

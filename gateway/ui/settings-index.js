@@ -73,7 +73,7 @@ export const ROWS = [
   {"p":"shopify","t":"Shopify","s":"Not connected · works without a key","m":"Shop searches work without a key, through Shopify’s free service. With your own key they do not depend on it."},
   {"p":"shopify","t":"Shopify key","s":"None"},
   {"p":"spotify","t":"Playing now","g":"Your account"},
-  {"p":"spotify","t":"Music plays on","k":"For everyone in Household."},
+  {"p":"spotify","t":"Music plays on"},
   {"p":"spotify","t":"Also connected","g":"Other people","m":"The speaker tells by your voice whose Spotify to use. Or say whose: “play some jazz on Béla’s Spotify”. When it cannot tell, it asks whose."},
   {"p":"spotify","t":"Spotify app","s":"Put in a different Client ID."},
   {"p":"calendar","t":"Outings a week","g":"Your rules"},

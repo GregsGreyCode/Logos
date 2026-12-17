@@ -17,6 +17,8 @@ const open = async (page, q = '') => { await page.goto(`${BASE}/#/home`); await 
 // A phone, connected: the account, the household's speaker, the speakers on offer, who else is connected.
 let page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
 page.on('pageerror', (e) => errs.push(e.message));
+// Someone of the household who does not see its card (Household): the speaker is chosen on this page.
+await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const j = await res.json(); r.fulfill({ json: { ...j, role: 'user', admins: ['Gary'] } }); });
 await page.goto(`${BASE}/#/home`); await page.waitForTimeout(800);
 await put(page, { reset: true });
 await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(2500);
@@ -181,6 +183,17 @@ await page.goto(`${BASE}/#/home`); await page.waitForTimeout(800);
 await put(page, { reset: true }); await open(page);
 ok(/Spotify/.test(await page.locator('.set-crumb-page').textContent()), 'desktop: Settings › Spotify');
 ok(/Echo Studio/.test(await page.locator('.sp-player').textContent()), 'desktop: the account and the speaker');
+// Whoever sees the household's card chooses the speaker there: here the row leads to it.
+ok(await page.locator('.sp-player-link .st-open').getAttribute('href') === '#/people' && await page.locator('.sp-player-pick').count() === 0, 'desktop, an admin: Music plays on leads to Household');
+await page.goto(`${BASE}/#/people`); await page.waitForSelector('.hh-card .hh-music .sp-player-pick');
+ok(/Echo Studio/.test(await page.locator('.hh-card .hh-music').textContent()), 'the household card has Music plays on, with the speaker');
+await page.locator('.hh-music .sp-player-pick').click(); await page.waitForSelector('.sp-sheet');
+await page.getByRole('button', { name: 'Play music on Gary\'s phone' }).click(); await page.waitForTimeout(1200);
+const hs = await sent(page);
+ok(hs.some((x) => x.path === '/api/v2/spotify/player' && x.id === 'd2') && /Gary's phone/.test(await page.locator('.hh-card .hh-music').textContent()) && /Music plays on Gary's phone\./.test(await page.locator('.hh-msg').textContent()), 'choosing there saves it, and the card says where music plays now');
+await put(page, { set: { account: null } }); await page.goto(`${BASE}/#/home`); await page.goto(`${BASE}/#/people`); await page.waitForSelector('.hh-card .hh-music .st-open');
+ok(await page.locator('.hh-music .st-open').getAttribute('href') === '#/settings/spotify' && /Connect your Spotify to choose it/.test(await page.locator('.hh-music').textContent()), 'not connected: the row leads to Settings › Spotify to connect');
+await put(page, { reset: true }); await open(page);
 ok(await page.locator('.sp-change-app').isVisible(), 'whoever manages Logos can change the app');
 await page.locator('.sp-change-app').click(); await page.waitForTimeout(400);
 ok(await page.locator('#sp-app').isVisible() && await page.locator('.sp-setup').getByRole('button', { name: 'Back' }).isVisible(), 'which opens the steps again, with Back');

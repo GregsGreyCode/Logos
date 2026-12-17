@@ -12,7 +12,7 @@ const AGENT_STATE = { running: 'Running', stopped: 'Not running', none: '' };
 // peopleRows(members): the rows of these people (people.js). onData(data | null): each time the households are read
 // (null: this person may not read them, or they could not be read), so the page can draw what is not a household's.
 // Returns { nodes, add, msg, stop }: the households' groups, the "New household" row, the status line.
-export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow = () => null, onData = () => {} }) {
+export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow = () => null, musicRow = () => null, onData = () => {} }) {
   let alive = true, data = null, close = null;
   const msg = h('p', { class: 'when hh-msg', role: 'status' });
   const list = slot(loading('rows', 3));
@@ -103,7 +103,7 @@ export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow
     ...((ag) => (ag.length ? [group(many ? `${x.name}: agents` : 'Agents', { cls: 'hh-agents', label: many ? `Agents of ${x.name}` : 'Agents', attrs: { 'data-household': x.id } }, ...ag)] : []))(agentRows(x)),
     group(many ? `${x.name}: the household` : 'Household', { cls: 'hh-card', label: many ? `${x.name}: the household` : 'Household', attrs: { 'data-household': x.id } },
       setRow({ title: 'Name', control: rename, cls: 'hh-name' }),
-      agentRow(x), ...addonRows(x), connectorsRow(x),
+      agentRow(x), ...addonRows(x), musicRow(x, (t) => { msg.textContent = t; }), connectorsRow(x),
       canDelete ? actionRow({ title: 'Delete this household', short: 'It has no one in it and no agent.', label: 'Delete', danger: true,
         btnAttrs: { 'aria-label': `Delete ${x.name}` },
         onClick: async () => {

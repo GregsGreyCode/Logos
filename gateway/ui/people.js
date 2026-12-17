@@ -8,6 +8,7 @@ import { h, api, getJSON, loading, subpage, can, emptyState, formSheet } from '.
 import { group, openRow, actionRow, blocks, choice } from './setting.js';
 import { householdsPart } from './households.js';
 import { auditCard } from './people-audit.js';
+import { householdMusicRow } from './music-speaker.js';
 import { homeConnectorsPage, homeConnectorsSummary, connectorsHref } from './home-connectors.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -119,6 +120,7 @@ export async function peopleView(root, [who, ...rest], state) {
   const rowsOf = (members) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
     return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
   const part = can('households') ? householdsPart({ peopleRows: rowsOf, agentRows: agentRowsOf,
+    musicRow: (x, say) => householdMusicRow(x.id, { say, alive: () => alive }),
     connectorsRow: can('homelab_approve') ? (x) => connectorsRow(x.id) : () => null, onData: (x) => { homes = x; draw(); } }) : null;
   if (part) manage.list.append(part.add);
 

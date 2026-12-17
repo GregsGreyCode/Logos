@@ -27,7 +27,9 @@ and Settings › Spotify (connecting), the hook in `gateway/voice_converse.py`. 
    (`gateway/auth/middleware.py`, `_RETURN_PATHS`). Someone really signed out signs in and lands on Settings ›
    Spotify to start again.
 3. **The speaker, once per household.** Start any song on the Echo from the Spotify app (Spotify lists a speaker
-   only while it is awake), then choose it under **Music plays on**. An Echo appears in Spotify once Spotify is
+   only while it is awake), then choose it under **Music plays on**: on the household's card (Household) for whoever sees that card,
+   where Settings › Spotify has a row leading to it; in Settings › Spotify for anyone else of the household. The
+   speakers listed are the ones Spotify offers the account of whoever is choosing, so they must have connected. An Echo appears in Spotify once Spotify is
    linked in the Alexa app (Settings › Music & Podcasts).
 
 ## From the chat (8 Dec)

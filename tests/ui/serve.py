@@ -1085,7 +1085,8 @@ PEOPLE = {
 # Added to the people list (extra.json has Gary and Béla): what only an admin sees.
 PEOPLE_ADMIN = {'is_admin': True,
     'invited': [{'username': 'cleo', 'display_name': 'Cléo', 'state': 'invited', 'invite_expires': _NOW + 6 * 86400}],
-    'removed': [{'username': 'dan', 'display_name': 'Dan', 'state': 'removed', 'delete_after': _NOW + 29 * 86400}],
+    'removed': [{'username': 'dan', 'display_name': 'Dan', 'state': 'removed', 'delete_after': _NOW + 29 * 86400},
+                {'username': 'eve', 'display_name': 'Eve', 'state': 'removed', 'delete_after': _NOW + 12 * 86400}],
     'offers': {'chat': True, 'calendar': True, 'household': True, 'email': True, 'matrix_server': 'test'}}
 # Export an agent (7 Dec; gateway/agent_export_api.py): Gary and Ann have an agent of their own; a file is ready two
 # looks after it was asked for. What was posted is kept for the check to read (/__exports).
@@ -1095,7 +1096,7 @@ EXPORTS = {'gary': {'job': None, 'exports': [], 'looks': 0}, 'ann': {'job': None
 # offers now. POST /__spotify {set: {...}} or {reset: true} puts it in another state; GET /__spotify is what was sent.
 def _spotify_start():
     return {'configured': True, 'can_configure': True, 'callback': '/api/v2/spotify/callback', 'account': {'name': 'Gary', 'premium': True, 'since': _NOW - 86400},
-            'stale': False, 'household': 'Household', 'in_household': True, 'player': {'name': 'Echo Studio', 'id': 'd1'}, 'others': ['Béla'],
+            'stale': False, 'household': 'Household', 'household_id': 'household', 'in_household': True, 'player': {'name': 'Echo Studio', 'id': 'd1'}, 'others': ['Béla'],
             'now': {'playing': True, 'device': 'Echo Studio', 'title': 'So What', 'by': 'Miles Davis'},
             # The Music widget on Home (GET /api/v2/widgets/music, POST /api/v2/spotify/control): what the household plays.
             'music': {'state': 'ok', 'configured': True, 'connected': True, 'anyone': True, 'summary': '', 'at': _NOW,
