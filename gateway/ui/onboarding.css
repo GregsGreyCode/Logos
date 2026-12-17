@@ -43,15 +43,12 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 .setup-tick { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 34px; }
 
 /* A new person's agent still being made: the Logos tree, faint, filling in from the ground up (--fill, set by the page
-   as time passes). With reduced motion, or Animations off, nothing moves: the faint tree and its line. */
+   as time passes). With Animations off, nothing moves: the faint tree and its line. */
 .setup-tree { display: flex; flex-direction: column; align-items: center; gap: 12px; --glyph: 72px; --fill: 0%; }
 .setup-tree-mark { position: relative; display: block; }
 .setup-tree-ground { --mark: var(--muted); opacity: 0.28; }
 .setup-tree-fill { position: absolute; inset: 0; --mark: var(--accent-text); clip-path: inset(calc(100% - var(--fill)) 0 0 0); }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-anim="off"]) .setup-tree-fill { transition: clip-path 1s linear; }
-}
-@media (prefers-reduced-motion: reduce) { .setup-tree-fill { display: none; } }
+:root:not([data-anim="off"]) .setup-tree-fill { transition: clip-path 1s linear; }
 :root[data-anim="off"] .setup-tree-fill { display: none; }
 .setup-tree-say { font-size: var(--t-md); }
 /* Connecting this device: the form of Settings › Chats & devices, in the column. */
@@ -63,9 +60,7 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 .setup-foot .btn { min-width: 112px; margin: 0; }
 .setup-foot .setup-next { margin-left: auto; }
 
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-anim="off"]) .setup-main { animation: setup-in .22s ease-out; }
-}
+:root:not([data-anim="off"]) .setup-main { animation: setup-in .22s ease-out; }
 @keyframes setup-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* A computer: the column on a card in the middle of the window. The card keeps its size from step to step and a long
@@ -95,7 +90,6 @@ html.in-setup .main { display: block; padding-bottom: 0; }
 /* Before the steps are known: the logo alone, breathing (the same as when Logos opens: app.html). */
 .setup.setup-waiting { align-items: center; }
 .setup-wait-logo { width: 96px; height: 96px; animation: boot-breathe 1.8s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .setup-wait-logo { animation: none; opacity: .9; } }
 [data-anim="off"] .setup-wait-logo { animation: none; opacity: .9; }
 
 /* Make it yours: the looks as a row of swatches, each with its name (11 Dec: five full cards made the step long). */

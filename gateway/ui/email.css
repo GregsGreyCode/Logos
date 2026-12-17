@@ -240,7 +240,7 @@ textarea.em-field { min-height: 8em; resize: vertical; line-height: 1.5; }
 .em-refresh.bad { color: var(--danger, #b3261e); }
 .em-refresh.going .icon { animation: em-turn 1s linear infinite; }
 @keyframes em-turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .em-refresh.going .icon { animation: none; opacity: .5; } }
+[data-anim="off"] .em-refresh.going .icon { animation: none; opacity: .5; }
 .em-head > .em-mark-read { flex: none; margin-left: auto; align-self: center; }
 .em-head > .em-mark-read + .em-needs { margin-left: 0; }
 .em-to-row { display: flex; align-items: center; gap: 8px; min-width: 0; }

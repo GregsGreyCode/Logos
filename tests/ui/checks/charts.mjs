@@ -119,10 +119,11 @@ for (const label of ['desktop', 'phone']) {
   await ctx.close();
 }
 
-// reduced motion: no transition on the dimmed body
+// Animations off (the device's own reduce-motion hint changes nothing): no transition on the dimmed body
 {
   const { ctx, page } = await open('desktop', 'glass', 'dark', { reducedMotion: 'reduce' });
-  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.vz-body')).transitionDuration) !== '0.2s', 'reduced motion: dimming while loading is not animated');
+  await page.evaluate(() => { document.documentElement.dataset.anim = 'off'; });
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('.vz-body')).transitionDuration) !== '0.2s', 'Animations off: dimming while loading is not animated');
   await ctx.close();
 }
 

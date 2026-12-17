@@ -1,6 +1,6 @@
 // The floating agents on the Agents screen move in straight lines at a slow speed of their own and bounce softly off the stage's
 // edges and off one another, each bounce a brief squash and a faint ring. They hold still while a tip points at one, while a
-// finger or button is down on one, and (that one) while it is recorded for; with motion Still or reduced motion they never move;
+// finger or button is down on one, and (that one) while it is recorded for; with motion Still they never move (the device's own reduce-motion hint changes nothing);
 // leaving the page stops the loop. Test hook: the stage's data-seed ({"name": [x, y, vx, vy]}, stage pixels) sets a circle's
 // place and velocity once. Screenshots: $OUT/.
 import { createRequire } from 'module';
@@ -156,7 +156,7 @@ for (const [w, hgt, mob, n, extra] of [[412, 915, true, 'phone', 0], [1440, 900,
   await ctx.close();
 }
 
-// 7. Motion Still, and reduced motion: no loop, every circle at its default spot, and the Still setting is followed live
+// 7. Motion Still: no loop, every circle at its default spot, and the Still setting is followed live
 for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'desktop']]) {
   const { ctx, page, errs } = await open(w, hgt, mob);
   const homes = async () => (await sample(page, 30)).at(-1).c.map((c) => [Math.round(c.x), Math.round(c.y)].join());
@@ -171,7 +171,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await ctx.close();
   const r = await open(w, hgt, mob, { reduced: true });
   const rf = await flies(r.page), rr = await sample(r.page, 1500);
-  ok(rf === 0 && (await flies(r.page)) === 0 && still(rr) && rr[0].c.length >= 2, `${n}: reduced motion: no loop, nothing moves`);
+  ok((await flies(r.page)) > rf + 5 && rr[0].c.every((_, i) => moved(rr, i) > 3), `${n}: the device asking for less motion changes nothing: Calm still drifts`);
   ok(r.errs.length === 0 && errs.length === 0, `${n}: no page errors`);
   await r.ctx.close();
 }

@@ -632,7 +632,7 @@ if (getPref('onboarded', '') === 'todo' && !calendarApp() && /^(#\/?(home\/?)?)?
 // The screen follows the finger one to one (and only stretches a little past the first and last tab);
 // let go past about a third of the width, or with a flick, and it carries on off the screen while the
 // next slides in from the side you swiped towards; otherwise it springs back. The tab bar's highlight
-// follows the finger. Settings › Animations › Off (or the phone's reduced motion) stops the movement; Agent
+// follows the finger. Settings › Animations › Off stops the movement; Agent
 // movement is only about the agents' marks. Inside an agent the swipe right goes back to all agents (chat-mx), not caught here.
 const SWIPE_TABS = ['#/home', '#/chat'];
 // A floating agent on the Agents screen that can be grabbed (its CSS sets touch-action: none): a slide that begins on it moves the
@@ -648,8 +648,8 @@ function swipeTabs(el) {
   };
   const here = () => (phoneTabList[1] === 'chat' ? where() : -1);
   const phone = () => window.matchMedia('(max-width: 599px)').matches;
-  // Settings › Animations (22 Nov: kept apart from the agents' movement), or the phone's reduced motion.
-  const motion = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off' ? 'still' : 'full');
+  // Settings › Animations (22 Nov: kept apart from the agents' movement).
+  const motion = () => (document.documentElement.dataset.anim === 'off' ? 'still' : 'full');
   const reset = (animate) => {
     el.style.transition = animate ? 'transform .38s cubic-bezier(.2, 1.3, .4, 1), opacity .3s ease' : 'none';
     el.style.transform = ''; el.style.opacity = '';

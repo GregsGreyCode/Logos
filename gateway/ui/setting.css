@@ -64,7 +64,7 @@
 @media (min-width: 1100px) and (max-width: 1499.98px) and (hover: hover) {
   .settings-layout.st-panel-on > .settings-body { max-width: 680px; }
 }
-@media (min-width: 1100px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1100px) and (hover: hover) {
   :root:not([data-anim="off"]) .st-panel > * { animation: st-fade .15s ease both; }
   @keyframes st-fade { from { opacity: 0.3; } }
 }
@@ -99,7 +99,6 @@ span.st-answer.st-answer { display: inline-flex; }
 @keyframes st-answer-in { 0% { opacity: 0; box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone) 55%, transparent); }
   35% { opacity: 1; } 100% { box-shadow: 0 0 0 10px transparent; } }
 [data-anim="off"] .st-answer.arrive { animation: none; }
-@media (prefers-reduced-motion: reduce) { .st-answer.arrive { animation: none; } }
 .mx-connect { gap: 16px; }
 /* A wide desktop (3 Dec: "move the blocks of settings out to the right to take space"): from 1500 px the page is as
    wide as the screen allows, and its blocks flow into columns about 400-540 px wide, top to bottom then the next column (the
@@ -244,7 +243,6 @@ span.st-answer.st-answer { display: inline-flex; }
 .st-row.st-found { animation: st-found 2.4s ease-out; border-radius: var(--r-ctl); }
 @keyframes st-found { 0%, 45% { background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft), 0 0 0 10px var(--accent-text, var(--accent)); }
   100% { background: transparent; box-shadow: 0 0 0 8px transparent, 0 0 0 10px transparent; } }
-@media (prefers-reduced-motion: reduce) { .st-row.st-found { animation: none; background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); } }
 [data-anim="off"] .st-row.st-found { animation: none; background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); }
 /* A page in parts (setting.js tabs(); Settings › Your voice): a row of tabs, one part shown; it scrolls sideways on a
    phone. On a wide desktop the row goes, and every part is a block in the columns under its own heading. */

@@ -37,7 +37,7 @@ async function setup(viewport, phone, look = null) {
   await page.route('**/api/v2/whats-new/history?*', (r) => r.fulfill({ json: history(r.request().url(), s.days) }));
   await page.route('**/api/v2/whats-new/s*', (r) => { const p = new URL(r.request().url()).pathname; s.posts.push([p.split('/').pop(), JSON.parse(r.request().postData() || '{}')]);
     if (p.endsWith('/seen')) s.show = false; return r.fulfill({ json: { ok: true } }); });
-  if (look) await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const d = await res.json(); d.look = look; await r.fulfill({ json: d }); });
+  if (look) await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const d = await res.json(); d.look = look; d.prefs = { ...(d.prefs || {}), animations: 'off' }; await r.fulfill({ json: d }); });
   return { ctx, page, errs, s };
 }
 const panel = (page) => page.locator('.wn-panel');
@@ -183,13 +183,13 @@ const calendarFirst = (page) => page.evaluate(() => {
   await ctx.close();
 }
 
-// ── every look, and reduced motion ──
+// ── every look, and Animations off (the device's own hint changes nothing) ──
 for (const [look, mode] of [['glass', 'dark'], ['hud', 'dark'], ['warm', 'light'], ['paper', 'light'], ['pop', 'light']]) {
   const { ctx: c2, page, errs } = await setup({ width: 412, height: 915 }, true, { look, mode });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${BASE}/#/home`); await page.waitForTimeout(2600);
   const anim = await panel(page).evaluate((el) => getComputedStyle(el).animationName).catch(() => '');
-  ok(await panel(page).count() === 1 && anim === 'none', `${look}: shown, without motion when the phone asks for less (${anim})`);
+  ok(await panel(page).count() === 1 && anim === 'none', `${look}: shown, without motion with Animations off (${anim})`);
   const colours = await panel(page).evaluate((el) => { const s = getComputedStyle(el); return [s.backgroundColor, s.color]; });
   ok(colours[0] !== colours[1] && colours[0] !== 'rgba(0, 0, 0, 0)', `${look}: drawn in the look's own colours (${colours.join(' on ')})`);
   await page.screenshot({ path: `${OUT}/whats-new-${look}.png` });

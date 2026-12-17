@@ -2,6 +2,7 @@
 // while the tab is hidden, at once when it is back). Only what arrived since fades in; open rows stay open.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+import { withPrefs } from '../prefs.mjs';
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const base = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -19,7 +20,9 @@ const start = () => [
 const LIVE = 10000 + 1500;
 
 async function open(opts, hash) {
-  const ctx = await browser.newContext(opts);
+  const { animations, ...ctxOpts } = opts;
+  const ctx = await browser.newContext(ctxOpts);
+  if (animations) await withPrefs(ctx, { animations });
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const s = { log: start(), calls: 0 };
@@ -86,13 +89,13 @@ const arrive = (s) => s.log.unshift(msg(13, 5, 'gary', 'household', 'Add Movie n
   await ctx.close();
 }
 
-// Reduced motion: it still refreshes, nothing fades.
+// Animations off: it still refreshes, nothing fades.
 {
-  const { ctx, page, s } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '#/noticeboard/log');
+  const { ctx, page, s } = await open({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', animations: 'off' }, '#/noticeboard/log');
   arrive(s);
   await page.waitForTimeout(LIVE);
-  ok(await page.locator('.nb-log-row').count() === 4, 'reduced motion: refreshed');
-  ok(await page.locator('.nb-arrived, .feed-item.fade-up, .nb-log-row.fade-up').count() === 0, 'reduced motion: nothing fades in');
+  ok(await page.locator('.nb-log-row').count() === 4, 'Animations off: refreshed');
+  ok(await page.locator('.nb-arrived, .feed-item.fade-up, .nb-log-row.fade-up').count() === 0, 'Animations off: nothing fades in');
   await ctx.close();
 }
 await browser.close();

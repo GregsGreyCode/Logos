@@ -164,13 +164,13 @@ for (const [kind, size] of [['phone', PHONE], ['desktop', DESK]]) {
 
 // 2. The agent is not made yet: the tree fills in; the rows come when it is there, with no reload.
 for (const [kind, size, more] of [['phone', PHONE, {}], ['desktop', DESK, {}], ['still', PHONE, { reducedMotion: 'reduce' }]]) {
-  const { page, errs, ctx, asked, arrive } = await open(size, { onboarded: 'todo' }, { noAgent: true, ...more });
+  const { page, errs, ctx, asked, arrive } = await open(size, { onboarded: 'todo', ...(kind === 'still' ? { animations: 'off' } : {}) }, { noAgent: true, ...more });
   await page.goto(`${BASE}/`);
   await at(page, 'welcome');
   ok(await page.locator('.setup-tree').count() === 1 && await page.locator('.chat-name-open').count() === 0 && /Getting your agent ready/.test(await page.locator('.setup-tree').textContent()), `${kind}: no agent yet: the Logos tree, and what is happening, in place of its rows`);
   ok(await page.locator('.acc-name-pick').count() === 1 && await page.locator('.setup-next').isEnabled(), `${kind}: their own name can be set meanwhile, and Next works`);
   if (kind === 'still') {
-    ok(await page.evaluate(() => getComputedStyle(document.querySelector('.setup-tree-fill')).display === 'none' && !document.querySelector('.setup-tree').style.getPropertyValue('--fill')), 'still: with reduced motion nothing moves: the faint tree and its line');
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('.setup-tree-fill')).display === 'none' && !document.querySelector('.setup-tree').style.getPropertyValue('--fill')), 'still: with Animations off nothing moves: the faint tree and its line');
     await page.screenshot({ path: `${OUT}/onboarding-phone-1-welcome-tree-still.png` });
   } else {
     ok(await until(async () => parseFloat(await page.locator('.setup-tree').evaluate((e) => e.style.getPropertyValue('--fill'))) > 0), `${kind}: the tree is filling in`);

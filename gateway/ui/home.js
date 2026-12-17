@@ -1076,7 +1076,7 @@ export async function homeView(root, rest, state) {
     if (!v) { requestAnimationFrame(pack); toTop(); }
   }
   function toTop() {
-    const still = document.documentElement.dataset.anim === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = document.documentElement.dataset.anim === 'off';
     const behavior = still ? 'auto' : 'smooth';
     for (let el = root.parentElement; el && el !== document.body; el = el.parentElement) if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior });
     if (window.scrollY > 0) window.scrollTo({ top: 0, behavior });

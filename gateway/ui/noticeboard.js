@@ -404,9 +404,9 @@ function logRow(m, opens = null) {
 
 // Live feeds (30 Nov): Notifications and Agent conversations refresh on their own, every 10 s while the page is
 // seen (paused while the tab is hidden, at once when it is back, and when a push arrives); what arrived since the last
-// look fades in, only that, and rows stay open or folded as they were. Nothing moves with reduced motion.
+// look fades in, only that, and rows stay open or folded as they were. Nothing moves with Animations off.
 const LIVE_MS = 10000;
-const still = () => document.documentElement.dataset.anim === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = () => document.documentElement.dataset.anim === 'off';
 function arrivals() {
   let seen = null;                          // every id shown so far (none before the first drawing: it fades as a whole)
   return (ids) => {

@@ -112,7 +112,7 @@ agent sends is changed, and the edit interval stays at 1.5 s (see [Costs and lim
 
 Each edit shows at once when:
 
-- Settings › Animations is off, or the device asks for reduced motion;
+- Settings › Animations is off;
 - the tab or the app is not on screen (what was on its way is whole when you come back);
 - the message is not being written now: an answer that arrives whole, the room's past, an edit more than two
   minutes old;

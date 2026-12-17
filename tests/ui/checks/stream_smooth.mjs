@@ -6,6 +6,7 @@
 // arrives whole is never animated; a tap, a selection and Copy on the message being written act on what is shown.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+import { withPrefs } from '../prefs.mjs';
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
@@ -42,7 +43,8 @@ const doneAt = (s) => { const n = s[s.length - 1].n; return s.find((x) => x.n ==
 const biggest = (s) => Math.max(...s.map((x, i) => (i ? x.n - s[i - 1].n : 0)));
 
 async function open(opts, before) {
-  const ctx = await browser.newContext(opts); const page = await ctx.newPage();
+  const { animations, ...ctxOpts } = opts;
+  const ctx = await browser.newContext(ctxOpts); if (animations) await withPrefs(ctx, { animations }); const page = await ctx.newPage();
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.addInitScript(WATCH);
@@ -192,13 +194,13 @@ for (const [label, opts] of SIZES) {
   await ctx.close();
 }
 
-// The device asks for less motion: each edit at once.
+// Animations off (the device's own hint changes nothing): each edit at once.
 for (const [label, opts] of SIZES) {
-  const { ctx, page, errs, begin, text } = await open({ ...opts, reducedMotion: 'reduce' });
+  const { ctx, page, errs, begin, text } = await open({ ...opts, reducedMotion: 'reduce', animations: 'off' });
   const id = await begin();
   const s = await page.evaluate(([i, b]) => window.__watch(i, 400, (edit) => edit(b)), [id, A1]);
-  ok(doneAt(s) < 150 && grown(s) <= 2 && (await text(id)).includes('to its end.'), `${label}, reduced motion: the edit shows at once (${doneAt(s)} ms, ${grown(s)} lengths)`);
-  ok(errs.length === 0, `${label}, reduced motion: no page errors ${errs.join('|')}`);
+  ok(doneAt(s) < 150 && grown(s) <= 2 && (await text(id)).includes('to its end.'), `${label}, Animations off: the edit shows at once (${doneAt(s)} ms, ${grown(s)} lengths)`);
+  ok(errs.length === 0, `${label}, Animations off: no page errors ${errs.join('|')}`);
   await ctx.close();
 }
 

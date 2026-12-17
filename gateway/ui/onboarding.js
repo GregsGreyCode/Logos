@@ -29,7 +29,7 @@ import { modelPc, needsModel, modelStep } from './setup-model.js';
 const PHONE = '(max-width: 599px)';           // the phone layout: the bottom bar (app.css)
 const first = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 const note = () => h('p', { class: 'when appearance-note', role: 'status' });
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
+const still = () => document.documentElement.dataset.anim === 'off';
 
 // IMPORT. Bringing an agent in from another Logos (agent-import.js, docs/agent-export.md): the row of Settings › Your
 // account. A new person's Welcome has "Have an agent already?" only where this Logos allows it (the server's `can`).
@@ -78,8 +78,8 @@ function portrait(agent) {
 }
 
 // The Logos tree filling in while a new person's agent is being made (a minute or two after the invitation): it rises
-// quickly at first and ever more slowly, never quite whole until the agent is there. With reduced motion (the
-// device's, or Animations off) it does not move: the tree stays faint and the line under it says what is happening.
+// quickly at first and ever more slowly, never quite whole until the agent is there. With Animations off
+// it does not move: the tree stays faint and the line under it says what is happening.
 function growingTree() {
   const el = h('div', { class: 'setup-tree', role: 'status' },
     h('span', { class: 'setup-tree-mark', 'aria-hidden': 'true' }, h('span', { class: 'mark-glyph setup-tree-ground' }), h('span', { class: 'mark-glyph setup-tree-fill' })),

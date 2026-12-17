@@ -167,7 +167,7 @@
   .vz-strip { grid-template-columns: 1fr 1fr; }
   .vz-rank-r { grid-template-columns: minmax(60px, 110px) 1fr auto; }
 }
-@media (prefers-reduced-motion: reduce) { .vz-loading .vz-body { transition: none; } }
+[data-anim="off"] .vz-loading .vz-body { transition: none; }
 
 /* Contrast look and forced colours: colour is never the only difference. Series differ by dash and texture, bands by
    hatching, and everything is drawn in the system's own colours where forced. */

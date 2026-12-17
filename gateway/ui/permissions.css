@@ -83,7 +83,7 @@
 .perm-wait-mark .icon, .perm-d-wait .icon { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .perm-table tr.perm-found > * { animation: perm-found 2.4s ease-out; }
 @keyframes perm-found { 0%, 35% { background-color: var(--accent-soft); } 100% { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .perm-table tr.perm-found > * { animation: none; background-color: var(--accent-soft); } }
+[data-anim="off"] .perm-table tr.perm-found > * { animation: none; background-color: var(--accent-soft); }
 
 /* the mark of a rule that is only told to the AI: a speech bubble, and the one line under the table that says so */
 .perm-str { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }

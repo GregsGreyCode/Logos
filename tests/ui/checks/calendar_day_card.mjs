@@ -6,6 +6,7 @@
 // addresses land on the month. Honours $PORT.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+import { withPrefs } from '../prefs.mjs';
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -87,14 +88,15 @@ const grows = (page) => page.evaluate(() => document.getAnimations().filter((a) 
   await ctx.close();
 }
 
-// ── Reduced motion: a fade only ──
+// ── Animations off: a fade only ──
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  await withPrefs(ctx, { animations: 'off' });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/#/calendar/month/${today}`); await page.waitForTimeout(1200);
   await page.locator(`.cal-day[data-day="${today}"] .cal-num`).click();
   const anim = await grows(page);
-  ok(anim.length === 1 && anim[0] === false, `reduced motion: the card fades in, without growing (${JSON.stringify(anim)})`);
+  ok(anim.length === 1 && anim[0] === false, `Animations off: the card fades in, without growing (${JSON.stringify(anim)})`);
   await ctx.close();
 }
 

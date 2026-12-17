@@ -2,6 +2,7 @@
 // it could not keep step with the menu's logo, so it went). Phone and desktop, agent chat and group.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+import { withPrefs } from '../prefs.mjs';
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const out = process.argv[2] || '.';
@@ -42,10 +43,10 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     await ctx.close();
   }
 }
-// Reduced motion: no pulsing at all.
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); const page = await ctx.newPage();
+// Motion Still: no pulsing at all (the device's own hint changes nothing).
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); await withPrefs(ctx, { motion: 'still' }); const page = await ctx.newPage();
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);
 await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Anything else?' }, '@gary:test')); await page.waitForTimeout(1200);
 const still = await pulses(page);
-ok(still.head === 0 && still.row === 0, 'reduced motion: the marks do not pulse');
+ok(still.head === 0 && still.row === 0, 'motion Still: the marks do not pulse');
 await browser.close();

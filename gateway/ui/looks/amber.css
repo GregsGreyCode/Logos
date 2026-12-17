@@ -39,7 +39,7 @@
 [data-look="amber"] .page h1 { font-size: 18px; }
 [data-look="amber"] .brand::after { content: "_"; color: var(--accent); animation: amber-blink 1.1s steps(1) infinite; }
 @keyframes amber-blink { 50% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { [data-look="amber"] .brand::after { animation: none; } }
+[data-anim="off"] [data-look="amber"] .brand::after, [data-look="amber"][data-anim="off"] .brand::after, [data-anim="off"][data-look="amber"] .brand::after { animation: none; }
 [data-look="amber"] .set-group-title, [data-look="amber"] .set-hits-title { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; }
 [data-look="amber"] .settings-tab { text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
 [data-look="amber"] .home-row { border-bottom-style: dotted; }

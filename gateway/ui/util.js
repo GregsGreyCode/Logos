@@ -402,7 +402,7 @@ window.addEventListener('hashchange', () => {
   for (const d of [...openDialogs].reverse()) d.close();
 });
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const stillMotion = () => document.documentElement.dataset.anim === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const stillMotion = () => document.documentElement.dataset.anim === 'off';
 // `beforeClose` (a form with unsaved changes, formSheet below): asked before Escape, a tap outside, a swipe down or the
 // phone's Back closes it; it answers true (close) or false (stay), at once or as a promise. close() itself always closes.
 export function dialog({ label, form = false, cls = '', onsubmit = null, onClose = null, beforeClose = null, opener = document.activeElement }, ...children) {

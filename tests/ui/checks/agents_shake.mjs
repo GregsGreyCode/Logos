@@ -1,6 +1,6 @@
 // Shaking the phone scatters the floating agents on the Agents screen: a strong reversal in the device's motion (not a single bump,
 // a tilt or a walk) throws every free circle in its own direction at 500 to 1300 px/s, and the usual rules (bounces, knocks, easing
-// back to the drift speed) take over. Not the circle recorded for, a down agent's, or any circle with motion Still or reduced motion,
+// back to the drift speed) take over. Not the circle recorded for, a down agent's, or any circle with motion Still,
 // during a tip, or after leaving the page. Where the device must be asked first (iOS) it is asked once, on the first throw, never by a
 // tap, and never again after a refusal. Motion events are synthetic (DeviceMotionEvent dispatched on window).
 import { createRequire } from 'module';
@@ -191,7 +191,7 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
   ok(held === 1 && Math.hypot(f5.at(-1).c[2].x - f5[0].c[2].x, f5.at(-1).c[2].y - f5[0].c[2].y) < 30, 'a circle held in a hand is not thrown');
   await page.waitForTimeout(6000);
 
-  // 6. Nothing with motion Still, reduced motion, a tip
+  // 6. Nothing with motion Still, a tip
   for (const [what, on, off] of [
     ['motion Still', () => { document.documentElement.dataset.motion = 'still'; }, () => { document.documentElement.dataset.motion = 'calm'; }],
     ['a tip', () => document.documentElement.classList.add('tip-still'), () => document.documentElement.classList.remove('tip-still')]]) {
@@ -202,10 +202,10 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
     const g = await sample(page, 800);
     ok(maxSpeed(g) < 60, `and none is thrown when ${what} ends (${maxSpeed(g).toFixed(0)} px/s)`);
   }
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForTimeout(500);
-  { const f = await shaken(page, 1200); ok(f[0].c.every((_, i) => moved(f, i) < 1.5), 'nothing moves in a shake with reduced motion'); }
-  await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.waitForTimeout(800);
-  { const f = await shaken(page, 1200); ok(maxSpeed(f, 100) > 400, 'and a shake works again once it is lifted'); await page.waitForTimeout(5500); }
+  // The device's own reduce-motion hint changes nothing: a shake still scatters the circles under Calm.
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForTimeout(800);
+  { const f = await shaken(page, 1200); ok(maxSpeed(f, 100) > 400, 'a shake works with the device asking for less motion'); await page.waitForTimeout(5500); }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   // 7. Leaving the page: the listener goes, a shake does nothing and throws no errors; back again it works
   await page.evaluate(() => { location.hash = '#/home'; }); await page.waitForTimeout(900);

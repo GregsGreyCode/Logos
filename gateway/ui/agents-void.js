@@ -234,7 +234,7 @@ export async function voidView(root, agents, others = []) {
   // impact, growing with the impact, and a faint ring in the agent's colour. A slide that begins on a circle grabs it: it
   // follows the pointer, pushing the others aside, and on release flies off with the pointer's last 100 ms of velocity (the
   // press section below). Circles are placed with `transform` on the mark (so its hit area moves with it), from sizes measured
-  // outside the frame (measure()). Nothing moves with motion Still or reduced motion, while a tip points at a circle, or while
+  // outside the frame (measure()). Nothing moves with motion Still, while a tip points at a circle, or while
   // a finger or button is down on a mark that has not been slid; the circle recorded for holds still.
   const EDGE = 8, GIVE = 0.05, GIVE_MS = 300, PULSE_MS = 500;
   const THROW_CAP = 1600, SETTLE_S = 0.75, SETTLE_STOP_S = 0.3, RESTITUTION = 0.85, SQUASH_MAX = 0.12, FLICK_WINDOW = 100, FLICK_MIN = 60;
@@ -242,7 +242,7 @@ export async function voidView(root, agents, others = []) {
   // Full motion runs the step half as fast again; speeds that come from a pointer are divided by it so a throw leaves at the pointer's speed.
   const gain = () => (document.documentElement.dataset.motion === 'full' ? 1.5 : 1);
   let cs = [], raf = 0, last = 0, gone = false;
-  const stillMotion = () => document.documentElement.dataset.motion === 'still' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const stillMotion = () => document.documentElement.dataset.motion === 'still';
   const hashOf = (name) => { let n = 2166136261; for (const ch of name) n = Math.imul(n ^ ch.charCodeAt(0), 16777619) >>> 0; return n; };
   // Heading and speed (8 to 14 px a second) from the agent's name: the same every visit, never along an axis.
   const heading = (c) => {
@@ -446,10 +446,8 @@ export async function voidView(root, agents, others = []) {
     if (want && !raf) { last = 0; raf = requestAnimationFrame(fly); }
     else if (!want && raf) { cancelAnimationFrame(raf); raf = 0; if (stillMotion()) rest(); }
   }
-  const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
   const motionWatch = new MutationObserver(() => { if (stillMotion()) rest(); else for (const c of cs) if (c.ok) { c.x = c.hx; c.y = c.hy; clampIn(c); } sync(); });
   motionWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
-  motionMq.addEventListener?.('change', sync);
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('resize', measure);
   // ── shake ────────────────────────────────────────────────────────────────────────────────────
@@ -525,7 +523,7 @@ export async function voidView(root, agents, others = []) {
   listen();                                               // a device that needs leave sends nothing until it is given
   const stopFly = () => {
     gone = true; if (raf) cancelAnimationFrame(raf); raf = 0;
-    motionWatch.disconnect(); watch?.disconnect(); motionMq.removeEventListener?.('change', sync);
+    motionWatch.disconnect(); watch?.disconnect();
     document.removeEventListener('visibilitychange', sync); window.removeEventListener('resize', measure);
     window.removeEventListener('devicemotion', onMotion); listening = false; peaks = [];
   };
@@ -534,7 +532,7 @@ export async function voidView(root, agents, others = []) {
   // leaves the marks' own transform alone).
   const rects = () => Object.fromEntries([...field.querySelectorAll('.agent-mark')].map((el) => [el.dataset.agent, el.getBoundingClientRect()]));
   function glide(before) {
-    const still = document.documentElement.dataset.motion === 'still' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = document.documentElement.dataset.motion === 'still';
     if (still) return;
     for (const el of field.querySelectorAll('.agent-mark')) {
       const was = before[el.dataset.agent]; if (!was) continue;

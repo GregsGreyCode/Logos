@@ -49,7 +49,6 @@
 [data-look="clay"] .btn:active { transform: translateY(1px); box-shadow: var(--clay-press); }
 [data-look="clay"] .btn.quiet, [data-look="clay"] .btn.ghost { background: var(--surface); color: var(--ink); border: 0; }
 [data-look="clay"] .btn.danger { background: color-mix(in srgb, var(--bad) 14%, var(--surface)); color: var(--bad); border: 0; }
-@media (prefers-reduced-motion: reduce) { [data-look="clay"] .btn { transition: none; } }
 [data-anim="off"] [data-look="clay"] .btn, [data-look="clay"][data-anim="off"] .btn, [data-anim="off"][data-look="clay"] .btn { transition: none; }
 /* Fields are sunken */
 [data-look="clay"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), [data-look="clay"] textarea, [data-look="clay"] select

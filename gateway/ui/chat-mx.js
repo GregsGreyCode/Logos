@@ -524,14 +524,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // one). Whatever is still to show when an edit arrives is paced with the new words, so the page is never more than
   // one edit behind; when the agent stops (it is no longer typing) what is left comes within FLOW_END. Only the message
   // being written is drawn again, at most once per FLOW_TICK and only when a whole word more can be shown. Not with
-  // Settings › Animations off or the device's reduced motion, not in a tab that is not on screen, and never for an
+  // Settings › Animations off, not in a tab that is not on screen, and never for an
   // answer that arrives whole or is read back from the room's past. While a finger or the mouse is down on the
   // message, words in it are selected or its row of reactions is open, the steps wait (the next edit still draws it,
   // as before), so a tap, a selection and Reply / Copy act on what is shown.
   const FLOW_TICK = 80, FLOW_GAP = 1500, FLOW_END = 300, FLOW_SLOWEST = 0.03;      // ms; characters per ms
   let flow = null;       // { id, target, shown, cut, at, gap, until, last, timer }: `shown` characters of `target` are due on the page, `cut` are
   let flowHand = false, flowHandTimer = null;
-  const flowStill = () => document.documentElement.dataset.anim === 'off' || window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.visibilityState !== 'visible';
+  const flowStill = () => document.documentElement.dataset.anim === 'off' || document.visibilityState !== 'visible';
   const flowEnd = () => { if (flow) { clearTimeout(flow.timer); flow = null; } };
   off.push(flowEnd);
   // What bubbleFor() draws for a message: its content, or while its new words are being shown, that much of it.

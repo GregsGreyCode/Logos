@@ -137,15 +137,15 @@ const ASK = '.home-widget[data-widget="ask"]';
   await ctx.close();
 }
 
-// A new person: Ask is in the default list, last; nothing to add. (Asked for less motion: Done goes to the top at once.)
+// A new person: Ask is in the default list, last; nothing to add. (Animations off: Done goes to the top at once.)
 {
-  const { ctx, page, state, errs } = await open({ width: 1440, height: 600 }, false, {}, { reducedMotion: 'reduce' });
+  const { ctx, page, state, errs } = await open({ width: 1440, height: 600 }, false, { animations: 'off' }, { reducedMotion: 'reduce' });
   ok((await shownOrder(page)).at(-1) === 'ask' && !state.puts.some((p) => p.widgets), `new person: Ask is on Home by default, last, without changing their list (${await shownOrder(page)})`);
   await page.locator('.home-edit-link').click(); await page.waitForTimeout(400);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await page.waitForTimeout(200);
   const was = await page.evaluate(() => window.scrollY);
   await page.locator('.home-edit-link').click(); await page.waitForTimeout(60);
-  ok(was > 0 && await page.evaluate(() => window.scrollY) === 0, `less motion: Done goes back to the top at once (from ${was})`);
+  ok(was > 0 && await page.evaluate(() => window.scrollY) === 0, `Animations off: Done goes back to the top at once (from ${was})`);
   ok(errs.length === 0, `new person: no page errors ${errs.join(' | ')}`);
   await ctx.close();
 }

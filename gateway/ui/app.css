@@ -1,4 +1,9 @@
-/* Logos dashboard. Dark is the default; [data-theme="light"] on <html> switches. */
+/* Logos dashboard. Dark is the default; [data-theme="light"] on <html> switches.
+   Motion: Logos's own settings decide, never the device's reduce-motion hint (battery saver, Remove animations).
+   [data-motion="still"] (Settings > Agent movement) holds the agents' circles and their marks' own animations still;
+   [data-anim="off"] (Settings > Animations) stops every other animation and transition (slides, fades, spinners,
+   placeholders). The defaults are Calm and animations on. Only pages shown before any setting is known (the sign-in page
+   and the splash in app.html) follow the device. */
 :root {
   --ground: #0f1115; --surface: #171a21; --raised: #1e222b; --line: #2a2f3a;
   --ink: #e7e9ee; --muted: #9ba3b2; --accent: #4f46e5; --accent-ink: #ffffff; --accent-soft: #1f2440;
@@ -56,7 +61,6 @@ button:disabled { cursor: default; opacity: 0.55; }
 :root[data-theme="light"] .logo { filter: grayscale(1) brightness(0.55); }
 .logo.busy { filter: none; animation: logo-cycle 6s linear infinite; }
 @keyframes logo-cycle { from { filter: hue-rotate(0deg) brightness(1.15); } to { filter: hue-rotate(360deg) brightness(1.15); } }
-@media (prefers-reduced-motion: reduce) { .logo.busy { animation: none; } }
 .nav-links { display: flex; flex-direction: column; gap: 2px; }
 .nav-links a { display: flex; align-items: center; justify-content: space-between; min-height: 44px;
   padding: 0 10px; border-radius: var(--r-small); color: var(--ink); text-decoration: none; }
@@ -119,7 +123,6 @@ button:disabled { cursor: default; opacity: 0.55; }
 .mic[aria-pressed="true"] { border-color: var(--bad); color: var(--bad); }
 .mic[aria-pressed="true"] .mic-dot { background: var(--bad); animation: mic-pulse 1.2s ease-in-out infinite; }
 @keyframes mic-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"] .mic-dot { animation: none; } }
 .mic-note { padding: 8px 24px; background: var(--surface); color: var(--muted); font-size: 14px;
   border-top: 1px solid var(--line); }
 @media (max-width: 560px) { .composer { flex-wrap: wrap; } .composer textarea { flex-basis: 100%; } }
@@ -299,14 +302,14 @@ table.plain td { vertical-align: top; }
 .upd-spin { flex: none; display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
   border: 2px solid var(--line); border-top-color: var(--accent-text); animation: upd-spin 0.9s linear infinite; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .upd-spin { animation: none; border-color: var(--accent-text); } }
+[data-anim="off"] .upd-spin { animation: none; border-color: var(--accent-text); }
 /* A button whose action is under way (aria-busy: a sheet's Save, People's actions): disabled, with the same spinner
    before its words, so a slow step never looks like nothing happened (13 Dec, fresh install). */
 button[aria-busy="true"] { cursor: progress; }
 button[aria-busy="true"]::before { content: ''; display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.45em;
   vertical-align: -0.12em; border-radius: 50%; box-sizing: border-box; border: 2px solid currentColor;
   border-top-color: transparent; animation: upd-spin 0.9s linear infinite; }
-@media (prefers-reduced-motion: reduce) { button[aria-busy="true"]::before { animation: none; border-top-color: currentColor; opacity: .6; } }
+[data-anim="off"] button[aria-busy="true"]::before { animation: none; border-top-color: currentColor; opacity: .6; }
 .upd-tick { display: grid; place-items: center; color: var(--ok); }
 .upd .upd-row { cursor: default; }
 .upd .upd-row:hover { background: none; }
@@ -833,11 +836,6 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .reply-mark.in { animation: mark-in 0.6s ease both; }
 .reply-mark.busy { opacity: 1; filter: none; animation: logo-cycle 6s linear infinite; }
 @keyframes mark-in { from { opacity: 0; transform: scale(0.6); } }
-@media (prefers-reduced-motion: reduce) {
-  .sleep-mark { animation: none; opacity: 0.35; }
-  .reply-mark.busy { animation: none; }
-  .reply-mark.in { animation: none; }
-}
 /* The HUD names each speaker in words, so it needs no mark or margin */
 [data-look="hud"] .reply-mark { display: none; }
 [data-look="hud"] .msg.assistant, [data-look="hud"] .log > .steps, [data-look="hud"] .log > .chips { margin-left: 0; }
@@ -1062,7 +1060,6 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .fade-up { animation: fade-up .42s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes fade-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 [data-anim="off"] .sk::after, [data-anim="off"] .loading, [data-anim="off"] .fade-up { animation: none; }
-@media (prefers-reduced-motion: reduce) { .sk::after, .loading, .fade-up { animation: none; } }
 /* The Claude Advisor notice is a card shape, not a pill */
 .notice { border-radius: var(--r-small); }
 .home-quiet { padding: 0; }
@@ -1305,7 +1302,6 @@ a.btn.mx-new { justify-content: center; }
   top: min(max(var(--y), calc(var(--mark-half-h) + 22px)), calc(100% - var(--mark-half-h) - 14px)); }
 [data-motion="still"] .mark-glow { animation: none !important; }
 [data-motion="still"] .mood-asleep .mark-glow { opacity: 0.7; }
-@media (prefers-reduced-motion: reduce) { .mark-glow { animation: none !important; } }
 
 /* In a conversation: the marks in the header */
 .mark-name { font: 600 20px/24px var(--font-display); color: var(--ink); text-decoration: none; white-space: nowrap; }
@@ -1526,7 +1522,6 @@ a.btn.mx-new { justify-content: center; }
 .view-fade { animation: view-in .22s ease-out; }
 @keyframes view-in { from { opacity: 0; transform: scale(.985); } }
 [data-anim="off"] .view-fade { animation: none; }
-@media (prefers-reduced-motion: reduce) { .view-fade { animation: none; } }
 
 /* Send, Stop and the microphone (23 Nov). The arrow sends; with the box empty and the agent working it is Stop;
    the microphone is a button of its own: tap to start, tap ■ to finish (voice.js). */
@@ -1566,7 +1561,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 .rec-done { background: var(--danger, #e5484d); color: #fff; }
 .rec-discard svg, .rec-done svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .rec-done svg { fill: currentColor; }
-@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+[data-anim="off"] .rec-dot { animation: none; }
 /* The queue line sits just above the message box. */
 .chat .model-line { margin: 0 16px 8px; border-radius: 12px; }
 @media (max-width: 599px) {
@@ -1735,7 +1730,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 
 /* Swiping between Home and Agents (app.js swipeTabs): the next screen slides in from the side. */
 /* The next screen glides in from the side the finger went (22 Nov: smoother): it starts a third of
-   the way across and settles without a bump. Settings › Animations › Off (or the phone's reduced motion)
+   the way across and settles without a bump. Settings › Animations › Off
    turns it off; Agent movement is only about the agents' marks. */
 @keyframes slide-in-right { from { transform: translateX(34%); opacity: .15; } to { transform: none; opacity: 1; } }
 @keyframes slide-in-left { from { transform: translateX(-34%); opacity: .15; } to { transform: none; opacity: 1; } }
@@ -1743,7 +1738,6 @@ form.recording > :not(.rec-bar) { display: none !important; }
 #view.slide-in-left { animation: slide-in-left .34s cubic-bezier(.16, 1, .3, 1) both; }
 
 [data-anim="off"] #view.slide-in-right, [data-anim="off"] #view.slide-in-left { animation: none; }
-@media (prefers-reduced-motion: reduce) { #view.slide-in-right, #view.slide-in-left { animation: none; } }
 @media (max-width: 599px) { html.screen-tabbed:not(.in-agent) { overscroll-behavior-x: none; } }
 
 /* A floating agent (agents-void): a press released on it is a tap; a vertical slide scrolls the page. While recording for it the red
@@ -1752,7 +1746,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 .void-field .agent-mark .mark-glow { transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
 .void-field .agent-mark.recording .mark-top::before { border-color: var(--danger, #e5484d); box-shadow: 0 0 0 3px var(--danger, #e5484d); animation: mark-rec 1.2s ease-in-out infinite; }
 @keyframes mark-rec { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--danger, #e5484d) 25%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .void-field .agent-mark.recording .mark-top::before { animation: none; } }
+[data-motion="still"] .void-field .agent-mark.recording .mark-top::before { animation: none; }
 
 /* Sliding between Home and Agents moves the main area sideways; it must never make the page wider than
    the screen, or the phone re-fits the page and the tab bar jumps (21 Nov). */
@@ -1770,16 +1764,13 @@ form.recording > :not(.rec-bar) { display: none !important; }
   background: url("/static/glyph.svg") no-repeat; background-size: calc(var(--logo-s) * 394 / 690) calc(var(--logo-s) * 450 / 690);
   background-position: calc(var(--logo-s) * 148 / 690) calc(var(--logo-s) * 120 / 690); animation: logo-cycle 6s linear infinite; }
 .logo-link:hover:has(.logo.busy)::after { transform: scale(1.06); }
-@media (prefers-reduced-motion: reduce) { .logo-link:has(.logo.busy)::after { animation: none; } }
 [data-motion="still"] .logo-link:has(.logo.busy)::after { animation: none; }
 .ai-off .logo:not(.busy), :root[data-theme="light"].ai-off .logo:not(.busy) { filter: grayscale(1); opacity: .45; }
 .void-field .agent-mark[data-href] { cursor: pointer; }
 /* A circle that can be grabbed and thrown (agents-void.js): a slide on it is the throw, in any direction, so the page does not
    scroll or swipe under it. Not while motion is Still or reduced, a tip points at a circle, the circle is recorded for, or its agent is down. */
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.tip-still):not([data-motion="still"]) .void-field .agent-mark:not(.recording):not(.mood-unplugged):not(.mood-off) { touch-action: none; cursor: grab; }
-  html:not(.tip-still):not([data-motion="still"]) .void-field .agent-mark.grabbed:not(.recording):not(.mood-unplugged):not(.mood-off) { cursor: grabbing; }
-}
+html:not(.tip-still):not([data-motion="still"]) .void-field .agent-mark:not(.recording):not(.mood-unplugged):not(.mood-off) { touch-action: none; cursor: grab; }
+html:not(.tip-still):not([data-motion="still"]) .void-field .agent-mark.grabbed:not(.recording):not(.mood-unplugged):not(.mood-off) { cursor: grabbing; }
 .void-field .agent-mark.grabbed .mark-glow { transform: scale(1.06); }
 .void-field .agent-mark, .void-field .agent-mark * { -webkit-user-drag: none; -webkit-tap-highlight-color: transparent; }
 
@@ -1873,7 +1864,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .void-field .agent-mark.cancelling .mark-glow { animation: mark-shake .42s ease; }
 @keyframes mark-shake { 20% { translate: -6px 0; } 40% { translate: 6px 0; } 60% { translate: -4px 0; } 80% { translate: 3px 0; } }
 [data-anim="off"] .rec-guide > span { animation: none; }
-@media (prefers-reduced-motion: reduce) { .rec-guide > span, .void-field .agent-mark.sending, .void-field .agent-mark.cancelling .mark-glow { animation: none; } }
+[data-motion="still"] .rec-guide > span, [data-motion="still"] .void-field .agent-mark.sending, [data-motion="still"] .void-field .agent-mark.cancelling .mark-glow { animation: none; }
 @media (min-width: 600px) { .void-field { inset: 116px 0 0; } }
 
 /* No More tab (21 Nov): its screens are in the account panel; your initial is ringed while on one. */
@@ -1949,7 +1940,6 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 @keyframes work-pulse { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 2px var(--mark)); } 50% { transform: scale(1.12); filter: drop-shadow(0 0 12px var(--mark)); } }
 .chat.agent-working .work-pulse { animation: work-pulse 1.6s ease-in-out infinite; }
 [data-motion="still"] .chat.agent-working .work-pulse { animation: none; filter: drop-shadow(0 0 8px var(--mark)); }
-@media (prefers-reduced-motion: reduce) { .chat.agent-working .work-pulse { animation: none !important; filter: drop-shadow(0 0 8px var(--mark)); } }
 /* The top of a chat: a line scrolled under the header fades out instead of being cut at the header's edge. */
 /* On a phone only (11 Dec): on a large screen the mask made the whole conversation be drawn again for every frame of
    a scroll, about twenty times the work; there the line is cut at the header's edge. */
@@ -2094,7 +2084,6 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 @keyframes sheet-up { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
 [data-anim="off"] .void-newgroup, [data-anim="off"] .void-scrim { animation: none; }
-@media (prefers-reduced-motion: reduce) { .void-newgroup, .void-scrim { animation: none; } }
 html.sheet-open, html.sheet-open body { overflow: hidden; }
 .ng-picks { display: flex; flex-direction: column; gap: 6px; }
 .ng-pick { display: flex; align-items: center; gap: 10px; min-height: 40px; }
@@ -2274,7 +2263,6 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .top-progress.on.done { animation: none; transform: scaleX(1); opacity: 0; transition: transform .2s ease, opacity .35s ease .15s; }
 @keyframes progress-run { from { transform: scaleX(0); } to { transform: scaleX(.85); } }
 [data-anim="off"] .top-progress.on { animation: none; transform: scaleX(.6); }
-@media (prefers-reduced-motion: reduce) { .top-progress.on { animation: none; transform: scaleX(.6); } }
 /* The tab bar's highlight: a short line that glides to your tab, and follows a swipe. */
 .tab-glow { position: absolute; top: 0; left: 0; height: 2px; border-radius: 0 0 2px 2px; background: var(--accent);
   box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent); pointer-events: none;
@@ -2309,7 +2297,6 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 }
 @keyframes dialog-in { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
 [data-anim="off"] .ask-panel, [data-anim="off"] .ask-scrim { animation: none; transition: none; }
-@media (prefers-reduced-motion: reduce) { .ask-panel, .ask-scrim { animation: none; transition: none; } }
 html.dialog-open { overflow: hidden; }
 /* Held where it was under a dialog, not sent to the top (util.js dialog, 3 Dec) */
 
@@ -2871,7 +2858,6 @@ html.dialog-open { overflow: hidden; }
 @media (min-width: 600px) { .chat.void.tabbed > .void-field { width: auto; max-width: none; margin: 0 40px; } }
 .chat.void.tabbed.fit-on > .void-field { transition: height .2s ease; }
 [data-motion="still"] .chat.void.tabbed.fit-on > .void-field, [data-anim="off"] .chat.void.tabbed.fit-on > .void-field { transition: none; }
-@media (prefers-reduced-motion: reduce) { .chat.void.tabbed.fit-on > .void-field { transition: none; } }
 /* An agent's picture in its colour (--mark): a disc and a thin ring of it behind the mark, and the mark itself in it
    whatever the state (the state is the dot on the picture; a stopped agent's mark is no longer grey here). */
 /* The disc is wider than the picture's box: the mark is a 24 px square, 34 px corner to corner, and a disc inside the
@@ -3040,7 +3026,6 @@ html.dialog-open { overflow: hidden; }
 @keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
 .screen-notes[data-corner^="b"] .screen-note { animation-name: note-in-up; }
 @keyframes note-in-up { from { opacity: 0; transform: translateY(6px); } }
-@media (prefers-reduced-motion: reduce) { .screen-note { animation: none; } }
 [data-anim="off"] .screen-note { animation: none; }
 /* Settings › Notifications › On screen: a small picture of a screen and the corner a message shows in (beside the dropdown,
    and in the phone's sheet: setting.js). */
@@ -3156,7 +3141,7 @@ html.dialog-open { overflow: hidden; }
 .w-timer.ringing .w-timer-clock, .w-timer.ringing .when { color: var(--bad); }
 .w-timer-stop { font-weight: 700; border-width: 2px; }
 @keyframes w-ring { 50% { background: color-mix(in srgb, var(--bad) 18%, var(--card-bg)); } }
-@media (prefers-reduced-motion: reduce) { .w-timer.ringing { animation: none; background: color-mix(in srgb, var(--bad) 12%, var(--card-bg)); } }
+[data-anim="off"] .w-timer.ringing { animation: none; background: color-mix(in srgb, var(--bad) 12%, var(--card-bg)); }
 .w-timer-none { margin: 0; }
 .w-timer-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .w-timer-quick > .when { margin-right: 2px; }
@@ -3273,7 +3258,7 @@ html.dialog-open { overflow: hidden; }
   transform: rotate(var(--turn, 0deg)); }
 .ptr.spinning .ptr-dot svg { animation: feed-spin .7s linear infinite; }
 @keyframes feed-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .ptr.spinning .ptr-dot svg { animation: none; opacity: .6; } }
+[data-anim="off"] .ptr.spinning .ptr-dot svg { animation: none; opacity: .6; }
 @media (min-width: 600px) { .ptr { display: none; } }
 
 /* A chat with a reply you have not seen (23 Nov): first in the list, a dot on its picture, its name in bold. */
@@ -3305,7 +3290,7 @@ html.dialog-open { overflow: hidden; }
 .home-lists-dots button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .home-lists-dots button::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .home-lists-dots button[aria-current="true"]::before { background: var(--accent); }
-@media (prefers-reduced-motion: reduce) { .home-lists-row.full.pager { transition: none; } }
+[data-anim="off"] .home-lists-row.full.pager { transition: none; }
 .home-list-card.full { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-decoration: none; color: var(--ink); cursor: default; }
 .home-list-card.full .home-list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ink); text-decoration: none; }
 .home-list-all { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -3429,7 +3414,7 @@ html.dialog-open { overflow: hidden; }
 @media (hover: none) { .shop-varrow { display: none; } }
 .shop-vclose:hover, .shop-varrow:hover, .shop-nav-btn:hover:not(:disabled), .shop-arrow:hover { filter: brightness(1.25); }
 .shop-vclose:focus-visible, .shop-varrow:focus-visible, .shop-arrow:focus-visible, .shop-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .shop-strip, .shop-vstrip { scroll-behavior: auto; } .ask-panel.shop-viewer { animation: none; transition: none; } }
+[data-anim="off"] .shop-strip, [data-anim="off"] .shop-vstrip { scroll-behavior: auto; } [data-anim="off"] .ask-panel.shop-viewer { animation: none; transition: none; }
 [data-anim="off"] .ask-panel.shop-viewer { animation: none; transition: none; }
 .shop-thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
 .shop-thumb { box-sizing: border-box; width: 56px; height: 56px; min-height: 44px; padding: 3px; border: 2px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -3495,7 +3480,7 @@ html.dialog-open { overflow: hidden; }
 .mx-turn.voicing .mx-voice-wave i:nth-child(3n) { animation-delay: .25s; }
 .mx-turn.voicing .mx-voice-wave i:nth-child(3n+1) { animation-delay: .5s; }
 @keyframes voice-wait { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .mx-turn.voicing .mx-voice-wave i { animation: none; } }
+[data-anim="off"] .mx-turn.voicing .mx-voice-wave i { animation: none; }
 
 /* Ticking an item off the Lists widget (23 Nov): a real box, struck through at once, then gone. */
 button.home-list-box.tick { padding: 0; background: transparent; cursor: pointer; position: relative; -webkit-tap-highlight-color: transparent; }
@@ -3545,7 +3530,7 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .mq-item { font: 600 var(--t-md) var(--font-display); color: var(--ink); padding: 0 4px; }
 .mq-sep { color: var(--accent-text); padding: 0 18px; font-size: 10px; }
 @keyframes mq-scroll { to { transform: translateX(-50%); } }
-@media (prefers-reduced-motion: reduce) { .mq-track { animation: none; } .mq { text-overflow: ellipsis; } }
+[data-anim="off"] .mq-track { animation: none; } [data-anim="off"] .mq { text-overflow: ellipsis; }
 [data-anim="off"] .mq-track { animation: none; }
 /* the sign when arranging, and when it is not set up yet */
 /* Set up… and ✕ where every other widget has them (3 Dec: "the setup button on the Las Vegas sign should be in
@@ -3558,7 +3543,7 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .home-band-widget .widget-bar.band-bar > .widget-remove { min-width: 24px; padding: 0; }
 .home-band-widget:is(:hover, :focus-within) .widget-bar.band-bar > * { opacity: 1; }
 @media (hover: none) { .home-band-widget .widget-bar.band-bar > * { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .home-band-widget .widget-bar.band-bar > * { transition: none; } }
+[data-anim="off"] .home-band-widget .widget-bar.band-bar > * { transition: none; }
 .home-band-widget { position: relative; }
 .home-band-widget .w-card.setup { flex-direction: row; align-items: center; gap: 12px; padding: 4px 14px; border-radius: 999px; }
 .home-band-widget .w-card.setup p { display: none; }
@@ -4186,7 +4171,7 @@ a.skill-row:hover strong { text-decoration: underline; }
   border: var(--card-border); background: var(--card-bg); box-shadow: var(--card-shadow); color: var(--ink); text-decoration: none;
   transition: border-color .15s, transform .15s; }
 .store-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); transform: translateY(-1px); }
-@media (prefers-reduced-motion: reduce) { .store-card { transition: none; } .store-card:hover { transform: none; } }
+[data-anim="off"] .store-card { transition: none; } [data-anim="off"] .store-card:hover { transform: none; }
 .store-card-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .store-card-head { display: flex; flex-direction: column; min-width: 0; }
 .store-card-name { font-size: var(--t-lg); line-height: 1.25; overflow-wrap: anywhere; }
@@ -4313,7 +4298,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 /* The message a notification opened the chat at (chat-mx.js jumpTo, 4 Dec): the same ring, and a glow that fades over 2 s. */
 .msg.jumped { animation: msg-jumped 2s ease-out; }
 @keyframes msg-jumped { 0%, 40% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 35%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
-@media (prefers-reduced-motion: reduce) { .msg.jumped { animation: none; } }
+[data-anim="off"] .msg.jumped { animation: none; }
 @media (min-width: 600px) { .chat .mx-reply-bar { margin-left: var(--pad, 24px); margin-right: var(--pad, 24px); } }
 /* ── Lists screen (28 Nov): your personal lists and the shared ones (gateway/ui/lists.js). ─────────────── */
 .lists-page > .lists-top, .lists-page > .lists-body { width: 100%; max-width: 760px; }
@@ -4354,7 +4339,7 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .list-toggle .list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .list-toggle .icon { transition: none; } }
+[data-anim="off"] .list-toggle .icon { transition: none; }
 /* The pin (4 Dec): lit when the list is in your Home's Lists widget; its words at the foot of the open card */
 .list-home { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; margin: -4px 0; padding: 0 6px;
   color: var(--muted); border: 0; border-radius: 8px; background: none; font: inherit; font-size: 12px; cursor: pointer; }
@@ -4777,7 +4762,6 @@ button.run-row { cursor: pointer; }
   .mdp-arrow { margin: 0; justify-self: center; transform: rotate(90deg); }
   .mdp-lane { min-height: 56px; }
 }
-@media (prefers-reduced-motion: reduce) { .mdp-run.busy::before, .mdp-chip.run::after, .mdp-pips .now { animation: none; } .mdp-chip { transition: none; } }
 [data-anim="off"] .mdp-run.busy::before, [data-anim="off"] .mdp-chip.run, [data-anim="off"] .mdp-pips .now { animation: none; }
 
 /* An arrangeable board on another screen than Home (8 Dec; board.js arrangeable: the Models page). The grid, the edit
@@ -4836,7 +4820,7 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 .speaker-agent .st-caret { transition: transform .15s; }
 .speaker-agent.open .st-caret { transform: rotate(90deg); }
 .speaker-voices .st-list > .st-row.speaker-sub { padding-left: 20px; }
-@media (prefers-reduced-motion: reduce) { .speaker-agent .st-caret { transition: none; } }
+[data-anim="off"] .speaker-agent .st-caret { transition: none; }
 
 /* Settings › Speaker › Using: a still ring picture before each state's words. */
 .speaker-using-ring { flex: none; width: 40px; height: 40px; }
@@ -4952,7 +4936,7 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   html.nav-icons .col-grip.for-nav { display: none; }
   html.nav-icons.rail-shown .col-grip.for-chats, html.nav-icons body:has(.chat.void > .void-groups) .col-grip.for-chats { left: calc(var(--rail-w) + var(--chats-w)); }
 }
-@media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1100px) {
   html.nav-icons .nav { transition: width .16s ease, min-width .16s ease, max-width .16s ease, box-shadow .16s ease; }
   html.nav-icons .shell::after { transition: opacity .2s ease; }
   html.nav-icons .rooms-rail, html.nav-icons .chat.void > .void-groups { transition: transform .16s ease; }

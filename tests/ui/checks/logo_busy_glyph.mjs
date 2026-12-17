@@ -1,8 +1,9 @@
 // While an agent works (the .busy class on the logo), only the glyph inside the circled logo cycles colour: the logo image
 // stays still and unfiltered, and the bare glyph (glyph.svg) is drawn over the glyph in it, in a box the logo's size, so it
-// carries the hover scale. Not busy: nothing drawn over it. Motion Still and reduced motion: no animation at all.
+// carries the hover scale. Not busy: nothing drawn over it. Motion Still: no animation at all.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+import { withPrefs } from '../prefs.mjs';
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
@@ -23,8 +24,9 @@ const probe = () => {
     anim: painted ? a.animationName : 'none', events: a.pointerEvents, link: { w: link.getBoundingClientRect().width, h: link.getBoundingClientRect().height } };
 };
 for (const [n, vp, mob] of [['phone', { width: 390, height: 844 }, true], ['phone 360', { width: 360, height: 740 }, true], ['desktop', { width: 1440, height: 900 }, false]]) {
-  for (const [mode, ctxOpts] of [['', {}], ['reduced motion', { reducedMotion: 'reduce' }]]) {
-    const ctx = await browser.newContext({ viewport: vp, isMobile: mob, hasTouch: mob, deviceScaleFactor: 2, serviceWorkers: 'block', ...ctxOpts });
+  for (const [mode, ctxOpts] of [['', {}], ['motion Still', { reducedMotion: 'reduce', still: true }]]) {
+    const ctx = await browser.newContext({ viewport: vp, isMobile: mob, hasTouch: mob, deviceScaleFactor: 2, serviceWorkers: 'block', reducedMotion: ctxOpts.reducedMotion });
+    if (ctxOpts.still) await withPrefs(ctx, { motion: 'still' });
     const page = await ctx.newPage(); await page.goto(URL); await page.waitForTimeout(2000);
     const t = `${n}${mode ? ', ' + mode : ''}`;
     const idle = await page.evaluate(probe);

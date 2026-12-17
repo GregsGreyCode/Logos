@@ -3,6 +3,7 @@
 // (as a sheet) a swipe down close it; Tab stays inside it; the focus goes back to what opened it.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
+import { withPrefs } from '../prefs.mjs';
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -100,14 +101,15 @@ for (const [label, opts, want] of SIZES) {
   await ctx.close();
 }
 
-// Motion: still when the person asks for less.
+// Motion: still when the person turns Animations off (the device's own hint changes nothing).
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  await withPrefs(ctx, { animations: 'off' });
   const page = await ctx.newPage();
   await pending(page);
   await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForTimeout(1800);
   const panel = await openAsk(page);
-  ok(await panel.evaluate((el) => getComputedStyle(el).animationName) === 'none', 'reduced motion: the sheet does not slide in');
+  ok(await panel.evaluate((el) => getComputedStyle(el).animationName) === 'none', 'Animations off: the sheet does not slide in');
   await ctx.close();
 }
 

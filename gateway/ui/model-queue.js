@@ -97,7 +97,7 @@ export function pipeline() {
   const arrow = () => h('span', { class: 'mdp-arrow' }, '→');
   const node = h('div', { class: 'mdp', 'aria-hidden': 'true' }, col('In line', lanes.wait), arrow(), col('The model', lanes.run, 'mdp-mid'), arrow(), col('Done', lanes.done));
   const chips = new Map();
-  const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
+  const still = () => document.documentElement.dataset.anim === 'off';
   function update(d) {
     if (!d || !d.known) return;
     const was = new Map();

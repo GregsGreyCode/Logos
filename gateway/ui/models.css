@@ -478,7 +478,7 @@ button.pc-chip { cursor: pointer; }
 .md-panel { scroll-margin-top: 72px; }
 .md-panel.at-flash { animation: at-flash 2.2s ease; }
 @keyframes at-flash { 0%, 65% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
-@media (prefers-reduced-motion: reduce) { .md-panel.at-flash { animation: none; box-shadow: 0 0 0 3px var(--accent); } }
+[data-anim="off"] .md-panel.at-flash { animation: none; box-shadow: 0 0 0 3px var(--accent); }
 
 /* Models › Manage › Model fixes (15 Dec, model-fixes.js): a panel per model profile, its fixes as rows with a switch. The
    switch keeps its look and gets a 44 px tall place to tap. */

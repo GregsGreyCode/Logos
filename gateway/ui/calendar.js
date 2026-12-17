@@ -140,7 +140,7 @@ export function dotFor(listed, me, e, tag = 'span') {
 const palOf = (pal, e) => pal[e.calendar] || { cls: '', colour: 'var(--muted)', name: e.who || e.calendar, owner: ownerOf(e.calendar, e.who || e.calendar) };
 // Desktop (a mouse, a window wide enough for names in the month): a click on a day opens it; on a phone a tap picks it.
 const desktop = () => window.matchMedia('(pointer: fine) and (min-width: 600px)').matches;
-const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.anim === 'off';
+const still = () => document.documentElement.dataset.anim === 'off';
 // A new event's time: the next whole hour today, else 09:00; an hour long.
 // The words of the event form (2 Dec): "Every year on the 10th of Dec", "30 mins before", "1 hour before".
 const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;

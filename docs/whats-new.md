@@ -94,8 +94,7 @@ daily post. The first time they open Logos that day, if it was updated since the
 **What's new in Logos** lists the changes in plain words, by day ("Today", "Yesterday", "Friday 27
 November"), at most 12 lines and "and N more". **Got it** closes it and marks that version seen; **See
 everything** opens Settings › Logos › **What's new**. On a phone it is a
-sheet from the bottom, on a desktop a dialog in the middle; it moves as Settings › Animations and the
-device's reduced motion say, in each person's own look.
+sheet from the bottom, on a desktop a dialog in the middle; it moves as Settings › Animations says, in each person's own look.
 
 **When it shows.** A person's day starts at their morning (`morning_time`, or `morning_time_weekend` on
 Saturday and Sunday, when they set one; else 07:00, the default Settings shows), in their time zone (the browser's, else their own

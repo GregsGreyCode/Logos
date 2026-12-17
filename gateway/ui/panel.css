@@ -85,7 +85,7 @@ html.panel-tuck .rooms-rail, html.panel-tuck .col-grip.for-chats { display: none
 .pc-say:empty { display: none; }
 .pc-col.flash { animation: pc-flash 1.4s ease; }
 @keyframes pc-flash { 0%, 60% { background: color-mix(in srgb, var(--accent) 18%, transparent); } 100% { background: transparent; } }
-@media (prefers-reduced-motion: reduce) { .pc-col.flash { animation: none; outline: 2px solid var(--accent); } }
+[data-anim="off"] .pc-col.flash { animation: none; outline: 2px solid var(--accent); }
 
 /* The small link under two or more cards in a message (where the panel is a sheet). */
 .md-compare-link { display: inline-block; margin: 2px 0 6px; padding: 8px 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: var(--t-sm); cursor: pointer; min-height: 44px; }

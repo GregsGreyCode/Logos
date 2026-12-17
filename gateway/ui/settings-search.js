@@ -108,7 +108,7 @@ export function reveal(root) {
     const fold = row && row.closest('.st-fold-body');
     if (fold && fold.hidden && fold.previousElementSibling) fold.previousElementSibling.click();
     if (!row || !row.getClientRects().length) { if (Date.now() < end) setTimeout(look, 150); return; }
-    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    row.scrollIntoView({ block: 'center', behavior: document.documentElement.dataset.anim === 'off' ? 'auto' : 'smooth' });
     row.classList.remove('st-found');
     void row.offsetWidth;                                                // the highlight again, if it was just shown
     row.classList.add('st-found');

@@ -25,8 +25,7 @@ let seq = 0;
 const SLIDE_MS = 200;
 const TABS_MAX = '(max-width: 1099px)';
 const PANES = ['agents', 'groups'];
-const still = () => document.documentElement.dataset.motion === 'still' || document.documentElement.dataset.anim === 'off'
-  || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const still = () => document.documentElement.dataset.motion === 'still' || document.documentElement.dataset.anim === 'off';
 
 // roomsList(agents, { pageSize, onDraw, tabs }) -> { el, refresh(), setHere(path), rowOf(path), setActive(bool), tabbed(), height(), destroy() }
 // `height()` is the list's height once the shown pane has finished sliding in (tabs only).

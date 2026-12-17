@@ -140,7 +140,6 @@
 /* pop: thick rules are heavy between sections */
 [data-look="pop"] .fold, [data-look="pop"] .fold-foot { border-top-width: 1px; }
 
-@media (prefers-reduced-motion: reduce) { .bt-chev .icon, .bt-chev-icon .icon { transition: none; } }
 [data-anim="off"] .bt-chev .icon, [data-anim="off"] .bt-chev-icon .icon { transition: none; }
 
 /* phone: one thing at a time */

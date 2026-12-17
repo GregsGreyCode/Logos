@@ -92,5 +92,5 @@ Tips wait for what they describe, and waiting never marks a set as seen, so they
 - `onboarding.js` draws the pages and works out which of them this person has; it starts the run.
 - Each step is an address, so the phone's Back goes one step back.
 - The own pages use the look's colours, radii and fonts. The step's heading takes the focus and is read out; the
-  indicator is a `progressbar`. The fade between steps is off with reduced motion or Animations off.
+  indicator is a `progressbar`. The fade between steps is off with Animations off.
 - Words follow [ui-text.md](ui-text.md).

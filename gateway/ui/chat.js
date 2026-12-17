@@ -400,7 +400,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const sleeping = log.querySelector('.empty.sleeping');
     if (sleeping) {                       // the sleeping mark fades back, then the conversation starts
       sleeping.classList.add('waking');
-      await new Promise((ok) => setTimeout(ok, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450));
+      await new Promise((ok) => setTimeout(ok, document.documentElement.dataset.anim === 'off' ? 0 : 450));
     }
     if (log.querySelector('.empty')) log.replaceChildren();
     bubble('user', text);
@@ -592,7 +592,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // It shows for a moment when Chat opens, then slides away to its tab, so you know where it is.
   // Reopen it and it stays (remembered) until you hide it again.
   const wide = () => window.matchMedia('(min-width: 600px)').matches;
-  const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = () => document.documentElement.dataset.anim === 'off';
   // From 1100 px the chats list is the column in the app shell (rail.js); this panel is then not on screen. Where there is no
   // column (narrower, hidden by the person, tucked for a side panel) it is the slide panel as it always was (13 Dec).
   if (!groupId) side.classList.add('chats-side');

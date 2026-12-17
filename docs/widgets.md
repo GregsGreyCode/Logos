@@ -171,7 +171,7 @@ the logo and an icon for each screen, the current screen marked, an unread count
 headings or Beta tags. Pointing at the rail (after 150 ms, so crossing it does not flash it) or moving the keyboard into it
 opens the full menu over the page, which does not move; leaving it, or Escape, closes it. On a touch screen a tap opens it,
 a tap on an item goes there and closes it, and a tap outside closes it. The names stay in the page for screen readers and
-show as tooltips while the rail is closed; with reduced motion in the system, or Animations off, the rail opens without sliding. With **Open** the menu stays
+show as tooltips while the rail is closed; with Animations off, the rail opens without sliding. With **Open** the menu stays
 open beside the page, at the width set by its edge. Between 600 and 1099 px the menu is the slim rail with a short name
 under each icon whatever the choice. Code: `gateway/ui/nav-rail.js`, the block at the end of `gateway/ui/app.css`.
 
