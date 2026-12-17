@@ -207,30 +207,32 @@ function appearance() {
   const pickMotion = (v) => { setMotion(v, null); say(mNote, setPref('motion', v)); };
   const pickNames = (v) => { setMotion(null, v); say(mNote, setPref('names', v)); };
   const anim = getPref('animations', 'on');
-  const pickAnim = (v) => { setAnimations(v); say(mNote, setPref('animations', v)); };
   const MOTION_SAYS = { full: 'The agents wander around the Agents screen, breathe, and cycle their colour while they think.',
     calm: 'The agents drift slowly and breathe gently.', still: 'The agents stay where they are and do not move.' };
   const ANIM_SAYS = { on: 'Screens slide in when you swipe, content fades in, and loading shows soft placeholders.',
     off: 'Screens change at once, with nothing sliding, fading or shimmering.' };
   looksBox.classList.add('st-picker');
   modeBox.classList.add('st-list');
+  // Animations is about every screen, so it sits with the look and light or dark (it was under Movement, with the agents).
+  const animNote = savedNote();
+  // In a list of its own: picking a look draws modeBox again, and would drop a row put inside it.
+  const animBox = h('div', { class: 'st-list look-anim' }, setRow({ title: 'Animations', more: optionWords(ANIM_SAYS), labelFor: 'set-anim',
+    control: toggle({ id: 'set-anim', label: 'Animations', checked: anim !== 'off', onChange: (on) => { setAnimations(on ? 'on' : 'off'); say(animNote, setPref('animations', on ? 'on' : 'off')); } }) }));
   return [
     // The looks stay pictures to choose from (3 Dec: "genuinely visual"), under the same heading as every group.
-    h('section', { class: 'st-group look-group', 'aria-label': 'Look' }, h('h2', { class: 'st-h' }, 'Look'), looksBox, modeBox, note),
+    h('section', { class: 'st-group look-group', 'aria-label': 'Look' }, h('h2', { class: 'st-h' }, 'Look'), looksBox, modeBox, animBox, note, animNote),
     group('Colours', { cls: 'colours-group', after: cNote },
       ...ownColourRows(cNote)),
     // How your own messages look beside an agent's answer (9 Dec; answers are always laid out as a page now).
     // One Chat section (11 Dec, the owner: "in appearance we have chat twice?"): how your messages look, the size of
     // the words, then the rows that were a second "Chat" at the foot of the page.
     group('Chat', { cls: 'chat-style-group', after: chatNote }, ...yourMessages(mNote, 'In every agent’s chat. One agent’s own: its Agent settings.'), ...textSizeRows(chatNote), ...chatRows(chatNote)),
-    // Two separate choices (22 Nov): how much the agents move, and whether the screens animate.
-    group('Movement', { after: mNote },
-      setRow({ title: 'Agent movement', short: 'On the Agents screen.', more: optionWords(MOTION_SAYS),
+    // The Agents screen: how much the agents move, and their names.
+    group('Agents screen', { cls: 'agents-screen-group', after: mNote },
+      setRow({ title: 'Agent movement', more: optionWords(MOTION_SAYS),
         control: choice({ name: 'motion', label: 'Agent movement', value: motion, onPick: pickMotion,
           options: [{ value: 'full', label: 'Full', short: 'Wander, breathe and change colour' }, { value: 'calm', label: 'Calm', short: 'Drift slowly and breathe' },
             { value: 'still', label: 'Still', short: 'Stay where they are' }] }) }),
-      setRow({ title: 'Animations', more: optionWords(ANIM_SAYS), labelFor: 'set-anim',
-        control: toggle({ id: 'set-anim', label: 'Animations', checked: anim !== 'off', onChange: (on) => pickAnim(on ? 'on' : 'off') }) }),
       setRow({ title: 'Agent names on their marks', cls: 'wide-only',
         more: optionWords({ 'on hover': 'Shown when you point at a mark (always shown on a phone).', always: 'Each mark has its name and mood under it.' }),
         control: choice({ name: 'names', label: 'Agent names', value: names, onPick: pickNames,
