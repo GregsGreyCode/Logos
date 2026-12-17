@@ -187,6 +187,7 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "hand": ("right", "left"),
          # The computer's side menu (Settings › Layout › Side menu): a rail of icons that opens over the page, or kept open
          "side_menu": ("icons", "open"),
+         "opens_on": ("auto", "home", "chat", "calendar", "lists"),     # where Logos starts (gateway/ui/opens-on.js)
          # The first-run setup (9 Dec; gateway/ui/onboarding.js, docs/onboarding.md): "todo" is written when an account
          # is first used (start_onboarding, below), so the page opens the setup by itself; "done" once its last step
          # was reached, "skipped" after Skip for now. An account without it (everyone from before) is never sent there.

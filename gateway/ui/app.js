@@ -9,6 +9,7 @@ import { calendarView, warmCalendar } from './calendar.js';
 import { adoptPrefs, getPref } from './prefs.js';
 import * as notices from './notices.js';
 import { watch as watchAnswers } from './answers.js';
+import { startAddress, rememberOpensOn, OPENS_COPY } from './opens-on.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAgents, AGENTS_COPY } from './phone-layout.js';
 import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
@@ -440,7 +441,7 @@ for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('cl
     dropChat = !!a.checked;
   }
   clearCache();                                   // nothing of yours stays on a shared computer (23 Nov)
-  try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); localStorage.removeItem(AGENTS_COPY); } catch (e) { /* fine */ }
+  try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); localStorage.removeItem(OPENS_COPY); localStorage.removeItem(AGENTS_COPY); } catch (e) { /* fine */ }
   if (dropChat) await mx.forget().catch(() => {}); else mx.rest();
   // The sign-in page asks for the fingerprint by itself on a device that has one; not straight after signing out.
   appLock.skipAuto();
@@ -555,6 +556,7 @@ else if (can('people_view')) for (const el of document.querySelectorAll('.admin-
 // F51: your own bottom bar, now that your choice (and whether you manage Logos) is known; again when Settings changes it.
 drawTabs(isAdmin());
 rememberTabs(isAdmin());
+rememberOpensOn(isAdmin());
 window.addEventListener('logos:phone-tabs', () => { drawTabs(isAdmin()); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
 // The side menu (3 Dec): your order, the rest under More; again when Settings changes it.
 drawSide();
@@ -765,4 +767,10 @@ const pull = (() => {
   return { show };
 })();
 watchAnswers();                        // what Logos answers on a page: a coloured card, on every screen (answers.js)
+// Opened with no page in the address (a browser's plain address, the installed app's launch): your own start page, set
+// before the first route so nothing else is shown first (opens-on.js). Links, reloads and the set-up are left alone.
+{
+  const to = startAddress(isAdmin(), { calendar: calendarApp() });
+  if (to) { try { history.replaceState(history.state, '', `${location.pathname}${location.search}${to}`); } catch (e) { /* stays on Home */ } }
+}
 route();

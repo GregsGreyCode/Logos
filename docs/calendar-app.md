@@ -11,8 +11,8 @@ sign-in and the same service worker, so every other screen is a tap away and not
 |---|---|---|
 | Address | `/` | `/calendar` |
 | Manifest | `/static/manifest.webmanifest` | `/static/calendar.webmanifest` |
-| `id` | (none: its start address) | `/calendar` |
-| `start_url` | `/#/chat` | `/calendar` (the page then shows `#/calendar`) |
+| `id` | `/` | `/calendar` |
+| `start_url` | `/?source=app` (Agents, or the person's Opens on choice) | `/calendar` (the page then shows `#/calendar`) |
 | `scope` | `/` | `/calendar` |
 | Icons | `icon-192.png`, `icon-512.png`, `logo.svg` | `calendar-192.png`, `calendar-512.png`, `calendar.svg` |
 

@@ -30,9 +30,9 @@ def test_calendar_manifest_is_installable_and_its_own_app():
     cal, main = manifest("calendar.webmanifest"), manifest("manifest.webmanifest")
     assert cal["id"] == "/calendar" and cal["start_url"] == "/calendar" and cal["scope"] == "/calendar"
     assert cal["display"] == "standalone" and cal["name"] == "Logos Calendar" and cal["short_name"] == "Calendar"
-    # its own identity: Logos's is its start address (it names no id), and must stay as it was for those who installed it
-    assert "id" not in main and main["start_url"] == "/#/chat" and main["scope"] == "/"
-    assert cal["id"] != main["start_url"].split("#")[0]
+    # its own identity: Logos's stays "/", what its start address was when it named no id, for those who installed it
+    assert main["id"] == "/" and main["start_url"] == "/?source=app" and main["scope"] == "/"
+    assert cal["id"] != main["id"]
     assert (cal["background_color"], cal["theme_color"]) == (main["background_color"], main["theme_color"])
     sizes = {i["sizes"]: i for i in cal["icons"]}
     for size in (192, 512):                                # what Chrome on Android needs for an app of its own

@@ -1,8 +1,9 @@
 {
+  "id": "/",
   "name": "Logos",
   "short_name": "Logos",
   "description": "Your household's agents: chat, brains, noticeboard.",
-  "start_url": "/#/chat",
+  "start_url": "/?source=app",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0f1115",

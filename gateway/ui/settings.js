@@ -9,6 +9,7 @@ import { getPref, setPref, MORNING_DEFAULT } from './prefs.js';
 import { ADD_PREF, EACH_PREF, PAGES_PREF, ADD_PAGES, addEach } from './add-move.js';
 import { phoneMode, setPhoneMode, PHONE_MAX } from './phone-layout.js';
 import { tabBarRow, sideBarRow } from './tab-bar-pick.js';
+import { opensOnRow } from './opens-on.js';
 import { reset as resetTips } from './tips.js';
 import { importRow, copiesRow } from './agent-import.js';
 import * as tour from './setup-tour.js';
@@ -294,7 +295,9 @@ function layoutPage(admin) {
       onPick: (v) => { setSideMenu(v); say(note, setPref('side_menu', v)); },
       options: [{ value: 'icons', label: 'Icons', short: 'A slim bar that opens when you point at it' },
         { value: 'open', label: 'Open', short: 'The full menu, always' }] }) });
-  return [group('Your phone', { label: 'Your phone', after: note },
+  // Where Logos starts when opened with no page in the address (opens-on.js): a browser's plain address, the installed app's launch.
+  return [group('Start', { label: 'Start', after: note }, opensOnRow(admin, (p) => say(note, p))),
+    group('Your phone', { label: 'Your phone', after: note },
     setRow({ title: 'Phone layout', short: 'Home on your phone.',
       more: optionWords({ 'same as computer': "The phone shows the computer's widgets, at the same sizes, in the same order (down, then across).",
         separate: "The phone has its own widgets, order and sizes. Arrange them with Edit on Home, on the phone. The computer's Home stays as it is." }),

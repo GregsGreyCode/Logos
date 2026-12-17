@@ -80,7 +80,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
   await main.goto(`${base}/`); await main.waitForTimeout(1500);
   ok(!new URL(main.url()).hash.startsWith('#/calendar'), `${name}: and / still starts where it did (${main.url().replace(base, '') || '/'})`);
   const mm = await main.evaluate(async () => (await fetch('/static/manifest.webmanifest')).json());
-  ok(mm.start_url === '/#/chat' && mm.scope === '/' && mm.shortcuts.some((s) => s.url === '/#/calendar'), `${name}: its manifest is unchanged but for a Calendar shortcut`);
+  ok(mm.id === '/' && mm.start_url === '/?source=app' && mm.scope === '/' && mm.shortcuts.some((s) => s.url === '/#/calendar'), `${name}: its manifest is unchanged but for a Calendar shortcut`);
   await ctx3.close();
 }
 
