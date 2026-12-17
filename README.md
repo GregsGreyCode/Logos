@@ -106,13 +106,13 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 ### The household
 
 <p align="center">
-  <img src="docs/images/readme/people-desktop.png" alt="The Household screen: the people and the agents each uses, an invitation, removed people, and Add a person, History and New household" width="60%">
+  <img src="docs/images/readme/people-desktop.png" alt="The Household screen: the people, with who is a household admin and the agents each uses; the household's agent, name and add-ons; an invitation; removed people; and Add a person, History and New household" width="60%">
 </p>
 
-- **People.** Whoever manages Logos invites someone with a one-time link, which sets up their
+- **People.** On the Household screen, whoever manages Logos invites someone with a one-time link, which sets up their
   account, agent, chat and calendar. Roles and a password reset link are on the same screen.
   Someone removed can be restored for 30 days.
-- **Households.** Several households can share one install. Each has its own Household agent,
+- **Households.** Several households can share one install (New household, on the same screen). Each has its own Household agent,
   shared calendars and lists, its own add-ons and its own household admins; nobody sees across.
 - **Permissions.** One grid per household of what each agent may read and do: calendar, lights,
   lists, the speaker, email, web search, timers and more. An admin can lower any of them, and the
@@ -129,10 +129,6 @@ Household agent and walls between them. Setup is manual today; see [What you nee
   <img src="docs/images/readme/permissions-desktop.png" alt="Settings, Permissions: how strongly each rule holds, from Locked to Told, and for each area what every agent may do" width="72%">
 </p>
 <p align="center"><em>Permissions: what each agent may do in each area, and how strongly each rule holds.</em></p>
-
-<p align="center">
-  <img src="docs/images/readme/households-desktop.png" alt="The Household screen: a household with its agent, its people, its agents and their Permissions and Sites" width="60%">
-</p>
 
 <p align="center">
   <img src="docs/images/readme/widgets-desktop.png" alt="Optional homelab widgets on Home: backups, downloads, Proxmox guests, ad blocking, media now playing and bookmarks" width="60%">

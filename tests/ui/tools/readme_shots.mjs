@@ -24,7 +24,6 @@ const SHOTS = {
   'skills-desktop': [1440, 900, 1, false, '#/skills/home'],
   'people-desktop': [1440, 900, 1, false, '#/people'],
   'permissions-desktop': [1440, 900, 1, false, '#/settings/permissions'],
-  'households-desktop': [1440, 900, 1, false, '#/people'],
   'widgets-desktop': [1440, 900, 1, false, '#/home', async (page) => { await routeAll(page, { widgets: ['backups', 'downloads', 'proxmox', 'adblock', 'playing', 'bookmarks', 'ask'] }); }],
   'speaker-voices-desktop': [1440, 900, 1, false, '#/agents/household/settings'],
   'local-vs-cloud': [1440, 900, 1, false, '#/models/manage', async (page) => {
