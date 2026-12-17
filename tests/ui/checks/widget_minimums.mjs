@@ -44,6 +44,11 @@ for (const size of ['compact', 'full']) {
   const ymd = (t) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   const hm = (t) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
   const dinner = new Date(+pinned + 40 * 60000), later = new Date(+dinner + 10 * 60000), after = new Date(+later + 30 * 60000);
+  // Messages shows a group by its name: the household's chat by the household's name. The minimum is sized for a name as long as a
+  // household may well choose ("Household Group", 15 characters), which the stand-in's own short "Home" would not measure.
+  await page.route('**/api/v2/agents', async (r) => { const d = await (await r.fetch()).json();
+    for (const a of d.agents || []) if (a.household_name) a.household_name = 'Household Group';
+    await r.fulfill({ json: d }); });
   await page.route('**/api/v2/home', async (r) => { const d = await (await r.fetch()).json(), was = d.today.date, day = ymd(pinned);
     const events = d.today.events.map((e) => {
       const start = String(e.start).replace(was, day);
