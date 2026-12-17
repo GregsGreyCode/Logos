@@ -114,7 +114,8 @@ chat opens with the voice message sent. A press that is let go on the same mark 
 long it was held. A slide grabs the circle instead: it follows the finger or mouse, and on release flies off with the speed it
 was let go at, bouncing off the walls and the other circles while it eases back to its own slow drift (not with motion Still or
 reduced motion, not while a tip is showing, not the circle being recorded for, not an agent that is down). Shaking the phone while
-the screen is open, or one hard jolt, scatters the free circles under the same limits as a throw; on iOS the first throw asks leave to read the motion sensor, a refusal is remembered and it does not ask again. A down agent
+the screen is open, or one hard jolt, scatters the free circles under the same limits as a throw; on iOS the first throw
+asks leave to read the motion sensor, a refusal is remembered and it does not ask again. A down agent
 (unplugged or not running) is a grey circle that comes to rest and stays put. A mark is its circle alone: while it records the circle
 has a red ring, and the agent's state is in its row of the chats list ("Listening…" while it is being recorded for; a
 ready agent has no words, its dot says it). An agent's chat with unread messages shows their count on its circle's edge.

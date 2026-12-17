@@ -230,7 +230,7 @@ export async function voidView(root, agents, others = []) {
   // ── bouncing ─────────────────────────────────────────────────────────────────────────────────
   // One animation-frame loop moves every circle in a straight line at its own slow speed (its drift speed, `sp`). A circle
   // bounces off the stage's edges and off the other circles (equal masses; a little energy is lost while one is fast) and its
-  // speed eases back to its own drift speed, never below it and never stopping; the bounce is a brief squash along the line of
+  // speed eases back to its own drift speed (a down agent's circle eases to a stop); the bounce is a brief squash along the line of
   // impact, growing with the impact, and a faint ring in the agent's colour. A slide that begins on a circle grabs it: it
   // follows the pointer, pushing the others aside, and on release flies off with the pointer's last 100 ms of velocity (the
   // press section below). Circles are placed with `transform` on the mark (so its hit area moves with it), from sizes measured
@@ -309,7 +309,7 @@ export async function voidView(root, agents, others = []) {
   // them (equal masses; a fixed circle returns the whole of it), losing a little while one of them is fast, and give.
   function separate(bounce, now) {
     const live = cs.filter((c) => c.ok);
-    for (let sweep = 0; sweep < 3; sweep += 1) {      // a push can shove a circle into a third: sweep again until nothing overlaps
+    for (let sweep = 0; sweep < 3; sweep += 1) {      // a push can shove a circle into a third: sweep again, three times at most
     let hit = false;
     for (let i = 0; i < live.length; i += 1) for (let j = i + 1; j < live.length; j += 1) {
       const a = live[i], b = live[j];
@@ -461,7 +461,7 @@ export async function voidView(root, agents, others = []) {
   // scatter; the usual rules then bring it back to its drift. One hard jolt scatters too: a push at or above PUSH_MIN m/s², in
   // roughly one direction for PUSH_MS (events no further apart than PUSH_GAP_MS) over at least two motion events (a one-sample spike or anything gentler does nothing),
   // once per push. The circles go the way loose things in a box would, opposite to the device's acceleration (PUSH_SHARE: the
-  // common direction outweighs each circle's own share more than in a shake). A device that wants leave first (iOS) is asked once, on the release of the first throw.
+  // common direction outweighs each circle's own share more than in a shake). A device that wants leave first (iOS) is asked on the release of the first throw, once in a browser session.
   const SHAKE_MIN = 14, SHAKE_FULL = 40, SHAKE_WINDOW_MS = 500, SHAKE_PEAK_GAP_MS = 40, SHAKE_TURN = -0.3, SHAKE_EVERY_MS = 250;
   const PUSH_MIN = 20, PUSH_MS = 45, PUSH_GAP_MS = 120, PUSH_SAME = 0.5, PUSH_SHARE = 1.6;
   const SHAKE_KICK_MIN = 500, SHAKE_KICK_MAX = 1300, SHAKE_SHARE = 0.6, SHAKE_GRAVITY_S = 0.25, SHAKE_DENIED = 'logos.shake-denied', SHAKE_ASKED = 'logos.shake-asked';
@@ -514,7 +514,7 @@ export async function voidView(root, agents, others = []) {
     });
   }
   const listen = () => { if (listening || gone || typeof DeviceMotionEvent === 'undefined') return; listening = true; window.addEventListener('devicemotion', onMotion); };
-  // Where the device must be asked first (iOS), from the release of the first throw, once; a refusal is kept and never asked again.
+  // Where the device must be asked first (iOS), from the release of the first throw, once in a browser session; a refusal is kept and never asked again.
   function askMotion() {
     const ask = window.DeviceMotionEvent?.requestPermission;
     if (typeof ask !== 'function' || gone || store('localStorage', SHAKE_DENIED) || store('sessionStorage', SHAKE_ASKED)) return;
