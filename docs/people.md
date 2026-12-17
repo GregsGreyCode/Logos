@@ -152,7 +152,7 @@ removes them with Remove in the group's panel (≡). In the household's group th
 Each person's page lists the agents they use (and who shares them), what their own agent can reach, and who can see what is
 theirs: their agent's chats and brain (only them; admins get no exception), their calendar (their agent, the other people's
 agents and phones read only, the household agent busy times only), their email (their agent only, read only).
-Whoever manages Logos opens the People screen and every page; a household admin opens it for their own households
+Whoever manages Logos opens the Household screen and every page; a household admin opens it for their own households
 (`people_view`: those households' people and agents, and those people's pages; never the sign-in email, the setup
 steps, invitations or removals). A plain member does not open it at all, not even their own page
 (`GET /api/v2/people` and `GET /api/v2/people/{username}` refuse them). Each person sees what is theirs in Settings ›

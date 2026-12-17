@@ -62,7 +62,7 @@ Each capability is tagged with where it applies:
   do. He cannot open Ann's agent in the first household: it is "not found" for him, as for any member.
 - Sam cannot change the speaker's button nor reset its wake words: the speaker belongs to the first household
   (by default; see docs/households.md › The speaker's household). Were it given to The Rivers, he could do both.
-- Sam opens the People screen and sees The Rivers' people and agents only, and their pages (not Ann's: "forbidden").
+- Sam opens the Household screen and sees The Rivers' people and agents only, and their pages (not Ann's: "forbidden").
   A plain member such as Tom does not open People at all.
 - Sam can make Tom a household admin of The Rivers from Tom's page in People (`household_admins`), or stop being one
   himself; not Ann (the first household). He cannot invite or remove anyone, create a household, make anyone a Logos
@@ -147,7 +147,7 @@ connection (`PUT /api/v2/spotify/app`); the check is in `gateway/spotify_api.py`
 | `home_connectors` | household | See which home connectors a household has (never an address or a login) in Household › Home connectors, choose which of its agents use each MCP server, and take a Docmost space away from one of its agents. | `GET /api/v2/homelab/connectors`<br>`PUT /api/v2/homelab/more/{id}`<br>`DELETE /api/v2/homelab/spaces/{agent}/{space}` | `home_connectors.py` |
 | `sites_all` | household | See and take back the websites every agent of the household was allowed. | – | `network_api.py` |
 | `advisor_budgets` | household | See a household member's Claude Advisor spending (figures only, never questions or answers) and raise or reset their budget. | – | `dashboard_api.py` |
-| `people_view` | household | Open the People screen for the household: its people, the agents they use, and each one's page. | `GET /api/v2/people`<br>`GET /api/v2/people/{username}` | `people_api.py` |
+| `people_view` | household | Open the Household screen for the household: its people, the agents they use, and each one's page. | `GET /api/v2/people`<br>`GET /api/v2/people/{username}` | `people_api.py` |
 
 ## Keeping it watertight
 
