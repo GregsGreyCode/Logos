@@ -9,6 +9,8 @@ import { group, openRow, actionRow, blocks, choice } from './setting.js';
 import { householdsPart } from './households.js';
 import { auditCard } from './people-audit.js';
 import { householdMusicRow } from './music-speaker.js';
+import { permissionsSummary } from './permissions.js';
+import { sitesSummary } from './settings.js';
 import { homeConnectorsPage, homeConnectorsSummary, connectorsHref } from './home-connectors.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -109,6 +111,12 @@ export async function peopleView(root, [who, ...rest], state) {
   const connectorsRow = (hid) => { const row = openRow({ title: 'Home connectors', href: connectorsHref(hid), cls: 'hh-connectors', value: '…' });
     homeConnectorsSummary(hid).then((s) => { const v = row.querySelector('.st-value'); if (v && alive) v.textContent = s.value; }).catch(() => {});
     return row; };
+  // What a household's agents may do, each opening its page for that household: Permissions and Sites. They are here
+  // and not in Settings for whoever has these rows (settings.js agentsGroup, onHouseholdPage).
+  const fillValue = (row, p) => { p.then((v) => { const el = row.querySelector('.st-value'); if (el && alive) el.textContent = v || ''; }).catch(() => {}); return row; };
+  const agentsMayRows = (hid) => [
+    can('permissions_edit', hid) ? fillValue(openRow({ title: 'Permissions', href: `#/settings/permissions?household=${encodeURIComponent(hid)}`, cls: 'hh-permissions', value: '…' }), permissionsSummary(hid)) : null,
+    can('sites_all', hid) ? fillValue(openRow({ title: 'Sites', href: `#/settings/sites?household=${encodeURIComponent(hid)}`, cls: 'hh-sites', value: '…' }), sitesSummary(hid)) : null];
   // A household's agents (households.js asks): its own, and its people's, each opening its settings.
   const agentRowsOf = (x) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
     const others = new Set(((homes && homes.households) || []).filter((y) => y.id !== x.id && y.agent).map((y) => y.agent));
@@ -121,12 +129,13 @@ export async function peopleView(root, [who, ...rest], state) {
     return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
   const part = can('households') ? householdsPart({ peopleRows: rowsOf, agentRows: agentRowsOf,
     musicRow: (x, say) => householdMusicRow(x.id, { say, alive: () => alive }),
-    connectorsRow: (x) => (can('home_connectors', x.id) ? connectorsRow(x.id) : null), onData: (x) => { homes = x; draw(); } }) : null;
+    connectorsRow: (x) => (can('home_connectors', x.id) ? connectorsRow(x.id) : null), agentsMayRows: (x) => agentsMayRows(x.id), onData: (x) => { homes = x; draw(); } }) : null;
   if (part) manage.list.append(part.add);
   // A household admin sees no household card (those are whoever manages Logos's): their own household's Home
   // connectors row stands alone.
-  const mineIds = part ? [] : householdAdminOf().filter((x) => can('home_connectors', x));
-  const mineBox = mineIds.length ? group('Household', { cls: 'hh-mine', label: 'Household' }, ...mineIds.map(connectorsRow)) : null;
+  const mineIds = part ? [] : householdAdminOf();
+  const mineBox = mineIds.length ? group('Household', { cls: 'hh-mine', label: 'Household' },
+    ...mineIds.flatMap((x) => [can('home_connectors', x) ? connectorsRow(x) : null, ...agentsMayRows(x)])) : null;
 
   function draw() {
     if (!alive || !d) return;

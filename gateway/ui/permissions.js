@@ -632,8 +632,8 @@ export function permissionsPage(body, sub = '') {
 }
 
 // The Settings list's line: how many agents.
-export async function permissionsSummary() {
-  const d = await getJSON(PATH);
+export async function permissionsSummary(household = '') {
+  const d = await getJSON(household ? `${PATH}?household=${encodeURIComponent(household)}` : PATH);
   const n = (d.agents || []).length;
   return n ? `${n} agent${n === 1 ? '' : 's'}` : '';
 }

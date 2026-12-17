@@ -1023,10 +1023,10 @@ _b = io.BytesIO(); _w = wave.open(_b, 'wb'); _w.setframerate(22050); _w.setsampw
 # Sites the agents may reach (E6): made-up sites, enough of them for "Show more" (28 Nov).
 _SITE = lambda h, **kw: {'host': h, 'port': 443, 'by': 'gary', 'at': 1795300000, **kw}
 FAKE['/api/v2/network'] = {'requests': [], 'is_admin': True, 'agents': [
-  {'name': 'gary', 'display_name': "Gary's agent", 'yours': True, 'people': ['gary'],
+  {'name': 'gary', 'display_name': "Gary's agent", 'yours': True, 'household': 'household', 'people': ['gary'],
    'always': [_SITE(f'site{i:02d}.example.org') for i in range(1, 13)], 'once': [_SITE('docs.example.com', until=int(datetime.datetime.now().timestamp()) + 3000)],
    'deny': [_SITE('tracker.example.net', until=int(datetime.datetime.now().timestamp()) + 5 * 86400)]},
-  {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'people': ['gary', 'bela'],
+  {'name': 'household', 'display_name': 'Household agent', 'yours': True, 'household': 'household', 'people': ['gary', 'bela'],
    'always': [_SITE('weather.example.org')], 'once': [], 'deny': []}]}
 # Settings › Household words (28 Nov): made-up names (checks/household_words.mjs answers its own PUTs).
 FAKE['/api/v2/household-words'] = {'max': 100, 'words': [
@@ -1086,7 +1086,9 @@ PEOPLE = {
 PEOPLE_ADMIN = {'is_admin': True,
     'invited': [{'username': 'cleo', 'display_name': 'Cléo', 'state': 'invited', 'invite_expires': _NOW + 6 * 86400}],
     'removed': [{'username': 'dan', 'display_name': 'Dan', 'state': 'removed', 'delete_after': _NOW + 29 * 86400},
-                {'username': 'eve', 'display_name': 'Eve', 'state': 'removed', 'delete_after': _NOW + 12 * 86400}],
+                {'username': 'eve', 'display_name': 'Eve', 'state': 'removed', 'delete_after': _NOW + 12 * 86400},
+                {'username': 'noor', 'display_name': 'Noor', 'state': 'removed', 'delete_after': _NOW + 20 * 86400},
+                {'username': 'odile', 'display_name': 'Odile', 'state': 'removed', 'delete_after': _NOW + 25 * 86400}],
     'offers': {'chat': True, 'calendar': True, 'household': True, 'email': True, 'matrix_server': 'test'}}
 # Export an agent (7 Dec; gateway/agent_export_api.py): Gary and Ann have an agent of their own; a file is ready two
 # looks after it was asked for. What was posted is kept for the check to read (/__exports).

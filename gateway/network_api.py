@@ -182,7 +182,7 @@ async def handle_list(request: web.Request) -> web.Response:
     net = approvals_of(request.app)
     if net is None:
         return web.json_response({"requests": [], "agents": []})
-    from gateway import households_api
+    from gateway import households_api, permission_table
     runtime = net.runtime
     names = await asyncio.to_thread(runtime.defined)
     admin = rbac.is_admin(user, "sites_all")
@@ -200,6 +200,7 @@ async def handle_list(request: web.Request) -> web.Response:
             continue
         a = allowed.get(name) or {"always": [], "once": [], "deny": []}
         out_agents.append({"name": name, "display_name": str(agent.get("display_name") or name), "yours": mine,
+                           "household": households_api.agent_household(where, name) or permission_table.FIRST,   # none: the first one's
                            "people": na.approvers(agent), **a})
     for r in await asyncio.to_thread(net.pending):
         if user["username"].lower() in (r.get("approvers") or []):

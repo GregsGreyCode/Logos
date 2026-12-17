@@ -219,7 +219,7 @@ page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => errs.push(e.message));
 await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Gary'],
   admin_capabilities: [], logos_admin: false, household_admin: [{ id: 'household', name: 'Household' }],
-  household_capabilities: { household: ['permissions_edit', 'people_view', 'home_connectors'] }, prefs: {}, version: {} } }));
+  household_capabilities: { household: ['permissions_edit', 'sites_all', 'people_view', 'home_connectors'] }, prefs: {}, version: {} } }));
 await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: false, agents: [{ name: 'ann', display_name: "Ann's agent" }],
   people: [{ username: 'ann', display_name: 'Ann', is_you: true, is_admin: false, household_admin: ['Household'], agents: { ann: true } },
            { username: 'bob', display_name: 'Bob', is_you: false, is_admin: false, household_admin: [], agents: { ann: false } }] } }));
@@ -232,6 +232,7 @@ ok(await page.locator('nav a[href="#/people"]:visible, .side-nav a[href="#/peopl
 // Their own household's Home connectors: a row of its own (they see no household card), opening that household's page.
 // What the server gives a household's own admin: what is set up, never where (can_setup false).
 await page.route('**/api/v2/homelab/connectors**', async (r) => { if (r.request().method() !== 'GET') return r.continue(); const res = await r.fetch(); const j = await res.json(); r.fulfill({ json: { ...j, can_setup: false } }); });
+ok(await page.locator('.hh-mine .hh-permissions a').getAttribute('href').catch(() => '') === '#/settings/permissions?household=household' && await page.locator('.hh-mine .hh-sites a').getAttribute('href').catch(() => '') === '#/settings/sites?household=household', 'household admin: Permissions and Sites rows for their household');
 const hcRow = page.locator('.hh-mine .hh-connectors');
 ok(await hcRow.count() === 1 && await hcRow.locator('.st-open').getAttribute('href') === '#/people/_connectors/household', 'household admin: a Home connectors row for their household');
 await hcRow.locator('.st-open').click(); await page.waitForSelector('.hc-host .st-row', { timeout: 8000 }).catch(() => {});

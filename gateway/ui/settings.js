@@ -1,7 +1,7 @@
 // Settings (ST1): one screen for everything you set for yourself. A grouped list of sections (SECTIONS below, in
 // the groups You, Connected, Voice and home and Logos: Appearance, Notifications, Chats & devices, Permissions,
 // Updates and the rest; some only for admins). Each section is its own address (#/settings/devices…), so it can be linked to.
-import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, roleWord, hhName, aiNow, clockTime } from './util.js';
+import { h, api, getJSON, when, loading, revealable, ask, dialog, icon, ICONS, emptyState, subpage, sheet, formSheet, adminName, isAdmin, can, householdAdminOf, roleWord, hhName, aiNow, clockTime } from './util.js';
 import * as mx from './mx.js';
 import { setSideMenu } from './nav-rail.js';
 import { lookControls, SWATCHES, setMine, myColours, setAgentColour, agentColour, setMotion, setAnimations, setChatStyle, setChatMine, generalChatMine, setTextSize, setReadFont, lookIsMono, setHand, LOOKS, current as currentLook } from './appearance.js';
@@ -1623,8 +1623,10 @@ function sitesPage(body) {
   }
   function draw() {
     if (!data) return;
-    const agents = data.agents || [];
-    if (!agents.length) { list.fill(emptyState({ icon: 'globe', heading: 'No agents of yours ask for sites' })); return; }
+    // Opened from a household's Sites row (Household page): that household's agents only.
+    const hid = new URLSearchParams(location.hash.split('?')[1] || '').get('household') || '';
+    const agents = (data.agents || []).filter((a) => !hid || a.household === hid);
+    if (!agents.length) { list.fill(emptyState({ icon: 'globe', heading: hid ? 'No agents of this household ask for sites' : 'No agents of yours ask for sites' })); return; }
     list.fill(...agents.map(agentBlock));
   }
   async function load() {
@@ -1636,9 +1638,9 @@ function sitesPage(body) {
   return () => { alive = false; };
 }
 // "7 allowed, 2 denied": the summary on the Sites row (Settings › Agents, and People).
-export async function sitesSummary() {
+export async function sitesSummary(household = '') {
   const n = await getJSON('/api/v2/network');
-  const agents = n.agents || [];
+  const agents = (n.agents || []).filter((a) => !household || a.household === household);
   if (!agents.length) return null;
   const allowed = agents.reduce((t, a) => t + (a.always || []).length + (a.once || []).length, 0);
   const denied = agents.reduce((t, a) => t + (a.deny || []).length, 0);
@@ -1747,6 +1749,9 @@ function attentionCard(problems) {
 // The list is drawn again at each page opened, so what it last showed is drawn at once and then brought up to date
 // (16 Dec: the rows arriving late pushed the groups under them down the screen at every click).
 let agentsSeen = null;
+// Permissions and Sites are rows of a household on the Household page for whoever sees them there (people.js): whoever
+// manages Logos, and a household's admin. Everyone else opens them from here.
+const onHouseholdPage = (cap) => can('households') || (householdAdminOf().length > 0 && can(cap));
 function agentsGroup(agentsP, sitesP, id = null) {
   const sec = h('section', { class: 'set-group', 'aria-label': 'Agents' }, h('h2', { class: 'set-group-title' }, 'Agents'), loading('rows', 2));
   const paint = ({ agents, sites }) => {
@@ -1761,9 +1766,9 @@ function agentsGroup(agentsP, sitesP, id = null) {
     };
     aboutMe(); setTimeout(aboutMe, 0);
     sec.replaceChildren(sec.firstChild,
-    ...(sites ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
+    ...(sites && !onHouseholdPage('sites_all') ? [row({ href: '#/settings/sites', name: 'Sites', glyph: 'globe', value: sites, cls: ' set-sites', current: id === 'sites' })] : []),
     ...(agents.length ? [row({ href: '#/skills', name: 'Skills', glyph: 'store', value: skillsSummary().catch(() => ''), cls: ' set-skills' })] : []),
-    ...(agents.length ? [row({ href: '#/settings/permissions', name: 'Permissions', glyph: 'lock', value: permissionsSummary().catch(() => ''), cls: ' set-permissions', current: id === 'permissions' })] : []));
+    ...(agents.length && !onHouseholdPage('permissions_edit') ? [row({ href: '#/settings/permissions', name: 'Permissions', glyph: 'lock', value: permissionsSummary().catch(() => ''), cls: ' set-permissions', current: id === 'permissions' })] : []));
     const nav = sec.closest('.set-index');
     if (nav) { nav.searchAgents = agents; filterIndex(nav); }
   };

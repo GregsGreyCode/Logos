@@ -47,7 +47,9 @@ audit log (`network_once`, `network_always`, `network_deny`, `network_removed`, 
 `network_refused`) with the agent, site and port: never what was fetched. **Settings › Sites** lists
 what each agent may reach beyond Logos, with **Remove**: an agent's own people see their agents' sites,
 whoever manages Logos sees all, and a household admin (`sites_all`) sees their household's agents'.
-People only links there; the agent's About on its Agents page shows "Can reach", read only. Routes:
+Whoever manages Logos and a household admin open it from the household's **Sites** row on the Household page
+(`#/settings/sites?household=<id>`: that household's agents only) and have no Sites row in Settings; everyone else
+opens it from Settings. The agent's About on its Agents page shows "Can reach", read only. Routes:
 `POST /api/v2/network-sites/{agent}/remove`, `/add` (always allow a site by hand) and `/undeny` (end a
 Deny early).
 

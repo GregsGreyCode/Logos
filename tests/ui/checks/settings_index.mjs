@@ -92,9 +92,10 @@ const listed = await (async () => {
   const { ctx, page } = await open(true);
   await page.goto(`${BASE}/#/settings`);
   await page.waitForSelector('.set-index a.set-skills', { timeout: 8000 }).catch(() => {});
-  // Each agent's own page opens from the Household page (and from the agent), not from the Settings list.
-  const hrefs = [...await page.$$eval('.set-index a[href]:not(.set-elsewhere):not(.set-about-me)', (as) => [...new Set(as.map((a) => a.getAttribute('href')))]),
-    '#/agents/household/settings', '#/agents/gary/settings'];
+  // Each agent's own page opens from the Household page (and from the agent), not from the Settings list. So do Sites
+  // and Permissions for whoever manages Logos (the viewer here); a member has them in Settings, and all find them by search.
+  const hrefs = [...new Set([...await page.$$eval('.set-index a[href]:not(.set-elsewhere):not(.set-about-me)', (as) => as.map((a) => a.getAttribute('href'))),
+    '#/settings/sites', '#/settings/permissions', '#/agents/household/settings', '#/agents/gary/settings'])];
   await ctx.close();
   return hrefs.filter((x) => /^#\/settings\/\w+$/.test(x) || /^#\/agents\/[\w-]+\/settings$/.test(x));
 })();

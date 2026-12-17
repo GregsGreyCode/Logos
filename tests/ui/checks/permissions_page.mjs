@@ -33,16 +33,20 @@ for (const [w, h, phone] of [[1440, 900, false], [1920, 1080, false], [412, 915,
 
   // ── the overview: one table ──
   if (phone) {
+    // Whoever manages Logos opens it from the household's own rows (Household page), not from Settings.
     await page.goto(`${BASE}/#/settings`);
-    await page.waitForSelector('.set-index .set-permissions', { timeout: 10000 }).catch(() => {});
-    await page.waitForFunction(() => /agents/.test((document.querySelector('.set-index .set-permissions .set-value') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
-    ok(/3 agents/.test(await page.locator('.set-index .set-permissions .set-value').innerText().catch(() => '')), 'phone: the Settings list row says how many agents');
-    await page.locator('.set-index .set-permissions').tap();
+    await page.waitForSelector('.set-index a.set-skills', { timeout: 10000 }).catch(() => {});
+    ok(await page.locator('.set-index .set-permissions').count() === 0 && await page.locator('.set-index .set-sites').count() === 0, 'phone: no Permissions or Sites row in Settings for someone who has them on the Household page');
+    await page.goto(`${BASE}/#/people`);
+    await page.waitForSelector('.hh-agents .hh-permissions', { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction(() => /agents/.test((document.querySelector('.hh-agents .hh-permissions .st-value') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
+    ok(/3 agents/.test(await page.locator('.hh-agents .hh-permissions .st-value').innerText().catch(() => '')), 'phone: the household\'s Permissions row says how many agents');
+    ok(/13 allowed, 1 denied|14 allowed, 1 denied/.test(await page.locator('.hh-agents .hh-sites .st-value').innerText().catch(() => '')), 'phone: and its Sites row sums the sites up');
+    await page.locator('.hh-agents .hh-permissions a').tap();
   } else {
     await page.goto(`${BASE}/#/settings/permissions`);
   }
   await wait(page, '.perm-overview');
-  if (!phone) ok(await page.locator('.set-index .set-permissions[aria-current="page"]').count() === 1, `${n}: Permissions marked in the Settings list`);
   ok(await page.locator('table.perm-overview').count() === 1 && await page.locator('.perm-table').count() === 1, `${n}: one table is the whole page`);
   const cols = await page.$$eval('.perm-overview thead th[scope="col"].perm-agent', (els) => els.map((e) => e.textContent.trim()));
   ok(cols.join('|') === "Gary's agent|Household agent|Béla's agent", `${n}: a column for each agent, yours first (${cols.join(', ')})`);

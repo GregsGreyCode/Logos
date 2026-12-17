@@ -6,6 +6,10 @@ It is worked out from the rules in force now. Whoever manages Logos, or a househ
 calendar, house or mail service, the web reader, the noticeboard, the alerts service, the advisor, or Logos itself.
 The other cells are read only, and each says why.
 
+Whoever manages Logos, and a household admin, open the page from the household's **Permissions** row on the
+Household page (`#/settings/permissions?household=<id>`), and have no row for it in the Settings list. Everyone else
+has the row in Settings. Settings search finds it for everyone.
+
 - **Who sees what.** A person sees their own agents and the household agent. Whoever manages Logos sees
   every agent on the dashboard (one household at a time when there are several); a household admin sees
   their household's agents. This is the same `owners` rule the rest of the dashboard uses

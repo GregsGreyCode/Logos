@@ -57,7 +57,7 @@ for (const phone of [true, false]) {
   const agents = page.locator('section[aria-label="Agents"]');
   ok(await page.locator('.set-index a[href^="#/agents/"]').count() === 0, `${n}: no row per agent in the Settings list`);
   ok(await page.locator('section[aria-label="You"] .set-about-me').count() === 1 && await agents.locator('.set-about-me').count() === 0, `${n}: About me is in the You group`);
-  ok(/14 allowed, 1 denied/.test(await agents.locator('.set-sites').textContent()), `${n}: and Sites, summed up in one row`);
+  ok(await agents.locator('.set-sites').count() === 0 && await agents.locator('.set-permissions').count() === 0 && await agents.locator('.set-skills').count() === 1, `${n}: Sites and Permissions are the household's rows (Household page) for whoever manages Logos; Skills stays`);
 
   // 4. Search: by name and by value.
   const search = page.locator('.set-search input');
