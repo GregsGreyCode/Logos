@@ -439,10 +439,71 @@ export async function voidView(root, agents, others = []) {
   motionMq.addEventListener?.('change', sync);
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('resize', measure);
+  // ── shake ────────────────────────────────────────────────────────────────────────────────────
+  // Shaking the device throws every free circle (not the one recorded for, a down agent's, or one in a hand) while the page is
+  // shown and moving: a shake is a strong reversal (two peaks above SHAKE_MIN m/s², within SHAKE_WINDOW_MS, pointing roughly
+  // opposite ways), never a single bump, a step or a tilt. Gravity is filtered out (the device's own `acceleration`, else a
+  // high-pass of the reading with gravity). Each circle leaves at SHAKE_KICK_MIN to SHAKE_KICK_MAX px/s (the stronger the shake the
+  // faster, never above the throw cap), in the shake's direction on the screen mixed with its own share of the compass so they
+  // scatter; the usual rules then bring it back to its drift. A device that wants leave first (iOS) is asked once, on the release of the first throw.
+  const SHAKE_MIN = 14, SHAKE_FULL = 40, SHAKE_WINDOW_MS = 500, SHAKE_PEAK_GAP_MS = 40, SHAKE_TURN = -0.3, SHAKE_EVERY_MS = 250;
+  const SHAKE_KICK_MIN = 500, SHAKE_KICK_MAX = 1300, SHAKE_SHARE = 0.6, SHAKE_GRAVITY_S = 0.25, SHAKE_DENIED = 'logos.shake-denied', SHAKE_ASKED = 'logos.shake-asked';
+  let peaks = [], shookAt = -1e9, grav = null, gravAt = 0, listening = false;
+  const store = (w, k, v) => { try { if (v === undefined) return window[w].getItem(k); window[w].setItem(k, v); } catch (err) { /* storage is off */ } return null; };
+  const num = (a) => !!a && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z);
+  // Device axes (x right, y up the screen, in portrait) to the screen's (x right, y down) for the way the screen is turned.
+  const onScreen = (x, y) => {
+    const ang = (((screen.orientation?.angle ?? window.orientation ?? 0) % 360) + 360) % 360;
+    return ang === 90 ? [-y, -x] : ang === 180 ? [-x, y] : ang === 270 ? [y, x] : [x, -y];
+  };
+  function onMotion(e) {
+    const now = performance.now();
+    if (gone || !raf || document.hidden || stillMotion() || holding()) { peaks = []; return; }
+    let a;
+    if (num(e.acceleration)) { a = [e.acceleration.x, e.acceleration.y, e.acceleration.z]; grav = null; }
+    else if (num(e.accelerationIncludingGravity)) {
+      const w = e.accelerationIncludingGravity, k = Math.exp(-Math.min((now - gravAt) / 1000, 1) / SHAKE_GRAVITY_S);
+      grav = grav ? grav.map((v, i) => k * v + (1 - k) * [w.x, w.y, w.z][i]) : [w.x, w.y, w.z]; gravAt = now;
+      a = [w.x - grav[0], w.y - grav[1], w.z - grav[2]];
+    } else return;
+    const m = Math.hypot(...a);
+    if (m < SHAKE_MIN) return;
+    peaks = peaks.filter((p) => now - p.t < SHAKE_WINDOW_MS);
+    const last = peaks.at(-1), turned = !last || (now - last.t >= SHAKE_PEAK_GAP_MS && (a[0] * last.a[0] + a[1] * last.a[1] + a[2] * last.a[2]) / (m * last.m) < SHAKE_TURN);
+    if (!turned) { if (m > last.m) { last.m = m; last.a = a; } return; }     // the same push going on, or a bump's rebound
+    peaks.push({ t: now, m, a });
+    if (peaks.length < 2 || now - shookAt < SHAKE_EVERY_MS) return;
+    shookAt = now; scatter(peaks.reduce((s, p) => Math.max(s, p.m), 0), a);
+    peaks = [peaks.at(-1)];
+  }
+  function scatter(m, a) {
+    const free = cs.filter((c) => c.ok && !Number.isNaN(c.x) && !c.grab && !c.parked && !(c.fixX && c.fixY) && !isDown(c.el) && !c.el.classList.contains('recording'));
+    if (!free.length) return;
+    const kick = Math.min(THROW_CAP, SHAKE_KICK_MIN + (SHAKE_KICK_MAX - SHAKE_KICK_MIN) * clamp01((m - SHAKE_MIN) / (SHAKE_FULL - SHAKE_MIN)));
+    const [sx, sy] = onScreen(a[0], a[1]), len = Math.hypot(sx, sy, a[2]) || 1, base = Math.random() * 2 * Math.PI;
+    free.forEach((c, i) => {
+      const ang = base + (2 * Math.PI * i) / free.length;
+      let dx = SHAKE_SHARE * sx / len + Math.cos(ang), dy = SHAKE_SHARE * sy / len + Math.sin(ang);
+      if (c.fixX) dx = 0; if (c.fixY) dy = 0;
+      const d = Math.hypot(dx, dy) || 1;
+      c.vx = (dx / d) * kick / gain(); c.vy = (dy / d) * kick / gain(); capSpeed(c);
+    });
+  }
+  const listen = () => { if (listening || gone || typeof DeviceMotionEvent === 'undefined') return; listening = true; window.addEventListener('devicemotion', onMotion); };
+  // Where the device must be asked first (iOS), from the release of the first throw, once; a refusal is kept and never asked again.
+  function askMotion() {
+    const ask = window.DeviceMotionEvent?.requestPermission;
+    if (typeof ask !== 'function' || gone || store('localStorage', SHAKE_DENIED) || store('sessionStorage', SHAKE_ASKED)) return;
+    store('sessionStorage', SHAKE_ASKED, '1');
+    const no = () => { store('localStorage', SHAKE_DENIED, '1'); };
+    try { Promise.resolve(ask.call(window.DeviceMotionEvent)).then((r) => { if (r !== 'granted') no(); }, no); } catch (err) { no(); }
+  }
+  listen();                                               // a device that needs leave sends nothing until it is given
   const stopFly = () => {
     gone = true; if (raf) cancelAnimationFrame(raf); raf = 0;
     motionWatch.disconnect(); watch?.disconnect(); motionMq.removeEventListener?.('change', sync);
     document.removeEventListener('visibilitychange', sync); window.removeEventListener('resize', measure);
+    window.removeEventListener('devicemotion', onMotion); listening = false; peaks = [];
   };
 
   // Smooth moves: each mark glides from where it was to where it now is (FLIP, on `translate`, which
@@ -510,6 +571,7 @@ export async function voidView(root, agents, others = []) {
     try { c.el.releasePointerCapture(was.id); } catch (err) { /* already let go */ }
     if (s >= FLICK_MIN) { c.vx = vx / k; c.vy = vy / k; } else { [c.vx, c.vy] = c.keep; }
     was.grab = false;
+    if (up && s >= FLICK_MIN) askMotion();
   }
   function onMove(e) {
     if (!g || e.pointerId !== g.id) return;

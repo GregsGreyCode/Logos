@@ -1,0 +1,211 @@
+// Shaking the phone scatters the floating agents on the Agents screen: a strong reversal in the device's motion (not a single bump,
+// a tilt or a walk) throws every free circle in its own direction at 500 to 1300 px/s, and the usual rules (bounces, knocks, easing
+// back to the drift speed) take over. Not the circle recorded for, a down agent's, or any circle with motion Still or reduced motion,
+// during a tip, or after leaving the page. Where the device must be asked first (iOS) it is asked once, on the first throw, never by a
+// tap, and never again after a refusal. Motion events are synthetic (DeviceMotionEvent dispatched on window).
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const OUT = process.argv[2] || 'out';
+const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+
+async function open({ perm = null, video = null, extra = 3 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, permissions: ['microphone'], deviceScaleFactor: 1,
+    ...(video ? { recordVideo: { dir: video, size: { width: 412, height: 915 } } } : {}) });
+  const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.addInitScript((perm) => {
+    window.__dm = 0; const add = window.addEventListener.bind(window), rem = window.removeEventListener.bind(window);
+    window.addEventListener = (t, ...r) => { if (t === 'devicemotion') window.__dm += 1; return add(t, ...r); };
+    window.removeEventListener = (t, ...r) => { if (t === 'devicemotion') window.__dm -= 1; return rem(t, ...r); };
+    if (perm) { window.__asked = 0; DeviceMotionEvent.requestPermission = async () => { window.__asked += 1; return perm; }; }
+  }, perm);
+  const down = {};
+  await page.route('**/api/v2/agents', async (r) => { const res = await r.fetch(); const d = await res.json();
+    for (let i = 0; i < extra; i += 1) d.agents.push({ ...d.agents[1], name: `extra${i}`, display_name: `Extra ${i}`, matrix_id: `@extra${i}-agent:test` });
+    for (const a of d.agents || []) { a.voice = true; a.running = down[a.name] !== 'off'; a.model_up = true; a.model_loaded = true; } await r.fulfill({ json: d }); });
+  await page.route('**/api/v2/agents/*/voice?job=1', (r) => r.fulfill({ status: 202, json: { job: 'jobv' } }));
+  await page.route('**/api/v2/agents/*/voice/jobv', (r) => r.fulfill({ json: { state: 'working' } }));
+  await page.goto(`${BASE}/#/chat`); await page.waitForTimeout(2800);
+  const cdp = await ctx.newCDPSession(page);
+  const hand = { swipe: async (x, y, dx, dy, ms = 66, steps = 3) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    for (let i = 1; i <= steps; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / steps, y: y + dy * i / steps, id: 1 }] }); await page.waitForTimeout(ms / steps); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); } };
+  return { ctx, page, errs, hand, down };
+}
+const sample = (page, ms) => page.evaluate((ms) => new Promise((res) => {
+  const field = document.querySelector('.void-field'), els = [...field.querySelectorAll(':scope > .agent-mark')], out = [], t0 = performance.now();
+  const f = () => { const fr = field.getBoundingClientRect();
+    out.push({ t: performance.now() - t0, W: fr.width, H: fr.height, c: els.map((e) => { const t = e.querySelector('.mark-top'), r = t.getBoundingClientRect();
+      return { n: e.dataset.agent, x: r.left + r.width / 2 - fr.left, y: r.top + r.height / 2 - fr.top, r: t.offsetWidth / 2 }; }) });
+    if (performance.now() - t0 < ms) requestAnimationFrame(f); else res(out); };
+  requestAnimationFrame(f);
+}), ms);
+const contained = (fr) => fr.every((f) => f.c.every((c) => c.x - c.r >= -0.5 && c.y - c.r >= -0.5 && c.x + c.r <= f.W + 0.5 && c.y + c.r <= f.H + 0.5));
+const apart = (fr) => fr.every((f) => f.c.every((a, i) => f.c.every((b, j) => j <= i || Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1.5)));
+const speedAt = (fr, i, t) => { const a = fr.find((f) => f.t >= t - 60) || fr[0], b = [...fr].reverse().find((f) => f.t <= t + 60) || fr.at(-1);
+  return b.t > a.t ? Math.hypot(b.c[i].x - a.c[i].x, b.c[i].y - a.c[i].y) / ((b.t - a.t) / 1000) : 0; };
+const peak = (fr, i, from = 0, to = 1e9) => Math.max(...fr.filter((f) => f.t >= from && f.t <= to).map((f) => speedAt(fr, i, f.t)));
+const moved = (fr, i) => Math.hypot(fr.at(-1).c[i].x - fr[0].c[i].x, fr.at(-1).c[i].y - fr[0].c[i].y);
+const centre = (page, i) => page.evaluate((i) => { const e = document.querySelectorAll('.void-field > .agent-mark')[i].querySelector('.mark-top').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2 }; }, i);
+const SHAKE = { n: 7, gap: 80, mag: 24 };
+// Events from the page itself, in order, `gap` ms apart: alternating strong pushes along x. kind: 'plain' (acceleration), 'gravity' (only with gravity).
+const shake = (page, o = {}) => page.evaluate(({ n, gap, mag, kind, axis }) => new Promise((res) => {
+  let i = 0;
+  const f = () => { const s = (i % 2 ? -1 : 1) * mag, v = axis === 'y' ? { x: 0, y: s, z: 0 } : { x: s, y: 0, z: 0 };
+    window.dispatchEvent(new DeviceMotionEvent('devicemotion', kind === 'gravity'
+      ? { acceleration: null, accelerationIncludingGravity: { x: v.x, y: v.y + 9.8, z: v.z }, interval: 16 } : { acceleration: v, accelerationIncludingGravity: { x: v.x, y: v.y + 9.8, z: 0 }, interval: 16 }));
+    i += 1; if (i < n) setTimeout(f, gap); else res(); };
+  f();
+}), { ...SHAKE, kind: 'plain', ...o });
+const events = (page, list, gap = 16) => page.evaluate(({ list, gap }) => new Promise((res) => { let i = 0;
+  const f = () => { window.dispatchEvent(new DeviceMotionEvent('devicemotion', { ...list[i], interval: 16 })); i += 1; if (i < list.length) setTimeout(f, gap); else res(); }; f(); }), { list, gap });
+const rest = (page) => events(page, [{ acceleration: null, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }]);
+// A shake at 100 ms into a sampling run of `ms`; returns the frames.
+const shaken = async (page, ms, o) => { const p = sample(page, ms); await page.waitForTimeout(100); await shake(page, o); return p; };
+const maxSpeed = (fr, from = 0) => Math.max(...fr[0].c.map((_, i) => peak(fr, i, from)));
+const drifts = async (page) => { const fr = await sample(page, 1500); return fr[0].c.map((_, i) => { let s = 0; for (let k = 1; k < fr.length; k += 1) s += Math.hypot(fr[k].c[i].x - fr[k - 1].c[i].x, fr[k].c[i].y - fr[k - 1].c[i].y); return s / ((fr.at(-1).t - fr[0].t) / 1000); }); };
+const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: document.querySelectorAll('.void-rec-dock .rec-bar:not([hidden])').length, recording: document.querySelectorAll('.void-field .agent-mark.recording').length }));
+
+{
+  const { ctx, page, errs, down } = await open();
+  const names = await page.$$eval('.void-field > .agent-mark', (els) => els.map((e) => e.dataset.agent));
+  ok(await page.evaluate(() => window.__dm) === 1, 'one devicemotion listener while the Agents page is open');
+  await rest(page);
+  const d0 = await drifts(page), n = names.length;
+
+  // 1. A shake scatters every free circle; they settle; never outside the stage or overlapping
+  const fr = await shaken(page, 4600), end = 100 + (SHAKE.n - 1) * SHAKE.gap;
+  const pk = fr[0].c.map((_, i) => peak(fr, i, 100, end + 600));
+  ok(pk.every((v, i) => v > 6 * d0[i] && v > 400 && v < 1700), `a shake throws every circle (${pk.map((v) => v.toFixed(0)).join(', ')} px/s against drift ${d0.map((v) => v.toFixed(0)).join(', ')})`);
+  const dir = fr[0].c.map((_, i) => { const a = fr.find((f) => f.t >= 100 + 40), b = fr.find((f) => f.t >= 100 + 140); return Math.atan2(b.c[i].y - a.c[i].y, b.c[i].x - a.c[i].x); });
+  const spread = Math.max(...dir.flatMap((a, i) => dir.map((b, j) => (j > i ? Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) : 0))));
+  ok(spread > Math.PI / 2, `in differing directions (widest gap ${(spread * 180 / Math.PI).toFixed(0)} degrees over ${n} circles)`);
+  ok(contained(fr.filter((f) => f.t > 100)) && apart(fr.filter((f) => f.t > 100)), `${fr.length} frames: inside the stage, no overlap, after the shake`);
+  const late = fr[0].c.map((_, i) => speedAt(fr, i, end + 2800));
+  ok(late.every((v, i) => Math.abs(v - d0[i]) < d0[i] * 0.1 + 1), `each settles back to within 10% of its drift speed inside 3 s (${late.map((v) => v.toFixed(1)).join(', ')} vs ${d0.map((v) => v.toFixed(1)).join(', ')})`);
+  ok(Math.max(...fr[0].c.map((_, i) => peak(fr, i, end + 2400))) < 40, 'and stays at drift afterwards');
+  const st = await state(page);
+  ok(st.rec === 0 && st.recording === 0 && st.hash === '#/chat', 'a shake records nothing and opens nothing');
+  await page.screenshot({ path: `${OUT}/shake-after.png` });
+
+  // 2. Not shakes: a single bump, a slow tilt, walking
+  await page.waitForTimeout(300);
+  let p = sample(page, 2200); await page.waitForTimeout(100);
+  await events(page, [{ acceleration: { x: 30, y: 0, z: 0 }, accelerationIncludingGravity: { x: 30, y: 9.8, z: 0 } }]);
+  await events(page, [{ acceleration: { x: 0, y: 0, z: 0 }, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }]);
+  let f2 = await p; ok(maxSpeed(f2) < 40, `a single bump does not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
+  p = sample(page, 3000); await page.waitForTimeout(100);
+  await events(page, Array.from({ length: 120 }, (_, k) => { const t = k / 60 * 1.2; return { acceleration: null, accelerationIncludingGravity: { x: 9.8 * Math.sin(t), y: 9.8 * Math.cos(t), z: 0 } }; }), 16);
+  f2 = await p; ok(maxSpeed(f2) < 40, `a slow tilt (gravity turning smoothly) does not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
+  p = sample(page, 3200); await page.waitForTimeout(100);
+  await events(page, Array.from({ length: 60 }, (_, k) => { const a = 2 * Math.sin(k / 60 * 2 * Math.PI * 6); return { acceleration: { x: a, y: a / 2, z: a }, accelerationIncludingGravity: { x: a, y: 9.8 + a / 2, z: a } }; }), 50);
+  f2 = await p; ok(maxSpeed(f2) < 40, `a walking-like 2 m/s2 swing does not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
+  p = sample(page, 2200); await page.waitForTimeout(100);
+  await events(page, [{ acceleration: { x: 30, y: 0, z: 0 } }, { acceleration: { x: 28, y: 0, z: 0 } }, { acceleration: { x: 33, y: 0, z: 0 } }], 120);
+  f2 = await p; ok(maxSpeed(f2) < 40, `strong pushes the same way (no reversal) do not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
+
+  // 3. Only accelerationIncludingGravity (acceleration null): gravity is filtered out
+  await rest(page); await page.waitForTimeout(100);
+  const fg = await shaken(page, 2500, { kind: 'gravity' });
+  ok(maxSpeed(fg, 100) > 400, `a shake with only accelerationIncludingGravity still scatters (${maxSpeed(fg, 100).toFixed(0)} px/s)`);
+  await page.waitForTimeout(2500);
+
+  // 3b. Stronger shake, stronger kick; vertical shake works; repeated shaking keeps them flying
+  const fw = await shaken(page, 1500, { mag: 14.5, n: 3 }), fs = await (async () => { await page.waitForTimeout(3200); return shaken(page, 1500, { mag: 45, n: 3 }); })();
+  ok(maxSpeed(fs, 100) > maxSpeed(fw, 100) + 150, `a stronger shake kicks harder (${maxSpeed(fw, 100).toFixed(0)} then ${maxSpeed(fs, 100).toFixed(0)} px/s, cap 1300)`);
+  ok(maxSpeed(fs, 100) <= 1301, 'and the kick stays at or below 1300 px/s');
+  await page.waitForTimeout(3200);
+  const fl = await shaken(page, 4200, { n: 40, gap: 80 });
+  ok(fl[0].c.every((_, i) => peak(fl, i, 2500, 3300) > 300), 'shaking on keeps them flying');
+  ok(contained(fl) && apart(fl), `${fl.length} frames of repeated shaking: inside the stage, no overlap`);
+  await page.waitForTimeout(3000);
+
+  // 4. A recorded circle and a down agent are not thrown
+  await page.evaluate((n) => document.querySelector(`.void-field > .agent-mark[data-agent="${n}"]`).classList.add('recording'), names[0]);
+  const dn = (await page.$$eval('.void-field > .agent-mark', (els) => els.map((e) => e.dataset.agent)))[1];
+  down[dn] = 'off';
+  ok(await until(() => page.evaluate(() => document.querySelectorAll('.void-field > .agent-mark')[1].className.match(/mood-(unplugged|off)/)), 15000), 'a down agent takes its mood');
+  await page.waitForTimeout(1800);
+  const f4 = await shaken(page, 1500);
+  ok(moved(f4, 0) < 1 && moved(f4, 1) < 1 && maxSpeed(f4, 100) > 400, `the recorded circle (${moved(f4, 0).toFixed(1)} px) and the down agent (${moved(f4, 1).toFixed(1)} px) stay; the others fly (${maxSpeed(f4, 100).toFixed(0)} px/s)`);
+  ok(contained(f4) && apart(f4), 'no overlap or escape');
+  await page.evaluate(() => document.querySelector('.void-field > .agent-mark.recording').classList.remove('recording'));
+  delete down[dn];
+  await until(() => page.evaluate(() => !document.querySelectorAll('.void-field > .agent-mark')[1].className.match(/mood-(unplugged|off)/)), 15000);
+  await page.waitForTimeout(3500);
+
+  // 5. A grabbed circle is not thrown by a shake (the hand holds it)
+  const c0 = await centre(page, 2);
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c0.x, y: c0.y, id: 1 }] });
+  for (let k = 1; k <= 4; k += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c0.x + 4 * k, y: c0.y + 6 * k, id: 1 }] }); await page.waitForTimeout(40); }
+  const held = await page.evaluate(() => document.querySelectorAll('.void-field .agent-mark.grabbed').length);
+  const f5 = await shaken(page, 1200);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  ok(held === 1 && Math.hypot(f5.at(-1).c[2].x - f5[0].c[2].x, f5.at(-1).c[2].y - f5[0].c[2].y) < 30, 'a circle held in a hand is not thrown');
+  await page.waitForTimeout(3500);
+
+  // 6. Nothing with motion Still, reduced motion, a tip
+  for (const [what, on, off] of [
+    ['motion Still', () => { document.documentElement.dataset.motion = 'still'; }, () => { document.documentElement.dataset.motion = 'calm'; }],
+    ['a tip', () => document.documentElement.classList.add('tip-still'), () => document.documentElement.classList.remove('tip-still')]]) {
+    await page.evaluate(on); await page.waitForTimeout(400);
+    const f = await shaken(page, 1200);
+    ok(f[0].c.every((_, i) => moved(f, i) < 1.5), `nothing moves in a shake during ${what} (${f[0].c.map((_, i) => moved(f, i).toFixed(1)).join(', ')} px)`);
+    await page.evaluate(off); await page.waitForTimeout(500);
+    const g = await sample(page, 800);
+    ok(maxSpeed(g) < 60, `and none is thrown when ${what} ends (${maxSpeed(g).toFixed(0)} px/s)`);
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForTimeout(500);
+  { const f = await shaken(page, 1200); ok(f[0].c.every((_, i) => moved(f, i) < 1.5), 'nothing moves in a shake with reduced motion'); }
+  await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.waitForTimeout(800);
+  { const f = await shaken(page, 1200); ok(maxSpeed(f, 100) > 400, 'and a shake works again once it is lifted'); await page.waitForTimeout(3200); }
+
+  // 7. Leaving the page: the listener goes, a shake does nothing and throws no errors; back again it works
+  await page.evaluate(() => { location.hash = '#/home'; }); await page.waitForTimeout(900);
+  ok(await page.evaluate(() => window.__dm) === 0, 'no devicemotion listener once the Agents page is left');
+  await shake(page); await page.waitForTimeout(300);
+  ok(errs.length === 0, `a shake away from the page throws no errors ${errs.join('|')}`);
+  await page.evaluate(() => { location.hash = '#/chat'; }); await page.waitForTimeout(2600);
+  ok(await page.evaluate(() => window.__dm) === 1, 'one listener again on coming back (none left over)');
+  await rest(page);
+  { const f = await shaken(page, 1500); ok(maxSpeed(f, 100) > 400, 'and a shake works again'); }
+  ok(errs.length === 0, `no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
+
+// 8. Where the device asks first (iOS): never by a tap, once by the first throw, never again after a refusal
+for (const [answer, runs] of [['denied', 2], ['granted', 1]]) {
+  const { ctx, page, errs, hand } = await open({ perm: answer });
+  const asked = () => page.evaluate(() => window.__asked);
+  ok(await page.evaluate(() => window.__dm) === 1, `${answer}: one listener from the start (a device that needs leave sends nothing until given)`);
+  const t = await centre(page, 1);
+  await page.touchscreen.tap(t.x, t.y); await page.waitForTimeout(1200);
+  ok(await asked() === 0, `${answer}: a tap (which records) does not ask`);
+  await page.evaluate(() => document.querySelector('.void-rec-dock .rec-discard')?.click()); await page.waitForTimeout(600);
+  await page.evaluate(() => document.querySelectorAll('.void-field .agent-mark.recording').forEach((e) => e.classList.remove('recording')));
+  await page.waitForTimeout(2000);
+  for (let r = 0; r < runs; r += 1) {
+    const c = await centre(page, 0);
+    await hand.swipe(c.x, c.y, -130, -80, 66, 3); await page.waitForTimeout(700);
+    ok(await asked() === 1, `${answer}: throw ${r + 1}: asked ${await asked()} time(s) in all`);
+  }
+  await page.waitForTimeout(500);
+  if (answer === 'denied') {
+    ok(await page.evaluate(() => localStorage.getItem('logos.shake-denied')) === '1', 'denied: the refusal is kept');
+    await page.reload(); await page.waitForTimeout(2800);
+    const c = await centre(page, 0); await hand.swipe(c.x, c.y, 130, 80, 66, 3); await page.waitForTimeout(700);
+    ok(await asked() === 0, 'denied: after a reload it never asks again');
+  } else {
+    ok(await page.evaluate(() => sessionStorage.getItem('logos.shake-asked')) === '1', 'granted: remembered for the session');
+    await page.waitForTimeout(2500);
+    const f = await shaken(page, 1500); ok(maxSpeed(f, 100) > 400, 'granted: a shake scatters');
+  }
+  ok(errs.length === 0, `${answer}: no page errors ${errs.join('|')}`);
+  await ctx.close();
+}
+await browser.close();
