@@ -99,7 +99,12 @@ for (const [w, hgt, mob, n, extra] of [[412, 915, true, 'phone', 0], [1440, 900,
     ok(dx0 > 0 && fr.every((f) => f.c[b].x > f.c[a].x - 2) && apart(fr), `${n}: they never pass through each other or overlap`);
     ok(fr.at(-1).c[a].x < fr[hit].c[a].x + 5 && fr.at(-1).c[b].x > fr[hit].c[b].x, `${n}: and move apart afterwards (${dx0.toFixed(0)} to ${dxe.toFixed(0)} px apart)`);
     const sp = (f, g, i) => Math.hypot(f.c[i].x - g.c[i].x, f.c[i].y - g.c[i].y) / ((f.t - g.t) / 1000);
-    ok(Math.abs(path(fr.slice(-20), a) - 130) < 20 && Math.abs(path(fr.slice(-20), b) - 40) < 8, `${n}: each is back at its own speed shortly after the bounce (${path(fr.slice(-20), a).toFixed(0)}, ${path(fr.slice(-20), b).toFixed(0)} px/s)`);
+    const dev = (v, own) => Math.abs(v - own);
+    const early = [dev(path(fr.slice(hit, hit + 8), a), 130), dev(path(fr.slice(hit, hit + 8), b), 40)];     // just after the knock
+    const fr2 = await sample(page, 4500);                             // a knock is coasted off over a few seconds, wall and neighbour knocks on the way
+    const late = [dev(path(fr2.slice(-20), a), 130), dev(path(fr2.slice(-20), b), 40)];
+    ok(late.every((d, q) => d < early[q] * 0.6 || d < 15), `${n}: each is much nearer its own speed some seconds after the bounce (off by ${early.map((v) => v.toFixed(0)).join(', ')} then ${late.map((v) => v.toFixed(0)).join(', ')} px/s)`);
+    ok(contained(fr2) && apart(fr2), `${n}: ${fr2.length} frames while they settle: inside the stage, no overlap`);
     await free(page);
   }
 

@@ -106,14 +106,14 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const sp0 = Math.hypot(9, 7);
   const c1 = await centre(page, 0), before = await state(page);
   await hand.swipe(c1.x, c1.y, -130, -80, 66, 3);                    // up and to the left, fast
-  const fr = await sample(page, 3600), after2 = await state(page);
+  const fr = await sample(page, 6600), after2 = await state(page);
   const v0 = Math.max(...[0, 100, 200, 300].map((t) => speedAt(fr, 0, t))), dirx = fr[2].c[0].x - fr[0].c[0].x, diry = fr[2].c[0].y - fr[0].c[0].y;
   ok(v0 > 250 && dirx < 0 && diry < 0, `${n}: thrown up and left at ${v0.toFixed(0)} px/s (dx ${dirx.toFixed(0)}, dy ${diry.toFixed(0)}), well above drift ${sp0.toFixed(0)}`);
-  const ss = [250, 700, 1300, 2000, 3000].map((t) => speedAt(fr, 0, t));
+  const ss = [250, 1000, 2000, 3500, 6000].map((t) => speedAt(fr, 0, t));
   const top = ss.indexOf(Math.max(...ss));                               // a slow machine catches the first sample late: judged from the fastest on
   ok(top <= 1 && ss.every((s, q) => q <= top || s < ss[q - 1] * 1.08), `${n}: its speed falls back (${ss.map((s) => s.toFixed(0)).join(' > ')} px/s)`);
-  ok(Math.abs(ss.at(-1) - sp0) < sp0 * 0.1 + 1 && fr.filter((f) => f.t > 800).every((f, q, a) => q === 0 || true) && Math.min(...[800, 1400, 2200, 3000].map((t) => speedAt(fr, 0, t))) > sp0 * 0.5, `${n}: it settles within 10% of its drift speed (${ss.at(-1).toFixed(1)} vs ${sp0.toFixed(1)}) and never stops`);
-  ok(contained(fr.filter((f) => f.t < 2000)) && apart(fr.filter((f) => f.t < 2000)), `${n}: ${fr.filter((f) => f.t < 2000).length} frames in 2 s after the throw: inside the stage, no overlap`);
+  ok(Math.abs(ss.at(-1) - sp0) < sp0 * 0.1 + 1 && fr.filter((f) => f.t > 800).every((f, q, a) => q === 0 || true) && Math.min(...[1500, 2500, 4000, 6000].map((t) => speedAt(fr, 0, t))) > sp0 * 0.5, `${n}: it settles within 10% of its drift speed (${ss.at(-1).toFixed(1)} vs ${sp0.toFixed(1)}) and never stops`);
+  ok(contained(fr) && apart(fr), `${n}: ${fr.length} frames in 6.6 s after the throw: inside the stage, no overlap`);
   ok(fr.some((f, q) => q > 3 && f.c[0].b) && Math.max(...fr.map((f) => f.c[0].sq)) > 0.055 && Math.max(...fr.flatMap((f) => f.c.map((c) => c.sq))) <= 0.1201, `${n}: it bounces off a wall, the squash grows with the impact (${Math.max(...fr.map((f) => f.c[0].sq)).toFixed(3)}, cap 0.12)`);
   ok(after2.rec === 0 && after2.hash === before.hash && after2.sy === before.sy && after2.sc === before.sc && !(await page.locator('.void-field > .agent-mark').first().evaluate((e) => e.classList.contains('recording'))), `${n}: a throw records nothing, opens no chat, scrolls nothing (hash ${after2.hash}, scrollY ${after2.sy})`);
   await page.screenshot({ path: `${OUT}/flick-${n}-thrown.png` });
@@ -124,9 +124,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await seed(page, names.slice(2), { [A]: [geo.r + 20, mid, 9, 7], [B]: [geo.r + 150, mid, 0.01, 12], ...Object.fromEntries(names.slice(2).map((m, q) => [m, [geo.r + 8 + q * (geo.r * 2 + 10), geo.r + 8, 0.02, 0.02]])) });
   const cA = await centre(page, 0), sp1 = 12;
   await hand.swipe(cA.x, cA.y, 150, 0, 66, 3);
-  const fr3 = await sample(page, 3600);
+  const fr3 = await sample(page, 6600);
   const vb = [0, 100, 200, 300, 450].map((d) => speedAt(fr3, 1, fr3[0].t + d));
-  ok(Math.max(...vb) > 120 && Math.abs(speedAt(fr3, 1, 3400) - sp1) < sp1 * 0.15 + 1.5, `${n}: the struck circle is knocked away fast (${vb.map((v) => v.toFixed(0)).join(', ')} px/s) and settles (${speedAt(fr3, 1, 3400).toFixed(1)} vs ${sp1})`);
+  ok(Math.max(...vb) > 120 && Math.abs(speedAt(fr3, 1, 6000) - sp1) < sp1 * 0.15 + 1.5, `${n}: the struck circle is knocked away fast (${vb.map((v) => v.toFixed(0)).join(', ')} px/s) and settles (${speedAt(fr3, 1, 6000).toFixed(1)} vs ${sp1})`);
   ok(contained(fr3) && apart(fr3), `${n}: ${fr3.length} frames: inside the stage, no two overlap`);
   ok(fr3.some((f) => f.c[1].b) && Math.max(...fr3.flatMap((f) => f.c.map((c) => c.sq))) <= 0.1201, `${n}: both give, within the 12% squash cap`);
   await free(page);

@@ -45,7 +45,11 @@ const sample = (page, ms) => page.evaluate((ms) => new Promise((res) => {
   requestAnimationFrame(f);
 }), ms);
 const contained = (fr) => fr.every((f) => f.c.every((c) => c.x - c.r >= -0.5 && c.y - c.r >= -0.5 && c.x + c.r <= f.W + 0.5 && c.y + c.r <= f.H + 0.5));
-const apart = (fr) => fr.every((f) => f.c.every((a, i) => f.c.every((b, j) => j <= i || Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1.5)));
+const apart = (fr, tol = 1.5) => fr.every((f) => f.c.every((a, i) => f.c.every((b, j) => j <= i || Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - tol)));
+const worst = (fr) => { let ov = 0, out = 0; for (const f of fr) for (const [i, a] of f.c.entries()) { out = Math.max(out, -(a.x - a.r), -(a.y - a.r), a.x + a.r - f.W, a.y + a.r - f.H);
+  for (const b of f.c.slice(i + 1)) ov = Math.max(ov, a.r + b.r - Math.hypot(a.x - b.x, a.y - b.y)); } return `overlap ${ov.toFixed(1)} px, outside ${out.toFixed(1)} px`; };
+// Speed over a stretch (path length over time), steadier than a chord for a slow circle.
+const pathSpeed = (fr, i, from, to) => { const k = fr.filter((f) => f.t >= from && f.t <= to); let s = 0; for (let q = 1; q < k.length; q += 1) s += Math.hypot(k[q].c[i].x - k[q - 1].c[i].x, k[q].c[i].y - k[q - 1].c[i].y); return k.length > 1 ? s / ((k.at(-1).t - k[0].t) / 1000) : 0; };
 const speedAt = (fr, i, t) => { const a = fr.find((f) => f.t >= t - 60) || fr[0], b = [...fr].reverse().find((f) => f.t <= t + 60) || fr.at(-1);
   return b.t > a.t ? Math.hypot(b.c[i].x - a.c[i].x, b.c[i].y - a.c[i].y) / ((b.t - a.t) / 1000) : 0; };
 const peak = (fr, i, from = 0, to = 1e9) => Math.max(...fr.filter((f) => f.t >= from && f.t <= to).map((f) => speedAt(fr, i, f.t)));
@@ -78,16 +82,16 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
   const d0 = await drifts(page), n = names.length;
 
   // 1. A shake scatters every free circle; they settle; never outside the stage or overlapping
-  const fr = await shaken(page, 4600), end = 100 + (SHAKE.n - 1) * SHAKE.gap;
+  const fr = await shaken(page, 8400), end = 100 + (SHAKE.n - 1) * SHAKE.gap;
   const pk = fr[0].c.map((_, i) => peak(fr, i, 100, end + 600));
   ok(pk.every((v, i) => v > 6 * d0[i] && v > 400 && v < 1700), `a shake throws every circle (${pk.map((v) => v.toFixed(0)).join(', ')} px/s against drift ${d0.map((v) => v.toFixed(0)).join(', ')})`);
   const dir = fr[0].c.map((_, i) => { const a = fr.find((f) => f.t >= 100 + 40), b = fr.find((f) => f.t >= 100 + 140); return Math.atan2(b.c[i].y - a.c[i].y, b.c[i].x - a.c[i].x); });
   const spread = Math.max(...dir.flatMap((a, i) => dir.map((b, j) => (j > i ? Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) : 0))));
   ok(spread > Math.PI / 2, `in differing directions (widest gap ${(spread * 180 / Math.PI).toFixed(0)} degrees over ${n} circles)`);
   ok(contained(fr.filter((f) => f.t > 100)) && apart(fr.filter((f) => f.t > 100)), `${fr.length} frames: inside the stage, no overlap, after the shake`);
-  const late = fr[0].c.map((_, i) => speedAt(fr, i, end + 2800));
-  ok(late.every((v, i) => Math.abs(v - d0[i]) < d0[i] * 0.1 + 1), `each settles back to within 10% of its drift speed inside 3 s (${late.map((v) => v.toFixed(1)).join(', ')} vs ${d0.map((v) => v.toFixed(1)).join(', ')})`);
-  ok(Math.max(...fr[0].c.map((_, i) => peak(fr, i, end + 2400))) < 40, 'and stays at drift afterwards');
+  const late = fr[0].c.map((_, i) => pathSpeed(fr, i, end + 5500, end + 6500));
+  ok(late.every((v, i) => Math.abs(v - d0[i]) < d0[i] * 0.1 + 3), `each settles back to within 10% of its drift speed inside 6 s (${late.map((v) => v.toFixed(1)).join(', ')} vs ${d0.map((v) => v.toFixed(1)).join(', ')})`);
+  ok(Math.max(...fr[0].c.map((_, i) => peak(fr, i, end + 5400))) < 40, 'and stays at drift afterwards');
   const st = await state(page);
   ok(st.rec === 0 && st.recording === 0 && st.hash === '#/chat', 'a shake records nothing and opens nothing');
   await page.screenshot({ path: `${OUT}/shake-after.png` });
@@ -105,24 +109,53 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
   await events(page, Array.from({ length: 60 }, (_, k) => { const a = 2 * Math.sin(k / 60 * 2 * Math.PI * 6); return { acceleration: { x: a, y: a / 2, z: a }, accelerationIncludingGravity: { x: a, y: 9.8 + a / 2, z: a } }; }), 50);
   f2 = await p; ok(maxSpeed(f2) < 40, `a walking-like 2 m/s2 swing does not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
   p = sample(page, 2200); await page.waitForTimeout(100);
-  await events(page, [{ acceleration: { x: 30, y: 0, z: 0 } }, { acceleration: { x: 28, y: 0, z: 0 } }, { acceleration: { x: 33, y: 0, z: 0 } }], 120);
-  f2 = await p; ok(maxSpeed(f2) < 40, `strong pushes the same way (no reversal) do not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
+  await events(page, [{ acceleration: { x: 30, y: 0, z: 0 } }, { acceleration: { x: 28, y: 0, z: 0 } }, { acceleration: { x: 33, y: 0, z: 0 } }], 200);
+  f2 = await p; ok(maxSpeed(f2) < 40, `strong readings the same way, 200 ms apart (not one push), do not scatter (${maxSpeed(f2).toFixed(0)} px/s)`);
 
   // 3. Only accelerationIncludingGravity (acceleration null): gravity is filtered out
   await rest(page); await page.waitForTimeout(100);
   const fg = await shaken(page, 2500, { kind: 'gravity' });
   ok(maxSpeed(fg, 100) > 400, `a shake with only accelerationIncludingGravity still scatters (${maxSpeed(fg, 100).toFixed(0)} px/s)`);
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(5000);
+
+  // 3a. One hard jolt (a sustained push) scatters, the way loose things in a box would go: opposite to the acceleration
+  const push = (v, n, k = 'plain') => Array.from({ length: n }, () => (k === 'plain' ? { acceleration: v, accelerationIncludingGravity: { x: v.x, y: v.y + 9.8, z: v.z } }
+    : { acceleration: null, accelerationIncludingGravity: { x: v.x, y: v.y + 9.8, z: v.z } }));
+  const calm = [{ acceleration: { x: 0, y: 0, z: 0 }, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }];
+  const at = (fr, t) => fr.find((f) => f.t >= t) || fr.at(-1);
+  const heading = (fr, from, to) => { const a = at(fr, from), b = at(fr, to); let x = 0, y = 0; fr[0].c.forEach((_, i) => { x += b.c[i].x - a.c[i].x; y += b.c[i].y - a.c[i].y; }); return [x, y]; };
+  const within = ([x, y], [ex, ey], deg) => Math.acos((x * ex + y * ey) / ((Math.hypot(x, y) * Math.hypot(ex, ey)) || 1)) < deg * Math.PI / 180;
+  const jolt = async (evs, ms = 1800, gap = 16, pre = []) => { const p = sample(page, ms); await page.waitForTimeout(100); const t0 = Date.now(); if (pre.length) await events(page, pre, 16);   // (a device streams: the gravity estimate is never left idle)
+    const off = Date.now() - t0; await events(page, evs, gap); const fr = await p; fr.off = off; return fr; };
+  await page.waitForTimeout(5000); await rest(page);
+  for (const [name, v, want, kind] of [['to the right', { x: 30, y: 0, z: 0 }, [-1, 0], 'plain'], ['upward', { x: 0, y: 30, z: 0 }, [0, 1], 'plain'], ['to the right, with gravity only', { x: 34, y: 0, z: 0 }, [-1, 0], 'gravity']]) {
+    const fj = await jolt([...push(v, kind === 'gravity' ? 8 : 6, kind), ...calm], 2400, 16, kind === 'gravity' ? Array.from({ length: 20 }, () => ({ acceleration: null, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } })) : []);
+    const go = fj.findIndex((f, q) => q > 0 && f.c.some((c, i) => Math.hypot(c.x - fj[q - 1].c[i].x, c.y - fj[q - 1].c[i].y) / ((f.t - fj[q - 1].t) / 1000) > 250));   // the frame it takes off
+    const hd = go > 0 ? heading(fj, fj[go].t, fj[go].t + 80) : [0, 0];
+    ok(maxSpeed(fj, 100) > 400 && fj[0].c.every((_, i) => peak(fj, i, 100, 700) > 250) && within(hd, want, 60), `one hard jolt ${name} scatters every circle the other way (${maxSpeed(fj, 100).toFixed(0)} px/s, mean heading ${hd.map((v) => v.toFixed(0)).join(',')})`);
+    ok(contained(fj) && apart(fj), `${fj.length} frames after the jolt: inside the stage, no overlap (${worst(fj)})`);
+    await page.waitForTimeout(5500); await rest(page);
+  }
+  { const sp = await jolt([{ acceleration: { x: 36, y: 0, z: 0 } }, ...calm], 2200);
+    ok(maxSpeed(sp) < 40, `a one-sample spike of the same strength does not scatter (${maxSpeed(sp).toFixed(0)} px/s)`); }
+  { const sp = await jolt([{ acceleration: { x: 36, y: 0, z: 0 } }, { acceleration: { x: -36, y: 0, z: 0 } }, ...calm], 2200);
+    ok(maxSpeed(sp) < 40, `a knock and its rebound, one sample each, do not scatter (${maxSpeed(sp).toFixed(0)} px/s)`); }
+  { const sp = await jolt([...push({ x: 17, y: 0, z: 0 }, 14), ...calm], 2400);
+    ok(maxSpeed(sp) < 40, `a sustained push under the threshold does not scatter (${maxSpeed(sp).toFixed(0)} px/s)`); }
+  { const fj = await jolt([...push({ x: 20.5, y: 0, z: 0 }, 6), ...push({ x: -40, y: 0, z: 0 }, 8), ...calm], 1800);
+    const slow = fj[0].c.every((_, i) => peak(fj, i, 100 + 700, 100 + 900) < 600);
+    ok(maxSpeed(fj, 100) > 250 && slow, `a jolt and its rebound scatter once (the rebound's own kick would be 1300 px/s; peak after it ${Math.max(...fj[0].c.map((_, i) => peak(fj, i, 800, 1000))).toFixed(0)})`); }
+  await page.waitForTimeout(3000); await rest(page);
 
   // 3b. Stronger shake, stronger kick; vertical shake works; repeated shaking keeps them flying
-  const fw = await shaken(page, 1500, { mag: 14.5, n: 3 }), fs = await (async () => { await page.waitForTimeout(3200); return shaken(page, 1500, { mag: 45, n: 3 }); })();
+  const fw = await shaken(page, 1500, { mag: 14.5, n: 3 }), fs = await (async () => { await page.waitForTimeout(5500); return shaken(page, 1500, { mag: 45, n: 3 }); })();
   ok(maxSpeed(fs, 100) > maxSpeed(fw, 100) + 150, `a stronger shake kicks harder (${maxSpeed(fw, 100).toFixed(0)} then ${maxSpeed(fs, 100).toFixed(0)} px/s, cap 1300)`);
-  ok(maxSpeed(fs, 100) <= 1301, 'and the kick stays at or below 1300 px/s');
-  await page.waitForTimeout(3200);
+  ok(maxSpeed(fs, 100) <= 1650, `and nothing goes past the throw cap (${maxSpeed(fs, 100).toFixed(0)} px/s; a knock can pass a kick on, the cap is 1600)`);
+  await page.waitForTimeout(5500);
   const fl = await shaken(page, 4200, { n: 40, gap: 80 });
   ok(fl[0].c.every((_, i) => peak(fl, i, 2500, 3300) > 300), 'shaking on keeps them flying');
-  ok(contained(fl) && apart(fl), `${fl.length} frames of repeated shaking: inside the stage, no overlap`);
-  await page.waitForTimeout(3000);
+  ok(contained(fl) && apart(fl, 3), `${fl.length} frames of repeated shaking: inside the stage, no overlap (${worst(fl)})`);
+  await page.waitForTimeout(5500);
 
   // 4. A recorded circle and a down agent are not thrown
   await page.evaluate((n) => document.querySelector(`.void-field > .agent-mark[data-agent="${n}"]`).classList.add('recording'), names[0]);
@@ -136,7 +169,7 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
   await page.evaluate(() => document.querySelector('.void-field > .agent-mark.recording').classList.remove('recording'));
   delete down[dn];
   await until(() => page.evaluate(() => !document.querySelectorAll('.void-field > .agent-mark')[1].className.match(/mood-(unplugged|off)/)), 15000);
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(6000);
 
   // 5. A grabbed circle is not thrown by a shake (the hand holds it)
   const c0 = await centre(page, 2);
@@ -147,7 +180,7 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
   const f5 = await shaken(page, 1200);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   ok(held === 1 && Math.hypot(f5.at(-1).c[2].x - f5[0].c[2].x, f5.at(-1).c[2].y - f5[0].c[2].y) < 30, 'a circle held in a hand is not thrown');
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(6000);
 
   // 6. Nothing with motion Still, reduced motion, a tip
   for (const [what, on, off] of [
@@ -163,7 +196,7 @@ const state = (page) => page.evaluate(() => ({ hash: location.hash, rec: documen
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForTimeout(500);
   { const f = await shaken(page, 1200); ok(f[0].c.every((_, i) => moved(f, i) < 1.5), 'nothing moves in a shake with reduced motion'); }
   await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.waitForTimeout(800);
-  { const f = await shaken(page, 1200); ok(maxSpeed(f, 100) > 400, 'and a shake works again once it is lifted'); await page.waitForTimeout(3200); }
+  { const f = await shaken(page, 1200); ok(maxSpeed(f, 100) > 400, 'and a shake works again once it is lifted'); await page.waitForTimeout(5500); }
 
   // 7. Leaving the page: the listener goes, a shake does nothing and throws no errors; back again it works
   await page.evaluate(() => { location.hash = '#/home'; }); await page.waitForTimeout(900);

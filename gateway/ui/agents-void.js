@@ -237,7 +237,7 @@ export async function voidView(root, agents, others = []) {
   // outside the frame (measure()). Nothing moves with motion Still or reduced motion, while a tip points at a circle, or while
   // a finger or button is down on a mark that has not been slid; the circle recorded for holds still.
   const EDGE = 8, GIVE = 0.05, GIVE_MS = 300, PULSE_MS = 500;
-  const THROW_CAP = 1600, SETTLE_S = 0.3, RESTITUTION = 0.85, SQUASH_MAX = 0.12, FLICK_WINDOW = 100, FLICK_MIN = 60;
+  const THROW_CAP = 1600, SETTLE_S = 0.75, SETTLE_STOP_S = 0.3, RESTITUTION = 0.85, SQUASH_MAX = 0.12, FLICK_WINDOW = 100, FLICK_MIN = 60;
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   // Full motion runs the step half as fast again; speeds that come from a pointer are divided by it so a throw leaves at the pointer's speed.
   const gain = () => (document.documentElement.dataset.motion === 'full' ? 1.5 : 1);
@@ -262,7 +262,7 @@ export async function voidView(root, agents, others = []) {
     const s = Math.hypot(c.vx, c.vy);
     if (s > 1e-3) { c.ux = c.vx / s; c.uy = c.vy / s; } else { c.vx = c.ux * 1e-3; c.vy = c.uy * 1e-3; }
     const to = c.down ? 0 : c.sp;     // a down agent's circle eases to a stop where it is, and back into its drift when it is up again
-    keepSpeed(c, to + (s - to) * Math.exp(-dt / SETTLE_S));
+    keepSpeed(c, to + (s - to) * Math.exp(-dt / (c.down || s < to ? SETTLE_STOP_S : SETTLE_S)));   // a throw coasts; stopping a down circle, or picking a slow one up, is quick
   };
   const excess = (c) => clamp01((Math.hypot(c.vx, c.vy) - c.sp) / 60);
   const clampIn = (c) => { c.x = c.fixX ? c.cx : Math.min(Math.max(c.x, c.loX), c.hiX); c.y = c.fixY ? c.cy : Math.min(Math.max(c.y, c.loY), c.hiY); };
@@ -445,10 +445,14 @@ export async function voidView(root, agents, others = []) {
   // opposite ways), never a single bump, a step or a tilt. Gravity is filtered out (the device's own `acceleration`, else a
   // high-pass of the reading with gravity). Each circle leaves at SHAKE_KICK_MIN to SHAKE_KICK_MAX px/s (the stronger the shake the
   // faster, never above the throw cap), in the shake's direction on the screen mixed with its own share of the compass so they
-  // scatter; the usual rules then bring it back to its drift. A device that wants leave first (iOS) is asked once, on the release of the first throw.
+  // scatter; the usual rules then bring it back to its drift. One hard jolt scatters too: a push at or above PUSH_MIN m/s², in
+  // roughly one direction for PUSH_MS (events no further apart than PUSH_GAP_MS) over at least two motion events (a one-sample spike or anything gentler does nothing),
+  // once per push. The circles go the way loose things in a box would, opposite to the device's acceleration (PUSH_SHARE: the
+  // common direction outweighs each circle's own share more than in a shake). A device that wants leave first (iOS) is asked once, on the release of the first throw.
   const SHAKE_MIN = 14, SHAKE_FULL = 40, SHAKE_WINDOW_MS = 500, SHAKE_PEAK_GAP_MS = 40, SHAKE_TURN = -0.3, SHAKE_EVERY_MS = 250;
+  const PUSH_MIN = 20, PUSH_MS = 45, PUSH_GAP_MS = 120, PUSH_SAME = 0.5, PUSH_SHARE = 1.6;
   const SHAKE_KICK_MIN = 500, SHAKE_KICK_MAX = 1300, SHAKE_SHARE = 0.6, SHAKE_GRAVITY_S = 0.25, SHAKE_DENIED = 'logos.shake-denied', SHAKE_ASKED = 'logos.shake-asked';
-  let peaks = [], shookAt = -1e9, grav = null, gravAt = 0, listening = false;
+  let peaks = [], push = null, shookAt = -1e9, grav = null, gravAt = 0, listening = false;
   const store = (w, k, v) => { try { if (v === undefined) return window[w].getItem(k); window[w].setItem(k, v); } catch (err) { /* storage is off */ } return null; };
   const num = (a) => !!a && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z);
   // Device axes (x right, y up the screen, in portrait) to the screen's (x right, y down) for the way the screen is turned.
@@ -458,7 +462,7 @@ export async function voidView(root, agents, others = []) {
   };
   function onMotion(e) {
     const now = performance.now();
-    if (gone || !raf || document.hidden || stillMotion() || holding()) { peaks = []; return; }
+    if (gone || !raf || document.hidden || stillMotion() || holding()) { peaks = []; push = null; return; }
     let a;
     if (num(e.acceleration)) { a = [e.acceleration.x, e.acceleration.y, e.acceleration.z]; grav = null; }
     else if (num(e.accelerationIncludingGravity)) {
@@ -466,24 +470,31 @@ export async function voidView(root, agents, others = []) {
       grav = grav ? grav.map((v, i) => k * v + (1 - k) * [w.x, w.y, w.z][i]) : [w.x, w.y, w.z]; gravAt = now;
       a = [w.x - grav[0], w.y - grav[1], w.z - grav[2]];
     } else return;
-    const m = Math.hypot(...a);
+    const m = Math.hypot(...a), dot = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    if (m < PUSH_MIN) push = null;
+    else if (!push || now - push.last > PUSH_GAP_MS || dot(a, push.a) / (m * push.m) < PUSH_SAME) push = { t: now, last: now, a, m, n: 1, done: false };   // a push begins (or turns round: a rebound)
+    else { push.n += 1; push.last = now; if (m > push.m) { push.m = m; push.a = a; } }
+    if (push && !push.done && push.n >= 2 && now - push.t >= PUSH_MS) {
+      push.done = true;                                                  // once per push, whether or not the limit lets it through
+      if (now - shookAt >= SHAKE_EVERY_MS) { shookAt = now; peaks = []; scatter(push.m, push.a.map((v) => -v), PUSH_SHARE); return; }
+    }
     if (m < SHAKE_MIN) return;
     peaks = peaks.filter((p) => now - p.t < SHAKE_WINDOW_MS);
-    const last = peaks.at(-1), turned = !last || (now - last.t >= SHAKE_PEAK_GAP_MS && (a[0] * last.a[0] + a[1] * last.a[1] + a[2] * last.a[2]) / (m * last.m) < SHAKE_TURN);
+    const last = peaks.at(-1), turned = !last || (now - last.t >= SHAKE_PEAK_GAP_MS && dot(a, last.a) / (m * last.m) < SHAKE_TURN);
     if (!turned) { if (m > last.m) { last.m = m; last.a = a; } return; }     // the same push going on, or a bump's rebound
     peaks.push({ t: now, m, a });
     if (peaks.length < 2 || now - shookAt < SHAKE_EVERY_MS) return;
-    shookAt = now; scatter(peaks.reduce((s, p) => Math.max(s, p.m), 0), a);
+    shookAt = now; scatter(peaks.reduce((s, p) => Math.max(s, p.m), 0), peaks.at(-2).a.map((v) => -v), SHAKE_SHARE);
     peaks = [peaks.at(-1)];
   }
-  function scatter(m, a) {
+  function scatter(m, a, share) {
     const free = cs.filter((c) => c.ok && !Number.isNaN(c.x) && !c.grab && !c.parked && !(c.fixX && c.fixY) && !isDown(c.el) && !c.el.classList.contains('recording'));
     if (!free.length) return;
     const kick = Math.min(THROW_CAP, SHAKE_KICK_MIN + (SHAKE_KICK_MAX - SHAKE_KICK_MIN) * clamp01((m - SHAKE_MIN) / (SHAKE_FULL - SHAKE_MIN)));
     const [sx, sy] = onScreen(a[0], a[1]), len = Math.hypot(sx, sy, a[2]) || 1, base = Math.random() * 2 * Math.PI;
     free.forEach((c, i) => {
       const ang = base + (2 * Math.PI * i) / free.length;
-      let dx = SHAKE_SHARE * sx / len + Math.cos(ang), dy = SHAKE_SHARE * sy / len + Math.sin(ang);
+      let dx = share * sx / len + Math.cos(ang), dy = share * sy / len + Math.sin(ang);
       if (c.fixX) dx = 0; if (c.fixY) dy = 0;
       const d = Math.hypot(dx, dy) || 1;
       c.vx = (dx / d) * kick / gain(); c.vy = (dy / d) * kick / gain(); capSpeed(c);
