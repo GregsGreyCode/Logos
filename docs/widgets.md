@@ -117,16 +117,16 @@ as you scroll.
 
 **Settings › Layout › Arrange Home** opens Home already in Edit (`#/home?edit=1`; the address is plain `#/home`
 again once it opens). It sits under *Your phone* on a phone and under *Your computer* on a wider screen, since Edit
-arranges the Home of the screen you are on. The Layout page also has Phone layout, the phone's Bottom bar and the
-computer's Sidebar; `#/settings/home` links open it too.
+arranges the Home of the screen you are on. The Layout page also has Opens on, Phone layout, Phone hand, the phone's Bottom bar and the
+computer's Side menu; `#/settings/home` links open it too.
 
 **Settings › Layout › Opens on** (per person, saved as the `opens_on` pref and copied in the browser, `gateway/ui/opens-on.js`)
 is the page Logos starts on when it is opened with no page in the address: a browser at the plain address, and the
 installed app's launch. The choices are *Automatic* (the default: Home in a browser, Agents in the installed app), Home,
 Agents, Calendar and Lists, only those the person can open. A link, a notification's target, a reload on a page, Back and
 the way back from sign-in or the set-up are never changed. The installed app starts at `/?source=app` (the manifest's
-`start_url`, with `id` kept at `/` so installed apps keep their identity); the marker is removed from the address once read. An app installed when its start was `/#/chat` counts a
-first load at exactly `#/chat` in standalone display, with no history state of its own and no referrer, as a launch; a
+`start_url`; its `id` is `/`); the marker is removed from the address once read. An installed app
+whose start is still `/#/chat` counts a first load at exactly `#/chat` in standalone display, with no history state of its own and no referrer, as a launch; a
 notification that opens a closed app at `#/chat` cannot be told from it. The choice is read before the first screen is
 drawn, so there is no flash of another page; a device offline and never signed in uses Automatic.
 
