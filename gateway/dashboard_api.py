@@ -211,6 +211,8 @@ SIZE_NAMES = ("compact", "full")
 MAX_WEATHER_PLACES = 8
 # The Lists screen: at most this many lists kept in your order (more than anyone has)
 MAX_LISTS_ORDER = 200
+MAX_ROUTINES_HOME = 24
+_ROUTINE_KEY = re.compile(r"^(job:)?[a-z0-9][a-z0-9_-]{0,39}/[A-Za-z0-9_-]{1,40}$")
 # F41: the screens whose first-visit tips someone has seen (gateway/ui/tips.js)
 TIP_SCREENS = ("home", "agents", "chat", "notifications", "routines")      # the first ones; now any short name (_TIP_KEY)
 # F51: the screens a phone's bottom bar can hold (gateway/ui/app.js TAB_ICON): Home always first, 2 to 5 of them
@@ -292,6 +294,10 @@ def _pref_ok(key: str, value: Any) -> bool:
     if key == "weather_places":
         return (isinstance(value, list) and len(value) <= MAX_WEATHER_PLACES and all(p is not None and _place_ok(p) for p in value)
                 and len({(round(float(p["lat"]), 2), round(float(p["lon"]), 2)) for p in value}) == len(value))
+    if key == "routines_home":
+        # Home's Routines widget: the routines chosen, in order: "<agent>/<id>" or "job:<agent>/<job>"
+        return (isinstance(value, list) and len(value) <= MAX_ROUTINES_HOME and len(value) == len(set(map(str, value)))
+                and all(isinstance(k, str) and bool(_ROUTINE_KEY.match(k)) for k in value))
     if key == "widget_sizes":
         from gateway.widgets import KINDS
         return (isinstance(value, dict) and len(value) <= 40

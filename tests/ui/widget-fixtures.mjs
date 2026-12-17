@@ -5,7 +5,7 @@ const now = globalThis.FIXTURE_NOW || Date.now() / 1000;    // a check that stop
 const kind = (id, name, extra = {}) => ({ id, name, who: 'home', refresh: 60, set_up: true, can_set_up: true, fields: [], ...extra });
 export const KINDS = { widgets: [kind('services', 'Services'), kind('servers', 'Servers'), kind('proxmox', 'Proxmox', { uses: 'servers' }),
   kind('backups', 'Backups'), kind('adblock', 'Ad blocking'), kind('playing', 'Jellyfin and Plex'), kind('downloads', 'Downloads'),
-  kind('bookmarks', 'Bookmarks'), kind('energy', 'Energy'), kind('network', 'Network'), kind('cameras', 'Cameras'), kind('agents', 'Agents today'), kind('music', 'Music'), kind('queue', 'Model queue')] };
+  kind('bookmarks', 'Bookmarks'), kind('energy', 'Energy'), kind('network', 'Network'), kind('cameras', 'Cameras'), kind('agents', 'Agents today'), kind('music', 'Music'), kind('routines', 'Routines'), kind('queue', 'Model queue')] };
 export const DATA = {
   services: { state: 'needs', summary: '1 down', at: now, down: 1, items: [
     { name: 'Nextcloud', url: 'http://nc', up: false, detail: 'not answering', since: now - 720 },
@@ -40,6 +40,9 @@ export const DATA = {
     recent: [{ who: 'person', agent: "Gary's agent", ended: now - 120, seconds: 8.7, first_s: 1.2, waited_s: 84.8, status: 200 }] },
   music: { state: 'ok', summary: '', at: now, configured: true, connected: true, anyone: true,
     now: { title: 'So What', by: 'Miles Davis', device: 'Echo Studio', playing: true, whose: 'Gary' } },
+  routines: { state: 'ok', summary: '', at: now, routines: [
+    { key: 'gary/a1', name: 'Movie time', agent: "Gary's agent", kind: 'say' }, { key: 'household/a2', name: 'Good night', agent: 'Household agent', kind: 'say' },
+    { key: 'gary/a3', name: 'Tea time', agent: "Gary's agent", kind: 'say' }] },
   agents: { state: 'ok', summary: 'AI computer on', at: now, model_up: true, items: [
     { agent: 'gary', name: "Gary's agent", ready: true, messages: 6, last: now - 1800, total: 120 },
     { agent: 'household', name: 'Household agent', ready: true, messages: 0, last: now - 86400 * 2, total: 40 },
@@ -63,7 +66,7 @@ export const ALL = ['weather', 'next', 'calendar', 'messages', 'coming', 'lights
 
 // Routes every widget's data on a page. prefs: what /api/v2/me's prefs become (a function of the saved ones).
 export async function routeAll(page, { widgets = ALL, prefs = {} } = {}) {
-  const state = { prefs: { widgets, widgets_v2: true, weather_places: PLACES.slice(0, 2), ...prefs }, puts: [] };
+  const state = { prefs: { widgets, widgets_v2: true, weather_places: PLACES.slice(0, 2), routines_home: ['gary/a1', 'household/a2', 'gary/a3'], ...prefs }, puts: [] };
   await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
     me.prefs = { ...me.prefs, ...state.prefs }; await r.fulfill({ json: me }); });
   await page.route('**/api/v2/me/prefs', async (r) => {

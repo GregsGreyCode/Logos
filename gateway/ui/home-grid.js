@@ -38,6 +38,7 @@ export const MIN = {
   timers: { compact: [260, 150], full: [300, 190] },        // one timer with its buttons, and the quick ones under it
   queue: { compact: [220, 168], full: [330, 255] },         // what has the model and the line (compact), and what held it lately (full)
   music: { compact: [180, 96], full: [220, 164] },          // one line and play or pause (compact), or song, artist, where and the three buttons (full)
+  routines: { compact: [160, 64], full: [160, 80] },        // one button (full: with its state line under the name); measured
   ask: { compact: [300, 48], full: [300, 48] },            // one size: the box, the microphone and Ask; narrower squeezes "Ask <agent>…" in the box (2 Dec)
 };
 // MIN_TABLE_END

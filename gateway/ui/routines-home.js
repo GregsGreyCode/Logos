@@ -784,7 +784,7 @@ export async function routinesHome(root) {
       if (it.runs) {
         for (const run of it.runs) {
           const s = runState([run]);
-          ev.push({ at: new Date((run.at || 0) * 1000), it, bad: s.state === 'failed', words: runWords(run), where: { speaker: 'at the speaker', chat: 'in chat', test: 'test' }[run.where] || '',
+          ev.push({ at: new Date((run.at || 0) * 1000), it, bad: s.state === 'failed', words: runWords(run), where: { speaker: 'at the speaker', chat: 'in chat', test: 'test', hand: 'by hand' }[run.where] || '',
             href: it.href ? it.href.replace(/(\?.*)?$/, `?run=${encodeURIComponent(run.id)}`) : '', open: it.href ? null : it.open });
         }
       } else if (it.last && it.last.at && ['done', 'failed'].includes(it.last.state)) {

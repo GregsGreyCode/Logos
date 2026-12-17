@@ -142,7 +142,7 @@ phrase starts one routine only.
 
 ## History
 
-Each time one starts, a small record is kept: when, where (the speaker, the chat, or a **test**), what started it, and for each
+Each time one starts, a small record is kept: when, where (the speaker, the chat, a **test**, or **by hand** from Home), what started it, and for each
 step its kind, who did it and what became of it (`done`, `skipped`, `failed`, `started` for a timer still running,
 `waiting`, `handed` to the agent, `parked` until the model is free, `not reached`), with a fixed reason when it was not done. The last 20 per routine
 are kept and shown on its page under **History**, failed runs open and good ones folded to "All N steps" (the routines list carries the last three
@@ -159,6 +159,10 @@ Routines page as "Waits for the model".
 The shape is meant to grow into a wider record of "what handled this request, and what happened".
 
 ## Making and changing one
+
+**By hand from Home**: a **Routines** widget on Home has a button for each routine a person chose; a press runs it
+as its phrase would (`POST /api/v2/agents/{name}/routines/spoken/{id}/press`, for anyone who may use the agent), kept
+with where `hand` ([widgets.md](widgets.md#routines-buttons-that-run-them-now)).
 
 **Test**: `POST /api/v2/agents/{name}/routines/spoken/{id}/run` runs a routine you may change now, as if it were said (an off
 routine is refused, 409). Its steps run as they would; the agent's step is handed to the agent (`routine_waits.run_one`), and

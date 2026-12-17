@@ -704,6 +704,10 @@ KINDS: Dict[str, Kind] = {k.id: k for k in [
                "the house speaker (\"play some jazz\"); connect your Spotify in Settings › Spotify."),
     # 8 Dec: what has the model now, who waits for it and what held it lately (gateway/model_server.py queue_now; the
     # Models page's "The model now"). Logos's own, nothing to set up; for whoever manages Logos, with the agents' names.
+    # 17 Dec: buttons that run the routines a person chose, by hand (gateway/routines_api.py handle_press). Logos's own;
+    # the choice is the person's (`routines_home`), so it is not put on anyone's Home by itself.
+    Kind("routines", "Routines", "home", 30, [], _logos_itself, extra={"per_user": True, "offer": False},
+         about="Buttons for the routines you choose: one press runs it now, as if you had said it."),
     Kind("queue", "Model queue", "admin", 5, [], _logos_itself, extra={"per_user": True},
          about="What the model is answering now, for which agent and how long so far, who waits in line, and what "
                "held it lately. One reply runs at a time: the house speaker first, then messages, then scheduled jobs."),
@@ -964,6 +968,9 @@ async def handle_get(request: web.Request) -> web.Response:
         busy, line = len(got.get("running") or []), len(got.get("waiting") or [])
         return web.json_response({"state": "ok", **got, "summary": "" if not got.get("known") else
                                   (f"{line} waiting" if line else "busy" if busy else "idle")})
+    if kind.id == "routines":                        # the buttons a person may offer on Home (routines_api.widget_listing)
+        from gateway import routines_api
+        return web.json_response(await routines_api.widget_listing(request))
     if kind.id == "music":
         from gateway import spotify_api
         return web.json_response(await spotify_api.music_now(request))

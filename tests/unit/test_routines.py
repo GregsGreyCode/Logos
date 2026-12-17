@@ -734,3 +734,94 @@ def test_only_the_renamers_household_has_its_routines_changed(tmp_path, monkeypa
     # One household, none set up: every agent's.
     monkeypatch.setattr(hh, "homes", lambda e, a: None)
     assert api.list_renamed(app, rt, "gary", "Shopping list", "Food") == 1
+
+
+def test_the_press_button_runs_a_routine_by_hand_for_whoever_may_use_the_agent(tmp_path, monkeypatch):
+    """Home's Routines widget: POST …/spoken/<id>/press runs the routine as its phrase would, kept with where "hand";
+    the household agent's people may press what only its admin may change; another person's agent is 404; an unknown
+    routine 404; an off one 409; the list for the widget offers only enabled routines of agents the person may use."""
+    import gateway.dashboard_api as dash
+    from gateway import routine_waits
+    app0, t, f, clock, said = _app(tmp_path, monkeypatch)
+    who = {"u": {"id": "u1", "username": "Gary", "display_name": "Gary", "role": "admin"}}
+    monkeypatch.setattr(dash, "_user", lambda r: who["u"])
+
+    async def visible(request, username):
+        return {"household": {"owners": ["gary"], "definition": HOUSEHOLD}} if username.lower() == "gary" else {}
+    monkeypatch.setattr(dash, "_visible_agents", visible)
+    monkeypatch.setattr(dash, "may_change_routines", lambda *a, **k: _false())
+    handed = []
+
+    async def run_one(app, row):
+        handed.append(dict(row))
+        return "done"
+    monkeypatch.setattr(routine_waits, "run_one", run_one)
+    url = api.PATH.format(name="household")
+
+    async def go():
+        app = web.Application()
+        app["fast_home"], app["timers"] = f, t
+        app["routine_free"] = lambda: (True, "")
+        api.register(app)
+        st = api.store(app, "household")
+        hello = st.create({"name": "Hello", "trigger": {"kind": "phrase", "phrases": ["say hello please"]},
+                           "steps": [{"kind": "say", "text": "Hello there"}]}, GARY)
+        asking = st.create({"name": "Ask", "trigger": {"kind": "phrase", "phrases": ["ask away"]},
+                            "steps": [{"kind": "ask_agent", "text": "what is on tonight"}]}, GARY)
+        off = st.create({"name": "Off", "enabled": False, "trigger": {"kind": "phrase", "phrases": ["off one"]},
+                         "steps": [{"kind": "say", "text": "x"}]}, GARY)
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            hd = {"X-CSRF-Token": "t"}
+            no_csrf = (await c.post(f"{url}/{hello['id']}/press")).status
+            ran = await c.post(f"{url}/{hello['id']}/press", headers=hd)
+            ran_body = await ran.json()
+            asked = await (await c.post(f"{url}/{asking['id']}/press", headers=hd)).json()
+            await asyncio.sleep(0.05)
+            refused = await c.post(f"{url}/{off['id']}/press", headers=hd)
+            gone = (await c.post(f"{url}/a0000000000/press", headers=hd)).status
+            other = (await c.post(api.PATH.format(name="someone-elses") + f"/{hello['id']}/press", headers=hd)).status
+            who["u"] = {"id": "u2", "username": "bela", "display_name": "Bela", "role": "user"}       # may not use the agent
+            stranger = (await c.post(f"{url}/{hello['id']}/press", headers=hd)).status
+            who["u"] = {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"}      # a person, not an admin
+            member = (await c.post(f"{url}/{hello['id']}/press", headers=hd)).status
+            member_test = (await c.post(f"{url}/{hello['id']}/run", headers=hd)).status
+            return hello, asking, off, no_csrf, (ran.status, ran_body), asked, (refused.status, await refused.json()), gone, other, stranger, member, member_test
+    hello, asking, off, no_csrf, (status, body), asked, refused, gone, other, stranger, member, member_test = asyncio.run(go())
+    assert no_csrf == 403 and gone == 404 and other == 404 and stranger == 404
+    assert status == 200 and body["reply"] == "Hello there" and body["problems"] == 0 and body["asked"] is False
+    assert member == 200 and member_test == 403          # may press what only its admin may Test or change
+    assert refused[0] == 409 and "off" in refused[1]["message"]
+    runs = api.store(app0, "household").runs(hello["id"])
+    assert [r["where"] for r in runs] == ["hand", "hand"] and runs[-1]["steps"][0]["outcome"] == "done"
+    assert asked["asked"] is True and len(handed) == 1 and handed[0]["ask"] == "what is on tonight"
+    assert api.store(app0, "household").runs(off["id"]) == []         # an off routine left no run
+
+
+async def _false():
+    return False
+
+
+def test_the_widget_lists_only_enabled_routines_of_agents_the_person_may_use(tmp_path, monkeypatch):
+    import gateway.dashboard_api as dash
+    app0, t, f, clock, said = _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"})
+
+    async def visible(request, username):
+        return {"household": {"owners": ["gary"], "definition": HOUSEHOLD}}
+    monkeypatch.setattr(dash, "_visible_agents", visible)
+    monkeypatch.setattr(dash, "may_change_routines", lambda *a, **k: _false())
+    st = api.store(app0, "household")
+    on = st.create({"name": "Hello", "trigger": {"kind": "phrase", "phrases": ["say hello please"]},
+                    "steps": [{"kind": "say", "text": "Hi"}]}, GARY)
+    st.create({"name": "Off", "enabled": False, "trigger": {"kind": "phrase", "phrases": ["off one"]}, "steps": [{"kind": "say", "text": "x"}]}, GARY)
+    got = asyncio.run(api.widget_listing(SimpleNamespace(app=app0)))
+    assert [(r["key"], r["name"], r["kind"]) for r in got["routines"]] == [(f"household/{on['id']}", "Hello", "say")]
+
+
+def test_the_routines_home_choice_is_a_short_list_of_unique_keys():
+    import gateway.dashboard_api as dash
+    ok = dash._pref_ok
+    assert ok("routines_home", []) and ok("routines_home", ["gary/a1b2", "job:gary/0123abcd"])
+    assert not ok("routines_home", ["gary/a1", "gary/a1"]) and not ok("routines_home", ["../x/y"]) and not ok("routines_home", "gary/a1")
+    assert not ok("routines_home", [f"gary/a{i}" for i in range(dash.MAX_ROUTINES_HOME + 1)])

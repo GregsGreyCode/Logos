@@ -958,7 +958,8 @@ export async function homeView(root, rest, state) {
           const open = el.querySelector('.home-places-edit');
           if (open) open.remove(); else el.querySelector('.widget-bar').after(placesEditor());
           e.currentTarget.setAttribute('aria-expanded', String(!open));
-        } }, 'Set up…') : setUp(id),
+        } }, 'Set up…') : id === 'routines' ? h('button', { type: 'button', class: 'linkish small widget-setup', title: 'Which routines it shows',
+          onclick: () => el.querySelector('.w-routines-in')?._choose?.() }, 'Set up…') : setUp(id),
         h('button', { type: 'button', class: 'widget-remove', 'aria-label': `Take ${WIDGETS[id]} off Home`, title: 'Take off Home', onclick: async () => {
           ownFromNow();
           if (phoneOwn()) { save(orderNow().filter((w) => w !== id)); applyWidgets(); decorate(); return; }   // the phone's own list only

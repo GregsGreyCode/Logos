@@ -7,6 +7,7 @@ import { swr, forget } from './cache.js';
 import { h, api, getJSON, when, formSheet, icon, ICONS } from './util.js';
 import { agentColour } from './appearance.js';
 import { queueRows } from './model-queue.js';
+import { routinesButtons } from './routines-widget.js';
 
 const SECOND = 1000;
 
@@ -411,7 +412,9 @@ function queue(d, expand, compact) {
   return [root];
 }
 
-const DRAW = { timers, music, queue, marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
+const routines = (d, expand, compact) => routinesButtons(d, compact);   // routines-widget.js
+
+const DRAW = { timers, music, routines, queue, marquee, agents: agentsToday, services, servers, proxmox, backups, adblock, playing, downloads, bookmarks, energy, network, cameras };
 
 // ── one widget on Home ───────────────────────────────────────────────────────────────────────
 
@@ -437,7 +440,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
   let last = null;
   function draw(d) {
     last = d;
-    if (body.querySelector('.w-timer-custom')) return;   // 7 Dec review: not while a timer is being typed in
+    if (body.querySelector('.w-timer-custom, .w-routines-choose')) return;   // 7 Dec review: not while a timer is being typed in
     if (!d || d.state === 'setup') { setupCard(); return; }
     el.classList.toggle('needs', d.state === 'needs');
     el.classList.toggle('stale', !!d.stale || d.state === 'unreachable');
@@ -467,7 +470,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
     const again = setInterval(() => {
       if (!el.isConnected) { if (seen) clearInterval(again); return; }
       seen = true;
-      if (document.visibilityState !== 'visible' || el.offsetParent === null || body.querySelector('button:disabled')) return;
+      if (document.visibilityState !== 'visible' || el.offsetParent === null || body.querySelector('button:disabled, button[aria-busy="true"]')) return;
       show();
     }, kind.refresh * SECOND);
   }

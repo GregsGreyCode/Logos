@@ -1,6 +1,6 @@
 # Homelab widgets on Home
 
-Home has sixteen kinds of widget that can be added (Timers, Music and Bookmarks among them). This page covers
+Home has seventeen kinds of widget that can be added (Timers, Music and Bookmarks among them). This page covers
 adding and setting them up, the states they share, and arranging Home on a phone and on a desktop. Server:
 `gateway/widgets.py`. Page: `gateway/ui/widgets.js`.
 
@@ -23,6 +23,7 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 | **Music** | everyone at home | Nothing here: each person connects their own Spotify in Settings › Spotify ([music.md](music.md)). What a Spotify account of your household plays now, the artist, where ("on Echo Studio") and whose Spotify when more than one is connected, with previous, play or pause and next: the same music as "pause" and "next" at the speaker. Music started from an account not connected here is not seen. Not put on anyone's Home by itself: add it from Home › Edit › Add. Spotify is asked at most every 8 s for the whole household. |
 | **Agents today** | everyone at home | Nothing: Logos counts itself. Messages each of your agents sent today in your chats (not other people's) and when the last went, and whether the AI computer is on. Never what was said. Also exposed to Prometheus: see [metrics.md](metrics.md). |
 | **Las Vegas sign** | everyone at home | Text that scrolls across the top of Home, between the date and Edit, on a wide screen (not shown on a phone). Your own lines, one per line, and RSS or Atom feeds, one address per line, up to 5; each feed item's title scrolls past, so a stock or crypto price feed works as a ticker ("BTC $64,210 (+1.2%)"). Speed: slow, medium or fast. Pauses when pointed at. A feed that fails is skipped, the rest still scroll. Feeds are fetched by the Logos server, never by a browser. |
+| **Routines** | everyone at home | Nothing here: each person chooses their own buttons (below). Not put on anyone's Home by itself: add it from Home › Edit › Add. |
 | **Bookmarks** | everyone at home | One per line: `Name, address`. |
 | **Energy** | everyone at home | Which Home Assistant sensors: power now, energy today, and optionally a price and the UPS (battery, status, time left). Uses the Home Assistant account Logos already has for the lights; Test lists sensors when one is not found. On battery needs you. |
 | **Model queue** | whoever manages Logos | Nothing: it reads Logos's own model guard. What the model is answering now, for which agent and how long so far, who waits in line, and what held it lately ([model-guard.md](model-guard.md)). |
@@ -58,6 +59,35 @@ up (whoever manages Logos): there it shows a dashed card saying what it shows. O
 
 A kind may share another's setup (`uses="servers"`: Proxmox reads and edits the Servers token), read
 another's alongside its own (`extra={"with": "servers"}`: Backups), or need none (no fields).
+
+## Routines: buttons that run them now
+
+A button for each routine you choose, in the order you choose, showing the routine's name. Pressing it runs it now, by
+hand, as saying its phrase would: the same steps, the same permissions of the agent, and a record in the routine's History
+marked **by hand** (also in the audit log as `routine_pressed`, with the person). A line a routine says is posted in the
+agent's chat, never on a speaker; a last step for the agent is handed to it as a test run's is, and its answer is posted in
+the chat. While it runs the button says **Running…** and cannot be pressed again; then **Done** (or **Queued**, for a timed
+routine), or **Failed** with a line under the buttons saying what happened ("Good night: That routine is off. Turn it on
+in Routines."; "one step was not done. The chat says which."). Nothing asks to confirm: a routine runs when its phrase is said.
+
+**What can be chosen**: every enabled **When I say** routine of an agent you may use, including the household agent's
+(its other people may press what only its household admin may change), and the **At a time** routines you asked an
+agent for, where you may change that agent's routines (their **Run now**: it starts at the scheduler's next tick). A routine's phrase has
+no variable part, so every one can run as it is. Ready-made wordings are not routines and have no button.
+
+**Choosing**: with nothing chosen the widget has one button, **Choose routines** (Home › Edit › **Set up…** on the
+widget does the same): a tick for each routine, ↑ and ↓ for the order, **Done**. The choice is kept with the login as
+`routines_home` (`["<agent>/<id>", "job:<agent>/<job>", …]`, at most 24). A routine that is deleted or off has no button;
+one renamed shows its new name (Home asks every 30 s). With no routine at all the widget says so and links to Routines.
+Compact shows the buttons as a wrapping row of short chips. Minimum: 160 px wide (one button) by 64 (Compact) or 80 (Full)
+px, as measured by `widget_minimums.mjs`.
+
+    GET  /api/v2/widgets/routines                          what may be chosen: [{key, name, agent, kind}]
+    POST /api/v2/agents/{name}/routines/spoken/{id}/press  run now: {reply, run, asked, problems}; 404 an agent or routine that is not there, 409 one that is off
+    POST /api/v2/agents/{name}/jobs/{job}/run              a timed routine's Run now (as on the Routines page)
+
+Code: `gateway/ui/routines-widget.js`, `routines_api.widget_listing` and `handle_press`. Tests: `tests/unit/test_routines.py`,
+`tests/ui/checks/routines_widget.mjs`.
 
 ## Lists: Compact, Full, and ticking things off
 

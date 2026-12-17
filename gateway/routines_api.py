@@ -54,6 +54,7 @@ import logging
 import os
 import json
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -521,12 +522,12 @@ async def _run(app: Any, steps: List[Mapping[str, Any]], ctx: Mapping[str, Any],
 
 
 async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[str, Any], heard: str, *,
-                where: str = "", who: str = "", lang: str = "en", chat: str = "", test: bool = False) -> Result:
+                where: str = "", who: str = "", lang: str = "en", chat: str = "", test: bool = False, hand: bool = False) -> Result:
     """Run routine ``a`` from its first step; the answer to the phrase that started it. ``test``: started from the
-    Routines page (kept as such in its record)."""
+    Routines page; ``hand``: a button on Home (each kept as such in its record)."""
     household = await asyncio.to_thread(timers_api.household_for_agent, app, definition)
     where = where if _DEVICE.match(where or "") else ""
-    rid = await asyncio.to_thread(store(app, agent).run_start, a["id"], "test" if test else "speaker" if where else "chat",
+    rid = await asyncio.to_thread(store(app, agent).run_start, a["id"], "hand" if hand else "test" if test else "speaker" if where else "chat",
                                   str(a["trigger"].get("kind") or ""), list(a["steps"]))
     ctx = {"routine": a["id"], "name": a["name"], "chat": chat if _ROOM.match(chat or "") else "", "run": rid, "at": 0}
     ran = await _run(app, list(a["steps"]), ctx, agent=agent, household=household, who=who, where=where,
@@ -1021,24 +1022,17 @@ async def _test_ask(app: Any, agent: str, row: Mapping[str, Any]) -> None:
         await asyncio.to_thread(store(app, agent).run_step, row["routine"], row["run"], int(row["step"]), "failed", "it did not work")
 
 
-async def handle_run(request: Any) -> Any:
-    """POST …/routines/spoken/<id>/run — Test: the routine is run now, as if its first phrase was said in this
-    person's chat (the same ``start`` as a spoken one), and kept in its record as ``test``. The agent's step, if it has
-    one, is done in a conversation of its own and its answer posted in the chat (routine_waits.run_one)."""
+async def _run_now(request: Any, name: str, user: Mapping[str, str], definition: Mapping[str, Any], a: Mapping[str, Any],
+                   *, hand: bool) -> Any:
+    """Run ``a`` now as if its first phrase was said in this person's chat (the same ``start`` as a spoken one), kept in
+    its record as ``test`` or ``hand``. The agent's step, if it has one, is done in a conversation of its own and its
+    answer posted in the chat (routine_waits.run_one). What a step says is posted in the chat, never on a speaker."""
     from aiohttp import web
     import secrets
-    import time
-    name, user, definition = await _mine(request, change=True)
-    aid = request.match_info["id"]
-    a = await asyncio.to_thread(lambda: next((x for x in store(request.app, name).all() if x["id"] == aid), None))
-    if a is None:
-        return _refused("That routine is no longer there.", 404)
-    if not a.get("enabled", True):
-        return _refused("It is off. Turn it on to test it.")
     who = str(user.get("display_name") or user.get("username") or "")
     heard = ((a.get("trigger") or {}).get("phrases") or [a["name"]])[0]
-    out = await start(request.app, name, definition, a, heard, who=who, test=True)
-    _audit(user, "routine_tested", name, request)
+    out = await start(request.app, name, definition, a, heard, who=who, test=not hand, hand=hand)
+    _audit(user, "routine_pressed" if hand else "routine_tested", name, request)
     if out.ask_agent:
         row = {"id": "t" + secrets.token_hex(4), "agent": name, "routine": a["id"], "run": out.run, "step": len(a["steps"]) - 1,
                "name": a["name"], "ask": out.ask_agent, "handover": out.handover, "chat": "", "where": "chat", "who": who,
@@ -1047,8 +1041,73 @@ async def handle_run(request: Any) -> Any:
         _tests.add(task)
         task.add_done_callback(_tests.discard)
     elif out.reply and out.reply != "Done.":
-        await asyncio.to_thread(_post, request.app, name, f"Test of “{a['name']}”: {out.reply}", "")
-    return web.json_response({"reply": out.reply, "run": out.run, "asked": bool(out.ask_agent)})
+        await asyncio.to_thread(_post, request.app, name,
+                                f"{'Routine' if hand else 'Test of'} “{a['name']}”{', started by hand' if hand else ''}: {out.reply}", "")
+    runs = await asyncio.to_thread(lambda: store(request.app, name).runs(a["id"]))
+    mine = next((r for r in runs if r["id"] == out.run), None)
+    problems = sum(1 for s in (mine or {}).get("steps", []) if s.get("outcome") in ("failed", "skipped"))
+    return web.json_response({"reply": out.reply, "run": out.run, "asked": bool(out.ask_agent), "problems": problems})
+
+
+async def handle_run(request: Any) -> Any:
+    """POST …/routines/spoken/<id>/run — Test: a routine you may change, run now (see ``_run_now``)."""
+    name, user, definition = await _mine(request, change=True)
+    aid = request.match_info["id"]
+    a = await asyncio.to_thread(lambda: next((x for x in store(request.app, name).all() if x["id"] == aid), None))
+    if a is None:
+        return _refused("That routine is no longer there.", 404)
+    if not a.get("enabled", True):
+        return _refused("It is off. Turn it on to test it.")
+    return await _run_now(request, name, user, definition, a, hand=False)
+
+
+async def handle_press(request: Any) -> Any:
+    """POST …/routines/spoken/<id>/press — a button on Home: the routine is run now, exactly as saying its phrase would,
+    by anyone who may use the agent (``_mine`` without ``change``: an agent that is theirs, else 404), which is who may
+    say the phrase to it. Not "may change": the household agent's people press its routines though only its admin
+    changes them. The run is kept with where ``hand`` and audited as ``routine_pressed`` by that person."""
+    name, user, definition = await _mine(request)
+    aid = request.match_info["id"]
+    if not uses(definition):
+        return _refused("That routine is no longer there.", 404)
+    a = await asyncio.to_thread(lambda: next((x for x in store(request.app, name).all() if x["id"] == aid), None))
+    if a is None:
+        return _refused("That routine is no longer there.", 404)
+    if not a.get("enabled", True):
+        return _refused("That routine is off. Turn it on in Routines.")
+    return await _run_now(request, name, user, definition, a, hand=True)
+
+
+WIDGET_JOBS_MAX = 40
+
+
+async def widget_listing(request: Any) -> Dict[str, Any]:
+    """What Home's Routines widget may offer this person: the enabled "When you say" routines of every agent they may
+    use (pressing one is saying its phrase), and the "At a time" jobs people asked an agent for, where they may change
+    that agent's routines (their Run now). ``key`` is what the person's choice keeps: ``<agent>/<id>`` or
+    ``job:<agent>/<job>``. Read only."""
+    from gateway import dashboard_api as da
+    user = da._user(request)
+    visible = await da._visible_agents(request, user["username"])
+    out: List[Dict[str, Any]] = []
+    runtime = None
+    for name, info in sorted(visible.items()):
+        definition = info.get("definition") or {}
+        shown = agent_name(name, definition)
+        if uses(definition):
+            rows = await asyncio.to_thread(lambda: [x for x in store(request.app, name).all() if x.get("enabled", True)])
+            out += [{"key": f"{name}/{x['id']}", "name": x["name"], "agent": shown, "kind": "say"} for x in rows]
+        try:
+            if not await da.may_change_routines(request, name, info, user):
+                continue
+            from gateway import agent_chat
+            runtime = runtime or agent_chat.runtime_of(request.app.get("sandbox_backend"))
+            jobs = await asyncio.to_thread(_jobs, runtime, name) if runtime is not None else None
+        except Exception:
+            jobs = None
+        out += [{"key": f"job:{name}/{j['id']}", "name": j.get("label") or j["name"], "agent": shown, "kind": "job"}
+                for j in (jobs or []) if not j.get("managed") and j.get("name") and j.get("active", True)][:WIDGET_JOBS_MAX]
+    return {"state": "ok", "summary": "", "at": time.time(), "routines": out}
 
 
 def register(app: Any) -> None:
@@ -1059,5 +1118,6 @@ def register(app: Any) -> None:
     app.router.add_get(PATH + "/options", handle_options)
     app.router.add_post(PATH, require_csrf(handle_create))
     app.router.add_post(PATH + "/{id}/run", require_csrf(handle_run))
+    app.router.add_post(PATH + "/{id}/press", require_csrf(handle_press))
     app.router.add_put(PATH + "/{id}", require_csrf(handle_change))
     app.router.add_delete(PATH + "/{id}", require_csrf(handle_delete))
