@@ -790,7 +790,8 @@ async def handle_agents(request: web.Request) -> web.Response:
             # Which household (for its group's levels, chat-mx.js: GET /api/v2/households/<id>/room-levels)
             "household_id": households.agent_home(definition),
             # The household's name: its chat (the agent's home room) is listed and titled by it, never by the room's own name
-            "household_name": hnames.get(households.agent_home(definition) or "") or None
+            "household_name": (hnames.get(households.agent_home(definition) or "")
+                               or households.household_name(None, households.agent_home(definition)))
             if definition.get("role") == "household" else None,
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),

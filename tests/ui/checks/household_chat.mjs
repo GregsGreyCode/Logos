@@ -136,4 +136,5 @@ for (const [tag, opts, menuSel] of [
     await ctx.close();
   }
 }
+await post('/__room_levels_reset');       // what this file asked of the server is not left for the next check file on it
 await browser.close();

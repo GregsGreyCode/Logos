@@ -248,7 +248,7 @@ export async function syncHouseholdLevels(c, room, agents) {
   if (!power && !mayChat) return '';
   const got = await getJSON(`/api/v2/households/${encodeURIComponent(hhAgent.household_id)}/room-levels`).catch(() => null);
   if (!got || got.room_id !== room.roomId || !got.want) return '';
-  await syncHouseholdChat(c, room, hhAgent, got);
+  if (householdChatOf(agents, room.roomId)) await syncHouseholdChat(c, room, hhAgent, got);       // only where the panel treats it as the household's chat
   if (!power) return '';
   const content = room.currentState.getStateEvents('m.room.power_levels', '')?.getContent?.() || {};
   const plan = levelsPlan(content, got.want, power, [got.agent_id, hhAgent.matrix_id, me]);
