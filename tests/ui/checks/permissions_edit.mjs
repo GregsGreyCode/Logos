@@ -546,6 +546,31 @@ const TWO = (d) => ({ ...d, households: [{ id: 'household', name: 'Household' },
   ok(errs.length === 0, `households phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
   await ctx.close();
 }
+// The picker is a real choice only (gateway/permissions.py households_for): a household with no agent is not offered, so one
+// household with agents plus an empty one shows no picker, and a link naming the empty one shows the one that has agents.
+const setHouseholds = (ids) => fetch(`${BASE}/__perm_households`, { method: 'POST', body: JSON.stringify({ households: ids }) });
+for (const phone of [false, true]) {
+  const n = phone ? 'phone' : 'desktop';
+  await setHouseholds(['household', 'empty']);
+  const { ctx, page, errs } = await open(phone);
+  await goto(page);
+  ok(await page.locator('.perm-household').count() === 0, `${n}, one household with agents and one empty: no picker`);
+  const cols = () => page.$$eval('.perm-overview thead th.perm-agent', (els) => els.map((e) => e.textContent.trim()).join('|'));
+  ok(await cols() === "Gary's agent|Household agent|Béla's agent", `${n}: the one with agents is shown`);
+  if (phone) await page.screenshot({ path: `${OUT.replace(/\/$/, '')}/permissions-one-household-phone.png` });
+  await goto(page, '#/settings/permissions?household=empty');
+  ok(await page.locator('.perm-household').count() === 0 && await cols() === "Gary's agent|Household agent|Béla's agent" && await page.locator('.perm-table').count() === 1,
+    `${n}: a link naming the empty household shows the default, no error page`);
+  ok(!/household=empty/.test(await page.locator('.perm-area-link').first().getAttribute('href')), `${n}: and its links do not carry the empty household`);
+  ok(errs.length === 0, `${n} empty household: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+  await ctx.close();
+  await setHouseholds(['household', 'rivers']);
+  const two = await open(phone);
+  await goto(two.page);
+  ok(await two.page.locator('.perm-household').count() === 1, `${n}, two households with agents: the picker is there`);
+  await two.ctx.close();
+}
+await setHouseholds([]);
 // ── a household admin (docs/roles.md): Sam manages The Rivers, and Logos is managed by someone else ─────────────────
 // The server gives Sam his household only (gateway/permissions.py households_for) with admin true for it; the page shows
 // no picker, his household's agents with the cells he may lower, and Settings has none of the Logos-only rows.

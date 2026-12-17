@@ -70,13 +70,16 @@ def weakest(parts: List[Mapping[str, str]]) -> str:
 
 
 def cell(level: str, allows: str, enforced: str, source: str, *, parts: List[Dict[str, str]], locked: bool = False,
-         why: str = "", note: str = "", gaps: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+         why: str = "", note: str = "", gaps: Optional[List[Dict[str, str]]] = None,
+         unchosen: bool = False) -> Dict[str, Any]:
     """``parts``: what the cell promises, each with its strength; the cell's ``strength`` is the weakest. ``gaps``: what
-    the cell's check does not catch, each with what it rests on instead (shown in the details, not counted)."""
+    the cell's check does not catch, each with what it rests on instead (shown in the details, not counted).
+    ``unchosen``: the level is held but there is nothing for it to work on yet (no switch or plug ticked): the page
+    shows "Nothing chosen" in place of the level's name and counts the cell as No access; the level itself is unchanged."""
     assert level in LEVEL_IDS, level
     assert parts, "every cell says how strongly it holds"
     return {"level": level, "allows": allows, "enforced": enforced, "source": source,
-            "locked": locked, "lock_reason": why if locked else "", "note": note,
+            "locked": locked, "lock_reason": why if locked else "", "note": note, "unchosen": unchosen,
             "strength": weakest(parts), "parts": parts, "gaps": gaps or []}
 
 
@@ -947,21 +950,21 @@ def _switches(g: Agent, f: Facts) -> dict:
         return cell("none", "Cannot see or switch switches or plugs. Turned off in Settings › Permissions.",
                     HOUSE_SERVICE + " (refused)", TABLE, note="turned off here",
                     parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
-    if lowered == "read":
-        return cell("read", "Sees the chosen switches and plugs and which are on, and can say so. It cannot switch "
-                    "any: set in Settings › Permissions.", HOUSE_SERVICE + " (`list_switches` only)", TABLE,
-                    note="look only",
-                    parts=[part("Looks only: the house service refuses every switch it tries.", "checked", HOUSE_CHECKED)])
     try:
         n = len(house_host.ticked_switches(f.env))
     except Exception:
         n = 0
+    if lowered == "read":
+        return cell("read", "Sees the chosen switches and plugs and which are on, and can say so. It cannot switch "
+                    "any: set in Settings › Permissions.", HOUSE_SERVICE + " (`list_switches` only)", TABLE,
+                    note="look only", unchosen=not n,
+                    parts=[part("Looks only: the house service refuses every switch it tries.", "checked", HOUSE_CHECKED)])
     chosen = ("none is chosen yet, so it can switch nothing" if not n else
               "1 is chosen" if n == 1 else f"{n} are chosen")
     return cell("tell", "Turns on and off the switches and plugs the Household Admin chose, when asked, and says what "
                 f"it did ({chosen}). Never any other switch, and never fans.",
                 HOUSE_SERVICE + " (a non-admin Home Assistant login; the chosen switches only)", src,
-                note=f"{n} chosen",
+                note=f"{n} chosen" if n else "", unchosen=not n,
                 parts=[part(f"Only the switches and plugs ticked in {SWITCHES_PLACE}, on and off only.", "checked",
                             HOUSE_SERVICE + " (`switches`: the ticked list, held by the service)"),
                        part(f"Which ones is the Household Admin's choice, in {SWITCHES_PLACE}.", "setting", SWITCHES_PLACE),
@@ -1969,22 +1972,27 @@ def agent_household(env: Mapping[str, str], a: Mapping[str, Any]) -> str:
 
 
 def households_for(env: Mapping[str, str], agents: Mapping[str, Mapping[str, Any]], username: str,
-                   admin: Any) -> Dict[str, Any]:
-    """``{"list": [{id, name}], "default": id or None}``: the households this person may look at here. Whoever manages
-    Logos (``admin`` True) manages every household on it; a household admin (``admin`` the list of households they
-    manage) sees those and their own; anyone else their own only."""
+                   admin: Any, populated: Optional[Any] = None) -> Dict[str, Any]:
+    """``{"list": [{id, name}], "allowed": [id], "default": id or None}``: ``allowed`` are the households this person may
+    look at here, ``list`` the ones offered in the picker. Whoever manages Logos (``admin`` True) manages every household
+    on it; a household admin (``admin`` the list of households they manage) sees those and their own; anyone else
+    their own only. ``populated``: the ids of the households with an agent to show; the list offers only those (all
+    of them when none has one, or when it is None), and the default is one of them."""
     from gateway import households as hh
     data = hh.current(env, agents)
     if data is None:                    # no households at all: one, the first (as before F50)
-        return {"list": [{"id": hh.FIRST, "name": hh.FIRST_NAME}], "default": hh.FIRST}
+        one = [{"id": hh.FIRST, "name": hh.FIRST_NAME}]
+        return {"list": one, "allowed": [hh.FIRST], "default": hh.FIRST}
     every = [{"id": str(h["id"]), "name": str(h.get("name") or h["id"])}
              for h in data.get("households") or [] if isinstance(h, dict) and h.get("id")]
     mine = (hh.homes_of(data, agents) or {}).get(str(username).lower())
     managed = set(admin) if isinstance(admin, (list, tuple, set)) else set()
     allowed = every if admin is True else [h for h in every if h["id"] == mine or h["id"] in managed]
-    ids = [h["id"] for h in allowed]
+    offered = [h for h in allowed if h["id"] in populated] if populated is not None else allowed
+    offered = offered or allowed
+    ids = [h["id"] for h in offered]
     default = mine if mine in ids else (ids[0] if ids else None)
-    return {"list": allowed, "default": default}
+    return {"list": offered, "allowed": [h["id"] for h in allowed], "default": default}
 
 
 def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], household: Optional[str]) -> Dict[str, Any]:
@@ -1993,11 +2001,20 @@ def view(runtime: Any, listed: Mapping[str, Any], user: Mapping[str, str], house
     logos_admin = rbac.is_logos_admin(user)
     managed = rbac.admin_households(user)               # None: every household (whoever manages Logos)
     agents = load_agents(runtime)
-    hs = households_for(runtime.env, agents, user["username"], True if logos_admin else (managed or []))
-    ids = [h["id"] for h in hs["list"]]
+    # The households with an agent to show here (the same agents the page lists for this person, below): the picker
+    # offers those only, so it appears when there is a real choice.
+    if logos_admin:
+        populated = {agent_household(runtime.env, agents[n]) for n in listed if n in agents}
+    else:
+        homes = hh.homes(runtime.env, agents)
+        populated = {hh.agent_household(agents[n], homes) for n in listed if n in agents}
+    hs = households_for(runtime.env, agents, user["username"], True if logos_admin else (managed or []), populated)
+    ids = hs["allowed"]
     if household and household not in ids:
         raise PermissionError(household)
-    hid = household or hs["default"]
+    # A household with no agent is not offered; a link to one shows the default (no error page).
+    offered = [h["id"] for h in hs["list"]]
+    hid = household if household in offered else hs["default"]
     # Whoever manages Logos, or a household admin of the household shown: they change its agents (permissions_edit).
     admin = logos_admin or (bool(hid) and rbac.is_admin(user, "permissions_edit", household=hid))
     if logos_admin:

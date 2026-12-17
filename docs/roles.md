@@ -58,7 +58,7 @@ Each capability is tagged with where it applies:
 ### Examples
 
 - Sam is the household admin of The Rivers. In Settings › Permissions he sees The Rivers only (the household
-  picker lists the households he is in or manages), every agent of The Rivers, and lowers what Tom's agent may
+  picker lists the households he is in or manages that have agents), every agent of The Rivers, and lowers what Tom's agent may
   do. He cannot open Ann's agent in the first household: it is "not found" for him, as for any member.
 - Sam cannot change the speaker's button nor reset its wake words: the speaker belongs to the first household
   (by default; see docs/households.md › The speaker's household). Were it given to The Rivers, he could do both.

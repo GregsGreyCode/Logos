@@ -23,12 +23,15 @@ has the row in Settings. Settings search finds it for everyone.
   of the area for that agent. Where an area's rules differ, a small quiet "…" follows the name, and the title and
   label say "Act and tell; some rules lower, down to No access". One legend line above the overview explains the
   mark ("Some rules in the area are lower."). Rows are one line high and even. A chip carries a clock when a change
-  waits for the agent to restart. The overview has no told mark. The table has room at its left and right edges. On a phone a level's name wraps, and a grid of four or more agents scrolls inside its own box with the area names staying on the left; the page never scrolls sideways. Over the overview is one line, "You can lower some cells; a lock marks the fixed ones." for someone who may change it (a "Read only" line otherwise), with an ⓘ that opens what each level means (Act and tell: "It does it, then says what it did."; Act: "It does it on its own, without saying each time.") and what "…" means. An area's page has the line without the ⓘ. With two or more households the household picker sits under the line. An
+  waits for the agent to restart. The overview has no told mark. The table has room at its left and right edges. On a phone a level's name wraps, and a grid of four or more agents scrolls inside its own box with the area names staying on the left; the page never scrolls sideways. Over the overview is one line, "You can lower some cells; a lock marks the fixed ones." for someone who may change it (a "Read only" line otherwise), with an ⓘ that opens what each level means (Act and tell: "It does it, then says what it did."; Act: "It does it on its own, without saying each time.") and what "…" means. An area's page has the line without the ⓘ. With two or more households offered the household picker sits under the line. An
   area that cannot be changed at all has a lock beside its name.
-- **Households.** Whoever manages Logos manages every household on it. With more than one household,
-  a picker at the top shows one household's agents at a time; the link keeps it
-  (`#/settings/permissions?household=<id>`). With one household (or none) there is no picker. Anyone else
-  sees their own household's agents only.
+- **Households.** Whoever manages Logos manages every household on it. A household is offered only when it has
+  an agent to show here (when none of the person's households has one, all of them are offered), and the picker at
+  the top (one household's agents at a time) appears only when two or more are offered; the link keeps the choice
+  (`#/settings/permissions?household=<id>`). A link naming a household the person may look at that has no agent
+  shows the default one, with no error; a household they may not look at is refused. Who may look at a household
+  is as in [roles.md](roles.md): the household's own page links here with its household, and a household admin is
+  offered the households they are in or manage that have agents. Anyone else sees their own household's agents only.
 - **An area's page.** An area's name opens `#/settings/permissions/<area id>`: the same table with a row for
   each rule of the area and a button in each cell. A chip is the level's name and nothing else: a qualifier
   ("its own person's only", "others' events: their OK") is muted small text beside the chip on a desktop (under it
@@ -73,9 +76,9 @@ has the row in Settings. Settings search finds it for everyone.
 GET /api/v2/permissions[?household=<id>]
     {scale, agents: [{name, display_name, kind, yours}], areas: [{id, name, editable,
      abilities: [{id, name, cells: {agent: {level, allows, enforced, source, locked, lock_reason, note,
-     strength, parts: [{what, strength, where}], gaps: [{what, strength, where}],
+     unchosen?, strength, parts: [{what, strength, where}], gaps: [{what, strength, where}],
      edit?: {options, default, changed, applies} | {reason}}}}]}], strengths,
-     admin, editable, household, households: [{id, name}], changes: [{at, by, agent, cell, from, to}]}
+     admin, editable, household, households: [{id, name}] (those offered), changes: [{at, by, agent, cell, from, to}]}
     403 for a household the person may not see.
 GET /api/v2/permissions/origins
     {kinds, agents: [{name, display_name, day: {kind: n}, week: {kind: n}, why: {word: n}, how: {word: n}, jobs: {name: n}, changed: n}],
@@ -600,7 +603,7 @@ takes a few seconds, and no agent is restarted.
 | Lights | No access, Read, Act and tell | By the house service, from the agent's `levels` in its config (`house_host.service_config`). Read: `list_lights` only; `set_lights` is refused (the quick path's too). No access: `list_lights` is refused as well |
 | Scenes | No access, Act and tell | By the house service: `list_scenes` and `activate_scene` are refused, and Logos's quick commands are given no scenes for it. A scene has nothing to look at, so there is no Read |
 | Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each light or scene command (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and no new light or scene wording is learnt as a quick command. Nothing restarts. Quick list commands, and learning a list's wording, follow the Lists cells instead (below) |
-| Switches and plugs | No access, Read, Act and tell | By the house service, from the agent's `levels` (`switch`). Read: `list_switches` only; `set_switches` is refused, and Logos's quick commands are given no switches for it. No access: `list_switches` is refused as well. Which switches there are for any agent at all is not this cell: it is the Household Admin's ticked list in Settings › Switches and plugs, which the same service holds (an unticked switch is refused at every level). Nothing ticked: the cell says "0 chosen" and the agent can switch nothing. An agent whose definition has no `switch` in `house.domains`: No access, nothing to lower. Fans are not offered. The cell's dialog has a row, "Choose which switches and plugs", that opens Settings › Switches and plugs (shown to whoever manages Logos and to an admin of the household shown) |
+| Switches and plugs | No access, Read, Act and tell | By the house service, from the agent's `levels` (`switch`). Read: `list_switches` only; `set_switches` is refused, and Logos's quick commands are given no switches for it. No access: `list_switches` is refused as well. Which switches there are for any agent at all is not this cell: it is the Household Admin's ticked list in Settings › Switches and plugs, which the same service holds (an unticked switch is refused at every level). Nothing ticked: the agent can switch nothing, and the cell's chip reads "Nothing chosen" (No access look; its title says the level too, "Nothing chosen; level Act and tell") in place of the level's name, and counts as No access in the overview's area chip. The level held stays as it is: someone who may change the cell sees and changes it in the cell's dialog. The dialog has the line "No switch or plug is chosen yet.", with the link beside it for an admin; with one ticked the chip reads the level again. An agent whose definition has no `switch` in `house.domains`: No access, nothing to lower. Fans are not offered. The cell's dialog has a row, "Choose which switches and plugs", that opens Settings › Switches and plugs (shown to whoever manages Logos and to an admin of the household shown) |
 | Robot vacuum | No access, Read, Act and tell | By the house service, from the agent's `levels` (`vacuum`). Read: `vacuum_status` only; `clean_rooms` and `vacuum_control` are refused. No access: `vacuum_status` is refused as well. Whether there is a robot at all is not this cell: it is the machine's own file (docs/house.md, The robot vacuum). With none, the cell is No access for every agent ("not set up") and there is nothing to lower. An agent whose definition has no `vacuum` in `house.domains`: No access, nothing to lower |
 | Locks, alarms, heating, covers, cameras | not editable | fixed in the house service's code (`SUPPORTED_DOMAINS`, `NEVER`): there is nothing to lower |
 

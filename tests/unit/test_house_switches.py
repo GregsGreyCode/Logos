@@ -273,7 +273,7 @@ def test_every_switch_is_listed_only_for_logos_settings_token(env):
 def test_the_cell_is_real_and_can_only_be_lowered(env):
     g = cells(p.derive(AGENTS, sorted(AGENTS), env))
     c = g["devices.switches"]
-    assert c["alex"]["level"] == "tell" and c["alex"]["note"] == "0 chosen" and "can switch nothing" in c["alex"]["allows"]
+    assert c["alex"]["level"] == "tell" and c["alex"]["note"] == "" and c["alex"]["unchosen"] is True and "can switch nothing" in c["alex"]["allows"]
     assert c["alex"]["edit"]["options"] == ["none", "read", "tell"] and c["alex"]["edit"]["default"] == "tell"
     assert c["alex"]["edit"]["restart"] == "follows" and PLACE in c["alex"]["edit"]["applies"]
     assert c["robin"]["level"] == "none" and "options" not in c["robin"]["edit"]       # never given `switch`

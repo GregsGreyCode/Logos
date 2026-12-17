@@ -197,15 +197,34 @@ with open(os.open(os.path.join(_PERM_CONFIG, 'logos', 'house-vacuum.json'), os.O
 with open(os.open(os.path.join(_PERM_CONFIG, 'logos', 'jellyseerr'), os.O_WRONLY | os.O_CREAT, 0o600), 'w') as _f:
     _f.write('JELLYSEERR_URL=http://192.0.2.30:5055\nJELLYSEERR_API_KEY=made-up-key\n')
 _PERM_ENV = {'HOME': _NOWHERE, 'XDG_CONFIG_HOME': _PERM_CONFIG, 'LOGOS_HOME': _tempfile.mkdtemp(prefix='logos-perm-')}
-_PERM_SHOWN = {'household': ['gary', 'household', 'bela'], 'rivers': ['sam']}
+_PERM_SHOWN = {'household': ['gary', 'household', 'bela'], 'rivers': ['sam'], 'empty': []}
+_PERM_HH_NAMES = {'household': 'Household', 'rivers': 'The Rivers', 'empty': 'The Empties'}
+from gateway import households as _hh_mod
+def perm_households(ids):
+    """POST /__perm_households {households: [ids]}: the households on this made-up install (none given: the one, as
+    before). 'empty' has no agent, as a household set up before its agents are."""
+    _f = _hh_mod.path(_PERM_ENV)
+    if not ids:
+        if _f.exists(): _f.unlink()
+        return
+    _hh_mod.write(_PERM_ENV, {'households': [{'id': i, 'name': _PERM_HH_NAMES[i], 'addons': {}} for i in ids], 'people': {}})
 def perm_grid(hid='household'):
-    hid = hid if hid in _PERM_SHOWN else 'household'
+    # The household picker's list is the real one (gateway/permissions.py households_for): the households with an agent.
+    _hs = _perm.households_for(_PERM_ENV, _PERM_AGENTS, 'gary', True, {i for i, names in _PERM_SHOWN.items() if names})
+    _offered = [h['id'] for h in _hs['list']]
+    # (with no households file here, any household of _PERM_SHOWN is answered for when asked, as before the picker offered fewer)
+    hid = hid if hid in _offered or (hid in _PERM_SHOWN and not _hh_mod.path(_PERM_ENV).exists()) else (_hs['default'] or 'household')
+    # The switches and plugs ticked on Settings › Switches and plugs (switches_put) are the house service's list, which
+    # the "Switches and plugs" cell reads: "Nothing chosen" until one is ticked.
+    from gateway import house_host as _hhost
+    _tick_dir = _hhost.config_dir(_PERM_ENV); _tick_dir.mkdir(parents=True, exist_ok=True)
+    (_tick_dir / _hhost.SWITCHES_FILE).write_text(json.dumps({'switches': sorted(globals().get('_SWITCHES_TICKED') or [])}))
     data = _pt.load(_PERM_ENV, hid)
     waiting = {n: w for n in _PERM_SHOWN[hid] for w in [_pt.waiting(data, n, _perm.role_of(_PERM_AGENTS[n]))] if w}
     out = _perm.derive(_PERM_AGENTS, _PERM_SHOWN[hid], _PERM_ENV, {'gary': {'logos_net_example_org_443': {}}},
                        levels=_pt.in_force(data), waiting=waiting)
     for _a in out['agents']: _a['yours'] = _a['name'] in ('gary', 'household')
-    out.update(admin=True, household=hid, households=[{'id': 'household', 'name': 'Household'}],
+    out.update(admin=True, household=hid, households=_hs['list'],
                changes=data['log'][-10:][::-1])
     # The restart flow (4 Dec): what waits for each agent to restart, and how a restart from the page is going.
     out['waiting'] = _perm.waiting_of(out)
@@ -2465,6 +2484,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/people/ann/password-reset':          # 4 Dec: a one-time link to choose a new password
             PEOPLE['/api/v2/people/ann']['password_reset'] = {'expires_at': _NOW + 86400}
             return self.send(200, json.dumps({'username': 'ann', 'token': 'RESETTOKEN-not-a-secret', 'expires_at': _NOW + 86400}).encode(), 'application/json')
+        if p == '/__perm_households':
+            perm_households(body.get('households') or []); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/permissions/restart/cancel':
             code, out = perm_cancel(body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p in ('/api/v2/permissions/restart', '/api/v2/permissions/discard'):

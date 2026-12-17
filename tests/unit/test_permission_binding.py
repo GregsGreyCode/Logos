@@ -359,3 +359,68 @@ def test_the_page_says_so_and_offers_no_change(env):
     assert "table" not in p.view(rt, LISTED, ADMIN, "rivers")
     with pytest.raises(pt.Unreadable):
         p.change(rt, LISTED, ADMIN, {"household": "household", "agent": "alex", "cell": "web.search", "level": "none"})
+
+
+# ── the household picker: only a real choice ──────────────────────────────────────────────────────────────────────
+
+def _page(env, names, household=None, user=ADMIN):
+    defs = {n: DEFS[n] for n in names}
+    rt = types.SimpleNamespace(env=env, defined=lambda: list(defs), load=lambda n: defs[n])
+    return p.view(rt, {n: defs[n]["owners"] for n in defs}, user, household)
+
+
+def test_a_household_with_no_agent_is_not_offered(env):
+    out = _page(env, ["household", "alex"])                          # the Rivers have no agent here
+    assert [h["id"] for h in out["households"]] == ["household"] and out["household"] == "household"
+    both = _page(env, ["household", "alex", "household-rivers", "sam"])
+    assert [h["id"] for h in both["households"]] == ["household", "rivers"]
+
+
+def test_a_link_to_an_empty_household_shows_the_default_and_no_error(env):
+    out = _page(env, ["household", "alex"], "rivers")
+    assert out["household"] == "household" and [a["name"] for a in out["agents"]] == ["alex", "household"]
+    assert [h["id"] for h in out["households"]] == ["household"]
+    out = _page(env, ["household-rivers", "sam"], "household")       # the first one is the empty one now
+    assert out["household"] == "rivers" and sorted(a["name"] for a in out["agents"]) == ["household-rivers", "sam"]
+    with pytest.raises(PermissionError):                              # who may see which household is unchanged
+        _page(env, ["household", "alex"], "nowhere")
+
+
+def test_a_household_admin_is_offered_only_households_with_agents_and_still_may_name_the_others(env, monkeypatch):
+    monkeypatch.setattr(p.rbac, "admin_households", lambda user: ["household", "rivers"])
+    monkeypatch.setattr(p.rbac, "is_admin", lambda user, cap=None, household=None: True)
+    who = {"username": "alex", "role": "user"}
+    out = _page(env, ["household", "alex"], None, who)
+    assert [h["id"] for h in out["households"]] == ["household"]
+    assert _page(env, ["household", "alex"], "rivers", who)["household"] == "household"
+    both = _page(env, ["household", "alex", "household-rivers", "sam"], None, who)
+    assert [h["id"] for h in both["households"]] == ["household", "rivers"]
+
+
+def test_with_no_household_having_an_agent_the_one_asked_for_stays(env):
+    out = _page(env, [], "rivers")
+    assert out["agents"] == [] and out["household"] == "rivers"
+
+
+# ── "Switches and plugs": nothing chosen ──────────────────────────────────────────────────────────────────────────
+
+def _switch_cell(env, level=None):
+    from gateway import house_host
+    agent = {**DEFS["alex"], "house": {"enabled": True, "domains": ["light", "switch"]}}
+    levels = {"alex": {"devices.switches": level}} if level else None
+    out = p.derive({"alex": agent}, ["alex"], env, None, levels=levels)
+    return {ab["id"]: ab["cells"] for a in out["areas"] for ab in a["abilities"]}["devices.switches"]["alex"], house_host
+
+
+def test_the_switches_cell_says_when_no_switch_is_ticked_and_keeps_the_level(env):
+    c, hhost = _switch_cell(env)
+    assert c["level"] == "tell" and c["unchosen"] is True and c["note"] == "" and "none is chosen yet" in c["allows"]
+    c, _ = _switch_cell(env, "read")
+    assert c["level"] == "read" and c["unchosen"] is True
+    hhost.save_switches(env, ["switch.example_plug"])
+    c, _ = _switch_cell(env)
+    assert c["level"] == "tell" and c["unchosen"] is False and c["note"] == "1 chosen"
+    c, _ = _switch_cell(env, "read")
+    assert c["level"] == "read" and c["unchosen"] is False
+    c, _ = _switch_cell(env, "none")
+    assert c["level"] == "none" and c["unchosen"] is False

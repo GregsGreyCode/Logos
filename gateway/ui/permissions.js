@@ -10,7 +10,7 @@
 // "Technical details" in that dialog. A rule that is only an instruction to the AI carries a speech-bubble mark; one line
 // under the table says so. Recent changes (admin) is one row under the table that opens the list in a dialog, and "How
 // turns start" (admin) the one under it that opens its own page (#/settings/permissions/origins, origins.js).
-// Whoever manages Logos, or someone who sees more than one household (a household admin of another), picks one at the top
+// Someone who sees more than one household that has an agent (the server offers only those) picks one at the top
 // (?household=…); a household admin is shown only the households they are in or manage. A link to a cell
 // (?cell=calendar.own_write&agent=…) or a Settings search result lands on its area's page with the cell in focus.
 // The restart flow: a service refuses a lowered agent at once and its routines stop at once, but the tools the agent is
@@ -33,7 +33,11 @@ const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
 
 const strengthOf = (d, id) => (d.strengths || []).find((s) => s.id === id) || { id, name: id, short: '' };
 const levelById = (d, id) => (d.scale.find((s) => s.id === id) || {}).name || id;
-const levelName = (d, cell) => levelById(d, cell.level);
+// A switches cell with no switch or plug ticked holds its level but has nothing to work on: shown as "Nothing chosen"
+// (the quiet No access look), and counted as No access in the overview. The level itself is not changed.
+const unchosen = (cell) => !!cell.unchosen;
+const shownLevel = (cell) => (unchosen(cell) ? 'none' : cell.level);
+const levelName = (d, cell) => (unchosen(cell) ? 'Nothing chosen' : levelById(d, cell.level));
 const canEdit = (d, cell) => !!(d.editable && cell.edit && (cell.edit.options || []).length > 1);
 // A change of this cell waits for the agent to restart: in words, for the cell's label and its details.
 const waitWords = (d, cell, agent) => (!cell.waiting ? ''
@@ -136,8 +140,10 @@ function technical(d, ab, cell) {
 }
 // Which switches and plugs there are for any agent is the admin's list on its own Settings page; the cell here is what
 // an agent may do with them. One row in the cell's dialog leads there (where the person may open it).
-const switchesRow = (d, ab) => (ab.id === 'devices.switches' && d.admin
-  ? h('div', { class: 'st-list perm-switches-link' }, openRow({ title: 'Choose which switches and plugs', href: '#/settings/switches' })) : '');
+const switchesRow = (d, ab, cell) => (ab.id === 'devices.switches' && (d.admin || unchosen(cell))
+  ? h('div', { class: 'perm-switches-box' },
+    unchosen(cell) ? h('p', { class: 'when perm-d-unchosen' }, 'No switch or plug is chosen yet.') : '',
+    d.admin ? h('div', { class: 'st-list perm-switches-link' }, openRow({ title: 'Choose which switches and plugs', href: '#/settings/switches' })) : '') : '');
 // The server's words without code marks (the code is behind "Where it is enforced").
 const plain = (text) => [String(text || '').replace(/`/g, '')];
 
@@ -152,9 +158,9 @@ function infoLines(d, ab, agent, cell) {
   const why = h('p', { class: 'perm-d-fixed' }, 'Not changeable here: ', ...(reason ? words(reason) : [cell.locked ? 'it is a fixed rule.' : 'nothing to change.']));
   return [
     agentLine(agent, cell),
-    h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${cell.level}` }, levelName(d, cell)),
+    h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${shownLevel(cell)}` }, levelName(d, cell)),
       cell.locked ? h('span', { class: 'perm-d-locked' }, icon(ICONS.lock), 'Fixed rule') : ''),
-    why, switchesRow(d, ab),
+    why, switchesRow(d, ab, cell),
     cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
     technical(d, ab, cell),
   ];
@@ -178,7 +184,7 @@ function editSheet(ctx, area, ab, agent, cell) {
   const more = edit.applies ? tip('When this applies', edit.applies) : null;
   const applies = h('div', { class: `perm-applies${edit.restart ? ' perm-applies-restart' : ''}`, 'data-restart': edit.restart || 'no' },
     h('p', { class: 'when perm-applies-line' }, h('span', {}, short), more ? more.btn : ''), more ? more.more : '');
-  const body = [agentLine(agent, cell), list, applies, switchesRow(d, ab),
+  const body = [agentLine(agent, cell), list, applies, switchesRow(d, ab, cell),
     cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
     technical(d, ab, cell)];
   formSheet({ title: ab.name, cls: 'perm-edit-sheet', body, label: `${agent.display_name}: ${area.name} · ${ab.name}`,
@@ -198,7 +204,7 @@ function openCell(ctx, area, ab, agent, cell) {
 }
 
 // One cell's words for a screen reader: agent, rule, level, the note that goes with it ("in chat only"), what is only told.
-const cellWords = (d, cell) => `${levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}${cell.strength === 'told' ? '; only told to the AI' : ''}${cell.waiting ? '; waiting for a restart' : ''}`
+const cellWords = (d, cell) => `${unchosen(cell) ? `Nothing chosen; level ${levelById(d, cell.level)}` : levelName(d, cell)}${cell.note ? ` (${cell.note})` : ''}${cell.strength === 'told' ? '; only told to the AI' : ''}${cell.waiting ? '; waiting for a restart' : ''}`
   + `${cell.locked ? '; fixed rule' : ''}${canEdit(d, cell) ? '; can be changed' : ''}`;
 
 // ── the tables ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -217,7 +223,7 @@ function scroller(d, label, table) {
 // An area's cell for one agent: its highest level, and "some: <lowest>" when the rules of the area differ.
 function chipOf(d, area, a) {
   const cells = area.abilities.map((ab) => ab.cells[a.name]);
-  const levels = cells.map((c) => c.level);
+  const levels = cells.map(shownLevel);
   const top = levels.reduce((m, l) => (RANK[l] > RANK[m] ? l : m), levels[0] || 'none');
   const low = levels.reduce((m, l) => (RANK[l] < RANK[m] ? l : m), levels[0] || 'none');
   const waits = cells.some((c) => c.waiting);
@@ -255,8 +261,9 @@ function areaTable(ctx, area) {
     ...d.agents.map((a) => {
       const cell = ab.cells[a.name];
       const can = canEdit(d, cell);
-      const btn = h('button', { type: 'button', class: `perm-cell perm-${cell.level}${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}${cell.waiting ? ' perm-waiting' : ''}`,
+      const btn = h('button', { type: 'button', class: `perm-cell perm-${shownLevel(cell)}${unchosen(cell) ? ' perm-unchosen' : ''}${cell.locked ? ' perm-locked' : ''}${can ? ' perm-can' : ''}${cell.edit && cell.edit.changed ? ' perm-changed' : ''}${cell.waiting ? ' perm-waiting' : ''}`,
         'aria-label': `${a.display_name}, ${ab.name}: ${cellWords(d, cell)}`, 'aria-haspopup': 'dialog',
+        ...(unchosen(cell) ? { title: `Nothing chosen; level ${levelById(d, cell.level)}` } : {}),
         'data-agent': a.name, 'data-ability': ab.id, 'data-strength': cell.strength },
       h('span', { class: 'perm-chip-top' }, h('span', { class: 'perm-level-name' }, levelName(d, cell)),
         cell.strength === 'told' ? strMark(d, 'told') : ''),

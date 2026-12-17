@@ -183,3 +183,4 @@
 }
   .page .perm-table td[data-label]::before, .page .perm-table td::before { content: none; display: none; }
 }
+.perm-d-unchosen { margin: 0 0 6px; }

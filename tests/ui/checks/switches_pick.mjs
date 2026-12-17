@@ -72,6 +72,38 @@ for (const phone of [true, false]) {
   ok(JSON.stringify(puts[puts.length - 1].switches) === JSON.stringify(['switch.example_plug']) && await gone.count() === 0, `${n}: Remove saves at once, and it is gone from the page`);
   ok(/may no longer switch/.test(await page.locator('.sw-msg').textContent()) && await rows.count() === 1, `${n}: one left`);
 
+  // ── nothing ticked: the cell says so, and the level stays ──
+  await resetTicks([]);
+  await fetch(`${BASE}/api/v2/permissions`, { method: 'PUT', body: JSON.stringify({ household: 'household', changes: [{ agent: 'gary', cell: 'devices.vacuum', level: 'none' }] }) });
+  await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-overview', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  const chipOf = () => page.locator('tr[data-area="devices"] .perm-chip[data-agent="gary"]');
+  ok(await chipOf().getAttribute('data-level') === 'none' && /No access/.test(await chipOf().innerText()),
+    `${n}: with nothing ticked the overview's chip does not claim the cell's level (${await chipOf().getAttribute('data-level')})`);
+  if (phone) await page.screenshot({ path: `${OUT}/two-overview-${n}.png` });
+  await page.goto(`${BASE}/#/settings/permissions/devices`); await page.waitForSelector('.perm-area-table', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  const nsel = '.perm-cell[data-agent="gary"][data-ability="devices.switches"]';
+  const ncell = page.locator(nsel).first();
+  ok(/^Nothing chosen/.test((await ncell.innerText()).trim()) && !/Act and tell/.test(await ncell.innerText()), `${n}: the chip reads "Nothing chosen" in place of the level (${(await ncell.innerText()).replace(/\s+/g, ' ')})`);
+  ok(await ncell.evaluate((e) => e.classList.contains('perm-none') && !e.classList.contains('perm-tell')), `${n}: in the No access style, not a level's blue`);
+  ok(/Nothing chosen; level Act and tell/.test(await ncell.getAttribute('title') || '') && /Nothing chosen; level Act and tell/.test(await ncell.getAttribute('aria-label') || ''), `${n}: its title and label say both`);
+  await page.screenshot({ path: `${OUT}/two-area-${n}.png` });
+  await tap(ncell); await page.waitForTimeout(350);
+  const nsheet = page.locator('.perm-edit-sheet');
+  ok(await nsheet.locator('.st-option[data-level="tell"] input').isChecked(), `${n}: the sheet still shows the level held (Act and tell)`);
+  ok(/No switch or plug is chosen yet/.test(await nsheet.innerText()) && await nsheet.locator('.perm-switches-link a, .perm-switches-link [href="#/settings/switches"]').count() >= 1, `${n}: one line says nothing is chosen, with the link beside it`);
+  await page.screenshot({ path: `${OUT}/two-sheet-${n}.png` });
+  await tap(nsheet.locator('.fs-cancel')); await page.waitForTimeout(300);
+  await resetTicks(['switch.example_plug']);
+  await page.reload(); await page.waitForSelector('.perm-area-table', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  ok(/Act and tell/.test(await page.locator(nsel).first().innerText()) && !/Nothing chosen/.test(await page.locator(nsel).first().innerText()), `${n}: once one is ticked the chip reads the level again`);
+  await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-overview', { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  ok(await chipOf().getAttribute('data-level') === 'tell', `${n}: and the overview's chip follows`);
+  await resetPerms();
+
   // ── the Permissions cell ──
   await page.goto(`${BASE}/#/settings/permissions`); await page.waitForSelector('.perm-table', { timeout: 10000 }).catch(() => {});
   await page.waitForTimeout(400);
