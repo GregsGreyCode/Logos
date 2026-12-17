@@ -95,7 +95,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   if (!mob) { const tiny = await probe(150); ok(!tiny.state && !tiny.time, `${n}: narrower still, the time goes too (${JSON.stringify(tiny)})`); }
   const long = await page.evaluate(() => { const nm = document.querySelector('.void-group[data-agent] .void-group-name'); nm.parentElement.parentElement.style.maxWidth = '400px'; let t = 'Anna'; while (nm.textContent = t, nm.scrollWidth < 190) t += ' Anna'; return t; });
   const timeW = mob ? 0 : await page.evaluate(() => Math.ceil(document.querySelector('.void-group[data-agent] .when').getBoundingClientRect().width));
-  const longW = await probe(215 + timeW, long);       // the name fits the row (more than 200 px) but not with the state beside it
+  // The name fits the row but not with the state beside it. Sized from the name as drawn: fonts differ between machines,
+  // and the last word added can carry the name well past 190 px.
+  const nameW = await page.evaluate(() => document.querySelector('.void-group[data-agent] .void-group-name').scrollWidth);
+  const longW = await probe(Math.max(215, nameW + 25) + timeW, long);
   ok(!longW.state && !longW.clipped, `${n}: a long name keeps all its letters and the state gives way (${JSON.stringify(longW)})`);
   await probe(400, orig);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
