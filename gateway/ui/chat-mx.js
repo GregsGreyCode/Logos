@@ -1163,7 +1163,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       const ev = shown[i], a = ai[i];
       if (ev.getType() === FOLLOW_TYPE) {
         day(ev.getTs());
-        seq.push({ kind: 'ai', ev, text: changeLine(nameOf(ev.getSender()), ev.getContent()?.follow === true), evs: ev.getId() });
+        seq.push({ kind: 'ai', ev, text: changeLine(nameOf(ev.getSender()), ev.getContent()?.follow === true, !!householdChatOf(allAgents, room?.roomId)), evs: ev.getId() });
         continue;
       }
       if (!a) { day(ev.getTs()); seq.push({ kind: 'msg', ev }); continue; }
@@ -2404,7 +2404,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       drawMembers();
     }).catch(() => {});
     // Who reads what: an agent here sees only what asks it, unless the group says its agents follow it (group-follow.js).
-    const follow = followRow(c, room, me, (line) => { groupNote.textContent = line; });
+    const follow = followRow(c, room, me, (line) => { groupNote.textContent = line; }, !!hhChat);
     if (m.RoomStateEvent?.Events) {
       const onState = (ev) => { if (ev?.getType?.() === FOLLOW_TYPE && ev.getRoomId?.() === room.roomId) follow.draw(); };
       c.on(m.RoomStateEvent.Events, onState); off.push(() => c.off(m.RoomStateEvent.Events, onState));
@@ -2438,7 +2438,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try { await c.leave(room.roomId); go('#/chat'); }
       catch (err) { groupNote.textContent = `Could not leave: ${err.message}`; leaveBtn.disabled = false; }
     } }, 'Leave group');
-    const whoTip = hhChat ? tip('who is in this chat', 'Everyone in the household, and its agent. It follows People.') : null;
+    const whoTip = hhChat ? tip('who is in this chat', 'Everyone in the household, and its agent. It follows the Household page.') : null;
     sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, hhChat ? 'In this chat' : 'In this group', whoTip ? whoTip.btn : null), whoTip ? whoTip.more : '', memberBox, follow.el,
       h('div', { class: 'group-actions' }, hhChat ? null : inviteBtn, hhChat ? null : inviteBox, groupNote,
         h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',

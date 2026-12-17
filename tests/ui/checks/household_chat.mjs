@@ -59,7 +59,7 @@ for (const [tag, opts, menuSel] of [
     ok(!(await side.getByText('Invite someone').count()) && !(await side.locator('.group-remove').count()) && !(await side.locator('.group-leave').count()),
       `${tag}: no Invite someone, Remove or Leave group in the household's chat`);
     ok(await side.locator('.group-mute').count() === 1 && /Notifications for this chat/.test(await side.locator('.group-mute').innerText()), `${tag}: Notifications stay`);
-    ok(await side.locator('.group-follow, [data-follow], .follow-row').count() >= 1 || /Agents follow/.test(await side.innerText()), `${tag}: Agents follow this group stays`);
+    ok(/Agents follow this chat/.test(await side.innerText()) && !/follow this group/.test(await side.innerText()), `${tag}: Agents follow this chat stays, in the chat's words`);
     await page.screenshot({ path: `${out}/household-chat-${tag}-panel.png` });
     ok(errs.length === 0, `${tag}: no page errors ${errs.join('|')}`);
     await ctx.close();

@@ -69,7 +69,7 @@ Each capability is tagged with where it applies:
   admin or reset a password: those are logos capabilities (`people`, `households`, `roles`, `password_reset`). Inviting and removing people in one's own household is a possible
   next step, not done: it touches sign-in accounts, which are for the whole install.
 - In The Rivers' chat household admins have power level 50, the household agent 100 (docs/matrix-chat.md). Membership
-  follows the household, so nobody removes anyone there by hand; an admin cannot remove the agent or change the room.
+  follows the household, so Logos offers no Remove there; an admin cannot remove the agent or change the room.
 - Whoever manages Logos has every capability everywhere, as before household admins existed.
 
 ## The household of each check

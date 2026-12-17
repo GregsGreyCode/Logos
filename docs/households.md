@@ -41,8 +41,8 @@ it with them). It names people, so it is never in the repo.
 - **agent**: the household agent's name, or null ("No household agent yet").
 - **admins** (optional): the household's own household admins (docs/roles.md), only people in it; leaving the
   household ends it. Missing (every file from before) is none: whoever manages Logos is every household's admin.
-  In the household's chat they (and whoever manages Logos, when in the household) have power level 50, enough
-  to change whether its agents follow it but not to change the room or remove its agent; kept in sync by
+  In the household's chat they (and whoever manages Logos, when in the household) have power level 50, which covers kick and
+  invite and whether its agents follow it, but not changing the room or the agent; kept in sync by
   `gateway/household_room_power.py` (docs/matrix-chat.md, "Household admins in the household's chat").
 - **addons**: see below. A key that is missing means the default (everything on for the first household; for a new one
   Lists, email, drafts and widgets on, Home Assistant and the speaker off).
@@ -135,7 +135,7 @@ its steps on the household's card (`gateway/household_agents.py`):
    them, and their busy times. Left out: the web, Home Assistant, the house speaker, the homelab's alerts, the daily
    changes post.
 2. **The household's chat**: the agent's chat account (`household-<id>-agent`) and an encrypted room named after
-   the household, its people invited (they accept in the Logos chat, under Conversations). It is the agent's home room.
+   the household, its people invited (they accept in the Logos chat, under Groups). It is the agent's home room.
    Its household admins get power level 50 there at once (the agent keeps 100). The chat stays the household's: its name
    follows the household's name and its members follow the household's people (docs/matrix-chat.md, "The household's
    chat"). The first household's agent (set up by hand) has its chat made the same way, by default, when it has chat on and
