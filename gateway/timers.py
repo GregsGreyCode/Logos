@@ -1010,12 +1010,16 @@ class Store:
 
     # reading
 
-    def live(self, household: Optional[str] = None, who: Optional[str] = None) -> List[Timer]:
+    def live(self, household: Optional[str] = None, who: Optional[str] = None,
+             agent: Optional[str] = None) -> List[Timer]:
         """Running, paused and ringing timers of a household (and those ``who`` set elsewhere), soonest first.
-        "" is no household (7 Dec review: not one shared by everyone outside one): only ``who``'s then."""
+        "" is no household (7 Dec review: not one shared by everyone outside one): only ``who``'s then.
+        ``agent`` (17 Dec): also the timers that agent set for no household and no person (an agent with neither,
+        such as the model tests' bench agent: before, its timers were kept and no list ever showed them)."""
         with self.lock:
             out = [t for t in self.timers.values() if t.state in LIVE
-                   and (household is None or (household and t.household == household) or (who and t.who == who))]
+                   and (household is None or (household and t.household == household) or (who and t.who == who)
+                        or (agent and t.agent == agent and not t.household and not t.who))]
         return sorted(out, key=lambda t: (t.state != RINGING, t.end if t.state != PAUSED else self.clock() + (t.left or 0)))
 
     def ringing(self, household: Optional[str] = None) -> List[Timer]:
@@ -1026,9 +1030,9 @@ class Store:
             return self.timers.get(tid)
 
     def find(self, household: Optional[str], label: str = "", who: Optional[str] = None,
-             kind: Optional[str] = None) -> List[Timer]:
+             kind: Optional[str] = None, agent: Optional[str] = None) -> List[Timer]:
         """The live timers a name points at: by name ("pasta"), by length ("#600"), or all when no name."""
-        got = [t for t in self.live(household, who) if kind is None or t.kind == kind]
+        got = [t for t in self.live(household, who, agent) if kind is None or t.kind == kind]
         if label.startswith("#"):
             secs = int(label[1:])
             return [t for t in got if t.duration == secs]
@@ -1043,7 +1047,8 @@ class Store:
             said: str = "", then: Optional[Mapping[str, Any]] = None) -> Timer:
         now = self.clock()
         with self.lock:
-            if len(self.live(household, None if household else who)) >= MAX_TIMERS:
+            if len(self.live(household, None if household else who,
+                             agent if not household and not who else None)) >= MAX_TIMERS:
                 raise ValueError("too many timers")
             t = Timer(id=secrets.token_hex(5), label=str(label or "")[:40], duration=int(seconds),
                       end=end if end is not None else now + int(seconds), who=who, where=where, agent=agent,

@@ -767,7 +767,10 @@ the speaker, words after the name, the button, Home or Notifications, an agent, 
 - **The agents' tools**: `set_timer` (`duration` in words or `seconds`, `label`, or `at` for an alarm, 24-hour),
   `list_timers` and `cancel_timer` (`label`, `id`, or `all`), in the same plugin. Every agent has them; `timers: false`
   in an agent's definition turns them off. At the speaker an agent sets a timer only when the request speaks of one
-  (speaker test `timers_asked_only`).
+  (speaker test `timers_asked_only`). An agent with no household and no one person (the model tests' bench agent,
+  an agent shared by two people outside a household) keeps its timers as its own: its list shows them and only it can
+  cancel them (17 Dec: before, `set_timer` said done and `list_timers` never showed the timer). `set_timer` says done
+  only once the timer is in the agent's own list; otherwise it cancels it and says no timer was set.
 - **An agent at the speaker**: a timer it sets while it answers someone at the speaker counts as set at that speaker
   (`timers_api.speaking`), so it rings there whoever set it.
 

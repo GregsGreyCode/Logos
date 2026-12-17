@@ -328,6 +328,36 @@ def test_the_agents_tools(tmp_path):
     assert t.agent_op({"action": "cancel", "all": True}, "juno", "h", "sam")["done"] and t.store.live("h") == []
 
 
+def test_an_agent_with_no_household_and_no_person_sees_its_own_timers(tmp_path):
+    # 17 Dec: the model tests' bench agent (no household, no person) was told "done" by set_timer, then
+    # list_timers said "You have no timers": the timer was kept where no list looked, and could not be cancelled.
+    t, _ = svc(tmp_path)
+    got = t.agent_op({"action": "set", "duration": "4 minutes", "label": "soup"}, "bench", "", "")
+    assert got["done"]
+    listed = t.agent_op({"action": "list"}, "bench", "", "")["timers"]
+    assert [x["id"] for x in listed] == [got["id"]]
+    assert t.agent_op({"action": "list"}, "other", "", "")["timers"] == []           # never another agent's
+    assert t.store.live("", "sam") == [] and t.store.live("h") == []                 # nor a person's or a household's
+    assert t.agent_op({"action": "cancel", "label": "soup"}, "other", "", "")["done"] is False
+    assert t.agent_op({"action": "cancel", "label": "soup"}, "bench", "", "")["done"]
+    assert t.agent_op({"action": "list"}, "bench", "", "")["timers"] == []
+    for _ in range(tm.MAX_TIMERS):
+        assert t.agent_op({"action": "set", "seconds": 60}, "bench", "", "")["done"]
+    assert t.agent_op({"action": "set", "seconds": 60}, "bench", "", "")["done"] is False   # its own cap counts
+
+
+def test_set_timer_never_says_done_for_a_timer_its_list_cannot_see(tmp_path, monkeypatch):
+    t, _ = svc(tmp_path)
+    real = t.store.live
+    monkeypatch.setattr(t.store, "live", lambda *a, **k: [])                         # kept where no list looks
+    got = t.agent_op({"action": "set", "seconds": 120, "label": "tea"}, "juno", "h", "sam")
+    assert got["done"] is False and "none is set" in got["tell"] and "id" not in got
+    alarm = t.agent_op({"action": "set", "at": "07:30"}, "juno", "h", "sam")
+    assert alarm["done"] is False
+    monkeypatch.setattr(t.store, "live", real)
+    assert t.store.live(None) == []                                                  # and it was cancelled, never left to ring
+
+
 def test_notifications_while_ringing(tmp_path):
     t, clock = svc(tmp_path)
     t.handle("set a pasta timer for 1 minute", context="c", household="h", who="sam")

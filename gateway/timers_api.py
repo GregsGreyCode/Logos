@@ -335,6 +335,19 @@ class Timers:
         agent is answering just now (:func:`speaking`), so its timer is one set at that speaker, as a quick one is."""
         action = str(body.get("action") or "")
         now = self.clock()
+        # 17 Dec: an agent with no household and no person (the model tests' bench agent; an agent shared by two
+        # people outside a household) keeps its timers as its own; before, they were kept where no list looked.
+        own = agent if not household and not who else None
+
+        def kept(t: tm.Timer) -> Optional[Dict[str, Any]]:
+            """None when ``t`` is in this agent's own list now; else it is cancelled and the tool says no timer
+            was set (never a success for a timer the agent could not then see, cancel or be told about)."""
+            if any(x.id == t.id for x in self.store.live(household, who or None, own)):
+                return None
+            self.store.cancel(t.id)
+            self._changed()
+            logger.warning("timers: %s by agent %s was not kept where its list looks: cancelled", t.kind, agent)
+            return {"done": False, "tell": "Not done: the timer could not be kept, so none is set. Say so plainly."}
         if action == "set":
             secs = body.get("seconds")
             if not isinstance(secs, (int, float)) or isinstance(secs, bool):
@@ -353,6 +366,9 @@ class Timers:
                 except ValueError:
                     return {"done": False, "tell": "There are too many timers already."}
                 self._changed()
+                not_kept = kept(t)
+                if not_kept:
+                    return not_kept
                 return {"done": True, "id": t.id, "said": tm.said_alarm(when, now_dt),
                         "tell": "Say this to them in a few words."}
             if not secs or not tm.MIN_S <= int(secs) <= tm.MAX_S:
@@ -361,9 +377,12 @@ class Timers:
                 t = self.start(int(secs), str(body.get("label") or ""), household, who, agent, where=where)
             except ValueError:
                 return {"done": False, "tell": "There are too many timers already."}
+            not_kept = kept(t)
+            if not_kept:
+                return not_kept
             return {"done": True, "id": t.id, "said": tm.said_set(t),
                     "tell": "It will ring on the house speaker and alert their phone. Say this in a few words."}
-        live = self.store.live(household, who or None)
+        live = self.store.live(household, who or None, own)
         if action == "list":
             return {"done": True, "timers": [t.view(now) for t in live], "said": tm.said_list(live, now)}
         if action in ("cancel", "pause", "resume", "add", "less"):
@@ -374,7 +393,7 @@ class Timers:
                 found = [t for t in live if t.id == tid]
             else:
                 lab = tm.clean_label(tm.normalise(label)) or ""
-                found = self.store.find(household, lab, who or None) if lab else live
+                found = self.store.find(household, lab, who or None, agent=own) if lab else live
             if not found:
                 return {"done": False, "tell": "There is no such timer. list_timers shows them."}
             if len(found) > 1 and not body.get("all"):
