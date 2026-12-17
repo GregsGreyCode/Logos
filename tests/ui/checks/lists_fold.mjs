@@ -67,13 +67,13 @@ for (const phone of [true, false]) {
   const head = await card('Shopping list').locator('.list-head').evaluate((el) => {
     const r = (s) => { const b = el.querySelector(s).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; };
     const c = el.getBoundingClientRect();
-    return { c: { l: c.left, r: c.right, h: c.height }, badge: r('.list-owner'), name: r('.list-toggle'), pin: r('.list-home'), handle: r('.list-handle') };
+    return { c: { l: c.left, r: c.right, h: c.height }, badge: r('.list-owner'), name: r('.list-toggle'), pin: r('.list-actions .list-home'), handle: r('.list-handle') };
   });
   ok(head.badge.l - head.c.l < 4 && head.badge.r <= head.name.l, `${n}: whose it is sits at the top left, before the name`);
   ok(head.c.r - head.handle.r < 10 && head.handle.l >= head.pin.r, `${n}: the handle is the outermost thing on the right, after the pin`);
   if (phone) {
-    ok(head.handle.w >= 43.5 && head.handle.h >= 43.5 && head.pin.w >= 43.5 && head.pin.h >= 43.5, `${n}: the handle and the pin are thumb-sized (${Math.round(head.handle.w)}×${Math.round(head.handle.h)}, ${Math.round(head.pin.w)}×${Math.round(head.pin.h)})`);
-    ok(head.handle.l - head.pin.r >= 7.5, `${n}: 8 px between them (${(head.handle.l - head.pin.r).toFixed(1)})`);
+    ok(head.handle.w >= 43.5 && head.handle.h >= 43.5, `${n}: the handle is thumb-sized (${Math.round(head.handle.w)}×${Math.round(head.handle.h)})`);
+    ok(head.pin.w === 0, `${n}: no pin in the head on a phone: the name has the room`);
   }
   ok(head.c.h <= 52, `${n}: the head is one row (${Math.round(head.c.h)} px)`);
   await page.evaluate(() => document.documentElement.classList.add('handles-left')); await page.waitForTimeout(100);
@@ -87,8 +87,12 @@ for (const phone of [true, false]) {
   const mine = await badge('Video games'), ours = await badge('Shopping list');
   ok(mine.text === 'G' && !mine.house && mine.label === 'Yours: only you see it' && mine.r === '50%', `${n}: a list of your own has your initial in a circle (${JSON.stringify(mine)})`);
   ok(ours.house && ours.text === '' && ours.label === 'Household: everyone sees it', `${n}: the household's has a little house (${JSON.stringify(ours)})`);
-  ok(await card('Shopping list').locator('.list-home svg').count() === 1 && await card('Shopping list').locator('.list-home').evaluate((e) => e.querySelector('svg').innerHTML) !== await card('Shopping list').locator('.list-owner').evaluate((e) => e.querySelector('svg').innerHTML),
+  ok(await card('Shopping list').locator('.list-actions .list-home svg').count() === 1 && await card('Shopping list').locator('.list-actions .list-home').evaluate((e) => e.querySelector('svg').innerHTML) !== await card('Shopping list').locator('.list-owner').evaluate((e) => e.querySelector('svg').innerHTML),
     `${n}: the Home toggle is a pin, not the house`);
+  // A long name: all of it on a phone, on two lines; one line with an ellipsis from 600 px up
+  const long = await card('Video games').locator('.list-name').evaluate((e) => { const was = e.textContent; e.textContent = 'Topics to discuss at Food tasting'; const lh = parseFloat(getComputedStyle(e).lineHeight) || 20;
+    const out = { lines: Math.round(e.getBoundingClientRect().height / lh), cut: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 }; e.textContent = was; return out; });
+  ok(phone ? long.lines === 2 && !long.cut : long.lines === 1, `${n}: a long name ${phone ? 'shows whole on two lines' : 'keeps one line'} (${JSON.stringify(long)})`);
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}lists-fold-${n}-folded.png` });
 
   // Open one: it stays open next time; the others stay folded
@@ -100,7 +104,9 @@ for (const phone of [true, false]) {
     const fits = await page.$$eval('.lists-board > .list-card', (els) => els.every((a) => els.every((b) => a === b || (() => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); return x.right <= y.left + 1 || y.right <= x.left + 1 || x.bottom <= y.top + 1 || y.bottom <= x.top + 1; })())));
     ok(fits, `${n}: the board repacks: no card over another`);
   }
-  ok(await card('Shopping list').locator('.list-foot .list-home-words').isVisible() && (await card('Shopping list').locator('.list-home-words').textContent()) === 'On Home', `${n}: open, the card says "On Home" in words at its foot`);
+  const footSays = card('Shopping list').locator(phone ? '.list-foot .list-home-foot' : '.list-foot .list-home-words');
+  ok(await footSays.isVisible() && (await footSays.textContent()) === 'On Home', `${n}: open, the card says "On Home" in words at its foot`);
+  if (phone) { const b = await footSays.boundingBox(); ok(b.height >= 43.5 && await card('Shopping list').locator('.list-foot .list-home-words').isHidden(), `${n}: on a phone those words are the pin, thumb-sized (${Math.round(b.height)} px)`); }
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}lists-fold-${n}-one-open.png` });
   await page.reload(); await page.waitForTimeout(1800);
   ok(await page.locator('.list-card:not(.folded)').count() === 1 && !(await card('Shopping list').evaluate((e) => e.classList.contains('folded'))), `${n}: the screen opens as it was left: that one open, the rest folded`);
@@ -143,7 +149,9 @@ for (const phone of [true, false]) {
   if (!phone) await page.screenshot({ path: `${OUT}/desk/lists-fold-${n}-new.png` });
 
   // The pin: on Home or not, a list of your own too
-  const pin = (name) => card(name).locator('.list-home');
+  // The pin that shows: in the head, or on a phone at the foot of the open card (so the card is opened first).
+  const pin = (name) => card(name).locator(phone ? '.list-home-foot' : '.list-actions .list-home');
+  if (phone) for (const name of ['Video games', 'To do']) if (await card(name).evaluate((e) => e.classList.contains('folded'))) { await card(name).locator('.list-toggle').tap(); await page.waitForTimeout(300); }
   ok(await pin('Shopping list').getAttribute('aria-pressed') === 'true' && await pin('Video games').getAttribute('aria-pressed') === 'false', `${n}: nobody chose: the household's lists are on Home, your own are not`);
   ok(await pin('Shopping list').getAttribute('aria-label') === 'Shopping list: On Home' && await pin('Video games').getAttribute('aria-label') === 'Video games: Not on Home', `${n}: each pin says "On Home" or "Not on Home"`);
   await tap(pin('Video games')); await page.waitForTimeout(500);
@@ -176,6 +184,10 @@ for (const phone of [true, false]) {
   await page.screenshot({ path: `${OUT}/${phone ? '' : 'desk/'}lists-fold-${n}-home.png` });
 
   // From Home onto a list: open for this visit, nothing saved changes
+  if (phone) {                                   // the cards opened above to reach their pins: folded again
+    await page.goto(`${BASE}/#/lists`); await page.waitForTimeout(1500);
+    for (const name of ['Video games', 'To do']) if (!(await card(name).evaluate((e) => e.classList.contains('folded')))) { await card(name).locator('.list-toggle').tap(); await page.waitForTimeout(300); }
+  }
   const was = JSON.stringify(put.lists_open);
   await page.goto(`${BASE}/#/lists/To%20do`); await page.waitForTimeout(1800);
   ok(!(await card('To do').evaluate((e) => e.classList.contains('folded'))) && await card('To do').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 60; }), `${n}: opened from Home, that list is open and in view`);

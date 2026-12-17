@@ -4292,6 +4292,18 @@ a.skill-row:hover strong { text-decoration: underline; }
 .list-home .icon { width: 18px; height: 18px; flex: none; }
 @media (min-width: 600px) { .list-home { min-width: 36px; height: 36px; margin: 0; } }
 .list-home-words { margin-right: auto; font-size: 12px; color: var(--muted); }
+.list-home-foot { display: none; }
+/* A phone: the name may take two lines, and the pin is at the foot of the open card with its words, not in the head.
+   The head keeps whose it is, the name, how many are left and the handle. */
+@media (max-width: 599px) {
+  .list-head { gap: 6px; }
+  .list-head h3 { white-space: normal; }
+  .list-toggle { padding: 4px 2px 4px 0; gap: 4px; }
+  .list-toggle .list-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.25; }
+  .list-actions > .list-home { display: none; }
+  .list-home-words { display: none; }
+  .list-home-foot { display: inline-flex; margin: 0 auto 0 -6px; }
+}
 .list-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Whose list (4 Dec): a small round badge at the card's top left, after the handle: an initial, or a house */
 .list-owner { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;

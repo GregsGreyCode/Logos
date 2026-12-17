@@ -553,20 +553,23 @@ export async function listsView(root, rest, state) {
     // Home") are at the foot of the open card, in its tooltip, and read out either way.
     const says = (on) => (on ? 'On Home' : 'Not on Home');
     const pinWords = h('span', { class: 'list-home-words' }, says(onHome(l)));
-    const house = h('button', { type: 'button', class: 'list-home', 'aria-pressed': String(onHome(l)),
-      'aria-label': `${l.name}: ${says(onHome(l))}`, title: `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`,
+    // Two pins, one showing: in the head from 600 px up; on a phone at the foot of the open card with its words, so
+    // the head has room for the name (app.css). A press of either sets both.
+    const pins = [];
+    const pinTitle = () => `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`;
+    const pin = (cls, ...more) => { const b = h('button', { type: 'button', class: `list-home${cls}`, 'aria-pressed': String(onHome(l)),
+      'aria-label': `${l.name}: ${says(onHome(l))}`, title: pinTitle(),
       onclick: async () => {
         const on = !onHome(l);
-        house.disabled = true;
+        for (const x of pins) x.disabled = true;
         const ok = await keepOnHome(l, on);
-        house.disabled = false;
-        house.setAttribute('aria-pressed', String(onHome(l)));
-        house.setAttribute('aria-label', `${l.name}: ${says(onHome(l))}`);
-        pinWords.textContent = says(onHome(l));
-        house.title = `${says(onHome(l))} · press to ${onHome(l) ? 'take it off' : 'put it on'} your Home`;
+        for (const x of pins) { x.disabled = false; x.setAttribute('aria-pressed', String(onHome(l))); x.setAttribute('aria-label', `${l.name}: ${says(onHome(l))}`); x.title = pinTitle(); }
+        pinWords.textContent = footWords.textContent = says(onHome(l));
         msg.textContent = !ok ? 'That could not be saved just now: try again in a moment.'
           : on ? `“${l.name}” is on your Home now, in the Lists widget.` : `“${l.name}” is off your Home now. It stays here.`;
-      } }, icon(ICONS.pin));
+      } }, icon(ICONS.pin), ...more); pins.push(b); return b; };
+    const footWords = h('span', {}, says(onHome(l)));
+    const house = pin(''), footPin = pin(' list-home-foot', footWords);
     // Whose list (4 Dec): a small round badge at the card's top left, after the handle. Your initial: only you see it.
     // A little house: the household's, everyone sees it. (Another person's initial, should a list ever be shown that
     // is theirs: the house service gives you only your own, so today it is always yours or the household's.)
@@ -580,7 +583,7 @@ export async function listsView(root, rest, state) {
     // The head never wraps: whose it is at the top left, the name (the fold button), how many are left, the pin, and
     // the handle outermost on the right, where a thumb holds a phone (4 Dec; on a phone, Settings › Layout › Phone hand:
     // Left puts it on the left: html.handles-left, app.css). Share / Make mine and Delete are at the foot of the open card.
-    const foot = h('div', { class: 'list-foot' }, pinWords,
+    const foot = h('div', { class: 'list-foot' }, pinWords, footPin,
       !data.personal ? null
         : !personal && l.movable === false
           ? h('button', { type: 'button', class: 'btn small quiet list-copy', title: `Can't be made yours: ${l.not_movable || 'Home Assistant keeps it'}`,

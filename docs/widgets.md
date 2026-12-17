@@ -69,7 +69,7 @@ a personal list of yours through your own agent, as on the Lists screen: `POST /
 household agent keeps (refreshed every 15 minutes) shows instead, to read only. `GET /api/v2/home/lists`,
 `POST /api/v2/home/lists/tick {list, item, done?}`.
 
-**Which lists, in which order.** Each person chooses on the **Lists** screen: the pin on a list's card keeps
+**Which lists, in which order.** Each person chooses on the **Lists** screen: the pin on a list's card (in its head; on a phone at the foot of the open card, with its words) keeps
 it on that person's Home ("On Home") or takes it off ("Not on Home"), and the order of the cards there is the order
 here (swipe order on a phone, reading order on a desktop). Someone who never chose has every household list and none
 of their own. A list only one person sees can be pinned too: it shows on that person's Home alone, read through
