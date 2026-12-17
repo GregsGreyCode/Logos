@@ -99,7 +99,7 @@ already exist.
   **Groups**, with one list showing; each tab carries its own unread count (a waiting invitation counts for Groups),
   Unread sits at the right end of the tab line, and **+ New group** beside it while Groups is shown. The other list
   slides in sideways on a tap of its tab or a swipe on the list (at the ends a phone's swipe goes on to the app's own tab swipe),
-  the arrow keys move between the tabs, and the stage of agents takes the height the shown list leaves. The tab last
+  the arrow keys move between the tabs, and the stage of agents takes the height the shown list leaves, within a least and a most, and from 600 px the list's full width. The tab last
   chosen is kept on the device, per person. From 1100 px it is a column left of every
   Agents screen and a chat has no top bar: the lit row carries the chat's ⋯ menu (and the side panel's
   button), a group's ⋯ has **Members**, the account initial is at the foot of the side menu, and the
