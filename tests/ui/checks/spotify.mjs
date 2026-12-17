@@ -23,14 +23,19 @@ await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(2500);
 const listRow = page.locator('a[href="#/settings/spotify"]').first();
 ok(await listRow.count() === 1 && /Spotify/.test(await listRow.textContent()) && /Connected/.test(await listRow.textContent()), 'the Settings list has Spotify, saying Connected');
 await open(page);
-ok(/from your own Spotify/.test(await page.locator('.sp-page').textContent()), 'the page says what it is for');
+ok(await page.locator('.sp-page .st-intro').count() === 0 && !/from your own Spotify/.test(await page.locator('.sp-page').innerText()), 'no line over the page');
+const speakers = async () => { await page.locator('.sp-player-pick').tap(); await page.waitForSelector('.sp-sheet'); };
+const shut = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(300); };
 ok(/never sees your password/.test(await page.locator('.sp-page').textContent()), 'and that Logos never sees the password');
 const mine = page.locator('.sp-mine');
 ok(/Gary/.test(await mine.textContent()) && /Connected\./.test(await mine.textContent()), 'your account by its name, connected');
 ok(/Echo Studio/.test(await page.locator('.sp-player').textContent()) && /For everyone in Household/.test(await page.locator('.sp-player').textContent()), 'Music plays on: the household’s speaker, and that it is for everyone in it');
-ok(await page.locator('.sp-device[data-device]').count() === 2, 'the speakers Spotify offers now are listed');
+ok(await page.locator('.sp-speakers .st-row').count() === 1 && await page.locator('.sp-device').count() === 0, 'the speaker is one row of the page');
+await speakers();
+ok(await page.locator('.sp-sheet .sp-device[data-device]').count() === 2 && /A speaker missing\?/.test(await page.locator('.sp-sheet .sp-missing').textContent()), 'its value opens the speakers Spotify offers now, with what to do when one is missing');
 ok(/Speaker · chosen/.test(await page.locator('.sp-device[data-device="d1"]').textContent()) && await page.locator('.sp-device[data-device="d1"] button').count() === 0, 'the chosen one says so and has no button');
-ok(/Also connected here: Béla\./.test(await page.locator('.sp-others').textContent()) && /on Béla’s Spotify/.test(await page.locator('.sp-others').textContent()) && /it asks whose/.test(await page.locator('.sp-others').textContent()),
+await shut();
+ok(/Also connected/.test(await page.locator('.sp-also .st-title').textContent()) && /Béla/.test(await page.locator('.sp-also .st-short').textContent()) && /on Béla’s Spotify/.test(await page.locator('.sp-others').textContent()) && /it asks whose/.test(await page.locator('.sp-others').textContent()),
   'who else is connected here, and how the speaker tells whose Spotify to use');
 ok(/So What by Miles Davis, on Echo Studio/.test(await page.locator('.sp-now').textContent()), 'Playing now: what Spotify says this account plays, and where');
 await put(page, { set: { now: {} } }); await open(page);
@@ -43,30 +48,38 @@ ok(await fits(page), 'phone, connected: nothing wider than the screen');
 await page.screenshot({ path: `${OUT}/spotify-phone.png`, fullPage: true });
 
 // Choosing another speaker, then none.
+await speakers();
 await page.getByRole('button', { name: 'Play music on Gary\'s phone' }).tap(); await page.waitForTimeout(900);
 let s = await sent(page);
 ok(s.length === 1 && s[0].path === '/api/v2/spotify/player' && s[0].name === "Gary's phone" && s[0].id === 'd2', 'choosing a speaker sends its name and id');
 ok(/Music plays on Gary's phone\./.test(await page.locator('.sp-msg').textContent()) && /Gary's phone/.test(await page.locator('.sp-player').textContent()), 'and the page says where music plays now');
+ok(await page.locator('.sp-sheet').count() === 0, 'choosing closes the list');
+await speakers();
 await page.getByRole('button', { name: 'Choose no speaker for music' }).tap(); await page.waitForTimeout(900);
 s = await sent(page);
 ok(s.length === 2 && s[1].name === '', 'None clears it');
-ok(/Not chosen yet/.test(await page.locator('.sp-player').textContent()) && await page.locator('.sp-clear').count() === 0, 'then it reads Not chosen yet, with no None row');
-ok(/One step left: choose the speaker/.test(await page.locator('.sp-pick').textContent()) && /Choose the speaker music plays on · next/.test(await page.locator('.sp-step.next').textContent()), 'connected with no speaker chosen: said large, as the step left');
+ok(/Not chosen yet/.test(await page.locator('.sp-player').textContent()) && await page.locator('.sp-clear').count() === 0, 'then it reads Not chosen yet');
+await speakers(); ok(await page.locator('.sp-sheet .sp-clear').count() === 0, 'with no None in the list'); await shut();
+ok(await page.locator('.sp-pick, .sp-todo').count() === 0 && /Choose the speaker music plays on · next/.test(await page.locator('.sp-step.next').textContent()), 'connected with no speaker chosen: the step left, said once');
 await page.screenshot({ path: `${OUT}/spotify-pick-speaker.png`, fullPage: true });
 
 // No speaker awake; Spotify not reached.
-await put(page, { set: { devices: [] } }); await open(page);
-ok(/only while it is awake/.test(await page.locator('.sp-none').textContent()) && await page.locator('.sp-none .sp-look').isVisible(), 'no speaker listed: why, and Look again');
+await put(page, { set: { devices: [] } }); await open(page); await speakers();
+ok(/only while it is awake/.test(await page.locator('.sp-none').textContent()) && await page.locator('.sp-sheet .sp-look').isVisible(), 'no speaker listed: why, and Look again');
 await put(page, { set: { devices: _two() } });
-await page.locator('.sp-none .sp-look').tap(); await page.waitForTimeout(900);
-ok(await page.locator('.sp-device[data-device]').count() === 2, 'Look again reads the speakers again');
-await put(page, { set: { devices: null, devices_error: 'not_reached' } }); await open(page);
+await page.locator('.sp-sheet .sp-look').tap(); await page.waitForTimeout(1200);
+ok(await page.locator('.sp-sheet .sp-device[data-device]').count() === 2, 'Look again reads the speakers again, and shows them');
+await shut();
+await put(page, { set: { devices: null, devices_error: 'not_reached' } }); await open(page); await speakers();
 ok(/could not be reached just now/.test(await page.locator('.sp-none').textContent()), 'Spotify not reached: said so');
+await shut();
 
 // A login Spotify no longer accepts.
 await put(page, { reset: true }); await put(page, { set: { stale: true, devices: null } }); await open(page);
 ok(/Needs connecting again/.test(await mine.textContent()) && await mine.getByRole('button', { name: 'Connect again' }).isVisible(), 'a stale login: Needs connecting again, with Connect again');
+await speakers();
 ok(/Connect your Spotify again to see its speakers/.test(await page.locator('.sp-none').textContent()), 'and the speakers wait for it');
+await shut();
 await page.goto(`${BASE}/#/settings`); await page.waitForTimeout(2000);
 ok(/Needs connecting again/.test(await page.locator('a[href="#/settings/spotify"]').first().textContent()), 'the Settings list says so too');
 await open(page);
@@ -95,10 +108,10 @@ await page.getByRole('button', { name: 'Disconnect your Spotify' }).tap(); await
 await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).tap(); await page.waitForTimeout(900);
 s = await sent(page);
 ok(s.length === 1 && s[0].method === 'DELETE', 'Disconnect, confirmed, is sent once');
-ok(/Disconnected\./.test(await page.locator('.sp-msg').textContent()) && /Not connected/.test(await page.locator('.sp-mine').textContent()), 'then the page says Not connected');
-ok(/Each person connects their own\. Spotify Premium is needed\./.test(await page.locator('.sp-mine').textContent()), 'with who connects, and that Premium is needed');
+ok(/Disconnected\./.test(await page.locator('.sp-msg').textContent()) && /Connect your own Spotify · next/.test(await page.locator('.sp-step.next').textContent()), 'then connecting is the next step again');
+ok(/Spotify Premium is needed\./.test(await page.locator('.sp-mine').textContent()), 'with that Premium is needed');
 ok(await page.locator('.sp-speakers').count() === 0, 'no speakers to choose while not connected');
-ok(/Your Spotify is not connected yet/.test(await page.locator('.sp-todo h3').textContent()) && /that connects nobody/.test(await page.locator('.sp-todo').textContent()), 'said large: set up connects nobody, your own account is still to connect');
+ok(await page.locator('.sp-todo h3').count() === 0 && /Spotify Premium is needed/.test(await page.locator('.sp-todo').textContent()) && await page.locator('.sp-todo .sp-connect').isVisible(), 'not connected: said once by the steps, with Premium needed and Connect');
 ok(await page.locator('.sp-step').count() === 3 && /Spotify added to this Logos · done/.test(await page.locator('.sp-step.done').textContent()) && /Connect your own Spotify · next/.test(await page.locator('.sp-step.next').textContent()), 'the three steps: the first done, connecting next');
 ok(await fits(page), 'phone, not connected: nothing wider than the screen');
 await page.screenshot({ path: `${OUT}/spotify-not-connected.png` });
@@ -167,7 +180,7 @@ page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(`${BASE}/#/home`); await page.waitForTimeout(800);
 await put(page, { reset: true }); await open(page);
 ok(/Spotify/.test(await page.locator('.set-crumb-page').textContent()), 'desktop: Settings › Spotify');
-ok(await page.locator('.sp-device[data-device]').count() === 2 && /Echo Studio/.test(await page.locator('.sp-player').textContent()), 'desktop: the account and the speakers');
+ok(/Echo Studio/.test(await page.locator('.sp-player').textContent()), 'desktop: the account and the speaker');
 ok(await page.locator('.sp-change-app').isVisible(), 'whoever manages Logos can change the app');
 await page.locator('.sp-change-app').click(); await page.waitForTimeout(400);
 ok(await page.locator('#sp-app').isVisible() && await page.locator('.sp-setup').getByRole('button', { name: 'Back' }).isVisible(), 'which opens the steps again, with Back');

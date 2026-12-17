@@ -43,12 +43,12 @@ sandbox rule as `my_morning`; the third path, `POST /api/v2/agent-prefs/setup`; 
   - `speakers`: the speakers Spotify lists now (name, type, which is chosen).
   - `choose_speaker`: the household's speaker, by a name Spotify lists now (exact, else the only one that matches
     without regard to capitals). The same rule as the page: connected, in a household, listed now. It never clears
-    the choice ("Turn music off" stays on the page).
+    the choice (**None**, in the page's list of speakers once one is chosen, does that).
   - `set_app`: the app's Client ID (step 1 above), for anyone, only 32 letters and digits, and
     only while none is set (changing it would end everyone's connection: on the page only). Text that is longer or
     names a secret or a token is refused unread, and the agent is told not to use or repeat it. A Client Secret is
     also 32 letters and digits, so Logos cannot tell one pasted alone from a Client ID: the tool and the agent's
-    instructions say "never the Client Secret", as the page does.
+    instructions say "never the Client Secret"; the page says there is no secret to copy.
 - **`setup_status`**: one line each for Spotify, email (mailboxes by provider and address), the person's calendar,
   phone alerts (how many devices), their voice at the speaker and fingerprint or face sign-in (how many), each with
   its next step and a link to its Settings page. Read-only.
@@ -181,7 +181,7 @@ is refused as not found, Logos wakes it, once per play request:
 1. It finds the speaker's Home Assistant player: the `media_player.*` whose friendly name is the speaker's name
    (same matching as the chosen speaker elsewhere: case, "the" and punctuation ignored). To force one, add
    `"wake_entity": "media_player.kitchen_echo"` beside the speaker in `players.json` (file only, no page; choosing
-   the same speaker again in Settings keeps it).
+   the same speaker again keeps it).
 2. It calls `media_player.play_media` on it with type `custom` and text `play spotify` (`WAKE_COMMAND`), which the
    Alexa Media Player integration says to the Echo as if spoken. The Echo opens Spotify and appears in the list.
 3. It looks at Spotify's list about every second, up to ten seconds, then starts what was asked for on the Echo

@@ -1077,11 +1077,11 @@ function spotifyPage(body) {
   const came = new URLSearchParams(location.hash.split('?')[1] || '').get('spotify');
   if (came) { msg.say(SPOTIFY_BACK[came] || '', came === 'connected' ? 'good' : came === 'cancelled' ? '' : 'bad'); history.replaceState(history.state, '', '#/settings/spotify'); }
   body.replaceChildren(blocks({ cls: 'sp-page' },
-    intro({ title: 'Spotify', short: 'Ask the house speaker for music, from your own Spotify.',
-      keep: 'Logos only starts, pauses and skips music. It never sees your password.',
-      more: ['Say “play some jazz”, “play my liked songs” or “play the album Kind of Blue”, then “pause”, “next” or “what’s playing”.',
-        'It plays on the speaker chosen below, which need not hear you: an Echo with its microphone off works.',
-        'Disconnecting makes Logos forget your Spotify login.'] }), msg, ...box.nodes));
+    h('p', { class: 'st-keep sp-safe' }, 'Logos only starts, pauses and skips music. It never sees your password.'), msg, ...box.nodes));
+  // What to say at the speaker, behind the ⓘ of your own account's row (no text over the page).
+  const ABOUT = ['Say “play some jazz”, “play my liked songs” or “play the album Kind of Blue”, then “pause”, “next” or “what’s playing”.',
+    'It plays on the speaker chosen under Music plays on, which need not hear you: an Echo with its microphone off works.'];
+  let reopen = false;
   const step = (n, ...kids) => h('li', { class: 'mail-step' }, h('span', { class: 'mail-n', 'aria-hidden': 'true' }, String(n)), h('div', {}, ...kids));
   const errOf = async (r) => { const d = await r.json().catch(() => ({})); return d.message || d.error || 'That did not work.'; };
 
@@ -1104,7 +1104,7 @@ function spotifyPage(body) {
   }
   const connectButton = (label) => { const b = h('button', { type: 'button', class: 'btn sp-connect', onclick: () => connect(b) }, label); return b; };
   // Whoever manages Logos can put in a different app (a wrong ID pasted).
-  const changeApp = (d) => (d.can_configure ? group('For whoever manages Logos', { cls: 'sp-app' }, actionRow({ title: 'The Logos app at Spotify', short: 'Put in a different Client ID.',
+  const changeApp = (d) => (d.can_configure ? group('', { cls: 'sp-app', label: 'Spotify app' }, actionRow({ title: 'Spotify app', short: 'Put in a different Client ID.',
     label: 'Change', btnCls: 'sp-change-app', onClick: () => { changing = true; msg.say(''); setUp(d); } })) : '');
 
   // Once per Logos: the app at Spotify that every person here signs in through.
@@ -1147,9 +1147,7 @@ function spotifyPage(body) {
       return;
     }
     box.fill(steps(d), h('div', { class: 'sp-todo sp-mine st-content', role: 'status' },
-      h('h3', {}, 'Your Spotify is not connected yet'),
-      h('p', {}, 'Spotify is set up on this Logos, but that connects nobody. Until you connect your own account, the speaker cannot play, pause or skip your music.'),
-      h('p', { class: 'when' }, 'Not connected. Each person connects their own. Spotify Premium is needed.'),
+      h('p', { class: 'when' }, 'Spotify Premium is needed.'),
       h('div', { class: 'row' }, connectButton('Connect Spotify'))),
     others(d), changeApp(d));
   }
@@ -1174,8 +1172,8 @@ function spotifyPage(body) {
       more: ['Spotify allows five people besides you. They then press Connect Spotify here.'],
       control: h('a', { class: 'btn quiet small sp-add-go', href: 'https://developer.spotify.com/dashboard', target: '_blank', rel: 'noopener' }, 'Open Spotify') }) : '';
     if (!names.length && !add) return '';
-    return group('Other people', { cls: 'sp-others' }, names.length ? setRow({ title: `Also connected here: ${names.join(', ')}.`, short: 'The speaker tells by your voice whose Spotify to use.',
-      more: [`Or say whose: “play some jazz on ${names[0]}’s Spotify”. When it cannot tell, it asks whose.`] }) : '', add);
+    return group('Other people', { cls: 'sp-others' }, names.length ? setRow({ title: 'Also connected', short: names.join(', '), cls: 'sp-also',
+      more: ['The speaker tells by your voice whose Spotify to use.', `Or say whose: “play some jazz on ${names[0]}’s Spotify”. When it cannot tell, it asks whose.`] }) : '', add);
   }
 
   function connected(d) {
@@ -1183,7 +1181,7 @@ function spotifyPage(body) {
     const again = d.stale || d.devices_error === 'sign_in_again';
     const mine = again
       ? setRow({ title: a.name || 'Your Spotify', short: 'Needs connecting again.', keep: ['Spotify no longer accepts the login Logos kept.'], cls: 'sp-mine bad', control: connectButton('Connect again') })
-      : setRow({ title: a.name || 'Your Spotify', short: a.premium === false ? 'Not Premium: Spotify will refuse to play.' : 'Connected.', cls: `sp-mine${a.premium === false ? ' bad' : ''}` });      // null: Spotify did not say the plan (10 Dec)
+      : setRow({ title: a.name || 'Your Spotify', short: a.premium === false ? 'Not Premium: Spotify will refuse to play.' : 'Connected.', more: ABOUT, cls: `sp-mine${a.premium === false ? ' bad' : ''}` });      // null: Spotify did not say the plan (10 Dec)
     const disconnect = actionRow({ title: 'Disconnect', short: 'Logos forgets your Spotify login.', label: 'Disconnect', danger: true, cls: 'sp-disconnect',
       btnAttrs: { 'aria-label': 'Disconnect your Spotify' }, onClick: async () => {
         if (!await ask({ title: 'Disconnect your Spotify?', text: 'Logos forgets the login. Music can no longer be asked for from your Spotify until you connect it again.', yes: 'Disconnect', danger: true })) return;
@@ -1196,10 +1194,7 @@ function spotifyPage(body) {
     const nowRow = again || !n ? '' : setRow({ title: 'Playing now', cls: 'sp-now',
       short: n.title ? `${n.title}${n.by ? ` by ${n.by}` : ''}${n.device ? `, on ${n.device}` : ''}${n.playing ? '' : ' (paused)'}` : n.device ? `Nothing, on ${n.device}` : 'Nothing on this account',
       keep: n.title && n.playing ? [] : ['The speaker can pause and skip only music played from a Spotify account connected here.'] });
-    const chosen = !!(d.player && d.player.name);
-    const pickOne = !again && d.in_household && !chosen ? h('div', { class: 'sp-todo sp-pick st-content', role: 'status' }, h('h3', {}, 'One step left: choose the speaker'),
-      h('p', {}, 'You are connected. Music cannot be asked for at the speaker until one is chosen under “Speaker for music” below.')) : '';
-    box.fill(steps(d), pickOne, group('Your account', { cls: 'sp-account' }, mine, nowRow, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
+    box.fill(steps(d), group('Your account', { cls: 'sp-account' }, mine, nowRow, disconnect), d.in_household ? playsOn(d, again) : '', others(d), changeApp(d));
   }
 
   // The household's speaker: one of the Spotify Connect speakers Spotify offers this account now.
@@ -1212,24 +1207,36 @@ function spotifyPage(body) {
       msg.say(r && r.ok ? (name ? `Music plays on ${name}.` : 'No speaker chosen.') : r ? await errOf(r) : 'Not saved: Logos did not answer.', r && r.ok ? 'good' : 'bad');
       load();
     };
-    const look = (o) => actionRow({ label: 'Look again', btnCls: 'sp-look', onClick: () => { msg.say(''); load(); }, ...o });
-    const rows = [setRow({ title: 'Music plays on', short: chosen ? chosen.name : 'Not chosen yet', cls: 'sp-player',
-      keep: [d.household ? `For everyone in ${d.household}.` : 'For everyone here.'] })];
-    if (again) rows.push(setRow({ title: 'No speakers to show', short: 'Connect your Spotify again to see its speakers.', cls: 'sp-none' }));
-    else if (d.devices_error) rows.push(look({ title: 'No speakers to show', short: 'Spotify could not be reached just now.', cls: 'sp-none' }));
-    else if (!devices.length) rows.push(look({ title: 'No speaker is awake', short: 'Spotify lists a speaker only while it is awake.', cls: 'sp-none',
-      more: ['Start any song on it from the Spotify app once, then look again.'] }));
-    else {
-      for (const dev of devices) {
-        const is = !!chosen && (dev.id === chosen.id || dev.name === chosen.name);
-        rows.push(setRow({ title: dev.name, short: is ? `${dev.type || 'Speaker'} · chosen` : dev.type || '', cls: `sp-device${is ? ' on' : ''}`, attrs: { 'data-device': dev.id },
-          control: is ? null : button('Choose', () => pick(dev.name, dev.id), { attrs: { 'aria-label': `Play music on ${dev.name}` } }) }));
+    // One row, Music plays on; its value opens the speakers Spotify offers now (they were rows of the page).
+    let close = null;
+    const shut = () => { if (close) close(); close = null; };
+    const choose = (name, id) => { shut(); pick(name, id); };
+    const look = () => h('button', { type: 'button', class: 'btn quiet small sp-look', onclick: () => { shut(); reopen = true; msg.say(''); load(); } }, 'Look again');
+    const list = () => {
+      const rows = [];
+      let why = '';
+      if (again) why = 'Connect your Spotify again to see its speakers.';
+      else if (d.devices_error) why = 'Spotify could not be reached just now.';
+      else if (!devices.length) why = 'No speaker is awake: Spotify lists a speaker only while it is awake. Start any song on it from the Spotify app once, then look again.';
+      else {
+        for (const dev of devices) {
+          const is = !!chosen && (dev.id === chosen.id || dev.name === chosen.name);
+          rows.push(setRow({ title: dev.name, short: is ? `${dev.type || 'Speaker'} · chosen` : dev.type || '', cls: `sp-device${is ? ' on' : ''}`, attrs: { 'data-device': dev.id },
+            control: is ? null : button('Choose', () => choose(dev.name, dev.id), { attrs: { 'aria-label': `Play music on ${dev.name}` } }) }));
+        }
+        why = 'A speaker missing? Start any song on it from the Spotify app once, then look again.';
       }
-    }
-    if (chosen) rows.push(setRow({ title: 'Turn music off', short: 'No speaker: “play some jazz” does nothing until one is chosen again.', cls: 'sp-device sp-clear',
-      control: button('Turn off', () => pick('', ''), { attrs: { 'aria-label': 'Choose no speaker for music' } }) }));
-    if (devices.length && !again) rows.push(look({ title: 'A speaker missing?', short: 'Start any song on it from the Spotify app once, then look again.', cls: 'sp-missing' }));
-    return group('Speaker for music', { cls: 'sp-speakers' }, ...rows);
+      if (chosen) rows.push(setRow({ title: 'None', short: '“Play some jazz” does nothing until one is chosen again.', cls: 'sp-device sp-clear',
+        control: button('Choose', () => choose('', ''), { attrs: { 'aria-label': 'Choose no speaker for music' } }) }));
+      return h('div', { class: 'st-scope sp-sheet' }, rows.length ? h('div', { class: 'st-list' }, ...rows) : null,
+        h('p', { class: `when ${devices.length && !again ? 'sp-missing' : 'sp-none'}` }, why), again ? null : h('div', { class: 'row' }, look()));
+    };
+    const open = () => { close = sheet({ title: 'Music plays on', body: list() }); };
+    const row = setRow({ title: 'Music plays on', cls: 'sp-player',
+      keep: [d.household ? `For everyone in ${d.household}.` : 'For everyone here.'],
+      control: valueButton({ value: chosen ? chosen.name : 'Not chosen yet', label: 'Music plays on', cls: 'sp-player-pick', onOpen: open }) });
+    if (reopen) { reopen = false; setTimeout(() => { if (alive) open(); }, 0); }
+    return group('', { cls: 'sp-speakers', label: 'Speaker for music' }, row);
   }
 
   load();
