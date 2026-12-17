@@ -35,6 +35,8 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
     await page.waitForSelector('.mail-calendar-group', { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(500);
     for (const [id, what] of [['mail-calendar', 'Calendar events from email'], ['mail-drafts-aaaa0001', 'Save drafts']]) {
+      // The drafts switch is in its mailbox's sheet.
+      if (id !== 'mail-calendar') { await page.locator('.mail-card[data-box="aaaa0001"] .st-open').click(); await page.waitForSelector(`#${id}`, { state: 'attached', timeout: 5000 }).catch(() => {}); }
       const r = await seen(page, id);
       if (lowered) {
         ok(r && r.on === false && r.disabled && r.grey, `${n}: ${what}: the switch shows off and greyed (${JSON.stringify(r && { on: r.on, disabled: r.disabled, grey: r.grey })})`);

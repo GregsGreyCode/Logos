@@ -170,7 +170,7 @@ app.
   chat's "Open draft" line (state `replaced`). This is the only thing an agent can remove, and only its
   own draft (`Gmail.remove_saved`, `Outlook.remove_saved`, `Service._replaced`;
   `tests/unit/test_mail_draft_replace.py`).
-- **The switch.** Settings › Email › Reply drafts: one switch a mailbox, "Let <agent> save drafts
+- **The switch.** Settings › Email › the mailbox › Reply drafts: one switch in each mailbox's sheet, "Let <agent> save drafts
   in <address>" (`drafts` in the login file, `PUT /api/v2/mail/drafts`). **On unless the person turns it off.**
   Only that PUT writes `drafts`, so a login file
   without it is a switch never touched, which counts as on (`mail_host.drafts_on`); `false` is the person's
@@ -184,8 +184,8 @@ app.
 - **An Outlook mailbox connected read-only** (its `scope` has no `Mail.ReadWrite`): `drafts_here` is
   `reconnect` and the agent says once how. Reading carries on unchanged; the
   tool answers "This mailbox was connected read-only: reconnect it in Settings › Email to let me
-  save drafts", and Settings › Email shows **Reconnect** ("Reconnect to allow drafts") under that
-  mailbox. **What the person does**: Settings › Email › Reply drafts, press **Reconnect** (or turn
+  save drafts", and the mailbox's sheet in Settings › Email shows **Reconnect** ("Reconnect to allow drafts").
+  **What the person does**: Settings › Email, open the mailbox, press **Reconnect** (or turn
   the mailbox's switch on: that starts it), open Microsoft's page, type the code, sign in as that
   mailbox and allow "Logos mail" (it asks to read and to save drafts). The login is renewed in
   place: the same mailbox, its private senders and its copy kept. The app registration needs
@@ -349,8 +349,8 @@ takes it back on the Email page; nothing is hidden from the Inbox and nothing in
 ## Connecting a mailbox
 
 **In the dashboard:** Settings › Email. Each person connects only
-their own mailboxes (their username is the `mail.person` of their agent): one card per mailbox
-(how it is doing, its private senders, Disconnect) and **Another mailbox › Add**. Connecting the
+their own mailboxes (their username is the `mail.person` of their agent): one row per mailbox,
+opening its sheet (how it is doing, Reply drafts, its private senders, Disconnect), and **Add a mailbox › Add**. Connecting the
 same address again renews its login and keeps its private senders. Nothing comes back to the
 browser but the addresses; each login goes to `~/.config/logos/mail/<person>/<id>.json` (0600)
 and the mail service restarts with it (`gateway/mail_connect.py`). Disconnect removes that file
@@ -392,6 +392,5 @@ wait before it leaves, `UNDO_S` (300 s) unless the person's `mail_send_wait` pre
 `WAIT_MAX_S` (3600 s), with Undo and Send now (`POST /api/v2/mail/outbox/<key>/send`, `/undo`, `/now`); and
 "Try again" for a mailbox whose provider refused Logos's last send (`/api/v2/mail/send-again`). Outlook then
 sends with Graph under `SEND_SCOPES` (`Mail.Send`, granted only by "Reconnect to allow sending" and present in
-the app registration); Gmail by SMTP with the app password. The Settings row "Reconnect to allow sending" is
-still drawn for an Outlook mailbox signed in without `Mail.Send`; with the switch off it changes nothing.
+the app registration); Gmail by SMTP with the app password. The Settings row "Reconnect to allow sending" is not drawn while the switch is off.
 Its rules stay tested with the switch on: `tests/unit/test_mail_send.py`, `tests/ui/checks/mail_send.mjs`.

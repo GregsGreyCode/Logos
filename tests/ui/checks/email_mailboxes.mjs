@@ -1,6 +1,6 @@
 // F43 (27 Nov): several mailboxes per person, Gmail and Outlook mixed. One card each (status, private
 // senders, Disconnect) and "+ Add another mailbox", on a phone and on a desktop.
-// E3 step 1 (4 Dec): Reply drafts, one switch a mailbox ("Let Quill save drafts in ..."), and for an Outlook mailbox
+// Reply drafts, one switch a mailbox, in that mailbox's own sheet ("Let Quill save drafts in ..."), and for an Outlook mailbox
 // connected read-only a Reconnect button in view, which starts Microsoft's sign-in for that mailbox.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -71,20 +71,24 @@ for (const [label, opts] of sizes) {
   // (a full-page shot resizes the window, and the desktop layout then draws the page again)
   await page.screenshot({ path: `${process.argv[2]}/mail-two-${label}.png`, fullPage: label === 'phone' });
   // Reply drafts: a switch each, and Reconnect in view for the Outlook mailbox connected read-only.
-  const dg = page.locator('.mail-drafts-group');
-  ok(await dg.isVisible() && await dg.locator('.mail-drafts').count() === 2, `${label}: Reply drafts, one line a mailbox`);
+  const openBox = async (id) => { await press(page.locator(`.mail-card[data-box="${id}"] .st-open`)); await page.waitForSelector(`.mail-sheet #mail-drafts-${id}`, { state: 'attached' }); };
+  const shut = async () => { if (await page.locator('.mail-sheet').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); } };
+  ok(await page.locator('.mail-page .mail-drafts-group').count() === 0, `${label}: no Reply drafts group on the page`);
+  await openBox('cccc0002');
+  ok(await page.locator('.mail-sheet .mail-drafts').count() === 1, `${label}: Reply drafts is a switch in the mailbox's own sheet`);
   ok(await page.getByRole('switch', { name: 'Let Quill save drafts in gary@gmail.example' }).count() === 1
      && !(await page.locator('#mail-drafts-cccc0002').isChecked()), `${label}: "Let Quill save drafts" switch, off at first`);
-  const rc = page.getByRole('button', { name: 'Reconnect gary@hotmail.example to allow drafts' });
-  await rc.scrollIntoViewIfNeeded();
-  ok(await rc.isVisible() && await page.getByRole('button', { name: /Reconnect gary@gmail/ }).count() === 0,
-    `${label}: Reconnect to allow drafts is a visible button, for the read-only Outlook mailbox only`);
+  ok(await page.getByRole('button', { name: /Reconnect gary@gmail/ }).count() === 0, `${label}: no Reconnect for a mailbox that can save drafts`);
   await press(page.locator('label.switch:has(#mail-drafts-cccc0002)')); await page.waitForTimeout(500);
   const dp = sent.find(([m, p]) => m === 'PUT' && p.endsWith('/drafts'));
   ok(dp && dp[2].box === 'cccc0002' && dp[2].on === true && /drafts on/.test(await page.locator('.mail-card').nth(1).innerText()),
     `${label}: turning it on saves it for that mailbox`);
   await page.screenshot({ path: `${process.argv[2]}/mail-drafts-${label}.png`, fullPage: label === 'phone' });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${label}: no sideways scrolling with Reply drafts`);
+  await shut(); await openBox('aaaa0001');
+  const rc = page.getByRole('button', { name: 'Reconnect gary@hotmail.example to allow drafts' });
+  await rc.scrollIntoViewIfNeeded();
+  ok(await rc.isVisible(), `${label}: Reconnect to allow drafts is a visible button, in the read-only Outlook mailbox's sheet`);
   // Turning it on for the read-only Outlook mailbox starts the reconnect: Microsoft's code for that mailbox.
   await press(page.locator('label.switch:has(#mail-drafts-aaaa0001)')); await page.waitForTimeout(700);
   const oc = sent.find(([m, p]) => m === 'POST' && p.endsWith('/outlook'));

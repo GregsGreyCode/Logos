@@ -27,7 +27,9 @@ for (const [label, opts] of [
   // Settings › Email › Drafts to send: the Gmail draft is listed; opened, it has Open Gmail and no Send.
   await page.goto(`${BASE}/#/settings/email`); await page.waitForSelector('.mail-outbox-row');
   ok(/Re: Keys/.test(await page.locator('.mail-outbox-row').first().innerText()), `${label}: the Gmail draft is in Drafts to send`);
-  ok(/every email it writes waits in your Drafts/.test(await page.locator('.mail-drafts').first().innerText()), `${label}: Reply drafts says every email it writes is saved`);
+  await page.locator('.mail-card .st-open').first().click(); await page.waitForSelector('.mail-sheet .mail-drafts');
+  ok(/every email it writes waits in your Drafts/.test(await page.locator('.mail-sheet .mail-drafts').first().innerText()), `${label}: Reply drafts, in the mailbox's sheet, says every email it writes is saved`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   await press(page.locator('.mail-outbox-row .st-open').first());
   await page.waitForSelector('.mail-draft-open-app'); await page.waitForTimeout(400);
   const open = page.locator('.mail-draft-actions .mail-draft-open-app');

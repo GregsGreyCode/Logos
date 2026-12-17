@@ -78,7 +78,8 @@ const rowsOf = (page) => page.$$eval('.st-row', (rows) => rows.map((r, i) => {
 for (const p of PAGES) {
   const { ctx, page, errs } = await open(false, p);
   const rows = (await rowsOf(page)).filter((r) => r.shown);
-  ok(rows.length > 0, `desktop ${p}: drawn as setting rows (${rows.length})`);
+  // Email with no agent that reads mail is an empty state under its privacy line: no rows to draw.
+  ok(rows.length > 0 || (p === 'email' && await page.locator('.mail-page .empty-state').count() === 1), `desktop ${p}: drawn as setting rows (${rows.length})`);
   ok(rows.every((r) => r.shorts <= 1), `desktop ${p}: every row has at most one short line`);
   ok(rows.every((r) => !r.moreShown), `desktop ${p}: no long explanation open in the page itself`);
   const withMore = rows.filter((r) => r.moreId);

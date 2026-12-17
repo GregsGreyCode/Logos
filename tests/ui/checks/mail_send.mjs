@@ -73,8 +73,8 @@ for (const [label, opts] of sizes) {
   ok(await rows.count() === 3, `${label}: Drafts to send lists the three drafts (${await rows.count()})`);
   ok(/Only you can send these; Quill never can/.test(await page.locator('.mail-outbox').textContent()), `${label}: the group says only you can send`);
   ok(/Re: Dinner on Friday/.test(await rows.nth(0).textContent()) && /To sam@example\.org/.test(await rows.nth(0).textContent()), `${label}: a row has the subject and who it is to`);
-  const order = await page.evaluate(() => { const a = document.querySelector('.mail-outbox'), b = document.querySelector('.mail-drafts-group'); return a && b && a.getBoundingClientRect().top < b.getBoundingClientRect().top; });
-  ok(order, `${label}: it sits over the Reply drafts switches`);
+  const order = await page.evaluate(() => { const a = document.querySelector('.mail-outbox'), b = document.querySelector('.mail-list'); return a && b && !document.querySelector('.settings-body .mail-drafts-group, .page > * .mail-page > .mail-drafts-group') && b.getBoundingClientRect().top < a.getBoundingClientRect().top; });
+  ok(order, `${label}: it sits under the mailboxes, with no Reply drafts group on the page`);
   ok(await page.getByRole('button', { name: 'Reconnect alex@hotmail.example to allow sending' }).count() === 1, `${label}: the Outlook mailbox that cannot send has "Reconnect to allow sending"`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing sideways`);
   await shot('list');
