@@ -51,7 +51,7 @@ button:disabled { cursor: default; opacity: 0.55; }
 .brand-row { display: flex; align-items: center; gap: 10px; padding: 0 10px; }
 /* The Logos mark: grey at rest; while an agent works on a reply it cycles through colours,
    like the login page's logo. With Reduce motion it just shows its colour, without cycling. */
-.logo { width: 28px; height: 28px; object-fit: contain; flex: none; filter: grayscale(1) brightness(1.5);
+.logo { width: var(--logo-s, 28px); height: var(--logo-s, 28px); object-fit: contain; flex: none; filter: grayscale(1) brightness(1.5);
   transition: filter 0.6s ease; }
 :root[data-theme="light"] .logo { filter: grayscale(1) brightness(0.55); }
 .logo.busy { filter: none; animation: logo-cycle 6s linear infinite; }
@@ -407,7 +407,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .topbar { display: flex; position: sticky; top: 0; z-index: 20; height: var(--topbar-h); align-items: center; gap: 10px;
     padding: 0 6px 0 16px; padding-top: env(safe-area-inset-top); box-sizing: content-box;
     background: var(--surface); border-bottom: 1px solid var(--line); }
-  .topbar .logo { width: 34px; height: 34px; }
+  .topbar .logo-link { --logo-s: 34px; }
   .topbar .brand { font-size: 19px; }
   .topbar-sep { width: 1px; height: 20px; background: var(--line); }
   .screen-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; color: var(--muted);
@@ -1456,12 +1456,12 @@ a.btn.mx-new { justify-content: center; }
 }
 
 /* The mark alone, no "Logos" beside it (21 Nov); it leads Home. */
-.logo-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
+.logo-link { --logo-s: 28px; position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
   margin-left: -8px; border-radius: 12px; flex: none; }
 .logo-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .logo-link .logo { transition: transform .2s ease; }
 .logo-link:hover .logo { transform: scale(1.06); }
-.brand-row .logo { width: 38px; height: 38px; }
+.brand-row .logo-link { --logo-s: 38px; }
 @media (max-width: 599px) {
   .screen-tabbed .topbar-sep { visibility: hidden; }   /* no name after it; keeps the avatar on the right */
 }
@@ -1761,6 +1761,17 @@ form.recording > :not(.rec-bar) { display: none !important; }
 /* The logo is the AI computer's light (21 Nov): in colour when it is on, grey when it is off, and
    cycling through colours while an agent works (.busy, above). Replaces the dot on Home. */
 .logo, :root[data-theme="light"] .logo { filter: none; }
+/* Busy, in a .logo-link (the top bar and the side rail): the circled logo stays as it is and only the glyph inside it cycles colour.
+   The bare glyph (glyph.svg) is drawn over the glyph in logo.svg, in a box the size of the logo (so the hover scale carries it);
+   logo.svg's box is -27 -56 690 690 and the glyph's 121 64 394 450 in it: left 148, top 120, 394 wide, 450 high, of 690. */
+.logo-link .logo.busy { filter: none; animation: none; }
+.logo-link:has(.logo.busy)::after { content: ""; position: absolute; left: 50%; top: 50%; width: var(--logo-s); height: var(--logo-s);
+  margin: calc(var(--logo-s) / -2) 0 0 calc(var(--logo-s) / -2); pointer-events: none; transition: transform .2s ease;
+  background: url("/static/glyph.svg") no-repeat; background-size: calc(var(--logo-s) * 394 / 690) calc(var(--logo-s) * 450 / 690);
+  background-position: calc(var(--logo-s) * 148 / 690) calc(var(--logo-s) * 120 / 690); animation: logo-cycle 6s linear infinite; }
+.logo-link:hover:has(.logo.busy)::after { transform: scale(1.06); }
+@media (prefers-reduced-motion: reduce) { .logo-link:has(.logo.busy)::after { animation: none; } }
+[data-motion="still"] .logo-link:has(.logo.busy)::after { animation: none; }
 .ai-off .logo:not(.busy), :root[data-theme="light"].ai-off .logo:not(.busy) { filter: grayscale(1); opacity: .45; }
 .void-field .agent-mark[data-href] { cursor: pointer; }
 /* A circle that can be grabbed and thrown (agents-void.js): a slide on it is the throw, in any direction, so the page does not
