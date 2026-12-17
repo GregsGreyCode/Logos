@@ -113,4 +113,33 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   ok(errs.length === 0, `no page errors (${errs.join('; ')})`);
   await page.close();
 }
+// 17 Dec: a look that set off before a press on a button answers after it with the old state. It is not drawn over the new one (the
+// widget named the song just skipped), and the next ordinary look still updates it.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
+    me.prefs.widgets = ['music']; me.prefs.widgets_v2 = true; await r.fulfill({ json: me }); });
+  await page.route('**/api/v2/widgets', (r) => r.fulfill({ json: { widgets: [{ ...KINDS.widgets[0], refresh: 2 }] } }));
+  let hold = null, held = 0;
+  await page.route('**/api/v2/widgets/music', async (r) => { if (r.request().method() !== 'GET' || !hold) return r.continue(); const res = await r.fetch(); held += 1; await hold; await r.fulfill({ response: res }); });
+  const post = (b) => page.evaluate((b) => fetch('/__spotify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), b);
+  await page.goto(`${base}/#/settings`); await page.waitForTimeout(500);
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/api/v2/widgets/music')) localStorage.removeItem(k); });
+  await post({ reset: true }); await post({ set: { music: PLAYS, control_error: false } });
+  await page.goto('about:blank'); await page.goto(`${base}/#/home`);
+  const wdg = page.locator('.w-music-in');
+  ok(await until(async () => /So What/.test(await wdg.textContent().catch(() => ''))), 'stale answer: the song playing');
+  let release; hold = new Promise((r) => { release = r; });
+  ok(await until(async () => held > 0, 8000), 'stale answer: a look is on its way (held with the old state)');
+  await wdg.getByRole('button', { name: 'Next song' }).click();
+  ok(await until(async () => /Freddie Freeloader/.test(await wdg.textContent())), 'stale answer: the press shows the new song');
+  release(); await page.waitForTimeout(800);
+  ok(/Freddie Freeloader/.test(await wdg.textContent()), `stale answer: the old answer, let go after the press, is not drawn (${(await wdg.textContent()).slice(0, 30)})`);
+  hold = null;
+  await post({ set: { music: { ...PLAYS, now: { ...PLAYS.now, title: 'Blue in Green' } } } });
+  ok(await until(async () => /Blue in Green/.test(await wdg.textContent()), 8000), 'stale answer: the next ordinary look still updates it');
+  ok(errs.length === 0, `stale answer: no page errors (${errs.join('; ')})`);
+  await page.close();
+}
 await browser.close();

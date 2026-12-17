@@ -260,12 +260,18 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok((await info()).hash === '#/chat', `phone: a sideways flick on a circle does not switch tab`);
   await page.locator('.void-tab-groups').tap(); await page.waitForTimeout(800);
   // empty stage: find a spot clear of every circle
+  // A point clear of every circle by 40 px (their boxes, as they are now), so a circle drifting on cannot be under the finger.
   const spot = await page.evaluate(() => { const f = document.querySelector('.void-field').getBoundingClientRect();
-    for (let y = Math.min(f.bottom, innerHeight - 140) - 10; y > f.top; y -= 20) for (let x = 20; x < innerWidth - 20; x += 20) { const e = document.elementFromPoint(x, y); if (e && e.classList.contains('void-field')) return { x, y }; } return null; });
+    const boxes = [...document.querySelectorAll('.void-field > .agent-mark')].map((e) => e.getBoundingClientRect());
+    const clear = (x, y) => boxes.every((r) => x < r.left - 40 || x > r.right + 40 || y < r.top - 40 || y > r.bottom + 40);
+    for (let y = Math.min(f.bottom, innerHeight - 140) - 10; y > f.top; y -= 20) for (let x = 20; x < innerWidth - 20; x += 20) { const e = document.elementFromPoint(x, y); if (e && e.classList.contains('void-field') && clear(x, y)) return { x, y }; } return null; });
   const b = await info();
-  if (spot && b.can > 20) { await hand.swipe(spot.x, spot.y, 0, -160, 200, 10); await page.waitForTimeout(600); await new Promise((r) => setTimeout(r, 500));   // the page's own scroll runs on the browser's clock
+  // What the step saw, said with the failure: where the finger went down, what was there, and whether a circle's box held the point.
+  const under = (pt) => page.evaluate(({ x, y }) => { const e = document.elementFromPoint(x, y);
+    return { el: e && (e.className || e.tagName), inBox: [...document.querySelectorAll('.void-field > .agent-mark')].filter((m) => { const r = m.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; }).map((m) => m.dataset.agent) }; }, pt);
+  if (spot && b.can > 20) { const u0 = await under(spot); await hand.swipe(spot.x, spot.y, 0, -160, 200, 10); await page.waitForTimeout(600); await new Promise((r) => setTimeout(r, 500));   // the page's own scroll runs on the browser's clock
     const a = await info();
-    ok(a.sc > b.sc || a.sy > b.sy, `phone: dragging on the empty stage still scrolls the page (${b.sc} to ${a.sc})`); }
+    ok(a.sc > b.sc || a.sy > b.sy, `phone: dragging on the empty stage still scrolls the page (${b.sc} to ${a.sc}) ${JSON.stringify({ down: spot, up: { x: spot.x, y: spot.y - 160 }, under: u0, can: b.can, sy: [b.sy, a.sy], grabbed: (await state(page)).grabbed })}`); }
   else ok(false, `phone: no scrollable empty stage found (${JSON.stringify(spot)} ${b.can})`);
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);
   await ctx.close();

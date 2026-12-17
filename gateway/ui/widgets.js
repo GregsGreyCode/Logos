@@ -358,15 +358,15 @@ function timers(d, expand, compact) {
 // Music (8 Dec; gateway/spotify_api.py music_now, docs/music.md): what a Spotify account of your household plays now and
 // where, with previous, play or pause and next: the same music as "pause" and "next" at the speaker. Whose it is, only
 // when more than one account is connected. Compact: one line and play or pause. A tap is answered with what plays now.
-function music(d, expand, compact) {
+function music(d, expand, compact, redraw, touch = () => {}) {
   const root = h('div', { class: `w-music-in${compact ? ' compact' : ''}` });
   let data = d, busy = false, said = '';
   const send = async (action) => {
     if (busy) return;
-    busy = true; said = ''; draw();
+    busy = true; said = ''; touch(); draw();
     const r = await api('/api/v2/spotify/control', { method: 'POST', body: { action } }).catch(() => null);
     const got = r ? await r.json().catch(() => null) : null;
-    busy = false;
+    busy = false; touch();
     if (r && r.ok && got) data = got;
     else if (got && got.error === 'nothing') data = { ...data, now: null };
     else said = (got && got.message) || 'Logos did not answer.';
@@ -459,14 +459,17 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
       return;
     }
     summary.textContent = d.stale ? `as of ${when(d.at)}` : d.summary || '';
-    const drawn = (DRAW[kind.id] || (() => []))(d, () => {}, !!compact(), () => draw(d));
+    const drawn = (DRAW[kind.id] || (() => []))(d, () => {}, !!compact(), () => draw(d), () => { touched = Date.now(); });
     body.replaceChildren(...drawn,
       d.stale ? h('p', { class: 'when w-stale' }, `${d.error} · trying again`) : '');
     if (focused) [...body.querySelectorAll('[data-focus]')].find((e) => e.dataset.focus === focused)?.focus();
   }
 
   // The last copy at once, then fresh numbers (kept as long as the kind refreshes).
-  const show = () => swr(url, (kind.refresh || 60) * SECOND, draw, { state: 'unreachable' });
+  // An answer to a look that set off before the person's last press on one of the widget's buttons (or before that press was answered)
+  // is the old state: it is not drawn over the new one (Music named the song it had just skipped, 17 Dec). The next look puts it right.
+  let touched = 0;
+  const show = () => { const began = Date.now(); return swr(url, (kind.refresh || 60) * SECOND, (d, stale) => { if (touched >= began) return; draw(d, stale); }, { state: 'unreachable' }); };
   if (!kind.set_up) setupCard();
   // A widget that changes faster than Home's own minute (the song playing, a film's place) asks again by itself, as
   // often as its kind says, while it is on the screen (16 Dec: Music still named a song that had ended; Home asked
