@@ -343,7 +343,7 @@ export async function voidView(root, agents, others = []) {
     const dt = last ? Math.min((ts - last) / 1000, 0.05) : 0;     // a tab coming back never throws the circles
     last = ts;
     if (holding()) return;
-    step(dt, ts);
+    step(document.documentElement.dataset.motion === 'full' ? dt * 1.5 : dt, ts);   // Full: half as fast again as Calm
   }
   // Back to the default spots, no effects: Still motion, or leaving.
   function rest() {
