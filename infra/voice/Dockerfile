@@ -19,8 +19,9 @@
 #   NVIDIA Parakeet TDT 0.6B v3, int8   English, French and 23 other European languages (CC-BY-4.0),
 #                                       as packaged by sherpa-onnx. The same files as logos-stt:
 #                                       copied from that image when it is on the machine
-#                                       (gateway/voice_host.py passes WORDS_FROM=logos-stt:2), else
-#                                       fetched and checked against the same SHA-256
+#                                       (gateway/voice_host.py passes WORDS_FROM=logos-stt:3), else
+#                                       fetched from Hugging Face at a fixed revision, each file
+#                                       checked against its own SHA-256
 # The running container never downloads anything (HF_HUB_OFFLINE).
 
 ARG WORDS_FROM=words-fetched
@@ -28,17 +29,16 @@ ARG WORDS_FROM=words-fetched
 FROM python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS base
 
 FROM base AS words-fetched
-ARG WORDS_MODEL=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
-ARG WORDS_MODEL_SHA256=1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9
-RUN python -c "import hashlib, os, sys, tarfile, urllib.request; \
-url, want, tmp = sys.argv[1], sys.argv[2], '/tmp/words.tar.bz2'; \
-urllib.request.urlretrieve(url, tmp); \
-got = hashlib.sha256(open(tmp, 'rb').read()).hexdigest(); \
-got == want or sys.exit(f'checksum {got} is not the pinned {want}'); \
-os.makedirs('/models/words'); tar = tarfile.open(tmp); \
-[open('/models/words/' + m.name.split('/')[-1], 'wb').write(tar.extractfile(m).read()) \
- for m in tar.getmembers() if m.isfile() and m.name.count('/') == 1]; \
-os.remove(tmp)" "${WORDS_MODEL}" "${WORDS_MODEL_SHA256}"
+ARG WORDS_MODEL=https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0
+ARG ENCODER_SHA256=269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8
+ARG DECODER_SHA256=0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5
+ARG JOINER_SHA256=cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98
+ARG TOKENS_SHA256=d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d
+COPY fetch.py /build/fetch.py
+RUN python /build/fetch.py fetch "${WORDS_MODEL}/encoder.int8.onnx" "${ENCODER_SHA256}" /models/words/encoder.int8.onnx \
+ && python /build/fetch.py fetch "${WORDS_MODEL}/decoder.int8.onnx" "${DECODER_SHA256}" /models/words/decoder.int8.onnx \
+ && python /build/fetch.py fetch "${WORDS_MODEL}/joiner.int8.onnx" "${JOINER_SHA256}" /models/words/joiner.int8.onnx \
+ && python /build/fetch.py fetch "${WORDS_MODEL}/tokens.txt" "${TOKENS_SHA256}" /models/words/tokens.txt
 
 FROM ${WORDS_FROM} AS words
 

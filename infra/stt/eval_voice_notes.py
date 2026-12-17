@@ -7,7 +7,7 @@ test-clean only (no household audio), against a throwaway ``logos-stt`` containe
 
     docker run -d --name stt-eval --read-only --tmpfs /tmp -p 127.0.0.1:8111:8101 \\
       -v $PWD/gateway/stt.py:/app/stt.py:ro -v $PWD/gateway/voiceprint.py:/app/voiceprint.py:ro \\
-      -e STT_TOKEN=testtoken -e HOME=/tmp logos-stt:2 python /app/stt.py
+      -e STT_TOKEN=testtoken -e HOME=/tmp logos-stt:3 python /app/stt.py
     python infra/stt/eval_voice_notes.py collect .../LibriSpeech/test-clean OUT     # notes.json
     python infra/stt/eval_voice_notes.py speaker OUT     # phone-trained prints against speaker-like commands
     python infra/stt/eval_voice_notes.py judged OUT      # the rule Logos uses for the notes at the speaker

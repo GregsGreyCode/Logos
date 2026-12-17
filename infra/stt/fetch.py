@@ -8,6 +8,7 @@ import urllib.request
 
 
 def fetch(url: str, sha256: str, dest: str) -> None:
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
     h = hashlib.sha256()
     with urllib.request.urlopen(url) as r, open(dest, "wb") as f:
         while True:
@@ -18,7 +19,7 @@ def fetch(url: str, sha256: str, dest: str) -> None:
             f.write(block)
     if h.hexdigest() != sha256:
         os.remove(dest)
-        sys.exit(f"{url}: checksum {h.hexdigest()} is not the pinned {sha256}")
+        sys.exit(f"{url.rsplit('/', 1)[-1]}: checksum {h.hexdigest()} is not the pinned {sha256} ({url})")
 
 
 def cohort(archive: str, dest: str, per_speaker: int = 3, low: int = 120_000, high: int = 400_000) -> None:
@@ -38,22 +39,8 @@ def cohort(archive: str, dest: str, per_speaker: int = 3, low: int = 120_000, hi
     print(f"{sum(len(v) for v in picked.values())} clips of {len(picked)} speakers")
 
 
-def untar(archive: str, dest: str) -> None:
-    """The model's files, without the folder they are packed in or its example recordings."""
-    os.makedirs(dest, exist_ok=True)
-    with tarfile.open(archive, "r:*") as tar:
-        for m in tar.getmembers():
-            name = m.name.split("/", 1)[1] if "/" in m.name else ""
-            if not m.isfile() or not name or "/" in name:
-                continue
-            with tar.extractfile(m) as src, open(os.path.join(dest, name), "wb") as out:
-                out.write(src.read())
-
-
 if __name__ == "__main__":
     if sys.argv[1] == "fetch":
         fetch(sys.argv[2], sys.argv[3], sys.argv[4])
-    elif sys.argv[1] == "untar":
-        untar(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "cohort":
         cohort(sys.argv[2], sys.argv[3])

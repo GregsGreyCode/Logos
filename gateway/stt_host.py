@@ -35,7 +35,7 @@ from typing import Any, Callable, Dict, Mapping, Optional
 from gateway import tts_host
 
 CONTAINER = "logos-stt"
-IMAGE = "logos-stt:2"                   # 2: Parakeet v3 (English and French)
+IMAGE = "logos-stt:3"                   # 3: the Parakeet encoder at a fixed Hugging Face revision (2: Parakeet v3)
 WYOMING_PORT = 10300
 HTTP_PORT = 8101
 RUN_AS = "10000:10000"

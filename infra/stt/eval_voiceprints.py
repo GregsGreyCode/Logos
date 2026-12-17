@@ -6,7 +6,7 @@ HTTP door is on 127.0.0.1 (no household audio is used, and nothing is kept but e
 
     docker run -d --name stt-eval --read-only --tmpfs /tmp -p 127.0.0.1:8111:8101 \\
       -v $PWD/gateway/stt.py:/app/stt.py:ro -v $PWD/gateway/voiceprint.py:/app/voiceprint.py:ro \\
-      -e STT_TOKEN=testtoken -e HOME=/tmp logos-stt:2 python /app/stt.py
+      -e STT_TOKEN=testtoken -e HOME=/tmp logos-stt:3 python /app/stt.py
     python infra/stt/eval_voiceprints.py collect  .../LibriSpeech/test-clean OUT     # emb.json and stream.json
     python infra/stt/eval_voiceprints.py compare  OUT [old voiceprint.py]           # before/after
     python infra/stt/eval_voiceprints.py simulate OUT                                # LEARNING -> ACTIVE

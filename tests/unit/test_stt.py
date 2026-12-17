@@ -157,7 +157,7 @@ def test_up_puts_wyoming_on_the_lan_and_the_dashboards_door_on_loopback(tmp_path
     run = " ".join(next(a for a in rt.argvs if a[:2] == ["docker", "run"]))
     for part in ("--read-only", "--cap-drop ALL", "no-new-privileges", "--dns 127.0.0.1", "--user 10000:10000",
                  "-p 192.0.2.20:10300:10300", f"-p 127.0.0.1:{stt_host.HTTP_PORT}:{stt_host.HTTP_PORT}",
-                 "stt.py:/app/stt.py:ro", "voiceprint.py:/app/voiceprint.py:ro", "--memory 2g", "logos-stt:2"):
+                 "stt.py:/app/stt.py:ro", "voiceprint.py:/app/voiceprint.py:ro", "--memory 2g", "logos-stt:3"):
         assert part in run, part
     assert f"STT_TOKEN={stt_host.token(env)}" in run and "STT_TRIM" not in run   # not set: the speaker test's switch (7 Dec)
     assert f"192.0.2.20:{stt_host.HTTP_PORT}" not in run                     # the token's door is never on the LAN
@@ -172,10 +172,43 @@ def test_up_does_nothing_when_off(tmp_path):
 
 def test_the_image_pins_what_it_fetches():
     text = (stt_host.BUILD_DIR / "Dockerfile").read_text()
-    for pin in ("SPEAKER_MODEL_SHA256=", "LIBRISPEECH_SHA256=", "WORDS_MODEL_SHA256=", "python@sha256:", "sherpa-onnx==",
+    for pin in ("SPEAKER_MODEL_SHA256=", "LIBRISPEECH_SHA256=", "ENCODER_SHA256=", "DECODER_SHA256=", "JOINER_SHA256=", "TOKENS_SHA256=", "python@sha256:", "sherpa-onnx==",
                 "wyoming=="):
         assert pin in text
     assert "USER 10000:10000" in text
+    assert "/resolve/" + REVISION in text and "tar.bz2" not in text      # a revision, not a release asset that can be replaced
+
+
+REVISION = "47ae16ffe8296c615b38407145d645adf5f9e8c0"
+PINS = {"ENCODER_SHA256": "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8",
+        "DECODER_SHA256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5",
+        "JOINER_SHA256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98",
+        "TOKENS_SHA256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"}
+
+
+def test_both_images_pin_the_same_parakeet_files_one_by_one():
+    for build in (stt_host.BUILD_DIR, stt_host.BUILD_DIR.parent / "voice"):
+        text = (build / "Dockerfile").read_text()
+        assert "/resolve/" + REVISION in text
+        for arg, sha in PINS.items():
+            assert f"ARG {arg}={sha}" in text, (build, arg)
+        for name in ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"):
+            assert f'"${{WORDS_MODEL}}/{name}"' in text and f"/models/words/{name}" in text
+        assert (build / "fetch.py").exists()
+
+
+def test_fetch_refuses_a_file_that_is_not_the_pinned_one(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fetch_pin", stt_host.BUILD_DIR / "fetch.py")
+    fetch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fetch)
+    src = tmp_path / "encoder.int8.onnx"
+    src.write_bytes(b"not the encoder")
+    dest = tmp_path / "out" / "encoder.int8.onnx"
+    with pytest.raises(SystemExit) as e:
+        fetch.fetch(src.as_uri(), "0" * 64, str(dest))
+    assert "encoder.int8.onnx: checksum" in str(e.value) and "is not the pinned " + "0" * 64 in str(e.value)
+    assert not dest.exists()
 
 
 def test_the_speaker_like_reference_voices():

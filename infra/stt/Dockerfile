@@ -11,7 +11,8 @@
 #   NVIDIA Parakeet TDT 0.6B v3, int8  speech to text in English, French and 23 other European languages
 #                                      (CC-BY-4.0), as packaged by sherpa-onnx: v2 (English only, the model
 #                                      Home Assistant's Whisper add-on picks by default) with French added
-#                                      (V3.4). Pinned by SHA-256.
+#                                      (V3.4). Fetched from Hugging Face at a fixed
+#                                      revision, each file pinned by its own SHA-256.
 #   3D-Speaker CAM++ (zh_en common advanced), from sherpa-onnx's model releases, pinned by SHA-256
 #                                      (the model the wake-word spike used)
 #   av 18.1.0, numpy 2.3.4             reading browser recordings (the voice service's av pin)
@@ -33,12 +34,17 @@ RUN python /build/fetch.py fetch "${LIBRISPEECH}" "${LIBRISPEECH_SHA256}" /build
 
 FROM base AS models
 COPY fetch.py /build/fetch.py
-ARG WORDS_MODEL=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
-ARG WORDS_MODEL_SHA256=1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9
+ARG WORDS_MODEL=https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0
+ARG ENCODER_SHA256=269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8
+ARG DECODER_SHA256=0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5
+ARG JOINER_SHA256=cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98
+ARG TOKENS_SHA256=d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d
 ARG SPEAKER_MODEL=https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx
 ARG SPEAKER_MODEL_SHA256=53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b
-RUN python /build/fetch.py fetch "${WORDS_MODEL}" "${WORDS_MODEL_SHA256}" /build/words.tar.bz2 \
- && python /build/fetch.py untar /build/words.tar.bz2 /models/words && rm /build/words.tar.bz2 \
+RUN python /build/fetch.py fetch "${WORDS_MODEL}/encoder.int8.onnx" "${ENCODER_SHA256}" /models/words/encoder.int8.onnx \
+ && python /build/fetch.py fetch "${WORDS_MODEL}/decoder.int8.onnx" "${DECODER_SHA256}" /models/words/decoder.int8.onnx \
+ && python /build/fetch.py fetch "${WORDS_MODEL}/joiner.int8.onnx" "${JOINER_SHA256}" /models/words/joiner.int8.onnx \
+ && python /build/fetch.py fetch "${WORDS_MODEL}/tokens.txt" "${TOKENS_SHA256}" /models/words/tokens.txt \
  && python /build/fetch.py fetch "${SPEAKER_MODEL}" "${SPEAKER_MODEL_SHA256}" /models/campplus.onnx
 
 FROM base

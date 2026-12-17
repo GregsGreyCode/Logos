@@ -19,8 +19,8 @@ from typing import Any, Dict, Mapping
 
 CONTAINER = "logos-voice"
 VOLUME = "logos-voice"
-IMAGE = "logos-voice:2"                 # built locally from infra/voice on first use; 2: Parakeet v3 (4 Dec)
-STT_IMAGE = "logos-stt:2"               # the speaker's image (gateway/stt_host.IMAGE): Parakeet's files come from it
+IMAGE = "logos-voice:3"                 # built locally from infra/voice on first use; 3: the Parakeet encoder at a fixed Hugging Face revision
+STT_IMAGE = "logos-stt:3"               # the speaker's image (gateway/stt_host.IMAGE): Parakeet's files come from it
 PORT = 8093
 HELPER = "alpine:3"
 RUN_AS = "10000:10000"

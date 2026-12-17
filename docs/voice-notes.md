@@ -45,8 +45,25 @@ voice note -> Matrix -> agent (sandbox) -> voice service (logos-voice) -> text -
 **The fallback.** `VOICE_ENGINE=whisper` in the container's environment uses Whisper small. If Parakeet will not load,
 Whisper does the recording instead and the log says `parakeet would not load (...); using whisper instead`.
 
-**The model files** are the speaker's own (same file, same SHA-256 pin): when `logos-stt:2` is on the machine, the build
-copies them from it instead of downloading 640 MB again; otherwise it fetches them and checks the pin.
+**The model files** are the speaker's own (the same four files, the same pins): when `logos-stt:3` is on the machine, the
+build copies them from it instead of downloading 640 MB again; otherwise it fetches them from Hugging Face
+(`csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`) at the fixed revision `47ae16ffe8296c615b38407145d645adf5f9e8c0`,
+a revision that cannot be replaced in place. Each file is checked against its own SHA-256 and the build stops, naming the
+file, the expected and the actual hash, if one differs:
+
+| File | SHA-256 |
+| --- | --- |
+| `encoder.int8.onnx` | `269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8` |
+| `decoder.int8.onnx` | `0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5` |
+| `joiner.int8.onnx` | `cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98` |
+| `tokens.txt` | `d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d` |
+
+The build arguments `WORDS_MODEL` (the URL up to the revision, so a mirror works) and `ENCODER_SHA256`, `DECODER_SHA256`,
+`JOINER_SHA256`, `TOKENS_SHA256` override these. This revision holds the sherpa-onnx fix to the int8 encoder (the earlier
+one dropped some speech); only the encoder differs from the revision before it. To go back to that revision, build with
+`--build-arg WORDS_MODEL=https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8`
+and `--build-arg ENCODER_SHA256=1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479` (the other three
+files are the same in both).
 
 ## Turning it on
 
@@ -56,7 +73,7 @@ In `agents/<name>.yaml`:
 voice: true
 ```
 
-Then `scripts/logos-agent up <name>`. The first `up` builds the image `logos-voice:2` from `infra/voice/Dockerfile` (a
+Then `scripts/logos-agent up <name>`. The first `up` builds the image `logos-voice:3` from `infra/voice/Dockerfile` (a
 few minutes, once) and starts the container. hermes is pointed at it as an OpenAI-style transcription endpoint
 (`stt.provider: openai` with a `base_url`), so the agent image is unchanged.
 
@@ -82,7 +99,7 @@ agent's standing rule covers typos (`souls/_shared/judgement.md`).
 | --- | --- | --- |
 | `python` base image | pinned by digest | runs the server |
 | `sherpa-onnx` | 2.0.1 | runs Parakeet (the speaker's pin) |
-| NVIDIA Parakeet TDT 0.6B v3, int8 | SHA-256 pin | the model (CC-BY-4.0), copied from `logos-stt:2` or fetched at build time |
+| NVIDIA Parakeet TDT 0.6B v3, int8 | fixed Hugging Face revision, SHA-256 per file | the model (CC-BY-4.0), copied from `logos-stt:3` or fetched at build time |
 | `faster-whisper`, `av` | 1.2.1, 18.1.0 | the same pins hermes uses for its own speech-to-text; PyAV reads the recordings, faster-whisper's Silero VAD finds the pauses |
 | `ctranslate2`, `onnxruntime` | 4.9.0, 1.32.0 | what faster-whisper runs on |
 | `Systran/faster-whisper-small` | fixed revision | the fallback model, fetched at build time only |

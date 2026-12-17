@@ -298,7 +298,7 @@ def test_the_log_has_engine_and_gain_and_the_reply_keeps_its_shape(capsys):
 
 def test_the_image_is_rebuilt_and_takes_parakeet_from_the_speaker_image():
     from gateway import stt_host
-    assert voice_host.IMAGE == "logos-voice:2" and voice_host.STT_IMAGE == stt_host.IMAGE
+    assert voice_host.IMAGE == "logos-voice:3" and voice_host.STT_IMAGE == stt_host.IMAGE
 
     class Runner:
         def __init__(self, have):
@@ -311,8 +311,8 @@ def test_the_image_is_rebuilt_and_takes_parakeet_from_the_speaker_image():
         ran = []
         rt = types.SimpleNamespace(runner=Runner(have), run=lambda cmd, ran=ran, **kw: ran.append(cmd))
         assert voice_host.VoiceHost(rt).ensure_image() is True
-        assert ran == [["docker", "build", "-q", "-t", "logos-voice:2", *args, str(voice_host.BUILD_DIR)]]
-    pin = "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9"
+        assert ran == [["docker", "build", "-q", "-t", "logos-voice:3", *args, str(voice_host.BUILD_DIR)]]
+    pin = "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8"       # the encoder
     dockerfile = (voice_host.BUILD_DIR / "Dockerfile").read_text()
     assert "ARG WORDS_FROM=words-fetched" in dockerfile and "FROM ${WORDS_FROM} AS words" in dockerfile
     assert pin in dockerfile and pin in (stt_host.BUILD_DIR / "Dockerfile").read_text()   # the same files
