@@ -1764,10 +1764,10 @@ form.recording > :not(.rec-bar) { display: none !important; }
 .void-field .agent-mark.dragging { z-index: 6; transition: none; cursor: grabbing; }
 .void-field .agent-mark.dragging .mark-fx, .void-field .agent-mark.dragging .mark-fy { animation-play-state: paused; }
 .void-field .agent-mark.drop-target .mark-glow { transform: scale(.9); box-shadow: 0 0 0 3px var(--mark); }
-.void-field .agent-mark.recording .mark-glow { box-shadow: 0 0 0 4px var(--danger, #e5484d); animation: mark-rec 1.2s ease-in-out infinite; }
+.void-field .agent-mark.recording .mark-top::before { border-color: var(--danger, #e5484d); box-shadow: 0 0 0 3px var(--danger, #e5484d); animation: mark-rec 1.2s ease-in-out infinite; }
 .void-field .agent-mark.recording .mark-label > span { color: var(--danger, #e5484d); font-weight: 600; }
 @keyframes mark-rec { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--danger, #e5484d) 25%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .void-field .agent-mark.recording .mark-glow { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .void-field .agent-mark.recording .mark-top::before { animation: none; } }
 
 /* Sliding between Home and Agents moves the main area sideways; it must never make the page wider than
    the screen, or the phone re-fits the page and the tab bar jumps (21 Nov). */
@@ -3492,13 +3492,8 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .home-band-widget .w-card.setup { flex-direction: row; align-items: center; gap: 12px; padding: 4px 14px; border-radius: 999px; }
 .home-band-widget .w-card.setup p { display: none; }
 
-/* A microphone on each agent's mark, and the recording bar over the Agents screen (23 Nov). */
+/* The recording bar over the Agents screen (a tap on an agent's mark starts it). */
 .mark-top { position: relative; display: block; }
-.agent-mark .mark-mic { position: absolute; left: calc(100% - 16px); top: -6px; z-index: 3; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
-  border: 1px solid var(--line); background: var(--surface); color: var(--muted); box-shadow: 0 4px 12px rgb(0 0 0 / .35); padding: 0; }
-.agent-mark .mark-mic:hover { color: var(--ink); border-color: var(--accent); }
-.agent-mark .mark-mic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.agent-mark.recording .mark-mic { background: var(--danger, #e5484d); color: #fff; border-color: var(--danger, #e5484d); }
 .void-rec-dock { position: fixed; z-index: 25; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 16px); display: flex; justify-content: center; pointer-events: none; }
 .void-rec-dock .rec-bar { pointer-events: auto; width: 100%; max-width: 560px; box-shadow: 0 10px 28px rgb(0 0 0 / .45); background: var(--surface); }
 @media (min-width: 600px) { .void-rec-dock { bottom: 28px; left: 240px; } }

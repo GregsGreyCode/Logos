@@ -100,15 +100,14 @@ const saveSpots = (v) => { try { localStorage.setItem(SPOTS_KEY, JSON.stringify(
 
 // The void: every agent floating, nothing else, until you pick one.
 // Press and hold a mark (half a second) to lift it, then put it anywhere (onto another: they swap). To speak to an
-// agent, tap the small microphone on its mark, then ■ to send (23 Nov: it was a long hold with a swipe, easy to get wrong).
+// agent, tap its mark, then ■ to send.
 export async function voidView(root, agents, others = []) {
   let alive = true;
   const field = h('div', { class: 'void-field' });
   // No question or how-to above the agents (22 Nov: that belongs in onboarding). The line is
   // there only while it says something: recording, sending, or what went wrong.
   const ask = h('p', { class: 'void-ask', role: 'status', hidden: true });
-  // Speaking to an agent (23 Nov): a small microphone on its mark. Tap to start, tap ■ to send: its words go to its chat as
-  // a voice message. (It was a long hold with a swipe up to send and down to cancel: too easy to get wrong.)
+  // Speaking to an agent: a tap on its mark starts, ■ sends: its words go to its chat as a voice message.
   const dock = h('div', { class: 'void-rec-dock' });
   const recorders = {};
   const sayAsk = (t) => { if (typeof t === 'string') tell(t); else { ask.replaceChildren(t); ask.hidden = false; } };
@@ -152,7 +151,7 @@ export async function voidView(root, agents, others = []) {
     el.className = el.className.replace(/\bmood-[\w-]+/, `mood-${mood}`);
     if (mine) {
       el.title = `${a.display_name} · ${MOODS[mood]}`;
-      el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. Talk to it. Hold to move it`);
+      el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. ${a.voice ? 'Tap to speak to it' : 'Talk to it'}. Hold to move it`);
       const words = el.querySelector('.mark-label > span');
       if (words && words.textContent !== moodWords(mood)) words.textContent = moodWords(mood);
     }
@@ -185,13 +184,10 @@ export async function voidView(root, agents, others = []) {
     }
     field.replaceChildren(...all.map(({ a, mine }, i) => {
       // Not a real link (21 Nov): a long press on one made Android offer to copy or save it. A tap
-      // still opens the chat (the click handler below), and Enter does too.
+      // speaks to it, or opens the chat with voice off (speakOrOpen below); Enter opens the chat.
       const el = mark(a, { size: 'big', mood: moodOf(a, mine, m) });
       if (mine) { el.dataset.href = `#/chat/${a.name}`; el.setAttribute('role', 'link'); el.tabIndex = 0; }
-      if (mine && a.voice) {
-        el.querySelector('.mark-top').append(h('button', { type: 'button', class: 'mark-mic', 'aria-label': `Record a voice message for ${a.display_name}`, title: 'Record a voice message',
-          onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (!recording()) recorderFor(a).start(); } }, icon(ICONS.mic)));
-      }
+      if (mine && a.voice) el.dataset.voice = '1';              // a tap speaks to it (no microphone button on the mark)
       if (!mine) {
         el.classList.add('private');
         el.title = `${a.display_name} · private to its owner`;
@@ -270,6 +266,7 @@ export async function voidView(root, agents, others = []) {
     if (!g || (e.pointerId !== undefined && e.pointerId !== g.id)) return;
     const was = g;
     if (was.lifted || was.drag) swallowClick = true;
+    const held = was.lifted && !was.drag ? was.el : null;         // held and let go where it was: the same as a tap
     if (was.drag) {
       const target = field.querySelector('.drop-target');
       const before = rects();
@@ -295,6 +292,7 @@ export async function voidView(root, agents, others = []) {
       return;
     }
     finish(); resetAsk();
+    if (held) speakOrOpen(held);
   }
   // A file dropped on one of your agents opens its chat with the file waiting above the message box (9 Dec).
   const dropMark = (e) => { const el = e.target.closest && e.target.closest('.agent-mark'); return el && el.dataset.href ? el : null; };
@@ -313,7 +311,6 @@ export async function voidView(root, agents, others = []) {
     location.hash = `#/chat/${el.dataset.agent}`;
   });
   field.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.mark-mic')) return;                // the microphone is a button, not a handle
     const el = e.target.closest('.agent-mark');
     if (!el || g || (e.pointerType === 'mouse' && e.button !== 0)) return;
     swallowClick = false;
@@ -329,8 +326,15 @@ export async function voidView(root, agents, others = []) {
   });
   // A hold is not a tap: no link opened, no long-press menu.
   field.addEventListener('click', (e) => { if (swallowClick) { e.preventDefault(); e.stopPropagation(); swallowClick = false; } }, true);
-  field.addEventListener('click', (e) => { const el = e.target.closest('.agent-mark[data-href]'); if (el) location.hash = el.dataset.href; });
-  field.addEventListener('keydown', (e) => { if (e.target.closest('.mark-mic')) return; const el = e.target.closest('.agent-mark[data-href]'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); location.hash = el.dataset.href; } });
+  // A tap on one of your agents speaks to it: the recording strip, then its chat with the voice message sent. With voice
+  // off for that agent a tap opens its chat. Enter always opens the chat (the keyboard has the chat's own microphone).
+  function speakOrOpen(el) {
+    const it = el.dataset.voice ? all.find((x) => x.a.name === el.dataset.agent) : null;
+    if (!it) { if (el.dataset.href) location.hash = el.dataset.href; return; }
+    if (!recording()) recorderFor(it.a).start();
+  }
+  field.addEventListener('click', (e) => { const el = e.target.closest('.agent-mark[data-href]'); if (el) speakOrOpen(el); });
+  field.addEventListener('keydown', (e) => { const el = e.target.closest('.agent-mark[data-href]'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); location.hash = el.dataset.href; } });
   field.addEventListener('contextmenu', (e) => { if (e.target.closest('.agent-mark')) e.preventDefault(); });
   field.addEventListener('dragstart', (e) => e.preventDefault());
 

@@ -46,16 +46,16 @@ export const SETS = [
   ] },
   // ---------------------------------------------------------------- Agents (the list of them)
   { key: 'agents', screen: 'agents', chat: true, steps: [
-    { title: 'Your agents', text: 'Each mark is an agent. Tap one to open its chats.', at: '.agent-mark' },
+    { title: 'Your agents', text: 'Each mark is an agent. Its chats are in the list beside or under them.', at: '.agent-mark' },
     { title: 'Move your agents', text: 'Press and hold an agent until it lifts, then drag it where you like. Drop it on another and they swap places.', desk: '.agent-mark' },
-    { title: 'Speak to one', text: 'Tap the small microphone on an agent and talk. Tap ■ and your words go to its chat.', at: '.mark-mic', must: true },
+    { title: 'Speak to one', text: 'Tap an agent and talk. Tap ■ and your words go to its chat.', at: '.agent-mark', must: true },
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-new' },
   ] },
   { key: 'agents.more', screen: 'agents', chat: true, later: true, steps: [
     { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group', must: true },
   ] },
-  { key: 'agents.2', screen: 'agents', chat: true, news: true, steps: [
-    { title: 'Hold moves, tap talks', text: 'Press and hold an agent to move it. To speak to one, tap the small microphone on it, talk, then tap ■ to send.', at: '.mark-mic' },
+  { key: 'agents.3', screen: 'agents', chat: true, news: true, steps: [
+    { title: 'Hold moves, tap talks', text: 'Press and hold an agent to move it. To speak to one, tap it, talk, then tap ■ to send.', at: '.agent-mark' },
   ] },
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', chat: true, steps: [

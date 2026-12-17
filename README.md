@@ -49,7 +49,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 ### Chat
 
 <p align="center">
-  <img src="docs/images/readme/agents-phone.png" alt="The Agents tab on a phone: two agents with microphone buttons, and a list of chats including a group invitation" width="30%">
+  <img src="docs/images/readme/agents-phone.png" alt="The Agents tab on a phone: two agents, and a list of chats including a group invitation" width="30%">
 </p>
 
 - **Chat in Logos**, end-to-end encrypted, on your own Matrix server
