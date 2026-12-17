@@ -108,7 +108,7 @@ for (const [w, h] of [[1920, 1080], [1366, 768]]) {
     await page.goto(BASE + hash);
     if (wait) await page.waitForSelector(wait).catch(() => {});
     await page.waitForTimeout(name === 'home' || name === 'calendar' ? 2500 : 1800);
-    await page.mouse.move(2, h - 2);
+    await page.mouse.move(w - 400, h - 2);
     const m = await page.evaluate(measure);
     await page.screenshot({ path: `${OUT}/space-${name}-${w}.png`, fullPage: true });
     const tag = `${name} ${w}x${h}`;

@@ -115,6 +115,14 @@ await page.context().close();
   const same = await p.evaluate(() => { const n = getComputedStyle(document.querySelector('nav.nav')), r = getComputedStyle(document.getElementById('rooms-rail')); return n.backgroundColor === r.backgroundColor; });
   ok(same, 'the chat page: the column is the menu\'s ground too');
   await p.screenshot({ path: `${OUT}/chats-column-chat-glass.png` });
+  // The opening menu pushes the column along (it is not covered), and the column comes back with it.
+  const x0 = await p.evaluate(() => document.getElementById('rooms-rail').getBoundingClientRect().left);
+  await p.mouse.move(30, 300); await sleep(700);
+  const o = await p.evaluate(() => ({ nav: document.querySelector('nav.nav').getBoundingClientRect().right, col: document.getElementById('rooms-rail').getBoundingClientRect().left, open: document.querySelector('nav.nav').classList.contains('open') }));
+  ok(o.open && Math.abs(o.col - o.nav) <= 1 && o.col > x0 + 100, `the menu opened: the column sits beside it, not under it (menu ends ${Math.round(o.nav)}, column starts ${Math.round(o.col)})`);
+  await p.screenshot({ path: `${OUT}/chats-column-menu-open-glass.png` });
+  await p.mouse.move(900, 450); await sleep(700);
+  ok(Math.abs(await p.evaluate(() => document.getElementById('rooms-rail').getBoundingClientRect().left) - x0) <= 1, 'the menu closed: the column is back in its place');
   await p.context().close();
 }
 await browser.close();

@@ -2516,6 +2516,18 @@ html.dialog-open { overflow: hidden; }
   .page > header.page-band { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; min-height: 68px;
     margin: -32px -40px 0; padding: 0 40px; border-bottom: 1px solid var(--line); }
   .page > header.page-band > h1 { display: block; margin: 0; font-size: 22px; line-height: 28px; min-height: 0; border: 0; padding: 0; }
+  /* On a computer a screen's title sits in the middle of its band; what the band holds besides (a button, a filter)
+     keeps its side. */
+  @media (min-width: 1100px) {
+    .page > header.page-band, .chat.void > .void-band { position: relative; }
+    .page > header.page-band > h1:not(.visually-hidden), .chat.void > .void-band > h1 { position: absolute; left: 50%; transform: translateX(-50%); max-width: 50%;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+    .page > header.page-band > h1:not(.visually-hidden) + :last-child { margin-left: auto; }
+    .page > header:not(.subpage-head):not(.page-band):not(.home-head) > h1, .page > h1 { justify-content: center; }
+    .page.home > .home-head { position: relative; }
+    .page.home > .home-head .home-date { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); white-space: nowrap; }
+    .page.home > .home-head .home-date-row > .home-date + * { margin-left: auto; }
+  }
   /* The Agents title on the left like every other screen's (UI review, 28 Nov; it was centred over the floating marks). */
   .chat.void > .void-band { display: flex; align-items: center; justify-content: flex-start; min-height: 68px; padding: 0 40px; border-bottom: 1px solid var(--line); }
   .chat.void > .void-band > h1 { margin: 0; font-size: 22px; line-height: 28px; }
@@ -4848,6 +4860,12 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   /* On a light ground a wash of white reads as fog over the page: there the edge is a soft, short shade instead. */
   html[data-theme="light"].nav-icons .shell::after { width: 72px; background: linear-gradient(to right, rgba(30, 30, 60, .13), rgba(30, 30, 60, .04) 45%, transparent); }
   html.nav-icons:has(.nav.open) .shell::after { opacity: 1; }
+  /* The chats column is part of the side area: the opening menu pushes it along instead of covering it, and the page
+     beside fades from the column's edge. The page itself stays where it is. */
+  html.nav-icons .rooms-rail, html.nav-icons .chat.void > .void-groups { z-index: 43; }
+  html.nav-icons:has(.nav.open) .rooms-rail, html.nav-icons:has(.nav.open) .chat.void > .void-groups { transform: translateX(calc(var(--nav-w) - var(--rail-w))); }
+  html.nav-icons.rail-shown .shell::after, html.nav-icons:has(.chat.void > .void-groups) .shell::after { left: calc(var(--nav-w) + var(--chats-w)); }
+  html.nav-icons:has(.nav.open) .col-grip.for-chats { visibility: hidden; }
   html.in-setup .shell::after { display: none; }
   html.nav-icons .col-grip.for-nav { display: none; }
   html.nav-icons.rail-shown .col-grip.for-chats, html.nav-icons body:has(.chat.void > .void-groups) .col-grip.for-chats { left: calc(var(--rail-w) + var(--chats-w)); }
@@ -4855,6 +4873,8 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
 @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
   html.nav-icons .nav { transition: width .16s ease, min-width .16s ease, max-width .16s ease, box-shadow .16s ease; }
   html.nav-icons .shell::after { transition: opacity .2s ease; }
+  html.nav-icons .rooms-rail, html.nav-icons .chat.void > .void-groups { transition: transform .16s ease; }
+  html[data-anim="off"].nav-icons .rooms-rail, html[data-anim="off"].nav-icons .chat.void > .void-groups { transition: none; }
   html.nav-icons .nav .nav-label, html.nav-icons .nav .nav-links .beta-tag { transition: opacity .12s ease; }
   html[data-anim="off"].nav-icons .nav, html[data-anim="off"].nav-icons .shell::after { transition: none; }
 }
