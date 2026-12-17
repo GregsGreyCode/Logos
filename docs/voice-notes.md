@@ -110,8 +110,10 @@ The chat box and Home's **Ask** have a microphone button for agents with voice o
 
 On Home, **Ask** works the same way: finish a recording and it opens your agent's chat with the voice message already
 sent. On the Agents screen a tap on one of your agents' marks starts a recording: speak, tap ■, and that agent's
-chat opens with the voice message sent. Holding a mark lifts it, to move it; let go without moving it and it records
-too. With voice off for an agent, a tap opens its chat.
+chat opens with the voice message sent. A press that is let go on the same mark without sliding counts as a tap, however
+long it was held; a slide does nothing. The marks cannot be moved. A mark is its circle alone: while it records the circle
+has a red ring, and the agent's state is in its row of the chats list ("Listening…" while it is being recorded for).
+With voice off for an agent, a tap opens its chat.
 
 The recording goes from the browser to the dashboard, which passes it to the voice service with the agent's own token.
 It is a **job**: `POST /api/v2/agents/<name>/voice?job=1` answers at once with a job id and the page asks `GET

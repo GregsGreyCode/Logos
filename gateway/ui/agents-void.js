@@ -2,8 +2,9 @@
 // drifting in the chat's empty space. A mark shows the agent's state: asleep, thinking (typing, or your
 // message waiting for it), waiting on you (a Noticeboard request from it), or off (the AI computer is off,
 // or the agent is not running). Click a mark to talk to that agent. In a conversation the marks sit in the
-// header: the current one with its name, the others small, one click to switch. Names show when you point
-// at a mark, or always (Settings; always on a phone). Motion follows Settings: Full, Calm or Still.
+// header: the current one with its name, the others small, one click to switch. On this page a mark is its circle alone:
+// its name and state are its aria-label and tooltip, and the state is in the agent's row of the chats list. Motion follows
+// Settings: Full, Calm or Still.
 import { createRecorder } from './voice.js';
 import { roomsList } from './rooms-list.js';
 import * as rail from './rail.js';
@@ -13,13 +14,11 @@ import { h, getJSON, icon, ICONS } from './util.js';
 import * as mx from './mx.js';
 import { onMuteChange, muteOf, muteWords, openMuteMenu, BELL_OFF } from './chat-mute.js';
 
-// Moods (21 Nov): unplugged when the AI computer (the model server) is off; asleep when it is on but the
+// Moods: unplugged when the AI computer (the model server) is off; asleep when it is on but the
 // agent's model is not loaded; waking while it loads (words that suit the Motion setting, rotating);
 // awake when loaded; thinking while it replies; waiting when it needs you; off when the agent is stopped.
-// These are the words for an agent's state everywhere (UI review, 28 Nov: Routines said "Running" where the Agents screen said
-// "Asleep" for the same agent): "Running" only told that its sandbox was up, which an asleep or awake agent always is.
-// Shown as "Idle" and "Ready" (13 Dec, fresh-install test: "Asleep" read as broken); a problem stays "Unplugged" or
-// "Not running".
+// These are the words for an agent's state everywhere: "Running" only told that its sandbox was up, which an asleep or awake
+// agent always is. A quiet agent reads "Idle" and a loaded one "Ready"; a problem stays "Unplugged" or "Not running".
 export const MOODS = { unplugged: 'Unplugged', asleep: 'Idle', waking: 'Waking up', awake: 'Ready',
   thinking: 'Thinking…', waiting: 'Waiting on you', off: 'Not running' };
 // The mood the agent list alone tells (no Matrix or Noticeboard): off, unplugged, awake or asleep.
@@ -31,26 +30,26 @@ const WAKING = {
 };
 let wakeTurn = 0;
 const wakingWord = () => { const list = WAKING[document.documentElement.dataset.motion] || WAKING.calm; return list[wakeTurn % list.length]; };
-// While anything is waking, its words turn over every 2.5 s.
+// While anything is waking, its words turn over every 2.5 s (in the agent's row of the chats list, and in a mark's label).
 setInterval(() => {
-  const els = document.querySelectorAll('.agent-mark.mood-waking .mark-label > span');
+  const els = document.querySelectorAll('.agent-mark.mood-waking .mark-label > span, .void-state.mood-waking:not(.listening)');
   if (!els.length) return;
   wakeTurn += 1;
   for (const el of els) el.textContent = wakingWord();
 }, 2500);
-const moodWords = (mood) => (mood === 'waking' ? wakingWord() : MOODS[mood]);
+export const moodWords = (mood) => (mood === 'waking' ? wakingWord() : MOODS[mood]);
 
-// One agent's mark: the Logos glyph in the agent's colour, with its name and mood under it.
-export function mark(agent, { size = 'big', mood = 'asleep', href = null, current = false } = {}) {
+// One agent's mark: the Logos glyph in the agent's colour. With `label` (the default) its name and mood are under it; the
+// floating agents on the Agents page pass label: false and are the circle alone.
+export function mark(agent, { size = 'big', mood = 'asleep', href = null, current = false, label = true } = {}) {
   const tag = href ? 'a' : 'span';
   return h(tag, { class: `agent-mark ${size} mood-${mood}${current ? ' current' : ''}`, href: href || null,
     style: `--mark: var(--agent-${agent.name}, var(--${agent.name}, var(--accent)))`, 'data-agent': agent.name,
     'aria-label': `${agent.display_name}: ${MOODS[mood]}${href ? '. Talk to it' : ''}`, title: `${agent.display_name} · ${MOODS[mood]}` },
-  // The name rides inside the drifting part, so it moves with its mark (21 Nov).
-  // The microphone is added into .mark-top, inside the drifting part, so it stays on the logo as it moves (23 Nov).
+  // The name rides inside the drifting part, so it moves with its mark.
   h('span', { class: 'mark-fx' }, h('span', { class: 'mark-fy' },
     h('span', { class: 'mark-top' }, h('span', { class: 'mark-glow', 'aria-hidden': 'true' }, h('span', { class: 'mark-glyph' }))),
-    h('span', { class: 'mark-label', 'aria-hidden': 'true' }, h('strong', {}, agent.display_name), h('span', {}, moodWords(mood))))));
+    label ? h('span', { class: 'mark-label', 'aria-hidden': 'true' }, h('strong', {}, agent.display_name), h('span', {}, moodWords(mood))) : null)));
 }
 
 // A group's picture: the people icon in a circle of its first agent's colour. The same in the Chats list, the chat
@@ -58,8 +57,24 @@ export function mark(agent, { size = 'big', mood = 'asleep', href = null, curren
 export const groupAvatar = (agent) => h('span', { class: 'void-avatar group', 'aria-hidden': 'true',
   style: `--mark: var(--agent-${agent?.name}, var(--accent))` }, icon(ICONS.people));
 
+// What each agent is doing now, shared: every answer of moods() is announced as `logos:moods` (detail: { name: mood }), so
+// the chats list shows the state from the Agents page's own polling instead of asking again. An agent being recorded for
+// is announced as `logos:listening` (detail: { name, on }) and read back with listeningNow.
+const listening = new Set();
+export const listeningNow = (name) => listening.has(name);
+const setListening = (name, on) => {
+  if (on === listening.has(name)) return;
+  if (on) listening.add(name); else listening.delete(name);
+  window.dispatchEvent(new CustomEvent('logos:listening', { detail: { name, on } }));
+};
+
 // Each agent's state, from its Matrix room (this browser), the Noticeboard and the agent list.
 export async function moods(agents) {
+  const out = await moodsNow(agents);
+  window.dispatchEvent(new CustomEvent('logos:moods', { detail: out }));
+  return out;
+}
+async function moodsNow(agents) {
   // Fresh AI-computer state each time (the server checks the model server at most every 20 s).
   try {
     const live = Object.fromEntries(((await getJSON('/api/v2/agents')).agents || []).map((a) => [a.name, a]));
@@ -92,20 +107,12 @@ export async function moods(agents) {
   return out;
 }
 
-// Where the person put each agent (this device), by dragging it (21 Nov): { phone|wide: { name: [x%, y%] } }.
-// A phone and a wide screen are different shapes, so each keeps its own places.
-const SPOTS_KEY = 'logos.void.spots';
-const savedSpots = () => { try { const v = JSON.parse(localStorage.getItem(SPOTS_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
-const saveSpots = (v) => { try { localStorage.setItem(SPOTS_KEY, JSON.stringify(v)); } catch (e) { /* private window */ } };
-
-// The void: every agent floating, nothing else, until you pick one.
-// Press and hold a mark (half a second) to lift it, then put it anywhere (onto another: they swap). To speak to an
-// agent, tap its mark, then ■ to send.
+// The void: every agent floating, nothing else, until you pick one. Each sits at its own fixed spot and drifts there.
+// To speak to an agent, tap its mark (however long the press), then ■ to send.
 export async function voidView(root, agents, others = []) {
   let alive = true;
   const field = h('div', { class: 'void-field' });
-  // No question or how-to above the agents (22 Nov: that belongs in onboarding). The line is
-  // there only while it says something: recording, sending, or what went wrong.
+  // No question or how-to above the agents. The line is there only while it says something: sending, or what went wrong.
   const ask = h('p', { class: 'void-ask', role: 'status', hidden: true });
   // Speaking to an agent: a tap on its mark starts, ■ sends: its words go to its chat as a voice message.
   const dock = h('div', { class: 'void-rec-dock' });
@@ -119,14 +126,15 @@ export async function voidView(root, agents, others = []) {
       onWords: (text, meta) => { handOver(a.name, text, meta); location.hash = `#/chat/${a.name}`; },
       onRecording: (on) => {
         const el = markOf(a.name);
-        if (el) { el.classList.toggle('recording', on); if (on) label(el)?.replaceChildren('Listening…'); }
+        if (el) el.classList.toggle('recording', on);
+        setListening(a.name, on);
         if (!on) draw(lastMoods);
       } });
     dock.append(r.bar);
     return (recorders[a.name] = r);
   }
   // Spots spread evenly for however many agents there are, centred (on a wide screen two agents sat
-  // off to the left). Yours first, then the private ones, unless the person has moved them.
+  // off to the left). Yours first, then the private ones.
   const all = [...agents.map((a) => ({ a, mine: true })), ...others.map((a) => ({ a, mine: false }))];
   const layout = () => (window.matchMedia('(max-width: 599px)').matches ? 'phone' : 'wide');
   const spot = (i, n) => {
@@ -138,30 +146,24 @@ export async function voidView(root, agents, others = []) {
     const y = [44, 34, 54, 40, 50, 36][i % 6];
     return [x, y];
   };
-  const spots = savedSpots();
-  const placeOf = (name, i) => (spots[layout()] || {})[name] || spot(i, all.length);
   let lastMoods = Object.fromEntries(agents.map((a) => [a.name, 'asleep']));
   let busy = false, redrawWanted = false;
-  // Each mark is made once and then updated in place (22 Nov: the marks jumped every few seconds
-  // when they were remade for a new mood, their drift starting again from the beginning). Only a change
-  // in which agents there are makes them anew.
+  // Each mark is made once and then updated in place (remade for a new mood, its drift would start again from the
+  // beginning). Only a change in which agents there are makes them anew.
   const moodOf = (a, mine, m) => (mine ? (m[a.name] || 'asleep') : (a.running === false ? 'off' : 'asleep'));
   const fill = (el, a, mine, i, m) => {
     const mood = moodOf(a, mine, m);
     el.className = el.className.replace(/\bmood-[\w-]+/, `mood-${mood}`);
     if (mine) {
       el.title = `${a.display_name} · ${MOODS[mood]}`;
-      el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. ${a.voice ? 'Tap to speak to it' : 'Talk to it'}. Hold to move it`);
-      const words = el.querySelector('.mark-label > span');
-      if (words && words.textContent !== moodWords(mood)) words.textContent = moodWords(mood);
+      el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. ${a.voice ? 'Tap to speak to it' : 'Talk to it'}`);
     }
-    const [x, y] = placeOf(a.name, i);
+    const [x, y] = spot(i, all.length);
     if (el.style.getPropertyValue('--x') !== `${x}%`) el.style.setProperty('--x', `${x}%`);
     if (el.style.getPropertyValue('--y') !== `${y}%`) el.style.setProperty('--y', `${y}%`);
   };
-  // How much room a mark takes with its name and state under it (11 Dec: a label hung out under the stage, over the rule
-  // above Chats). The stage's CSS keeps that whole box inside it (app.css, .void-field .agent-mark); a phone's stage is
-  // as tall as its rows of agents need.
+  // How much room a mark takes (its circle). The stage's CSS keeps that whole box inside it (app.css,
+  // .void-field .agent-mark); a phone's stage is as tall as its rows of agents need.
   const sized = () => {
     const rows = Math.ceil(all.length / 2);
     if (field.style.getPropertyValue('--rows') !== String(rows)) field.style.setProperty('--rows', String(rows));
@@ -183,16 +185,16 @@ export async function voidView(root, agents, others = []) {
       return;
     }
     field.replaceChildren(...all.map(({ a, mine }, i) => {
-      // Not a real link (21 Nov): a long press on one made Android offer to copy or save it. A tap
+      // Not a real link: a long press on one made Android offer to copy or save it. A tap
       // speaks to it, or opens the chat with voice off (speakOrOpen below); Enter opens the chat.
-      const el = mark(a, { size: 'big', mood: moodOf(a, mine, m) });
+      const el = mark(a, { size: 'big', mood: moodOf(a, mine, m), label: false });
       if (mine) { el.dataset.href = `#/chat/${a.name}`; el.setAttribute('role', 'link'); el.tabIndex = 0; }
       if (mine && a.voice) el.dataset.voice = '1';              // a tap speaks to it (no microphone button on the mark)
       if (!mine) {
         el.classList.add('private');
         el.title = `${a.display_name} · private to its owner`;
         el.setAttribute('aria-label', `${a.display_name}: private to its owner`);
-        el.querySelector('.mark-label span')?.replaceChildren(icon(ICONS.lock), ' Private');
+        el.querySelector('.mark-top').append(h('span', { class: 'mark-lock', 'aria-hidden': 'true' }, icon(ICONS.lock)));
       }
       el.classList.add(`drift-${i % 3}`);
       fill(el, a, mine, i, m);
@@ -222,77 +224,30 @@ export async function voidView(root, agents, others = []) {
     }
   }
 
-  // ── press, hold, move, record ────────────────────────────────────────────────────────────────
-  let g = null, swallowClick = false;
-  const LIFT_MS = 500, SLOP = 10;
-  const label = (el) => el.querySelector('.mark-label > span');
+  // ── press, release, record ───────────────────────────────────────────────────────────────────
+  // A press released on the mark it began on, without sliding more than SLOP px, is a tap however long it was held.
+  // A slide (a scroll, a swipe) does nothing. The mark does not change while the finger rests on it.
+  let g = null, swallowClick = false, swallowTimer = 0;
+  const SLOP = 10;
   const tell = (t) => { ask.textContent = t; ask.hidden = !t; };
-  const resetAsk = () => { ask.textContent = ''; ask.hidden = true; };
-  // An outcome ("Cancelled", "Not sent…") shows for a few seconds, then the question comes back
-  // (21 Nov: "Not sent" stayed there for good).
-  const flash = (t) => { tell(t); setTimeout(() => { if (ask.textContent === t) resetAsk(); }, 4000); };
   function finish() {
     if (!g) return;
-    clearTimeout(g.t1);
-    g.el.classList.remove('lifted', 'dragging', 'recording', 'will-send', 'will-cancel');
-    if (!g.drag) g.el.style.translate = '';
-    for (const el of field.querySelectorAll('.drop-target')) el.classList.remove('drop-target');
     window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp);
-    document.documentElement.classList.remove('holding-mark');
     g = null; busy = false;
     if (redrawWanted) { redrawWanted = false; const before = rects(); draw(lastMoods); glide(before); }
   }
-  function nearest(x, y) {
-    let best = null, bestD = Infinity;
-    for (const el of field.querySelectorAll('.agent-mark')) {
-      if (el === g.el) continue;
-      const r = el.getBoundingClientRect(); const d = Math.hypot(r.left + r.width / 2 - x, r.top + r.height / 2 - y);
-      if (d < bestD) { best = el; bestD = d; }
-    }
-    return bestD < 70 ? best : null;                          // right on another: a swap; else a new place
-  }
   function onMove(e) {
     if (!g || e.pointerId !== g.id) return;
-    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
-    if (!g.lifted) { if (Math.hypot(dx, dy) > SLOP) finish(); return; }     // a swipe or a scroll, not a hold
-    if (!g.drag && Math.hypot(dx, dy) > SLOP) { g.drag = true; g.el.classList.add('dragging'); label(g.el)?.replaceChildren('Move me'); }
-    if (!g.drag) return;
-    g.el.style.translate = `${dx}px ${dy}px`;
-    const t = nearest(e.clientX, e.clientY);
-    for (const el of field.querySelectorAll('.drop-target')) if (el !== t) el.classList.remove('drop-target');
-    t?.classList.add('drop-target');
+    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > SLOP) g.slid = true;
   }
   function onUp(e) {
     if (!g || (e.pointerId !== undefined && e.pointerId !== g.id)) return;
     const was = g;
-    if (was.lifted || was.drag) swallowClick = true;
-    const held = was.lifted && !was.drag ? was.el : null;         // held and let go where it was: the same as a tap
-    if (was.drag) {
-      const target = field.querySelector('.drop-target');
-      const before = rects();
-      const r = was.el.getBoundingClientRect(); before[was.name] = r;        // it glides home from where it was let go
-      was.el.style.translate = '';
-      const i = all.findIndex((x) => x.a.name === was.name);
-      const here = spots[layout()] = { ...(spots[layout()] || {}) };
-      if (target) {                                           // onto another: they swap places
-        const j = all.findIndex((x) => x.a.name === target.dataset.agent);
-        const a = placeOf(was.name, i), b = placeOf(target.dataset.agent, j);
-        here[was.name] = b; here[target.dataset.agent] = a;
-      } else {                                                // anywhere else: it stays where it was let go
-        const f = field.getBoundingClientRect();
-        const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;       // the mark is placed by its centre
-        here[was.name] = [Math.round(clamp(((cx - f.left) / f.width) * 100, 14, 86) * 10) / 10,
-          Math.round(clamp(((cy - f.top) / f.height) * 100, 12, 88) * 10) / 10];
-      }
-      saveSpots(spots);
-      g.lifted = false; finish();
-      draw(lastMoods); glide(before);
-      resetAsk();
-      return;
-    }
-    finish(); resetAsk();
-    if (held) speakOrOpen(held);
+    const here = e.type === 'pointerup' && !was.slid && document.elementFromPoint(e.clientX, e.clientY)?.closest('.agent-mark') === was.el;
+    finish();
+    // The click a mouse sends after any press is swallowed (a slide ended on the mark is not a tap; a tap already acted).
+    swallowClick = true; clearTimeout(swallowTimer); swallowTimer = setTimeout(() => { swallowClick = false; }, 600);
+    if (here) speakOrOpen(was.el);
   }
   // A file dropped on one of your agents opens its chat with the file waiting above the message box (9 Dec).
   const dropMark = (e) => { const el = e.target.closest && e.target.closest('.agent-mark'); return el && el.dataset.href ? el : null; };
@@ -314,17 +269,11 @@ export async function voidView(root, agents, others = []) {
     const el = e.target.closest('.agent-mark');
     if (!el || g || (e.pointerType === 'mouse' && e.button !== 0)) return;
     swallowClick = false;
-    g = { el, name: el.dataset.agent, mine: !!el.dataset.href, id: e.pointerId, x0: e.clientX, y0: e.clientY, lifted: false, drag: false };
-    busy = true;
-    g.t1 = setTimeout(() => {
-      if (!g) return;
-      g.lifted = true; g.el.classList.add('lifted'); navigator.vibrate?.(10);
-      document.documentElement.classList.add('holding-mark');
-      tell('Move it');
-    }, LIFT_MS);
+    g = { el, id: e.pointerId, x0: e.clientX, y0: e.clientY, slid: false };
+    busy = true;                                              // never redraw under a finger
     window.addEventListener('pointermove', onMove); window.addEventListener('pointerup', onUp); window.addEventListener('pointercancel', onUp);
   });
-  // A hold is not a tap: no link opened, no long-press menu.
+  // The press already acted on release: the click after it does nothing.
   field.addEventListener('click', (e) => { if (swallowClick) { e.preventDefault(); e.stopPropagation(); swallowClick = false; } }, true);
   // A tap on one of your agents speaks to it: the recording strip, then its chat with the voice message sent. With voice
   // off for that agent a tap opens its chat. Enter always opens the chat (the keyboard has the chat's own microphone).
@@ -338,7 +287,7 @@ export async function voidView(root, agents, others = []) {
   field.addEventListener('contextmenu', (e) => { if (e.target.closest('.agent-mark')) e.preventDefault(); });
   field.addEventListener('dragstart', (e) => e.preventDefault());
 
-  // Conversations (22 Nov): under the agents, the chats list (rooms-list.js, 13 Dec). From 1100 px the column in the app
+  // Conversations: under the agents, the chats list (rooms-list.js). From 1100 px the column in the app
   // shell (rail.js) is that list, so this page has none of its own; it has one when the column is not there (a narrower
   // window, hidden by the person, no Matrix) and follows the column coming and going.
   await rail.whenReady();

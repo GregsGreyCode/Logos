@@ -1297,11 +1297,10 @@ a.btn.mx-new { justify-content: center; }
 .chat.void { position: relative; overflow: hidden; }
 .void-ask { position: absolute; left: 0; right: 0; top: 40px; margin: 0; text-align: center; color: var(--muted); }
 .void-field { position: absolute; inset: 80px 0 0; }
-/* 11 Dec (a phone, Paper & ink: an agent's "Awake" hung under the stage, the rule over Chats running through the word): a mark is
-   placed by its centre, and its whole box (figure, name and state: --mark-h by --mark-w, measured in agents-void.js) plus the
-   drift (15px up and the microphone 6px over the figure, 13px down, 26px to a side) stays inside the stage, wherever it was put and however short the stage is. */
+/* A mark is placed by its centre, and its whole box (its circle: --mark-h by --mark-w, measured in agents-void.js) plus the
+   drift (15px up, 13px down, 26px to a side) stays inside the stage, however short the stage is. */
 .void-field .agent-mark { position: absolute; transform: translate(-50%, -50%);
-  --mark-half-h: calc(var(--mark-h, calc(var(--glyph) * 450 / 394 + 60px)) / 2); --mark-half-w: calc(var(--mark-w, 110px) / 2 + 26px);
+  --mark-half-h: calc(var(--mark-h, calc(var(--glyph) * 1.75)) / 2); --mark-half-w: calc(var(--mark-w, calc(var(--glyph) * 1.75)) / 2 + 26px);
   left: clamp(var(--mark-half-w), var(--x), calc(100% - var(--mark-half-w)));
   top: min(max(var(--y), calc(var(--mark-half-h) + 22px)), calc(100% - var(--mark-half-h) - 14px)); }
 /* Each wanders on its own uneven path: across and up-down at different speeds, with a slight tilt */
@@ -1327,11 +1326,9 @@ a.btn.mx-new { justify-content: center; }
 .mark-others { display: flex; align-items: center; gap: 10px; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--line); }
 
 @media (max-width: 599px) {
-  /* A phone: the marks in a row with their names, no drifting */
+  /* A phone: the marks in a row, no drifting */
   .void-field { position: static; display: flex; flex-wrap: wrap; justify-content: center; gap: 28px 32px; padding: 96px 16px 0; }
   .void-field .agent-mark { position: static; transform: none; --glyph: 62px; }
-  /* (Drifting came back on phones on 22 Nov: the marks are placed by hand now, not in a fixed row.) */
-  .void-field .agent-mark .mark-label { opacity: 1; }
   .mark-name { font-size: 16px; }
 }
 .mx-ok { align-self: flex-start; padding: 6px 14px; border-radius: var(--r-pill); font-weight: 600; cursor: default; }
@@ -1593,10 +1590,12 @@ form.recording > :not(.rec-bar) { display: none !important; }
   .brain-side .hit { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
 }
 
-/* Floating agents you cannot talk to: dimmed, a padlock under the name, not a link. */
+/* Floating agents you cannot talk to: dimmed, a padlock on the circle, not a link. */
 .agent-mark.private { cursor: default; opacity: .42; }
 .agent-mark.private .mark-glow { animation: none; }
-.agent-mark.private .mark-label .icon { width: 12px; height: 12px; display: inline-block; vertical-align: -1px; }
+.void-field .agent-mark .mark-lock { position: absolute; right: 8%; bottom: 8%; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.void-field .agent-mark .mark-lock .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
 
 /* Under a message: time, tick and "Thinking ›" on one line. The tick is grey when sent, green once
    the agent has acknowledged it. Messages in a run sit closer together. */
@@ -1707,7 +1706,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
 [data-motion="full"] .mood-waking .mark-glow { animation: mark-bounce .9s cubic-bezier(.3, 1.6, .5, 1) infinite alternate, mark-breathe 1.6s ease-in-out infinite; }
 @keyframes mark-bounce { from { transform: translateY(0); } to { transform: translateY(-10px); } }
 [data-motion="still"] .mood-waking .mark-glow { animation: none; opacity: 0.85; }
-.mood-waking .mark-label > span { transition: opacity .3s ease; }
+.mood-waking .mark-label > span, .void-state.mood-waking { transition: opacity .3s ease; }
 
 /* Home: Today and Tomorrow side by side, on a phone too (21 Nov). In a narrow column the time and
    dot sit on one line with the title under them, so nothing is squeezed. */
@@ -1755,17 +1754,11 @@ form.recording > :not(.rec-bar) { display: none !important; }
 @media (prefers-reduced-motion: reduce) { #view.slide-in-right, #view.slide-in-left { animation: none; } }
 @media (max-width: 599px) { html.screen-tabbed:not(.in-agent) { overscroll-behavior-x: none; } }
 
-/* Holding a floating agent (agents-void): lifted after half a second, then moved onto another to swap,
-   or held still to record a voice note for it (21 Nov). */
-.void-field .agent-mark { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* A floating agent (agents-void): a press released on it is a tap; a vertical slide scrolls the page. While recording for it the red
+   ring on its circle is the signal. */
+.void-field .agent-mark { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .void-field .agent-mark .mark-glow { transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s; }
-.void-field .agent-mark.lifted { z-index: 5; }
-.void-field .agent-mark.lifted .mark-glow { transform: scale(1.14); }
-.void-field .agent-mark.dragging { z-index: 6; transition: none; cursor: grabbing; }
-.void-field .agent-mark.dragging .mark-fx, .void-field .agent-mark.dragging .mark-fy { animation-play-state: paused; }
-.void-field .agent-mark.drop-target .mark-glow { transform: scale(.9); box-shadow: 0 0 0 3px var(--mark); }
 .void-field .agent-mark.recording .mark-top::before { border-color: var(--danger, #e5484d); box-shadow: 0 0 0 3px var(--danger, #e5484d); animation: mark-rec 1.2s ease-in-out infinite; }
-.void-field .agent-mark.recording .mark-label > span { color: var(--danger, #e5484d); font-weight: 600; }
 @keyframes mark-rec { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--danger, #e5484d) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .void-field .agent-mark.recording .mark-top::before { animation: none; } }
 
@@ -1857,9 +1850,6 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .rec-down { bottom: -40px; }
 .will-send .rec-up { color: var(--on-accent, #fff); background: var(--accent); border-color: transparent; transform: translateX(-50%) scale(1.12); }
 .will-cancel .rec-down { color: #fff; background: var(--bad, #e5484d); border-color: transparent; transform: translateX(-50%) scale(1.12); }
-.void-field .agent-mark.will-cancel .mark-glow { opacity: .45; }
-.void-field .agent-mark.recording { transition: translate .08s linear; }
-.void-field .agent-mark.will-send .mark-label > span { color: var(--accent-text); }
 
 /* The floating agents' how-to line, and the voice note's animations (21 Nov). */
 .void-how { margin: 6px 0 0; text-align: center; font-size: var(--t-xs); line-height: 1.5; color: var(--muted); opacity: .8; }
@@ -2029,6 +2019,12 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .void-group-head { container: chat-row-head / inline-size; }
 @container chat-row-head (max-width: 214px) { .void-group-head .void-count { display: none; } }
 @container chat-row-head (max-width: 176px) { .void-group-head .when { display: none; } }
+/* An agent's state in words after its name: the name never shrinks for it. Name and state share one line that wraps and is one
+   line tall, so a state with no room drops whole below it, out of sight; and by the row's width it goes before the time does. */
+.void-name-line { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; max-height: 1lh; overflow: hidden; }
+.void-name-line .void-group-name { flex: 0 1 auto; max-width: 100%; }
+.void-state { flex: none; margin-left: 8px; font-size: var(--t-xs); font-weight: 400; color: var(--muted); white-space: nowrap; }
+@container chat-row-head (max-width: 200px) { .void-group-head .void-state { display: none; } }
 .void-group-head .when::before { content: ""; display: inline-block; width: 10px; }
 .void-group-head .void-count::before { content: ""; flex: none; width: 7px; }
 .void-group-head .void-unread { margin-left: 6px; }
@@ -2426,6 +2422,7 @@ html.dialog-open { overflow: hidden; }
 .tip-card.tip-right::before { left: -7px; top: calc(var(--tip-arrow, 28px) - 6px); border-right: 0; border-top: 0; }
 .tip-card.tip-left::before { right: -7px; top: calc(var(--tip-arrow, 28px) - 6px); border-left: 0; border-bottom: 0; }
 .tip-card.tip-inside::before { display: none; }
+html.tip-still .void-field .mark-fx, html.tip-still .void-field .mark-fy { animation-play-state: paused; }
 .tip-target.tip-round { border-radius: 50%; }      /* a round button (the Calendar's Add, a microphone) keeps its shape while it is pointed at */
 [data-anim="off"] .tip-card, [data-anim="off"] .tip-target { animation: none; }
 
@@ -2835,11 +2832,10 @@ html.dialog-open { overflow: hidden; }
   background: color-mix(in srgb, var(--mark) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 45%, transparent); }
 .void-pic.tinted .agent-mark.tiny { position: relative; opacity: 1; }
 /* The floating agents wear the same disc and ring as their picture in the column. */
-.void-field .agent-mark .mark-top::before { content: ""; position: absolute; left: 50%; top: 50%; width: calc(var(--glyph) * 1.75); height: calc(var(--glyph) * 1.75);
-  transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+.void-field .agent-mark .mark-top { position: relative; display: grid; place-items: center; width: calc(var(--glyph) * 1.75); height: calc(var(--glyph) * 1.75); border-radius: 50%; }
+.void-field .agent-mark .mark-top::before { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: color-mix(in srgb, var(--mark) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 45%, transparent); }
 .void-field .agent-mark .mark-top > .mark-glow { position: relative; }
-.void-field .agent-mark .mark-top { margin-bottom: calc(var(--glyph) * 0.36); }   /* the name stays clear of the ring */
 .void-pic.tinted .agent-mark.mood-off .mark-glyph, .void-pic.tinted .agent-mark.mood-unplugged .mark-glyph { background: var(--mark); opacity: 0.6; }
 .void-group.with-pic { flex-direction: row; align-items: center; gap: 12px; }
 .void-group.with-pic > .agent-mark, .void-avatar { flex: none; }

@@ -46,16 +46,15 @@ export const SETS = [
   ] },
   // ---------------------------------------------------------------- Agents (the list of them)
   { key: 'agents', screen: 'agents', chat: true, steps: [
-    { title: 'Your agents', text: 'Each mark is an agent. Its chats are in the list beside or under them.', at: '.agent-mark' },
-    { title: 'Move your agents', text: 'Press and hold an agent until it lifts, then drag it where you like. Drop it on another and they swap places.', desk: '.agent-mark' },
-    { title: 'Speak to one', text: 'Tap an agent and talk. Tap ■ and your words go to its chat.', at: '.agent-mark', must: true },
+    { title: 'Your agents', text: 'Each circle is an agent. Its chats are in the list beside or under them.', at: '.void-field .agent-mark .mark-top' },
+    { title: 'Speak to one', text: 'Tap an agent and talk. Tap ■ and your words go to its chat.', at: '.void-field .agent-mark .mark-top', must: true },
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-new' },
   ] },
   { key: 'agents.more', screen: 'agents', chat: true, later: true, steps: [
     { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group', must: true },
   ] },
   { key: 'agents.3', screen: 'agents', chat: true, news: true, steps: [
-    { title: 'Hold moves, tap talks', text: 'Press and hold an agent to move it. To speak to one, tap it, talk, then tap ■ to send.', at: '.agent-mark' },
+    { title: 'Tap to talk', text: 'Tap an agent, talk, then tap ■ to send.', at: '.void-field .agent-mark .mark-top' },
   ] },
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', chat: true, steps: [
@@ -167,6 +166,11 @@ const shown = (sel, last = false) => {
   const all = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length);
   return (last ? all[all.length - 1] : all[0]) || null;
 };
+// Is this as round as it is wide (a border radius of half its width, in px or %)?
+const isRound = (el) => {
+  const r = getComputedStyle(el).borderTopLeftRadius, w = el.offsetWidth;
+  return w > 0 && (r.endsWith('%') ? parseFloat(r) >= 50 : parseFloat(r) >= w / 2 - 1);
+};
 const wide = () => window.matchMedia('(min-width: 761px)').matches;      // as the card's own rule in app.css
 const mouse = () => wide() && window.matchMedia('(hover: hover) and (pointer: fine)').matches;     // (a wide tablet is touched: it keeps the phone's words)
 const SIDES = ['tip-below', 'tip-above', 'tip-right', 'tip-left', 'tip-inside'];
@@ -239,6 +243,7 @@ export function hide() {
   card.remove(); card = null;
   if (leaving.unbind) leaving.unbind();
   for (const el of document.querySelectorAll('.tip-target')) el.classList.remove('tip-target', 'tip-round');
+  document.documentElement.classList.remove('tip-still');
   if (leaving.onLeave) leaving.onLeave();
 }
 
@@ -285,9 +290,12 @@ export function show(key, stillHere = () => true, matrix = '') {
     mine.classList.remove('tip-top');
     const at = find();
     target = at; was = at ? where(at) : '';
+    // Floating things (the Agents page's marks) hold still while one is pointed at, so the ring stays on them.
+    document.documentElement.classList.toggle('tip-still', !!at && !!at.closest('.void-field'));
     if (!at) { place(mine, null); return; }
+    const round = isRound(at);                                          // read before the ring's own radius applies
     at.classList.add('tip-target');
-    if (parseFloat(getComputedStyle(at).borderRadius) >= at.offsetWidth / 2 - 1) at.classList.add('tip-round');   // a round button stays round
+    if (round) at.classList.add('tip-round');                           // a round thing (a button, an agent's circle) is ringed round
     // (something taller than the window, a whole feed, is not scrolled to its middle: its start is what is shown)
     if (bring && getComputedStyle(at).position !== 'fixed' && at.offsetHeight < window.innerHeight * 0.8) at.scrollIntoView({ block: 'center' });
     was = where(at);

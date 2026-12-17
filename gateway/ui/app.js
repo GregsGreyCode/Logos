@@ -654,8 +654,6 @@ function swipeTabs(el) {
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
     if (!s || e.touches.length !== 1) return;
-    // Holding a floating agent (moving it, or recording for it) is not a swipe.
-    if (document.documentElement.classList.contains('holding-mark')) { s = null; reset(false); return; }
     const t = e.touches[0];
     const dx = t.clientX - s.x, dy = t.clientY - s.y;
     if (!s.lock) {                                   // decide once: across (a swipe) or down (a scroll)

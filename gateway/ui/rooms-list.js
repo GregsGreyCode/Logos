@@ -5,7 +5,7 @@ import { h, getJSON, loading, reveal, focusIfKeyboard, listWhen, icon, ICONS } f
 import { pager, pageOf, clampPage } from './pager.js';
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
-import { mark, groupAvatar, moods, MOODS, baseMood } from './agents-void.js';
+import { mark, groupAvatar, moods, MOODS, moodWords, listeningNow, baseMood } from './agents-void.js';
 import { agentColour } from './appearance.js';
 
 const scrollerOf = (el) => {
@@ -38,13 +38,26 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
   // The row's wrapper (.void-item): the column puts the open agent's conversations after it and its ⋯ buttons in it.
   const rowOf = (path) => [...convBox.querySelectorAll('a.void-group')].find((row) => roomPath(row.getAttribute('href')) === roomPath(path))?.closest('.void-item') || null;
   const setHere = (path) => { here = path ? roomPath(path) : null; applyHere(); };
-  // Each agent's state as a dot on its picture: asked at most every 5 s, painted at once from the last answer.
-  const paintMoods = async () => {
-    const apply = () => { for (const d of convBox.querySelectorAll('.void-status')) {
+  // Each agent's state as a dot on its picture and in words after its name: asked at most every 5 s, painted at once from the
+  // last answer. Only text and classes change, so a row never moves. The Agents page's own polling (moods() in agents-void.js)
+  // announces its answers as `logos:moods`, which are painted here and count as the last ask.
+  const apply = () => {
+    for (const d of convBox.querySelectorAll('.void-status')) {
       const md = moodNow[d.dataset.agent]; if (!md) continue;
       d.className = `void-status mood-${md}`; d.setAttribute('aria-label', MOODS[md]); d.title = MOODS[md];
       const mk = d.closest('.void-pic')?.querySelector('.agent-mark'); if (mk) mk.className = mk.className.replace(/mood-\w+/, `mood-${md}`);
-    } };
+    }
+    for (const w of convBox.querySelectorAll('.void-state')) {
+      const md = moodNow[w.dataset.agent]; if (!md) continue;
+      const on = listeningNow(w.dataset.agent), words = on ? 'Listening…' : moodWords(md);
+      w.className = `void-state mood-${md}${on ? ' listening' : ''}`;
+      if (w.textContent !== words) w.textContent = words;
+    }
+  };
+  const onMoods = (e) => { moodNow = { ...moodNow, ...e.detail }; moodAt = Date.now(); apply(); };
+  window.addEventListener('logos:moods', onMoods);
+  window.addEventListener('logos:listening', apply);
+  const paintMoods = async () => {
     apply();
     if (Date.now() - moodAt < 5000 || !agents.length) return;
     moodAt = Date.now();
@@ -159,7 +172,13 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
             isAgent ? h('span', { class: `void-status mood-${mood}`, 'data-agent': r.agent.name, role: 'img', 'aria-label': MOODS[mood], title: MOODS[mood] }) : null),
           h('span', { class: 'void-group-body' },
             // A muted chat: the bell with a line through it after its name; hold it (right click) to mute or unmute.
-            h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, r.name), mutedMark(r.roomId),
+            h('span', { class: 'void-group-head' },
+              // An agent's state in words follows its name (hidden whole when the row is too narrow for both: app.css).
+              isAgent ? h('span', { class: 'void-name-line' }, h('span', { class: 'void-group-name' }, r.name),
+                h('span', { class: `void-state mood-${mood}${listeningNow(r.agent.name) ? ' listening' : ''}`, 'data-agent': r.agent.name, 'aria-hidden': 'true' },
+                  listeningNow(r.agent.name) ? 'Listening…' : moodWords(mood)))
+                : h('span', { class: 'void-group-name' }, r.name),
+              mutedMark(r.roomId),
               r.kind === 'group' && r.members ? h('span', { class: 'void-count', role: 'img', 'aria-label': `${r.members} members`, title: `${r.members} members` }, icon(ICONS.people), String(r.members)) : null,
               isAgent && !roomy ? null : h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
               r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
@@ -198,6 +217,6 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
   const convTimer = setInterval(() => { if (active && document.visibilityState === 'visible') refresh(); }, 15000);
   return { el: convBox, refresh, setHere, rowOf,
     setActive: (on) => { const was = active; active = !!on; if (active && !was) refresh(); },
-    destroy: () => { alive = false; clearInterval(convTimer); muteOff(); sheet.remove(); document.removeEventListener('keydown', onKey);
+    destroy: () => { alive = false; clearInterval(convTimer); muteOff(); window.removeEventListener('logos:moods', onMoods); window.removeEventListener('logos:listening', apply); sheet.remove(); document.removeEventListener('keydown', onKey);
       document.documentElement.classList.remove('sheet-open'); } };
 }

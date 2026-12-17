@@ -88,7 +88,7 @@ async function open(start, phone = true) {
   await tap('Got it'); await page.waitForTimeout(300);
   await go('#/chat');
   const ag = await titles();
-  ok(ag.includes('Hold moves, tap talks') && !ag.includes('Your agents'), `Agents, seen before: the corrected card, not the old set (${ag.join(' · ')})`);
+  ok(ag.includes('Tap to talk') && !ag.includes('Your agents'), `Agents, seen before: the corrected card, not the old set (${ag.join(' · ')})`);
   await tap('Got it'); await page.waitForTimeout(300);
   await go('#/lists');
   ok(JSON.stringify(await titles()) === JSON.stringify(['Open and fold', 'Put them in order', 'Pin to Home']), 'Lists has its cards');
