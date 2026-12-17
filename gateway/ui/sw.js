@@ -18,6 +18,27 @@ const PAGES = ['/', '/calendar'];
 const isShell = (url) => url.origin === self.location.origin
   && (PAGES.includes(url.pathname) || url.pathname.startsWith('/ui/') || url.pathname.startsWith('/static/'));
 
+const sameFile = (a, b) => {
+  const tag = (r) => r.headers.get('ETag'), lm = (r) => `${r.headers.get('Last-Modified')}|${r.headers.get('Content-Length')}`;
+  return tag(a) ? tag(a) === tag(b) : !!a.headers.get('Last-Modified') && lm(a) === lm(b);
+};
+// Keeping the copy must never cost the answer (5 Dec): on a phone with no room left the put fails, and that is all.
+async function keepCopy(key, r, url) {
+  const c = await caches.open(SHELL);
+  const kept = await c.match(key);
+  if (kept && (/^\/ui\/v\/[0-9a-f]+\//.test(url.pathname) || sameFile(kept, r))) return;
+  await c.put(key, r);
+  // The app's files are asked for under their build's name (/ui/v/<name>/…, gateway/shell_files.py). When a new
+  // build's first script has arrived, the copies kept from earlier builds are no longer needed.
+  const build = (url.pathname.match(/^\/ui\/v\/([0-9a-f]+)\/app\.js$/) || [])[1];
+  if (build) {
+    for (const k of await c.keys()) {
+      const other = (new URL(k.url).pathname.match(/^\/ui\/v\/([0-9a-f]+)\//) || [])[1];
+      if (other && other !== build) await c.delete(k);
+    }
+  }
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -25,22 +46,11 @@ self.addEventListener('fetch', (e) => {
   if (!isShell(url)) return;
   const key = PAGES.includes(url.pathname) ? url.pathname : req;   // each page is one copy, whatever its #
   e.respondWith((async () => {
-    const net = fetch(req).then(async (r) => {
-      if (r.ok && !r.redirected && r.type === 'basic') {
-        // Keeping the copy must never cost the answer (5 Dec): on a phone with no room left the put fails, and
-        // that failure was handed to the page in place of the file the server had just sent.
-        let c = null;
-        try { c = await caches.open(SHELL); await c.put(key, r.clone()); } catch (err) { return r; }
-        // The app's files are asked for under their build's name (/ui/v/<name>/…, gateway/shell_files.py). When a
-        // new build's first script has arrived, the copies kept from earlier builds are no longer needed.
-        const build = (url.pathname.match(/^\/ui\/v\/([0-9a-f]+)\/app\.js$/) || [])[1];
-        if (build) e.waitUntil((async () => {
-          for (const k of await c.keys()) {
-            const other = (new URL(k.url).pathname.match(/^\/ui\/v\/([0-9a-f]+)\//) || [])[1];
-            if (other && other !== build) await c.delete(k);
-          }
-        })());
-      }
+    // The answer goes to the page as soon as it comes; the copy is kept afterwards (17 Dec: each file waited for its
+    // copy to be written first, the chat's 8 MB encryption module too, on every opening), and only when it changed: a
+    // file under a build's name never does, any other one when its tag (or time and size) differs from the copy's.
+    const net = fetch(req).then((r) => {
+      if (r.ok && !r.redirected && r.type === 'basic') e.waitUntil(keepCopy(key, r.clone(), url).catch(() => {}));
       return r;
     });
     // The page itself: if the server is slow to answer at all (no route to it), use the copy after 4 s.

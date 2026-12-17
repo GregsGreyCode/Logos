@@ -78,6 +78,9 @@ lit, went dark, and lit again only when the house had answered. What changed:
   drawing of the lights (Home draws itself twice as it opens: from its last copy, then fresh) shows each room as asked
   until the house has answered; an answer the house gave before the latest request was sent is not drawn. If the house
   says no, the room goes back to how it was, with the reason. A list item being ticked off is not drawn again under it.
+- **The service worker hands each file over at once.** It used to write its copy of each file before giving it to the
+  page, the chat's 8 MB encryption module too, on every opening. Now the file goes to the page as it comes, and the copy
+  is written afterwards, only when it changed (a file under a build's name never does; any other when its tag differs).
 - **The Agents screen's line along the top** ends once the agents are drawn, not once the chat has started.
 
 
