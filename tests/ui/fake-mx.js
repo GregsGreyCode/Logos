@@ -30,7 +30,7 @@ function mkRoom(id, name, members, events, mine = 'join') {
     : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0], getContent: () => ({ room_version: (CREATE[id] || {}).room_version || '10' }) } : null) };
   return { roomId: id, name, currentState: state, hasEncryptionStateEvent: () => true, getMyMembership: () => mine, getMember: (u) => mems.find((m) => m.userId === u) || null, getMembers: () => mems,
     getJoinedMemberCount: () => mems.length, getLastActiveTimestamp: () => Date.now(), getLiveTimeline: () => ({ getEvents: () => events }),
-    findEventById: (x) => events.find((e) => e.id === x), getEventReadUpTo: () => (id === D ? events[events.length - 1].id : null), getThreads: () => [], getTypingMembers: () => [], events,
+    findEventById: (x) => events.find((e) => e.id === x), getEventReadUpTo: () => (id === D && window.__mx && window.__mx.readTo !== undefined ? window.__mx.readTo : id === D && events.length ? events[events.length - 1].id : null), getThreads: () => [], getTypingMembers: () => [], events,
     // The room's account data (the conversations' seen marks, 9 Dec), kept over a reload as the chat server keeps it.
     getAccountData: (type) => { const v = accountData()[`${id}|${type}`]; return v ? { getType: () => type, getContent: () => v } : undefined; } };
 }
@@ -66,6 +66,9 @@ window.__mx = { sent: [], stateFails: localStorage.getItem('fake.stateFails') ==
 window.__mx.emit = emit;                  // checks send the library's other events by name (chat_keeps_bubbles: a local echo, a decrypted message)
 // Tests may add more group chats before the page draws: localStorage 'fake.groups' = N.
 try { const k = Number(localStorage.getItem('fake.groups') || 0); for (let i = 0; i < k; i++) { const id = `!g${i}:test`; rooms.push(mkRoom(id, `Group ${i + 1}${i % 3 === 0 ? ' trip' : ''}`, [ME, BELA, HH], [new Ev(id, 'm.room.message', { msgtype: 'm.text', body: `Plan number ${i + 1}` }, BELA, 60 + i)])); } } catch (e) {}
+// Empties a room (an agent's chat with nothing said yet): checks/agent_rows_state.mjs.
+window.__mx.clear = (roomId) => { client.getRoom(roomId).events.length = 0; };
+// window.__mx.readTo = an event id or null: the DM's read marker stays there (and moves with a read receipt) instead of following the newest message.
 window.__mx.addEvent = (roomId, content, sender, ago = 0) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', content, sender || GA, ago); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 // The chip an agent's logos-panel plugin leaves for a panel (13 Dec, checks/panel_chip.mjs): a notice with org.logos.panel.
 // `ago` in minutes; `sender` defaults to the agent (anyone else's chip must be ignored).
@@ -138,7 +141,7 @@ const client = {
   on: (name, f) => handlers.set(name, [...(handlers.get(name) || []), f]), off: () => {},
   setRoomAccountData: async (roomId, type, content) => { const all = accountData(); all[`${roomId}|${type}`] = JSON.parse(JSON.stringify(content));
     localStorage.setItem('fake.accountData', JSON.stringify(all)); (window.__mx.accountSaved ||= []).push([roomId, type, all[`${roomId}|${type}`]]); return {}; },
-  sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); }, scrollback, sendTyping: async () => {},
+  sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); if (window.__mx.readTo !== undefined) window.__mx.readTo = ev.getId(); }, scrollback, sendTyping: async () => {},
   sendMessage: async (roomId, a, b) => { const r = client.getRoom(roomId); const content = b || a; window.__mx.sent.push([roomId, content]);
     const ev = new Ev(roomId, 'm.room.message', content, ME); r.events.push(ev);
     // window.__mx.offline: the send fails and stays in the chat as "not sent" (as matrix-js-sdk's local echo does)

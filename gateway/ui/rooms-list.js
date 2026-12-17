@@ -5,7 +5,7 @@ import { h, getJSON, loading, reveal, focusIfKeyboard, listWhen, icon, ICONS } f
 import { pager, pageOf, clampPage } from './pager.js';
 import * as mx from './mx.js';
 import { mutedMark, muteOnHold, onMuteChange } from './chat-mute.js';
-import { mark, groupAvatar, moods, MOODS, moodWords, listeningNow, baseMood } from './agents-void.js';
+import { mark, groupAvatar, moods, MOODS, moodWords, listeningNow, baseMood, READY, setUnread } from './agents-void.js';
 import { agentColour } from './appearance.js';
 
 const scrollerOf = (el) => {
@@ -44,12 +44,13 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
   const apply = () => {
     for (const d of convBox.querySelectorAll('.void-status')) {
       const md = moodNow[d.dataset.agent]; if (!md) continue;
-      d.className = `void-status mood-${md}`; d.setAttribute('aria-label', MOODS[md]); d.title = MOODS[md];
+      const said = listeningNow(d.dataset.agent) ? 'Listening…' : MOODS[md];
+      d.className = `void-status mood-${md}`; d.setAttribute('aria-label', said); d.title = said;
       const mk = d.closest('.void-pic')?.querySelector('.agent-mark'); if (mk) mk.className = mk.className.replace(/mood-\w+/, `mood-${md}`);
     }
     for (const w of convBox.querySelectorAll('.void-state')) {
       const md = moodNow[w.dataset.agent]; if (!md) continue;
-      const on = listeningNow(w.dataset.agent), words = on ? 'Listening…' : moodWords(md);
+      const on = listeningNow(w.dataset.agent), words = on ? 'Listening…' : md === READY ? '' : moodWords(md);
       w.className = `void-state mood-${md}${on ? ' listening' : ''}`;
       if (w.textContent !== words) w.textContent = words;
     }
@@ -157,14 +158,11 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
       }
       const picture = (r) => (r.kind === 'agent' ? mark(r.agent, { size: 'tiny', mood: moodNow[r.agent.name] || baseMood(r.agent) })
         : groupAvatar(r.agent));
-      // An agent's row has the group row's second line and time on a computer (the column); the phone and the middle widths keep
-      // the compact row, picture, name and count.
-      const roomy = window.matchMedia('(min-width: 1100px)').matches;
       const scroller = scrollerOf(convBox), kept = scroller ? scroller.scrollTop : 0;   // the page keeps its place on redraw (13 Dec)
       const rowOfChat = (r) => {
         const isAgent = r.kind === 'agent';
         const mood = moodNow[r.agent.name] || baseMood(r.agent);
-        const row = h('a', { href: r.link, class: `void-group with-pic${isAgent && !roomy ? ' compact' : ''}${r.fresh ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '', 'data-agent': r.kind === 'agent' ? r.agent.name : null },
+        const row = h('a', { href: r.link, class: `void-group with-pic${isAgent && !r.text ? ' compact' : ''}${r.fresh ? ' unread' : ''}`, 'data-kind': r.kind, 'data-room': r.roomId || '', 'data-agent': r.kind === 'agent' ? r.agent.name : null },
           // An agent's picture carries its own colour (Settings › Chat look › Colour) as a soft disc behind its mark, whatever its
           // state: the state is the dot. No colour set: the picture is as it was.
           h('span', { class: `void-pic${isAgent && agentColour(r.agent.name) ? ' tinted' : ''}`, style: isAgent ? `--mark: var(--agent-${r.agent.name}, var(--${r.agent.name}, var(--accent)))` : null }, picture(r), r.fresh ? h('span', { class: 'void-dot', role: r.unread ? null : 'img', 'aria-label': r.unread ? null : 'New messages', 'aria-hidden': r.unread ? 'true' : null }) : null,
@@ -176,14 +174,15 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
               // An agent's state in words follows its name (hidden whole when the row is too narrow for both: app.css).
               isAgent ? h('span', { class: 'void-name-line' }, h('span', { class: 'void-group-name' }, r.name),
                 h('span', { class: `void-state mood-${mood}${listeningNow(r.agent.name) ? ' listening' : ''}`, 'data-agent': r.agent.name, 'aria-hidden': 'true' },
-                  listeningNow(r.agent.name) ? 'Listening…' : moodWords(mood)))
+                  listeningNow(r.agent.name) ? 'Listening…' : mood === READY ? '' : moodWords(mood)))
                 : h('span', { class: 'void-group-name' }, r.name),
               mutedMark(r.roomId),
               r.kind === 'group' && r.members ? h('span', { class: 'void-count', role: 'img', 'aria-label': `${r.members} members`, title: `${r.members} members` }, icon(ICONS.people), String(r.members)) : null,
-              isAgent && !roomy ? null : h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
+              h('span', { class: 'when' }, r.ts ? listWhen(r.ts / 1000) : ''),
               r.unread ? h('span', { class: 'void-unread', 'aria-label': `${r.unread} unread` }, String(r.unread)) : null),
-            // The same second line for an agent as for a group; an agent's own words need no name before them.
-            isAgent && !roomy ? null : h('span', { class: 'void-group-last' },
+            // The same second line for an agent as for a group at every width; an agent's own words need no name before them.
+            // An agent with nothing said yet has its name alone.
+            isAgent && !r.text ? null : h('span', { class: 'void-group-last' },
               r.text ? `${r.who === 'You' ? 'You: ' : r.kind === 'group' && r.who ? `${r.who}: ` : ''}${r.text}` : 'Nothing said yet')));
         muteOnHold(row, r.roomId);
         return h('div', { class: 'void-item' }, row);
@@ -205,6 +204,7 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
           ...visible.map(rowOfChat),
           pager({ total: groupRows.length, size: SHOWN, page: convView.page, label: 'Groups', top: () => convBox, onPage: (to) => { convView.page = to; return refresh(); } }))] : []),
         ...(!agentRows.length && !showGroups ? [h('div', { class: 'void-sec-head' }, h('p', { class: 'none void-sec-title' }, 'No chat matches.'), toggle)] : []));
+      setUnread(Object.fromEntries(list.filter((r) => r.kind === 'agent').map((r) => [r.agent.name, r.unread || 0])));   // the floating circles' badges
       paintMoods();
       applyHere();
       if (onDraw) onDraw();            // the column (rail.js) puts the open agent's conversations back under its row

@@ -112,7 +112,8 @@ On Home, **Ask** works the same way: finish a recording and it opens your agent'
 sent. On the Agents screen a tap on one of your agents' marks starts a recording: speak, tap ■, and that agent's
 chat opens with the voice message sent. A press that is let go on the same mark without sliding counts as a tap, however
 long it was held; a slide does nothing. The marks cannot be moved. A mark is its circle alone: while it records the circle
-has a red ring, and the agent's state is in its row of the chats list ("Listening…" while it is being recorded for).
+has a red ring, and the agent's state is in its row of the chats list ("Listening…" while it is being recorded for; a
+ready agent has no words, its dot says it). An agent's chat with unread messages shows their count on its circle's edge.
 With voice off for an agent, a tap opens its chat.
 
 The recording goes from the browser to the dashboard, which passes it to the voice service with the agent's own token.

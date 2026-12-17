@@ -37,6 +37,8 @@ setInterval(() => {
   wakeTurn += 1;
   for (const el of els) el.textContent = wakingWord();
 }, 2500);
+// The mood that needs no words in a row: the green dot says it. Every other mood is spelled out.
+export const READY = 'awake';
 export const moodWords = (mood) => (mood === 'waking' ? wakingWord() : MOODS[mood]);
 
 // One agent's mark: the Logos glyph in the agent's colour. With `label` (the default) its name and mood are under it; the
@@ -67,6 +69,26 @@ const setListening = (name, on) => {
   if (on) listening.add(name); else listening.delete(name);
   window.dispatchEvent(new CustomEvent('logos:listening', { detail: { name, on } }));
 };
+
+// Unread messages per agent chat, shared the same way: the chats list announces its counts as `logos:unread` (detail: { name: n }
+// for every agent) and the floating circles carry them as a badge (unreadOn).
+let unreadMap = {};
+export const setUnread = (map) => {
+  if (JSON.stringify(map) === JSON.stringify(unreadMap)) return;
+  unreadMap = map;
+  window.dispatchEvent(new CustomEvent('logos:unread', { detail: map }));
+};
+export function unreadOn(el, name) {
+  if (el.classList.contains('private')) return;
+  const n = unreadMap[name] || 0, top = el.querySelector('.mark-top'), badge = top?.querySelector('.mark-unread');
+  const words = (t) => (t || '').replace(/, \d+ unread$/, '') + (n ? `, ${n} unread` : '');
+  if (el.getAttribute('aria-label')) el.setAttribute('aria-label', words(el.getAttribute('aria-label')));
+  if (el.title) el.title = words(el.title);
+  if (!top) return;
+  if (!n) { badge?.remove(); return; }
+  const t = String(n);
+  if (badge) { if (badge.textContent !== t) badge.textContent = t; } else top.append(h('span', { class: 'mark-unread', 'aria-hidden': 'true' }, t));
+}
 
 // Each agent's state, from its Matrix room (this browser), the Noticeboard and the agent list.
 export async function moods(agents) {
@@ -157,6 +179,7 @@ export async function voidView(root, agents, others = []) {
       el.title = `${a.display_name} · ${MOODS[mood]}`;
       el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. ${a.voice ? 'Tap to speak to it' : 'Talk to it'}`);
     }
+    unreadOn(el, a.name);
     const [x, y] = spot(i, all.length);
     if (el.style.getPropertyValue('--x') !== `${x}%`) el.style.setProperty('--x', `${x}%`);
     if (el.style.getPropertyValue('--y') !== `${y}%`) el.style.setProperty('--y', `${y}%`);
@@ -448,11 +471,13 @@ export async function voidView(root, agents, others = []) {
   root.replaceChildren(section);
   ownList();
   window.addEventListener('logos:rail', ownList);
+  const onUnread = () => { for (const el of field.querySelectorAll(':scope > .agent-mark')) unreadOn(el, el.dataset.agent); };
+  window.addEventListener('logos:unread', onUnread);
   draw(lastMoods);
   const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
   await tick();
   const t = setInterval(tick, 8000);
-  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
+  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
     if (g) finish(); };
 }
 

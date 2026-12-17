@@ -48,7 +48,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const scroller = await page.evaluate(() => { for (let p = document.querySelector('.void-group[data-agent]'); p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) { p.scrollTop = 5; return true; } return false; });
   const before = (await stateOf(page))[0].text;
   st.loaded = true;
-  ok(await until(async () => (await stateOf(page))[0].text === 'Ready', 15000), `${n}: it changes with the mood (${before} to ${(await stateOf(page))[0].text})`);
+  ok(await until(async () => (await stateOf(page))[0].text === '', 15000), `${n}: it changes with the mood (${before} to ready: no words)`);
+  ok(before === 'Idle' && (await stateOf(page)).every((x) => !x.shown) && await row.evaluate((e) => e.querySelector('.void-status').getAttribute('aria-label') === 'Ready'), `${n}: a ready agent shows no words and no gap for them, its dot still says Ready`);
   ok(await row.evaluate((e) => e.__kept === 1 && e.closest('.void-sec').__kept === 1), `${n}: without the list being drawn again`);
   if (scroller) ok(await page.evaluate(() => { for (let p = document.querySelector('.void-group[data-agent]'); p; p = p.parentElement) if (p.scrollTop === 5) return true; return false; }), `${n}: and the scroll place is kept`);
 
@@ -71,7 +72,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok((await stateOf(page)).find((s) => s.agent === name)?.text === 'Listening…', `${n}: its row says Listening… while it is recorded for`);
   await page.screenshot({ path: `${OUT}/plain-${n}-recording.png` });
   await page.locator('.void-rec-dock .rec-discard').click(); await page.waitForTimeout(800);
-  ok((await stateOf(page)).find((s) => s.agent === name)?.text === 'Ready', `${n}: and goes back to its mood when the recording ends`);
+  ok((await stateOf(page)).find((s) => s.agent === name)?.text === '', `${n}: and goes back to its mood (ready, no words) when the recording ends`);
   // A tap fires once: one strip, not started and then stopped
   const b2 = await first.locator('.mark-glyph').boundingBox();
   if (mob) await page.touchscreen.tap(b2.x + b2.width / 2, b2.y + b2.height / 2); else await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2);
@@ -85,7 +86,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // 6. Dropped whole when narrow: before the name shrinks, and before the time
   await page.mouse.move(2, 2);
-  const probe = (maxW, longName) => page.evaluate(([mw, long]) => { const r = document.querySelector('.void-group[data-agent]'), head = r.querySelector('.void-group-head'), nm = r.querySelector('.void-group-name'), s = r.querySelector('.void-state'), when = r.querySelector('.when');
+  const probe = (maxW, longName) => page.evaluate(([mw, long]) => { const r = document.querySelector('.void-group[data-agent]'), head = r.querySelector('.void-group-head'), nm = r.querySelector('.void-group-name'), s = r.querySelector('.void-state'), when = r.querySelector('.when'); if (!s.textContent) s.textContent = 'Idle';
     head.style.maxWidth = mw + 'px'; if (long) nm.textContent = long;
     const vis = (e) => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0 && e.getBoundingClientRect().top < head.getBoundingClientRect().bottom - 2;
     return { state: vis(s), time: vis(when), clipped: nm.scrollWidth > nm.clientWidth + 1, head: Math.round(head.getBoundingClientRect().width) }; }, [maxW, longName || '']);
@@ -93,10 +94,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const roomy = (await probe(400)).head > 0;
   ok(roomy && (await probe(400)).state, `${n}: with room the state shows (${JSON.stringify(await probe(400))})`);
   const mid = await probe(190);
-  ok(!mid.state && (mob || mid.time), `${n}: in a narrow row the state is gone whole${mob ? '' : ' while the time is still there'} (${JSON.stringify(mid)})`);
-  if (!mob) { const tiny = await probe(150); ok(!tiny.state && !tiny.time, `${n}: narrower still, the time goes too (${JSON.stringify(tiny)})`); }
+  ok(!mid.state && mid.time, `${n}: in a narrow row the state is gone whole while the time is still there (${JSON.stringify(mid)})`);
+  { const tiny = await probe(150); ok(!tiny.state && !tiny.time, `${n}: narrower still, the time goes too (${JSON.stringify(tiny)})`); }
   const long = await page.evaluate(() => { const nm = document.querySelector('.void-group[data-agent] .void-group-name'); nm.parentElement.parentElement.style.maxWidth = '400px'; let t = 'Anna'; while (nm.textContent = t, nm.scrollWidth < 190) t += ' Anna'; return t; });
-  const timeW = mob ? 0 : await page.evaluate(() => Math.ceil(document.querySelector('.void-group[data-agent] .when').getBoundingClientRect().width));
+  const timeW = await page.evaluate(() => Math.ceil(document.querySelector('.void-group[data-agent] .when').getBoundingClientRect().width));
   // The name fits the row but not with the state beside it. Sized from the name as drawn: fonts differ between machines,
   // and the last word added can carry the name well past 190 px.
   const nameW = await page.evaluate(() => document.querySelector('.void-group[data-agent] .void-group-name').scrollWidth);

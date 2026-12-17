@@ -1583,6 +1583,11 @@ form.recording > :not(.rec-bar) { display: none !important; }
 .void-field .agent-mark .mark-lock { position: absolute; right: 8%; bottom: 8%; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
   background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 .void-field .agent-mark .mark-lock .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
+/* An agent's unread count on its circle: the chats list's count (.void-unread), larger, on the circle's edge at the top right; inside
+   .mark-top so it goes wherever the circle goes, and out of the layout so the mark measures the same with or without it. */
+.void-field .agent-mark .mark-unread { position: absolute; top: 14.6%; right: 14.6%; transform: translate(50%, -50%); z-index: 2; pointer-events: none;
+  min-width: 24px; box-sizing: border-box; padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--accent-ink);
+  font-size: var(--t-sm); font-weight: 700; text-align: center; line-height: 24px; box-shadow: 0 0 0 2px var(--surface); }
 
 /* Under a message: time, tick and "Thinking ›" on one line. The tick is grey when sent, green once
    the agent has acknowledged it. Messages in a run sit closer together. */
@@ -1997,7 +2002,7 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .home-msg-head .when { flex: none; }
 .home-msg-text { color: var(--muted); font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .void-group-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.void-group-head { gap: 0; }
+.void-group-head { gap: 0; align-items: center; }   /* centred, not on the baseline: a row with a time, a count and an unread count is not taller than one without */
 .void-group-head .void-group-name { flex: 1 0.0001 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In a narrow row the name is the last thing to go: the people count and then the time give way first, each leaving
    no gap behind (the space before each is inside it). The unread count stays. */
@@ -2011,6 +2016,8 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .void-name-line { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; max-height: 1lh; overflow: hidden; }
 .void-name-line .void-group-name { flex: 0 1 auto; max-width: 100%; }
 .void-state { flex: none; margin-left: 8px; font-size: var(--t-xs); font-weight: 400; color: var(--muted); white-space: nowrap; }
+/* A ready agent's dot says it: no words, and no gap where they would be. */
+.void-state:empty { display: none; }
 @container chat-row-head (max-width: 200px) { .void-group-head .void-state { display: none; } }
 .void-group-head .when::before { content: ""; display: inline-block; width: 10px; }
 .void-group-head .void-count::before { content: ""; flex: none; width: 7px; }
