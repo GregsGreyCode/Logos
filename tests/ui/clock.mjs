@@ -25,7 +25,12 @@ export async function clockOn(page) {
   await page.clock.install();
 }
 export async function freeze(page) {
-  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 500));
+  // The page's clock keeps running in real time until it is paused, and pauseAt refuses a time already past: on a busy machine the
+  // 500 ms ahead had gone by before the call arrived ("Cannot fast-forward to the past"). Ask again, further ahead each time.
+  for (let ahead = 500; ; ahead *= 2) {
+    try { await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + ahead)); break; }
+    catch (e) { if (!/past/.test(String(e.message)) || ahead > 16000) throw e; }
+  }
   page.waitForTimeout = (ms) => tick(page, ms);
 }
 // A mark that has just moved in the list glides, and a mood changes its colours, on CSS transitions, which run on the browser's own clock:

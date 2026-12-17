@@ -6,6 +6,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { until } from '../until.mjs';
 import { calmCss, clockOn, freeze, tick, untilTick } from '../clock.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
@@ -23,7 +24,9 @@ async function open(w, h, mob, { extra = 0, groups = 0 } = {}) {
   await page.route('**/api/v2/agents/*/voice?job=1', (r) => r.fulfill({ status: 202, json: { job: 'jobv' } }));
   await page.route('**/api/v2/agents/*/voice/jobv', (r) => r.fulfill({ json: { state: 'working' } }));
   await clockOn(page);
-  await page.goto(`${BASE}/#/chat`); await new Promise((r) => setTimeout(r, 2800)); await freeze(page);
+  await page.goto(`${BASE}/#/chat`); await new Promise((r) => setTimeout(r, 2800));
+  await page.locator('.void-field > .agent-mark').first().waitFor({ timeout: 30000 });   // the page boots on the real clock: on a busy machine 2.8 s is not always enough
+  await freeze(page);
   // A hand: a finger (touch, through the protocol) on the phone, the mouse on the desktop.
   const cdp = mob ? await ctx.newCDPSession(page) : null;
   const tp = (x, y) => [{ x, y, id: 1 }];
@@ -152,6 +155,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   // 5. A tap is still a tap (records); a throw did not; a press that slides on the circle recorded for does not move it
   const t = await centre(page, 1);
   if (mob) await page.touchscreen.tap(t.x, t.y); else await page.mouse.click(t.x, t.y);
+  // The microphone opens on the browser's own clock, not the page's (getUserMedia and the recorder are real time): page time stepped on
+  // 1.2 s in a few ms of real time, so a slow machine read the state before the recording had begun. Wait for it, in real time.
+  await until(async () => (await state(page)).recording === 1 && (await state(page)).rec === 1, 15000);
   await page.waitForTimeout(1200);
   const rec = await state(page);
   ok(rec.recording === 1 && rec.rec === 1, `${n}: a tap still records`);

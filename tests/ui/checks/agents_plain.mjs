@@ -96,12 +96,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const mid = await probe(190);
   ok(!mid.state && mid.time, `${n}: in a narrow row the state is gone whole while the time is still there (${JSON.stringify(mid)})`);
   { const tiny = await probe(150); ok(!tiny.state && !tiny.time, `${n}: narrower still, the time goes too (${JSON.stringify(tiny)})`); }
-  const long = await page.evaluate(() => { const nm = document.querySelector('.void-group[data-agent] .void-group-name'); nm.parentElement.parentElement.style.maxWidth = '400px'; let t = 'Anna'; while (nm.textContent = t, nm.scrollWidth < 190) t += ' Anna'; return t; });
-  const timeW = await page.evaluate(() => Math.ceil(document.querySelector('.void-group[data-agent] .when').getBoundingClientRect().width));
-  // The name fits the row but not with the state beside it. Sized from the name as drawn: fonts differ between machines,
-  // and the last word added can carry the name well past 190 px.
-  const nameW = await page.evaluate(() => document.querySelector('.void-group[data-agent] .void-group-name').scrollWidth);
-  const longW = await probe(Math.max(215, nameW + 25) + timeW, long);
+  const timeW = await page.evaluate(() => { document.querySelector('.void-group[data-agent] .void-group-name').parentElement.parentElement.style.maxWidth = '400px'; return Math.ceil(document.querySelector('.void-group[data-agent] .when').getBoundingClientRect().width); });
+  // The name fits the row but not with the state beside it. The row's width is not ours to choose (on the desktop it comes from the
+  // column), and fonts differ between machines, so the name grows one letter at a time, each tried in the row, until the state is the
+  // one that gives way: the name is then at most a letter past what fits beside it, never past the row. (A fixed length was tried:
+  // 191 px of name in 193 px of room here, a few px wider on the CI runner and the name clipped.)
+  const nameWidth = (t) => page.evaluate((t) => { const nm = document.querySelector('.void-group[data-agent] .void-group-name'); nm.textContent = t; return nm.scrollWidth; }, t);
+  let long = 'Anna Anna Anna', longW = await probe(400, long), fitting = longW;
+  for (let i = 0; i < 80 && longW.state; i += 1) { fitting = longW; long += 'n'; const w = await nameWidth(long); longW = await probe(Math.max(215, w + 25) + timeW, long); }
+  ok(fitting.state && !fitting.clipped, `${n}: a name that fits shows the state beside it (${JSON.stringify(fitting)})`);
   ok(!longW.state && !longW.clipped, `${n}: a long name keeps all its letters and the state gives way (${JSON.stringify(longW)})`);
   await probe(400, orig);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
