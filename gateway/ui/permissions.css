@@ -151,7 +151,8 @@
 @media (max-width: 599px) { .perm-chip, .perm-cell { display: flex; width: 100%; min-width: 0; } }
 /* a phone: chips close together, the agents' names wrap, the first column a little narrower */
 @media (max-width: 599px) {
-  .perm-table { min-width: calc(100px + 93px * var(--perm-n, 3)); }
+  .perm-table { min-width: calc(96px + 76px * var(--perm-n, 3)); }
+  .perm-level-name { white-space: normal; overflow-wrap: break-word; font-size: var(--t-xs, 12px); }
   .perm-scroll { background: var(--ground); padding: 8px 0; }
   .perm-note { display: none; }
   .perm-more, .perm-chip-top .perm-mixed-mark { display: block; position: absolute; right: 5px; bottom: 3px; top: auto; transform: none; margin: 0; font-size: 11px; }
@@ -164,7 +165,7 @@
   .perm-cell { padding-top: 9px; }
   .perm-chip-top .perm-str-told { position: absolute; top: 2px; right: 3px; margin: 0; }
   .perm-chip-top .perm-str .icon { width: 9px; height: 9px; }
-  .perm-corner { width: 100px; }
+  .perm-corner { width: 96px; }
   .perm-table th.perm-rule { overflow-wrap: break-word; padding-right: 2px; font-size: 14px; }
   .perm-go { font-size: 14px; padding-right: 0; }
   .perm-area-link { gap: 3px; }

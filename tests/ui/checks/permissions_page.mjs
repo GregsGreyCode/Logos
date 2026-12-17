@@ -85,10 +85,11 @@ for (const [w, h, phone] of [[1440, 900, false], [1920, 1080, false], [412, 915,
   }
   // Wider than the page: the table has the width, the areas are not columns of their own.
   if (w === 1920) ok(await page.locator('.perm-overview').evaluate((t) => t.getBoundingClientRect().width) > 700, `${n}: the table uses the width of the page`);
-  // the scale and the marks, behind the intro's More
-  await page.locator('.st-intro .st-more-btn').first().click();
-  ok(/No access: /.test(await page.locator('.st-intro-more').innerText()) && /Act and tell: /.test(await page.locator('.st-intro-more').innerText()), `${n}: More › has what each level means`);
-  await page.locator('.st-intro .st-more-btn').first().click();
+  // the scale and the marks, behind the intro's ⓘ
+  await page.locator('.st-intro .st-info').first().click();
+  const levelsText = await page.locator('.st-intro > .st-more').textContent();
+  ok(/No access: /.test(levelsText) && /Act and tell: /.test(levelsText) && /\bAct: /.test(levelsText), `${n}: the ⓘ has what each level means`);
+  await page.locator('.st-intro .st-info').first().click();
   await full(page, `${OUT}/permissions-${n}.png`);
 
   // ── an area's own page ──

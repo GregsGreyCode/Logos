@@ -21,9 +21,9 @@ has the row in Settings. Settings search finds it for everyone.
   written, and keep a contrast of at least 4.5:1 against the chip in both themes. On a desktop a chip is as wide as
   its words, with a common least width so the columns line up. Each overview chip is one line: the highest level
   of the area for that agent. Where an area's rules differ, a small quiet "…" follows the name, and the title and
-  label say "Act and tell; some rules lower, down to No access". One legend line under the overview explains the
+  label say "Act and tell; some rules lower, down to No access". One legend line above the overview explains the
   mark ("Some rules in the area are lower."). Rows are one line high and even. A chip carries a clock when a change
-  waits for the agent to restart. The overview has no told mark. The table has room at its left and right edges. An
+  waits for the agent to restart. The overview has no told mark. The table has room at its left and right edges. On a phone a level's name wraps, and a grid of four or more agents scrolls inside its own box with the area names staying on the left; the page never scrolls sideways. Over the overview is one line, "You can lower some cells; a lock marks the fixed ones." for someone who may change it (a "Read only" line otherwise), with an ⓘ that opens what each level means (Act and tell: "It does it, then says what it did."; Act: "It does it on its own, without saying each time.") and what "…" means. An area's page has the line without the ⓘ. With two or more households the household picker sits under the line. An
   area that cannot be changed at all has a lock beside its name.
 - **Households.** Whoever manages Logos manages every household on it. With more than one household,
   a picker at the top shows one household's agents at a time; the link keeps it
@@ -50,8 +50,8 @@ has the row in Settings. Settings search finds it for everyone.
   inside the table when they do not fit; three agents fit at 412 px. The page itself never scrolls sideways.
 - **Only told to the AI.** A rule that is only an instruction to the AI, not enforced by code, carries a
   small, muted speech-bubble mark inside the right edge of its cell on the area's page, and one line under that
-  table says what the mark means ("Only an instruction to the AI: nothing checks it."). The overview has no mark and
-  no legend. There is no filter. The other strengths (Locked, Checked, Setting) are
+  table says what the mark means ("Only an instruction to the AI: nothing checks it."). The overview has no such mark; its only
+  legend is the "…" line. There is no filter. The other strengths (Locked, Checked, Setting) are
   named only behind Technical details.
 - **Recent changes.** For whoever may change cells, once there is a change to show, one row under the table
   ("Recent changes", the count and when the latest was made) opens the list in a dialog.
@@ -600,7 +600,7 @@ takes a few seconds, and no agent is restarted.
 | Lights | No access, Read, Act and tell | By the house service, from the agent's `levels` in its config (`house_host.service_config`). Read: `list_lights` only; `set_lights` is refused (the quick path's too). No access: `list_lights` is refused as well |
 | Scenes | No access, Act and tell | By the house service: `list_scenes` and `activate_scene` are refused, and Logos's quick commands are given no scenes for it. A scene has nothing to look at, so there is no Read |
 | Quick commands | No access, Act and tell | By Logos itself, which is what does a quick command: it asks the table before each light or scene command (`FastHome.off`, `permission_table.quick_off`). Off: the words go to the agent, and no new light or scene wording is learnt as a quick command. Nothing restarts. Quick list commands, and learning a list's wording, follow the Lists cells instead (below) |
-| Switches and plugs | No access, Read, Act and tell | By the house service, from the agent's `levels` (`switch`). Read: `list_switches` only; `set_switches` is refused, and Logos's quick commands are given no switches for it. No access: `list_switches` is refused as well. Which switches there are for any agent at all is not this cell: it is the Household Admin's ticked list in Settings › Switches and plugs, which the same service holds (an unticked switch is refused at every level). Nothing ticked: the cell says "0 chosen" and the agent can switch nothing. An agent whose definition has no `switch` in `house.domains`: No access, nothing to lower. Fans are not offered |
+| Switches and plugs | No access, Read, Act and tell | By the house service, from the agent's `levels` (`switch`). Read: `list_switches` only; `set_switches` is refused, and Logos's quick commands are given no switches for it. No access: `list_switches` is refused as well. Which switches there are for any agent at all is not this cell: it is the Household Admin's ticked list in Settings › Switches and plugs, which the same service holds (an unticked switch is refused at every level). Nothing ticked: the cell says "0 chosen" and the agent can switch nothing. An agent whose definition has no `switch` in `house.domains`: No access, nothing to lower. Fans are not offered. The cell's dialog has a row, "Choose which switches and plugs", that opens Settings › Switches and plugs (shown to whoever manages Logos and to an admin of the household shown) |
 | Robot vacuum | No access, Read, Act and tell | By the house service, from the agent's `levels` (`vacuum`). Read: `vacuum_status` only; `clean_rooms` and `vacuum_control` are refused. No access: `vacuum_status` is refused as well. Whether there is a robot at all is not this cell: it is the machine's own file (docs/house.md, The robot vacuum). With none, the cell is No access for every agent ("not set up") and there is nothing to lower. An agent whose definition has no `vacuum` in `house.domains`: No access, nothing to lower |
 | Locks, alarms, heating, covers, cameras | not editable | fixed in the house service's code (`SUPPORTED_DOMAINS`, `NEVER`): there is nothing to lower |
 

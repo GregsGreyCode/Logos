@@ -4,7 +4,7 @@
 // chip with the level in force (when the area's rules differ for an agent: its highest, and how low it goes). An area's
 // name opens its own page (#/settings/permissions/<area>): a row for each rule, the same columns, each cell a button.
 // A cell opens a dialog (a sheet on a phone): where the household's admin (whoever manages Logos, or a household admin of
-// it) may lower it, the levels it may take, none above its definition's, with Save in view (util.js formSheet,
+// it) may lower it, the levels it may take, none above the default, with Save in view (util.js formSheet,
 // "Discard changes?" when closed unsaved), and a toast saying what changed, with Undo; where it is fixed, a lock and why.
 // What enforces a cell, where it is set and how strongly it holds (Locked, Checked, Setting, Told) sit behind a closed
 // "Technical details" in that dialog. A rule that is only an instruction to the AI carries a speech-bubble mark; one line
@@ -19,7 +19,7 @@
 // each agent, says "N changes are waiting for <agent> to restart" with Restart now and Discard (the same banner as on an
 // agent's own settings page, gateway/ui/agent-settings.js). Nothing restarts by itself.
 import { h, api, getJSON, loading, emptyState, sheet, formSheet, icon, ICONS, when, ask } from './util.js';
-import { setRow, intro, group, openRow, slot, choice, foldMore, blocks, tip } from './setting.js';
+import { setRow, group, openRow, slot, choice, foldMore, blocks, tip } from './setting.js';
 import { originsPage, ORIGINS_NAME } from './origins.js';
 
 const PATH = '/api/v2/permissions';
@@ -128,12 +128,16 @@ function technical(d, ab, cell) {
     (cell.gaps || []).length ? h('div', { class: 'perm-d-gaps' }, h('p', { class: 'when' }, 'Not caught:'), h('ul', { class: 'perm-parts' }, ...cell.gaps.map(partRow))) : '',
     cell.locked && cell.lock_reason && edit.reason && edit.reason !== cell.lock_reason ? h('p', { class: 'when perm-d-lockwhy' }, ...words(edit.reason)) : '',
     canEdit(d, cell) && (cell.waiting || (cell.edit && cell.edit.changed)) ? h('p', { class: 'when perm-d-now' }, 'In force now: ', ...plain(cell.allows)) : '',
-    edit.changed ? h('p', { class: 'when' }, `Changed here; its definition gives it ${levelById(d, edit.default)}.`) : '',
+    edit.changed ? h('p', { class: 'when' }, `Changed here; the default is ${levelById(d, edit.default)}.`) : '',
     where.btn, where.body,
   ]);
   fold.btn.classList.add('perm-tech-btn');
   return h('div', { class: 'perm-tech' }, fold.btn, fold.body);
 }
+// Which switches and plugs there are for any agent is the admin's list on its own Settings page; the cell here is what
+// an agent may do with them. One row in the cell's dialog leads there (where the person may open it).
+const switchesRow = (d, ab) => (ab.id === 'devices.switches' && d.admin
+  ? h('div', { class: 'st-list perm-switches-link' }, openRow({ title: 'Choose which switches and plugs', href: '#/settings/switches' })) : '');
 // The server's words without code marks (the code is behind "Where it is enforced").
 const plain = (text) => [String(text || '').replace(/`/g, '')];
 
@@ -150,7 +154,7 @@ function infoLines(d, ab, agent, cell) {
     agentLine(agent, cell),
     h('p', { class: 'perm-d-level' }, h('span', { class: `perm-level perm-${cell.level}` }, levelName(d, cell)),
       cell.locked ? h('span', { class: 'perm-d-locked' }, icon(ICONS.lock), 'Fixed rule') : ''),
-    why,
+    why, switchesRow(d, ab),
     cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
     technical(d, ab, cell),
   ];
@@ -167,14 +171,14 @@ function editSheet(ctx, area, ab, agent, cell) {
   const list = h('div', { class: 'settings-choices st-options perm-choices', role: 'radiogroup', 'aria-label': `${ab.name}: level` },
     ...edit.options.map((id) => h('label', { class: 'st-option', 'data-level': id },
       h('input', { type: 'radio', name: 'perm-level', value: id, checked: id === chosen ? '' : null }),
-      h('span', { class: 'st-option-text' }, h('strong', {}, levelById(d, id), id === edit.default ? h('span', { class: 'when perm-default' }, ' · its definition’s') : ''),
+      h('span', { class: 'st-option-text' }, h('strong', {}, levelById(d, id), id === edit.default ? h('span', { class: 'when perm-default' }, ' · the default') : ''),
         h('span', { class: 'when block' }, levelWords(d, ab, id))),
       h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
   const short = edit.restart === 'needs' ? `Needs ${agent.display_name} to restart.` : edit.restart === 'follows' ? 'Applies at once; its tools follow at its next restart.' : 'Applies at once.';
   const more = edit.applies ? tip('When this applies', edit.applies) : null;
   const applies = h('div', { class: `perm-applies${edit.restart ? ' perm-applies-restart' : ''}`, 'data-restart': edit.restart || 'no' },
     h('p', { class: 'when perm-applies-line' }, h('span', {}, short), more ? more.btn : ''), more ? more.more : '');
-  const body = [agentLine(agent, cell), list, applies,
+  const body = [agentLine(agent, cell), list, applies, switchesRow(d, ab),
     cell.waiting ? h('p', { class: 'perm-d-wait' }, icon(ICONS.clock), h('span', {}, waitWords(d, cell, agent))) : '',
     technical(d, ab, cell)];
   formSheet({ title: ab.name, cls: 'perm-edit-sheet', body, label: `${agent.display_name}: ${area.name} · ${ab.name}`,
@@ -265,7 +269,7 @@ function areaTable(ctx, area) {
     h('caption', { class: 'visually-hidden' }, `${area.name}: a row for each rule. A cell opens its details.`), tableHead(d, 'Rule'), h('tbody', {}, ...rows));
 }
 
-// The one line under the overview: what the mark after a level means.
+// The one line above the overview: what the mark after a level means.
 function mixedLegend() {
   return h('p', { class: 'when perm-legend perm-legend-mixed' }, h('span', { class: 'perm-legend-item' }, h('span', { class: 'perm-mixed-mark', 'aria-hidden': 'true' }, '…'), 'Some rules in the area are lower.'));
 }
@@ -337,11 +341,11 @@ function restartBanner(ctx, name) {
   bar);
 }
 
-// The scale, once, behind the page's More: what each level means.
+// The scale, once, behind the page's ⓘ: what each level means.
 const scaleMore = (d) => [
-  'Worked out from what Logos and its services enforce now: each agent’s definition, its settings and the household’s add-ons.',
+  'Worked out from what Logos and its services enforce now: what each agent is set up to do, its settings and the household’s add-ons.',
   ...d.scale.map((s) => h('p', {}, h('strong', {}, `${s.name}: `), s.short)),
-  h('p', {}, 'A cell that spans several rules shows the highest level, and how low the area goes. A rule marked with a speech bubble is only an instruction to the AI: nothing checks it.'),
+  h('p', {}, 'A cell that spans several rules shows the highest level. Where it ends in …, some of the rules are lower; the area’s page shows each. A rule marked with a speech bubble is only an instruction to the AI: nothing checks it.'),
   h('p', {}, 'A lowered agent is refused at once, and its routines stop. Where the tools it is shown must catch up, that waits for its next restart (Restart now, at the top, or any other restart). Lowering an agent never takes anything from its person. Nothing here gives an agent more than its definition does.'),
 ];
 const keepLine = (d) => (d.editable ? 'You can lower some cells; a lock marks the fixed ones.'
@@ -545,14 +549,14 @@ export function permissionsPage(body, sub = '') {
   function draw() {
     const d = ctx.d;
     if (!d.agents || !d.agents.length) {
-      top.fill(intro({ title: 'Permissions', short: 'What each agent may read and do.' }));
+      top.fill();
       box.fill(emptyState({ icon: 'agents', heading: 'You have no agents in this household yet' }));
       banners.fill();
       return;
     }
     const area = sub ? d.areas.find((ar) => ar.id === sub) : null;
     if (sub && !area) { location.replace(HOME); return; }
-    top.fill(intro({ title: 'Permissions', short: area ? '' : 'What each agent may read and do.', keep: keepLine(d),
+    top.fill(setRow({ cls: 'st-intro', attrs: { 'data-st-title': 'Permissions' }, short: keepLine(d),
       more: area ? null : [...scaleMore(d), h('p', {}, 'What others, people and agents, can see about you: ', h('a', { href: '#/settings/privacy' }, 'Who can see what ›'))] }));
     takeJobs(d);
     drawBanners();
@@ -560,8 +564,9 @@ export function permissionsPage(body, sub = '') {
     if (going && !poll) watch(going);
     chrome(area, d);
     keepPlace(() => box.fill(h('section', { class: `perm-who st-content${area ? ' perm-in-area' : ''}`, 'aria-label': area ? area.name : 'Permissions by area' },
+      area ? null : mixedLegend(),
       scroller(d, area ? `${area.name}: what each agent may do` : 'What each agent may do, by area', area ? areaTable(ctx, area) : overview(ctx)),
-      area ? legend(d) : mixedLegend(), area ? null : changesRow(d))));
+      area ? legend(d) : null, area ? null : changesRow(d))));
   }
 
   function households(d) {

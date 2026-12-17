@@ -75,7 +75,7 @@ await reset();
   const save = sheet.locator('.fs-save');
   ok(await sheet.isVisible() && await save.isVisible() && await save.isDisabled(), 'desktop: a form sheet, Save in view and greyed');
   const levels = await sheet.locator('.st-option').evaluateAll((els) => els.map((e) => e.dataset.level));
-  ok(levels.join() === 'none,suggest,tell', `desktop: only the levels it may take, none above its definition's (${levels})`);
+  ok(levels.join() === 'none,suggest,tell', `desktop: only the levels it may take, none above the default (${levels})`);
   await sheet.locator('.st-option[data-level="suggest"]').click();
   await page.waitForTimeout(100);
   ok(!(await save.isDisabled()), 'desktop: Save comes on once a level is picked');
