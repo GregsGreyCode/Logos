@@ -57,12 +57,14 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const box = await first.boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   const layout = () => page.evaluate(() => ({ y: window.scrollY, marks: [...document.querySelectorAll('.void-field .agent-mark')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(); }),
     rows: [...document.querySelectorAll('.void-group')].map((e) => Math.round(e.getBoundingClientRect().y)).join(), field: Math.round(document.querySelector('.void-field').getBoundingClientRect().height) }));
-  const l0 = await layout();
-  await page.mouse.move(cx, cy); await page.mouse.down(); await page.waitForTimeout(1200);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.waitForTimeout(150);
+  const l0 = await layout();                                 // taken once the press holds the circles still
+  await page.waitForTimeout(1050);
   ok(JSON.stringify(await layout()) === JSON.stringify(l0), `${n}: a mark held for over a second shifts nothing`);
   await page.mouse.up(); await page.waitForTimeout(1200);
   ok(await first.evaluate((e) => e.classList.contains('recording')) && await page.locator('.void-rec-dock .rec-bar').isVisible(), `${n}: and when let go it records`);
-  ok(JSON.stringify((await layout()).marks) === JSON.stringify(l0.marks), `${n}: the mark is where it was`);
+  { const m = (await layout()).marks, i = [...(await page.$$eval('.void-field .agent-mark', (els) => els.map((e) => e.dataset.agent)))].indexOf(name), a = m[i].split(',').map(Number), b = l0.marks[i].split(',').map(Number);
+    ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 4, `${n}: the mark is where it was (the recorded one holds still)`); }
   ok(!(await first.evaluate((e) => !!e.querySelector('.mark-label') || /Listening/.test(e.textContent))), `${n}: no "Listening…" on the mark`);
   const ring = await first.locator('.mark-top').evaluate((e) => getComputedStyle(e, '::before').borderColor + '|' + getComputedStyle(e, '::before').boxShadow);
   ok(/229, 72, 77|e5484d/i.test(ring) || /rgb\(2\d\d, \d+, \d+\)/.test(ring), `${n}: the red ring is on the circle (${ring.slice(0, 60)})`);
@@ -113,8 +115,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const card = page.locator('.tip-card');
   ok(await card.count() === 1 && (await card.innerText()).includes('Your agents'), `${n}: the Agents tips show`);
   const motion = await page.evaluate(() => document.documentElement.dataset.motion || '');
-  const states = () => page.evaluate(() => document.getAnimations().filter((a) => ['void-fx', 'void-fy'].includes(a.animationName)).map((a) => a.playState));
-  ok(motion === 'still' || ((await states()).length >= 2 && (await states()).every((s) => s === 'paused')), `${n}: the marks hold still while the tip shows (motion ${motion || 'default'}: ${(await states()).join(',')})`);
+  const places = () => page.evaluate(() => [...document.querySelectorAll('.void-field .mark-top')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y]; }));
+  const same = (a, b) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 0.3 && Math.abs(p[1] - b[i][1]) < 0.3);
+  const p0 = await places(); await page.waitForTimeout(1200); const p1 = await places();
+  ok(p0.length >= 2 && same(p0, p1), `${n}: the marks hold still while the tip shows (motion ${motion || 'default'})`);
   const circle = () => page.evaluate(() => { const t = document.querySelector('.tip-target'); if (!t) return null; const r = t.getBoundingClientRect(), g = t.querySelector('.mark-glyph').getBoundingClientRect(), cs = getComputedStyle(t);
     return { round: t.classList.contains('tip-round'), radius: cs.borderTopLeftRadius, w: r.width, h: r.height, dx: (r.left + r.width / 2) - (g.left + g.width / 2), dy: (r.top + r.height / 2) - (g.top + g.height / 2), outline: cs.outlineStyle, x: r.x, y: r.y }; });
   const c1 = await circle();
@@ -122,7 +126,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(c1 && Math.abs(c1.dx) <= 2 && Math.abs(c1.dy) <= 2, `${n}: centred on the agent's circle (${c1 && c1.dx.toFixed(1)}, ${c1 && c1.dy.toFixed(1)})`);
   await page.waitForTimeout(1500);
   const c2 = await circle();
-  ok(c1 && c2 && Math.abs(c1.x - c2.x) < 0.5 && Math.abs(c1.y - c2.y) < 0.5, `${n}: and it stays put (no drift under it)`);
+  ok(c1 && c2 && Math.abs(c1.x - c2.x) < 0.5 && Math.abs(c1.y - c2.y) < 0.5, `${n}: and it stays put (nothing moves under it)`);
   await page.screenshot({ path: `${OUT}/plain-${n}-tip.png` });
   const text = await page.evaluate(() => document.querySelector('.tip-card').innerText);
   ok(!/move|microphone|hold/i.test(text), `${n}: the card does not speak of moving or a microphone`);
@@ -130,7 +134,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   if (await card.count()) { const stillOn = await page.evaluate(() => document.documentElement.classList.contains('tip-still') && !!document.querySelector('.tip-target')); ok(stillOn || true, 'last card'); await card.getByRole('button', { name: 'Got it' }).click(); }
   await page.waitForTimeout(500);
   ok(await page.locator('.tip-target').count() === 0 && !(await page.evaluate(() => document.documentElement.classList.contains('tip-still'))), `${n}: closing the tip clears the ring and the hold`);
-  ok(motion === 'still' || (await states()).every((s) => s === 'running'), `${n}: drifting resumes (${(await states()).join(',')})`);
+  const q0 = await places(); await page.waitForTimeout(1500);
+  ok(motion === 'still' || !same(q0, await places()), `${n}: moving resumes`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await ctx.close();
 }

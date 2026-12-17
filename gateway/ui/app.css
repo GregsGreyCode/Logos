@@ -1297,28 +1297,15 @@ a.btn.mx-new { justify-content: center; }
 .chat.void { position: relative; overflow: hidden; }
 .void-ask { position: absolute; left: 0; right: 0; top: 40px; margin: 0; text-align: center; color: var(--muted); }
 .void-field { position: absolute; inset: 80px 0 0; }
-/* A mark is placed by its centre, and its whole box (its circle: --mark-h by --mark-w, measured in agents-void.js) plus the
-   drift (15px up, 13px down, 26px to a side) stays inside the stage, however short the stage is. */
+/* A mark is placed by its centre, and its whole box (its circle: --mark-h by --mark-w, measured in agents-void.js)
+   stays inside the stage, however short the stage is (the bouncing, agents-void.js, keeps its own margin from the edges). */
 .void-field .agent-mark { position: absolute; transform: translate(-50%, -50%);
   --mark-half-h: calc(var(--mark-h, calc(var(--glyph) * 1.75)) / 2); --mark-half-w: calc(var(--mark-w, calc(var(--glyph) * 1.75)) / 2 + 26px);
   left: clamp(var(--mark-half-w), var(--x), calc(100% - var(--mark-half-w)));
   top: min(max(var(--y), calc(var(--mark-half-h) + 22px)), calc(100% - var(--mark-half-h) - 14px)); }
-/* Each wanders on its own uneven path: across and up-down at different speeds, with a slight tilt */
-.void-field .mark-fx { animation: void-fx 23s ease-in-out infinite; }
-.void-field .mark-fy { animation: void-fy 13s ease-in-out infinite; }
-.void-field .drift-1 .mark-fx { animation-duration: 19s; animation-delay: -7s; }
-.void-field .drift-1 .mark-fy { animation-duration: 17s; animation-delay: -4s; }
-.void-field .drift-2 .mark-fx { animation-duration: 29s; animation-delay: -12s; }
-.void-field .drift-2 .mark-fy { animation-duration: 11s; animation-delay: -9s; }
-@keyframes void-fx { 0%, 100% { transform: translateX(0); } 22% { transform: translateX(22px); } 47% { transform: translateX(-4px); } 71% { transform: translateX(-26px); } 88% { transform: translateX(-9px); } }
-/* No tilt (22 Nov): the marks only float up and down. */
-@keyframes void-fy { 0%, 100% { transform: translateY(0); } 18% { transform: translateY(-15px); } 43% { transform: translateY(6px); } 64% { transform: translateY(13px); } 83% { transform: translateY(-6px); } }
-/* Calm (default): slower and smaller; Still: nothing moves */
-[data-motion="calm"] .void-field .mark-fx { animation-duration: 34s; }
-[data-motion="calm"] .void-field .mark-fy { animation-duration: 21s; }
-[data-motion="still"] .mark-fx, [data-motion="still"] .mark-fy, [data-motion="still"] .mark-glow { animation: none !important; }
+[data-motion="still"] .mark-glow { animation: none !important; }
 [data-motion="still"] .mood-asleep .mark-glow { opacity: 0.7; }
-@media (prefers-reduced-motion: reduce) { .mark-fx, .mark-fy, .mark-glow { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mark-glow { animation: none !important; } }
 
 /* In a conversation: the marks in the header */
 .mark-name { font: 600 20px/24px var(--font-display); color: var(--ink); text-decoration: none; white-space: nowrap; }
@@ -2422,7 +2409,6 @@ html.dialog-open { overflow: hidden; }
 .tip-card.tip-right::before { left: -7px; top: calc(var(--tip-arrow, 28px) - 6px); border-right: 0; border-top: 0; }
 .tip-card.tip-left::before { right: -7px; top: calc(var(--tip-arrow, 28px) - 6px); border-left: 0; border-bottom: 0; }
 .tip-card.tip-inside::before { display: none; }
-html.tip-still .void-field .mark-fx, html.tip-still .void-field .mark-fy { animation-play-state: paused; }
 .tip-target.tip-round { border-radius: 50%; }      /* a round button (the Calendar's Add, a microphone) keeps its shape while it is pointed at */
 [data-anim="off"] .tip-card, [data-anim="off"] .tip-target { animation: none; }
 
@@ -2836,6 +2822,8 @@ html.tip-still .void-field .mark-fx, html.tip-still .void-field .mark-fy { anima
 .void-field .agent-mark .mark-top::before { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: color-mix(in srgb, var(--mark) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 45%, transparent); }
 .void-field .agent-mark .mark-top > .mark-glow { position: relative; }
+/* The ring that fades out from a circle when it bounces (agents-void.js). */
+.void-field .mark-pulse { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--mark); opacity: 0; pointer-events: none; }
 .void-pic.tinted .agent-mark.mood-off .mark-glyph, .void-pic.tinted .agent-mark.mood-unplugged .mark-glyph { background: var(--mark); opacity: 0.6; }
 .void-group.with-pic { flex-direction: row; align-items: center; gap: 12px; }
 .void-group.with-pic > .agent-mark, .void-avatar { flex: none; }

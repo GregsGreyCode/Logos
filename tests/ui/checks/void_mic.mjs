@@ -26,13 +26,15 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   const layoutOf = () => page.evaluate(() => ({ y: window.scrollY, marks: [...document.querySelectorAll('.void-field .agent-mark')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(); }),
     list: [...document.querySelectorAll('.void-groups .void-group, #rooms-rail .void-group')].map((e) => Math.round(e.getBoundingClientRect().y)).join() }));
-  const before = await layoutOf();
-  await page.mouse.move(cx, cy); await page.mouse.down(); await page.waitForTimeout(800);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.waitForTimeout(150);
+  const before = await layoutOf();                         // taken once the press holds the circles still
+  await page.waitForTimeout(650);
   ok(await page.locator('.void-rec-dock .rec-bar:not([hidden])').count() === 0 && !(await first.evaluate((e) => e.classList.contains('recording'))), `${n}: nothing records while a mark is held`);
   ok(JSON.stringify(await layoutOf()) === JSON.stringify(before) && !(await page.evaluate(() => document.documentElement.classList.contains('holding-mark'))), `${n}: nothing shifts, on the page or in the list, while a finger rests on a mark`);
   await page.mouse.move(cx + 40, cy + 30, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(900);
   ok(await page.locator('.void-rec-dock .rec-bar:not([hidden])').count() === 0 && page.url().endsWith('#/chat'), `${n}: a press that slides does not record or open the chat`);
-  ok(JSON.stringify(await layoutOf()) === JSON.stringify(before), `${n}: and the mark has not moved (marks cannot be moved)`);
+  { const now = await layoutOf(), at = (l) => l.marks.map((m) => m.split(',').map(Number)); const far = Math.max(...at(now).map((m, i) => Math.hypot(m[0] - at(before)[i][0], m[1] - at(before)[i][1])));
+    ok(now.list === before.list && now.y === before.y && far < 24, `${n}: and the mark has not been dragged (it only drifts on, ${far.toFixed(0)} px; marks cannot be moved)`); }
 
   // a tap on the mark
   const b2 = await first.locator('.mark-glyph').boundingBox();

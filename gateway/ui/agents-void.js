@@ -1,5 +1,5 @@
 // The floating agents (story M4): each agent you can talk to is its Logos mark, in its colour (ST2),
-// drifting in the chat's empty space. A mark shows the agent's state: asleep, thinking (typing, or your
+// bouncing softly about the chat's empty space. A mark shows the agent's state: asleep, thinking (typing, or your
 // message waiting for it), waiting on you (a Noticeboard request from it), or off (the AI computer is off,
 // or the agent is not running). Click a mark to talk to that agent. In a conversation the marks sit in the
 // header: the current one with its name, the others small, one click to switch. On this page a mark is its circle alone:
@@ -107,7 +107,7 @@ async function moodsNow(agents) {
   return out;
 }
 
-// The void: every agent floating, nothing else, until you pick one. Each sits at its own fixed spot and drifts there.
+// The void: every agent floating, nothing else, until you pick one. Each starts at its own spot and moves slowly in a straight line, bouncing off the stage's edges and off the others.
 // To speak to an agent, tap its mark (however long the press), then ■ to send.
 export async function voidView(root, agents, others = []) {
   let alive = true;
@@ -148,8 +148,7 @@ export async function voidView(root, agents, others = []) {
   };
   let lastMoods = Object.fromEntries(agents.map((a) => [a.name, 'asleep']));
   let busy = false, redrawWanted = false;
-  // Each mark is made once and then updated in place (remade for a new mood, its drift would start again from the
-  // beginning). Only a change in which agents there are makes them anew.
+  // Each mark is made once and then updated in place (remade for a new mood, its place and heading would start again). Only a change in which agents there are makes them anew.
   const moodOf = (a, mine, m) => (mine ? (m[a.name] || 'asleep') : (a.running === false ? 'off' : 'asleep'));
   const fill = (el, a, mine, i, m) => {
     const mood = moodOf(a, mine, m);
@@ -174,14 +173,15 @@ export async function voidView(root, agents, others = []) {
       if (el.style.getPropertyValue('--mark-w') !== wid) el.style.setProperty('--mark-w', wid);
     }
   };
-  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => sized()) : null;
+  const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(() => { sized(); measure(); }) : null;
+  watch?.observe(field);                                       // the stage's own size changes too
   const draw = (m) => {
     lastMoods = m;
     if (busy) { redrawWanted = true; return; }               // never redraw under a finger
     const have = [...field.querySelectorAll(':scope > .agent-mark')];
     if (have.length === all.length && have.every((el, i) => el.dataset.agent === all[i].a.name)) {
       all.forEach(({ a, mine }, i) => fill(have[i], a, mine, i, m));
-      sized();
+      sized(); measure();
       return;
     }
     field.replaceChildren(...all.map(({ a, mine }, i) => {
@@ -196,13 +196,158 @@ export async function voidView(root, agents, others = []) {
         el.setAttribute('aria-label', `${a.display_name}: private to its owner`);
         el.querySelector('.mark-top').append(h('span', { class: 'mark-lock', 'aria-hidden': 'true' }, icon(ICONS.lock)));
       }
-      el.classList.add(`drift-${i % 3}`);
       fill(el, a, mine, i, m);
       el.draggable = false;
       return el;
     }));
-    sized();
+    sized(); measure();
     for (const el of field.children) watch?.observe(el);     // and again whenever one changes size: on the page at last, a font arriving, another look
+  };
+
+  // ── bouncing ─────────────────────────────────────────────────────────────────────────────────
+  // One animation-frame loop moves every circle in a straight line at its own slow, constant speed. A circle bounces off the
+  // stage's edges and off the other circles (equal masses, elastic) and keeps its speed; the bounce is a brief squash along
+  // the line of impact and a faint ring in the agent's colour. Circles are placed with `transform` on the mark (so its hit area
+  // moves with it), from sizes measured outside the frame (measure()). Nothing moves with motion Still or reduced motion, while
+  // a tip points at a circle, while a finger or button is down on a mark, or (that circle only) while it is recorded for.
+  const EDGE = 8, GIVE = 0.05, GIVE_MS = 300, PULSE_MS = 500;
+  let cs = [], raf = 0, last = 0, gone = false;
+  const stillMotion = () => document.documentElement.dataset.motion === 'still' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const hashOf = (name) => { let n = 2166136261; for (const ch of name) n = Math.imul(n ^ ch.charCodeAt(0), 16777619) >>> 0; return n; };
+  // Heading and speed (8 to 14 px a second) from the agent's name: the same every visit, never along an axis.
+  const heading = (c) => {
+    const n = hashOf(c.name), ang = (n % 4) * (Math.PI / 2) + 0.3 + (((n >>> 8) % 1000) / 1000) * (Math.PI / 2 - 0.6);
+    c.sp = 8 + ((n >>> 20) % 7); c.vx = Math.cos(ang) * c.sp; c.vy = Math.sin(ang) * c.sp;
+  };
+  const keepSpeed = (c) => {
+    if (c.fixX) c.vx = 0;
+    if (c.fixY) c.vy = 0;
+    const len = Math.hypot(c.vx, c.vy);
+    if (len < 1e-6) { if (!c.fixX) c.vx = c.sp; else if (!c.fixY) c.vy = c.sp; } else { c.vx *= c.sp / len; c.vy *= c.sp / len; }
+  };
+  const clampIn = (c) => { c.x = c.fixX ? c.cx : Math.min(Math.max(c.x, c.loX), c.hiX); c.y = c.fixY ? c.cy : Math.min(Math.max(c.y, c.loY), c.hiY); };
+  const place = (c) => {
+    const tx = Math.round((c.x - c.hx) * 100) / 100, ty = Math.round((c.y - c.hy) * 100) / 100;
+    if (tx === c.ox && ty === c.oy) return;
+    c.ox = tx; c.oy = ty;
+    c.el.style.transform = tx || ty ? `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px))` : '';
+  };
+  // Sizes, home spots and room, read from the page (never inside a frame): on arrival, a resize, a change of agents.
+  function measure() {
+    if (gone) return;
+    const els = [...field.querySelectorAll(':scope > .agent-mark')];
+    if (cs.length !== els.length || cs.some((c, i) => c.el !== els[i])) cs = els.map((el) => ({ el, name: el.dataset.agent, x: NaN, y: NaN, ox: 0, oy: 0, bounceUntil: 0, pulsedAt: -1e9 }));
+    const fr = field.getBoundingClientRect(), W = field.clientWidth, H = field.clientHeight;
+    for (const c of cs) {
+      const top = c.el.querySelector('.mark-top');
+      if (!top || !W || !H || getComputedStyle(c.el).position !== 'absolute') { c.ok = false; continue; }
+      const w = top.offsetWidth;
+      if (!w) { c.ok = false; continue; }
+      const r = c.el.getBoundingClientRect();
+      c.ok = true; c.top = top; c.r = w / 2;
+      c.hx = r.left + r.width / 2 - fr.left - c.ox; c.hy = r.top + r.height / 2 - fr.top - c.oy;
+      c.loX = c.r + EDGE; c.hiX = W - c.r - EDGE; c.loY = c.r + EDGE; c.hiY = H - c.r - EDGE;
+      c.fixX = c.hiX - c.loX < 2; c.fixY = c.hiY - c.loY < 2; c.cx = W / 2; c.cy = H / 2;
+      if (Number.isNaN(c.x)) { c.x = c.hx; c.y = c.hy; heading(c); }
+      clampIn(c);
+    }
+    const seed = field.dataset.seed;                          // test hook: {"name": [x, y, vx, vy]} in stage pixels, read once
+    if (seed) {
+      delete field.dataset.seed;
+      try { const o = JSON.parse(seed); for (const c of cs) if (c.ok && o[c.name]) { [c.x, c.y, c.vx, c.vy] = o[c.name]; c.sp = Math.hypot(c.vx, c.vy) || c.sp; } } catch (e) { /* not a seed */ }
+    }
+    for (let k = 0; k < 4; k += 1) { separate(); for (const c of cs) if (c.ok) clampIn(c); }
+    if (stillMotion()) rest();
+    sync();
+  }
+  // Pushes overlapping circles apart. With `bounce`, circles that were closing also trade their speed along the line between them.
+  function separate(bounce, now) {
+    const live = cs.filter((c) => c.ok);
+    for (let i = 0; i < live.length; i += 1) for (let j = i + 1; j < live.length; j += 1) {
+      const a = live[i], b = live[j];
+      let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      const gap = a.r + b.r;
+      if (d >= gap) continue;
+      if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
+      const nx = dx / d, ny = dy / d, push = gap - d, fa = !a.held, fb = !b.held;
+      if (fa && fb) { a.x -= nx * push / 2; a.y -= ny * push / 2; b.x += nx * push / 2; b.y += ny * push / 2; }
+      else if (fa) { a.x -= nx * push; a.y -= ny * push; }
+      else if (fb) { b.x += nx * push; b.y += ny * push; }
+      if (!bounce) continue;
+      const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      if (vn <= 0) continue;
+      if (fa && fb) { a.vx -= vn * nx; a.vy -= vn * ny; b.vx += vn * nx; b.vy += vn * ny; }
+      else if (fa) { a.vx -= 2 * vn * nx; a.vy -= 2 * vn * ny; }
+      else if (fb) { b.vx += 2 * vn * nx; b.vy += 2 * vn * ny; }
+      if (fa) { keepSpeed(a); give(a, nx, ny, now); }
+      if (fb) { keepSpeed(b); give(b, -nx, -ny, now); }
+    }
+  }
+  // The give: a squash along the line of impact (nx, ny) that springs back, and a ring that fades out.
+  function give(c, nx, ny, now) {
+    if (now - c.pulsedAt < GIVE_MS) return;
+    c.pulsedAt = now; c.bounceUntil = now + GIVE_MS + 20;
+    c.el.classList.add('bounce');
+    const a = Math.atan2(ny, nx), pose = (sx, sy) => `rotate(${a}rad) scale(${sx}, ${sy}) rotate(${-a}rad)`;
+    if (!c.top.animate) return;
+    c.top.animate([{ transform: pose(1, 1) }, { transform: pose(1 - GIVE, 1 + GIVE * 0.6), offset: 0.25 }, { transform: pose(1, 1) }], { duration: GIVE_MS, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    const ring = h('span', { class: 'mark-pulse', 'aria-hidden': 'true' });
+    c.top.append(ring);
+    ring.animate([{ transform: 'scale(1)', opacity: 0.5 }, { transform: 'scale(1.5)', opacity: 0 }], { duration: PULSE_MS, easing: 'ease-out' }).onfinish = () => ring.remove();
+  }
+  function step(dt, now) {
+    for (const c of cs) {
+      if (!c.ok || Number.isNaN(c.x)) continue;
+      c.held = c.el.classList.contains('recording');
+      if (c.held) continue;
+      c.x += c.vx * dt; c.y += c.vy * dt;
+      if (c.x < c.loX && !c.fixX) { c.x = c.loX; c.vx = Math.abs(c.vx); keepSpeed(c); give(c, -1, 0, now); }
+      else if (c.x > c.hiX && !c.fixX) { c.x = c.hiX; c.vx = -Math.abs(c.vx); keepSpeed(c); give(c, 1, 0, now); }
+      if (c.y < c.loY && !c.fixY) { c.y = c.loY; c.vy = Math.abs(c.vy); keepSpeed(c); give(c, 0, -1, now); }
+      else if (c.y > c.hiY && !c.fixY) { c.y = c.hiY; c.vy = -Math.abs(c.vy); keepSpeed(c); give(c, 0, 1, now); }
+      clampIn(c);
+    }
+    for (let k = 0; k < 2; k += 1) { separate(true, now); for (const c of cs) if (c.ok && !c.held) clampIn(c); }
+    for (const c of cs) {
+      if (!c.ok) continue;
+      if (c.bounceUntil && now > c.bounceUntil) { c.bounceUntil = 0; c.el.classList.remove('bounce'); }
+      place(c);
+    }
+  }
+  const holding = () => !!g || document.documentElement.classList.contains('tip-still');
+  function fly(ts) {
+    raf = requestAnimationFrame(fly);
+    const dt = last ? Math.min((ts - last) / 1000, 0.05) : 0;     // a tab coming back never throws the circles
+    last = ts;
+    if (holding()) return;
+    step(dt, ts);
+  }
+  // Back to the default spots, no effects: Still motion, or leaving.
+  function rest() {
+    for (const c of cs) {
+      c.el.classList.remove('bounce'); c.bounceUntil = 0;
+      for (const an of c.top?.getAnimations?.() || []) an.cancel();
+      c.el.querySelectorAll('.mark-pulse').forEach((n) => n.remove());
+      if (c.ok) { c.x = c.hx; c.y = c.hy; clampIn(c); }
+      c.ox = 0; c.oy = 0; c.el.style.transform = '';
+    }
+  }
+  // Runs while the page is shown, motion is allowed and some circle has room to move.
+  function sync() {
+    const want = !gone && !document.hidden && !stillMotion() && cs.some((c) => c.ok && (!c.fixX || !c.fixY));
+    if (want && !raf) { last = 0; raf = requestAnimationFrame(fly); }
+    else if (!want && raf) { cancelAnimationFrame(raf); raf = 0; if (stillMotion()) rest(); }
+  }
+  const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motionWatch = new MutationObserver(() => { if (stillMotion()) rest(); else for (const c of cs) if (c.ok) { c.x = c.hx; c.y = c.hy; clampIn(c); } sync(); });
+  motionWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
+  motionMq.addEventListener?.('change', sync);
+  document.addEventListener('visibilitychange', sync);
+  window.addEventListener('resize', measure);
+  const stopFly = () => {
+    gone = true; if (raf) cancelAnimationFrame(raf); raf = 0;
+    motionWatch.disconnect(); watch?.disconnect(); motionMq.removeEventListener?.('change', sync);
+    document.removeEventListener('visibilitychange', sync); window.removeEventListener('resize', measure);
   };
 
   // Smooth moves: each mark glides from where it was to where it now is (FLIP, on `translate`, which
@@ -307,7 +452,7 @@ export async function voidView(root, agents, others = []) {
   const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
   await tick();
   const t = setInterval(tick, 8000);
-  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
+  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
     if (g) finish(); };
 }
 
