@@ -2853,6 +2853,10 @@ html.dialog-open { overflow: hidden; }
 .void-empty { margin: 8px 0; }
 /* The stage takes the height the shown list leaves (agents-void.js sets --stage-h) and eases to it when the pane changes. */
 .chat.void.tabbed > .void-field { flex: none; height: var(--stage-h, auto); }
+/* Only the shown list is visible at rest: the other waits inert and hidden (the region's padding would show its edge) and is seen only while a slide or a drag is on. */
+.void-panes:not(.moving) > .void-track > .void-pane[inert] { visibility: hidden; }
+/* From 600 px the stage is the width of the content, with the list's side margins (the old centred 400 px box bunched the circles). */
+@media (min-width: 600px) { .chat.void.tabbed > .void-field { width: auto; max-width: none; margin: 0 40px; } }
 .chat.void.tabbed.fit-on > .void-field { transition: height .2s ease; }
 [data-motion="still"] .chat.void.tabbed.fit-on > .void-field, [data-anim="off"] .chat.void.tabbed.fit-on > .void-field { transition: none; }
 @media (prefers-reduced-motion: reduce) { .chat.void.tabbed.fit-on > .void-field { transition: none; } }

@@ -111,7 +111,7 @@ const outDir = process.argv[2] || 'out';
   // follows the finger: part-way, the track is between the panes
   rb = await rowsBox(page, 'groups');
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: rb.x + 80, y: rb.y }] });
-  for (let i = 1; i <= 4; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: rb.x + 80 + i * 20, y: rb.y }] }); await sleep(20); }
+  for (let i = 1; i <= 4; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: rb.x + 80 + i * 20, y: rb.y }] }); await sleep(90); }
   const mid = await page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.void-track')).transform).m41);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(450);
   ok(mid < -250 && mid > -380, `the list follows the finger (${Math.round(mid)} px part-way)`);
@@ -253,6 +253,59 @@ const outDir = process.argv[2] || 'out';
     loop();
   }));
   ok(res.bad === 0 && res.frames > 50, `six pane changes, ${res.frames} frames: a circle was outside the stage or on another ${res.bad} times (${res.why.join('; ')})`);
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ at rest only the shown pane is visible (360, 412, 920 px, both tabs)
+for (const [w, h, touch] of [[360, 740, true], [412, 915, true], [920, 1000, true]]) {
+  const { ctx, page } = await open(w, h, { touch });
+  for (const tab of ['agents', 'groups', 'agents']) {
+    await page.locator(`.void-tab-${tab}`).click(); await page.waitForTimeout(600);
+    const other = tab === 'agents' ? 'groups' : 'agents';
+    const r = await page.evaluate((o) => {
+      const reg = document.querySelector('.void-panes').getBoundingClientRect(), pane = document.querySelector(`.void-pane[data-sec="${o}"]`);
+      let hit = 0; for (const x of [reg.left + 0.5, reg.left + 2, reg.right - 2, reg.right - 0.5]) for (let y = reg.top + 2; y < reg.bottom - 2; y += 6) if (document.elementsFromPoint(x, y).some((e) => pane.contains(e))) hit += 1;
+      const box = reg.toJSON();
+      return { vis: getComputedStyle(pane).visibility, hit, box, moving: document.querySelector('.void-panes').classList.contains('moving') };
+    }, other);
+    ok(r.vis === 'hidden' && r.hit === 0 && !r.moving, `${w}px, ${tab} shown: the ${other} pane is hidden at rest and nothing of it is under the edges (${r.vis}, ${r.hit} hits)`);
+    // pixels: the region looks the same with the other pane taken out altogether
+    const strips = [{ x: Math.max(0, r.box.x - 6), y: r.box.y, width: 12, height: Math.min(r.box.height, 200) }, { x: Math.min(w - 12, r.box.x + r.box.width - 6), y: r.box.y, width: 12, height: Math.min(r.box.height, 200) }];
+    const shoot = async () => Buffer.concat([await page.screenshot({ clip: strips[0] }), await page.screenshot({ clip: strips[1] })]);
+    // with the shown pane out of the picture, whatever is left in the strips could only be the other pane: it must equal the picture without the region at all
+    await page.evaluate(() => { document.querySelector('.void-pane:not([inert])').style.visibility = 'hidden'; });
+    const a = await shoot();
+    await page.evaluate(() => { document.querySelector('.void-panes').style.visibility = 'hidden'; });
+    const b = await shoot();
+    await page.evaluate(() => { document.querySelector('.void-panes').style.visibility = ''; for (const p of document.querySelectorAll('.void-pane')) p.style.visibility = ''; });
+    ok(a.equals(b), `${w}px, ${tab} shown: not one pixel of the ${other} pane shows at the edges`);
+  }
+  await ctx.close();
+}
+
+// ------------------------------------------------------------------ a foldable's stage uses the content width; circles spread, inside and apart
+for (const extra of [0, 3, 6]) {
+  const ctx = await browser.newContext({ viewport: { width: 920, height: 1000 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(e.message));
+  await page.route('**/api/v2/agents', async (r) => { const res = await r.fetch(); const d = await res.json();
+    for (let i = 0; i < extra; i += 1) d.agents.push({ ...d.agents[1], name: `extra${i}`, display_name: `Extra ${i}`, matrix_id: `@extra${i}-agent:test` });
+    await r.fulfill({ json: d }); });
+  await page.goto(URL + '#/chat'); await page.waitForTimeout(2800);
+  const g = await page.evaluate(() => {
+    const f = document.querySelector('.void-field').getBoundingClientRect(), l = document.querySelector('.void-tabline').getBoundingClientRect();
+    const c = [...document.querySelectorAll('.void-field > .agent-mark .mark-top')].map((m) => { const r = m.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; });
+    let apart = true; for (let i = 0; i < c.length; i += 1) for (let j = i + 1; j < c.length; j += 1) if (Math.hypot(c[i].x - c[j].x, c[i].y - c[j].y) < c[i].r + c[j].r - 2) apart = false;
+    return { n: c.length, fw: f.width, fl: f.left, ll: l.left, inside: c.every((m) => m.x - m.r >= f.left - 1.5 && m.x + m.r <= f.right + 1.5 && m.y - m.r >= f.top - 1.5 && m.y + m.r <= f.bottom + 1.5), apart,
+      spread: Math.max(...c.map((m) => m.x)) - Math.min(...c.map((m) => m.x)), h: f.height };
+  });
+  ok(g.n === 2 + extra && g.fw > 700 && Math.abs(g.fl - g.ll) <= 1, `${g.n} agents at 920 px: the stage is as wide as the list (${Math.round(g.fw)} px, left edges ${Math.round(g.fl)} / ${Math.round(g.ll)})`);
+  ok(g.inside && g.apart, `${g.n} agents: inside the stage and apart`);
+  ok(g.spread > g.fw * (g.n === 2 ? 0.25 : 0.45), `${g.n} agents: spread across the width (${Math.round(g.spread)} of ${Math.round(g.fw)} px)`);
+  if (extra === 0) {
+    await page.setViewportSize({ width: 700, height: 1000 }); await page.waitForTimeout(900);
+    const c2 = await circles(page), w2 = await page.evaluate(() => document.querySelector('.void-field').getBoundingClientRect().width);
+    ok(c2.inside && c2.apart && w2 < 700, `narrowing the window to 700 px: measure() follows, circles inside (${Math.round(w2)} px)`);
+  }
   await ctx.close();
 }
 

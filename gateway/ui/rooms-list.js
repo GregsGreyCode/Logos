@@ -140,8 +140,9 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
     ui.panes.forEach((p, i) => { p.inert = sel !== i; });
     ui.acts.replaceChildren(...(ui.toggle ? [ui.toggle] : []), ...(sel === 1 ? [newBtn] : []));     // "+ New group" belongs to Groups
   };
+  const setMoving = () => ui?.region.classList.toggle('moving', sliding || dragging);     // both panes show only while moving
   const endSlide = () => {
-    sliding = false;
+    sliding = false; setMoving();
     if (ui) { ui.region.style.transition = 'none'; ui.track.style.transition = 'none'; }
     if (dirty) { dirty = false; refresh(); }
   };
@@ -201,7 +202,7 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
       if (!g.lock) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
         g.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
-        if (g.lock === 'x' && (dx < 0 ? 1 : 0) !== sel) { g.take = true; dragging = true; region.dataset.swiping = '1'; }
+        if (g.lock === 'x' && (dx < 0 ? 1 : 0) !== sel) { g.take = true; dragging = true; region.dataset.swiping = '1'; setMoving(); }
       }
       if (!g.take) return;
       const dt = Math.max(1, e.timeStamp - g.t);
