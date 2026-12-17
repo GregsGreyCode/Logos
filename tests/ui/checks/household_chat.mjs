@@ -119,6 +119,15 @@ for (const [tag, opts, menuSel] of [
     await r.ctx.close();
   }
 
+  // 8. Invited to the household's chat itself: the invitation is named as the household, never by the room's old name or an account.
+  {
+    const { ctx, page } = await open('#/chat', { 'fake.hhInvite': '1' });
+    if (tag === 'phone') { await page.locator('.void-tab-groups').tap(); await page.waitForTimeout(500); }
+    const names = await page.locator('.void-group.invite .void-group-name').allInnerTexts();
+    ok(names.includes('Home') && !names.includes('Household Group') && !/household-agent/.test(names.join('|')), `${tag}: an invitation to the household's chat is named Home (${names.join(' | ')})`);
+    await ctx.close();
+  }
+
   // 7. Someone has no chat ID (complete false): invitations and the name still go, nobody is taken out.
   {
     const { ctx, page } = await open(GROUP, made, { name: 'Home', members: [G, B, CLEO], complete: false });

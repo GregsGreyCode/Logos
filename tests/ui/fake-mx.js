@@ -29,7 +29,7 @@ for (const [id, c] of Object.entries(CREATE)) if (c.sender) CREATOR[id] = c.send
 // "membership", "sender", "was"}]}; "sender" and "was" are what the member event says (who made it, the membership before).
 const MEMBERS = {};
 try { Object.assign(MEMBERS, JSON.parse(localStorage.getItem('fake.members') || '{}')); } catch (e) {}
-function mkRoom(id, name, members, events, mine = 'join') {
+function mkRoom(id, name, members, events, mine = 'join', nameless = false) {
   const pl = () => PL[id] || { users: { [members[0]]: 100 } };
   const given = MEMBERS[id];
   if (given) { members = given.map((g) => g.id); for (const g of given) NAMES[g.id] = g.name || NAMES[g.id] || g.id.slice(1, g.id.indexOf(':')); }
@@ -39,7 +39,7 @@ function mkRoom(id, name, members, events, mine = 'join') {
       return Number((p.users || {})[u] ?? p.users_default ?? 0); } }));
   const state = { getStateEvents: (type) => (type === 'm.room.power_levels' ? { getContent: () => pl() }
     : type === FOLLOW_TYPE ? (FOLLOW[id] === undefined ? null : { getContent: () => ({ follow: FOLLOW[id] }) })
-    : type === 'm.room.name' ? { getContent: () => ({ name: room.name }) }
+    : type === 'm.room.name' ? (nameless && !room.named ? null : { getContent: () => ({ name: room.name }) })
     : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0], getContent: () => ({ room_version: (CREATE[id] || {}).room_version || '10' }) } : null) };
   const room = { roomId: id, name, currentState: state, loadMembersIfNeeded: async () => {},
     // An invitation sent from this page shows in the room as the server's sync would show it.
@@ -64,14 +64,15 @@ const dev = [new Ev(D, 'm.room.message', { msgtype: 'm.text', body: 'hi' }, ME, 
 // A chip already in the DM when the page is drawn (checks/panel_chip.mjs): localStorage 'fake.chip' = a panel id; it is 30 seconds old.
 try { const c = localStorage.getItem('fake.chip'); if (c) dev.push(new Ev(D, 'm.room.message', { msgtype: 'm.notice', body: 'Comparison: Older', 'org.logos.panel': { id: c, kind: 'compare', v: 1 } }, GA, 0.5)); } catch (e) {}
 dev.push(new Ev(D, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: dev[0].id, key: '✅' } }, GA, 3));
-const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BELA, HH], gev), mkRoom('!inv:test', 'Holiday planning', [BELA, HH], [], 'invite')];
+// localStorage 'fake.hhInvite' = '1': you are invited to the household's chat instead of in it.
+const rooms = [mkRoom(D, '', [ME, GA], dev), mkRoom(G, 'Household Group', [ME, BELA, HH], gev, localStorage.getItem('fake.hhInvite') === '1' ? 'invite' : 'join'), mkRoom('!inv:test', 'Holiday planning', [BELA, HH], [], 'invite')];
 // A second, ordinary group (checks/household_chat.mjs): localStorage 'fake.crew' = '1'.
 if (localStorage.getItem('fake.crew') === '1') rooms.push(mkRoom('!crew:test', 'Holiday crew', [ME, BELA, HH], [new Ev('!crew:test', 'm.room.message', { msgtype: 'm.text', body: 'Who has the tent?' }, BELA, 20)]));
 // Invitations from agents (13 Dec, checks/agent_invites.mjs): localStorage 'fake.agentInvites' = '1' adds Gary's own agent's
 // chat with him (its home room, unnamed) and an unnamed chat the household agent invited him to.
 if (localStorage.getItem('fake.agentInvites') === '1') {
   for (const [id, by] of [['!own:test', GA], ['!hhdm:test', HH]]) {
-    const r = mkRoom(id, by.slice(1, by.indexOf(':')), [by, ME], [], 'invite');
+    const r = mkRoom(id, by.slice(1, by.indexOf(':')), [by, ME], [], 'invite', true);      // no name of its own: the library's own is the account's
     const me = r.getMember(ME); me.membership = 'invite'; me.events = { member: { getSender: () => by } };
     rooms.push(r);
   }
@@ -178,7 +179,7 @@ const client = {
   sendStateEvent: async (id, type, content, key) => { window.__mx.stateTries = (window.__mx.stateTries || 0) + 1; if (window.__mx.stateFails) { const e = new Error('You do not have permission'); e.errcode = 'M_FORBIDDEN'; e.httpStatus = 403; throw e; }
     (window.__mx.state ||= []).push([id, type, JSON.parse(JSON.stringify(content)), key]); if (type === 'm.room.power_levels') PL[id] = JSON.parse(JSON.stringify(content));
     if (type === FOLLOW_TYPE) { FOLLOW[id] = content.follow === true; const r = client.getRoom(id); const ev = new Ev(id, FOLLOW_TYPE, { follow: content.follow === true }, ME); r.events.push(ev); emit('Room.timeline', ev, r); }
-    if (type === 'm.room.name') { const r0 = client.getRoom(id); if (r0) r0.name = content.name; }
+    if (type === 'm.room.name') { const r0 = client.getRoom(id); if (r0) { r0.name = content.name; r0.named = true; } }
     return { event_id: '$state' }; },
   mxcUrlToHttp: (mxc) => (window.__mx.blobs || {})[mxc] || null,
   getAccessToken: () => 'tok',
