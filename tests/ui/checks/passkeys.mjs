@@ -167,7 +167,7 @@ try {
   // Remove: it stops working at the next try, and the login page says so.
   await page.locator('.pk-row .st-open').click(); await page.waitForSelector('.pk-remove');
   await page.locator('.pk-remove').click(); await page.waitForTimeout(800);
-  ok(await page.locator('.pk-row').count() === 0 && await page.locator('.pk-none').count() === 1, 'phone: removed: none listed (removing the last one is allowed)');
+  ok(await page.locator('.pk-row').count() === 0 && await page.locator('.pk-none').count() === 0 && await page.locator('.pk-add').count() === 1, 'phone: removed: none listed, Add this device is back (removing the last one is allowed)');
   ok((await server({})).passkeys.length === 0, 'phone: gone at the server');
   await server({ signed_out: true }); await loginPage(page);
   await button(page).click(); await page.waitForTimeout(1500);

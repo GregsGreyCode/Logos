@@ -8,7 +8,7 @@
 // with the device's fingerprint (where it has a passkey of this person's) or with a PIN code (anywhere, also when
 // fingerprint sign-in is not set up for this Logos at all: the page then has only that).
 import { h, api, getJSON, loading, ask, formSheet, when } from './util.js';
-import { intro, group, actionRow, openRow, blocks, slot, setRow, choice } from './setting.js';
+import { group, actionRow, openRow, blocks, slot, setRow, choice } from './setting.js';
 import * as passkey from './passkey.js';
 import * as appLock from './app-lock.js';
 
@@ -87,12 +87,12 @@ export function signInPage(body, passwordRow = null) {
   const addSlot = slot();
   const lockSlot = slot();
   const lockMsg = h('p', { class: 'when pk-lock-msg', role: 'status' });
-  const introSlot = slot(intro({ title: 'Sign-in', short: 'Sign in with your fingerprint or face instead of your password.',
-      more: 'Each device is added once, on that device. Your password still works, and is how you get back in with a new or lost phone.' }));
+  // No line over the page: what adding a device means is behind the ⓘ of the row that adds one. The password first
+  // (everyone has one); the devices and the app lock are extras.
+  const ABOUT = 'Your fingerprint or face then signs you in instead of your password. Each device is added once, on that device. Your password still works, and is how you get back in with a new or lost phone.';
   body.replaceChildren(blocks(
-    ...introSlot.nodes,
-    ...list.nodes, ...addSlot.nodes, ...lockSlot.nodes,
-    passwordRow ? group('Password', { label: 'Password' }, passwordRow) : null));
+    passwordRow ? group('Password', { label: 'Password' }, passwordRow) : null,
+    ...list.nodes, ...addSlot.nodes, ...lockSlot.nodes));
 
   function open(p) {
     const name = h('input', { id: 'pk-name', type: 'text', value: p.name, maxlength: '40', autocomplete: 'off' });
@@ -125,22 +125,22 @@ export function signInPage(body, passwordRow = null) {
     if (!alive || !data) return;
     const mine = data.passkeys || [], hereId = passkey.here();
     if (!data.enabled) {              // fingerprint sign-in is not set up for this Logos: only the app lock, with a PIN
-      introSlot.fill();
       list.fill(); addSlot.fill(); drawLock(false); return;
     }
     const row = (p) => openRow({ title: p.name, cls: 'pk-row', attrs: { 'data-passkey': p.id },
       short: [p.id === hereId ? 'This device' : null, p.last_used_at ? `Last used ${when(p.last_used_at)}` : `Added ${when(p.created_at)}, not used yet`].filter(Boolean).join(' · '),
       label: `${p.name}: rename or remove`, onOpen: () => { msg.textContent = ''; open(p); } });
-    list.fill(group('Devices', { label: 'Devices that sign in with a fingerprint or face', after: msg },
-      ...(mine.length ? mine.map(row) : [setRow({ title: 'None yet', short: 'Add each device from that device.', cls: 'pk-none' })])));
+    // No device yet: nothing listed (a "None yet" row over "Add this device" said it twice).
+    if (mine.length) list.fill(group('Devices', { label: 'Devices that sign in with a fingerprint or face', after: msg }, ...mine.map(row)));
+    else list.fill(h('div', { class: 'pk-msg-box' }, msg));     // in a box of its own: the slot drops what it held, and the line moves into the group
     const hasHere = mine.some((p) => p.id === hereId);
     drawLock(mine.some((p) => p.id === hereId) && can && (data.origins || []).includes(location.origin));
     if (!(data.origins || []).includes(location.origin)) {
       // Another address of the same Logos that passkeys were not set up for (docs/passkeys.md): the device would refuse.
-      addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', cls: 'pk-elsewhere',
+      addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', cls: 'pk-elsewhere', more: ABOUT,
         short: 'Not set up for this address: open Logos at its usual address.' })));
     } else if (!can) {
-      addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', cls: 'pk-cannot',
+      addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', cls: 'pk-cannot', more: ABOUT,
         short: 'No fingerprint, face or screen lock Logos can use here.' })));
     } else if (mine.length >= (data.max || 10)) {
       addSlot.fill(group('', { label: 'Add this device' }, setRow({ title: 'Add this device', short: `You have ${mine.length} already. Remove one you no longer use first.` })));
@@ -149,7 +149,7 @@ export function signInPage(body, passwordRow = null) {
       // fingerprint sign-in stops working: remove the device above, and Add this device is back.
       addSlot.fill();
     } else {
-      addSlot.fill(group('', { label: 'Add this device' }, actionRow({ title: 'Add this device', label: 'Add', btnCls: 'pk-add',
+      addSlot.fill(group('', { label: 'Add this device' }, actionRow({ title: 'Add this device', label: 'Add', btnCls: 'pk-add', more: ABOUT,
         short: 'Then its fingerprint or face signs you in here.',
         onClick: async (ev) => {
           ev.target.disabled = true; msg.textContent = '';
