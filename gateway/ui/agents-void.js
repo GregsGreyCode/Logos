@@ -633,22 +633,43 @@ export async function voidView(root, agents, others = []) {
   let list = null;
   const section = h('section', { class: 'chat void', 'aria-label': 'Your agents' },
     h('header', { class: 'page-band void-band' }, h('h1', {}, 'Agents')), ask, field, dock);
+  // Below 1100 px the list under the stage is two tabs (Agents, Groups) and shows one list at a time; the stage takes the height
+  // that leaves, between a floor and a ceiling (a long list keeps the floor and the page scrolls). It follows the shown list
+  // as it slides in: the stage's height is animated in CSS (.void-field) and its circles are kept inside by measure().
+  const STAGE = { phone: [0, 520], wide: [196, 460] };
+  const fit = () => {
+    const tabbed = !!list && list.tabbed();
+    section.classList.toggle('tabbed', tabbed);
+    if (!tabbed) { field.style.removeProperty('--stage-h'); return; }
+    if (list.el.contains(document.activeElement) && document.activeElement.matches('input')) return;    // a phone's keyboard shrinks the screen
+    const phone = window.matchMedia('(max-width: 599px)').matches, cs = getComputedStyle(field), lcs = getComputedStyle(list.el);
+    const top = phone ? field.offsetTop : field.getBoundingClientRect().top + window.scrollY;      // a phone's page scrolls inside the section
+    const view = phone ? section.clientHeight : document.documentElement.clientHeight;
+    const below = list.height() + (parseFloat(lcs.marginTop) || 0) + (parseFloat(lcs.marginBottom) || 0) + (parseFloat(cs.marginBottom) || 0);
+    const [lo, hi] = STAGE[phone ? 'phone' : 'wide'];
+    const h = Math.round(Math.min(hi, Math.max(lo, parseFloat(cs.minHeight) || 0, view - top - below)));
+    if (field.style.getPropertyValue('--stage-h') !== `${h}px`) field.style.setProperty('--stage-h', `${h}px`);
+    requestAnimationFrame(() => section.classList.add('fit-on'));          // the first fit is not animated
+  };
+  const fitWatch = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
   const ownList = () => {
     const want = !rail.shown();
-    if (want && !list) { list = roomsList(agents, { pageSize: 8 }); field.after(list.el); }
-    if (!want && list) { list.destroy(); list.el.remove(); list = null; }
+    if (want && !list) { list = roomsList(agents, { pageSize: 8, tabs: true, onDraw: fit }); field.after(list.el); fitWatch?.observe(list.el); }
+    if (!want && list) { fitWatch?.disconnect(); list.destroy(); list.el.remove(); list = null; }
     section.classList.toggle('rail-fed', !want);
+    fit();
   };
   root.replaceChildren(section);
   ownList();
   window.addEventListener('logos:rail', ownList);
+  window.addEventListener('resize', fit);
   const onUnread = () => { for (const el of field.querySelectorAll(':scope > .agent-mark')) unreadOn(el, el.dataset.agent); };
   window.addEventListener('logos:unread', onUnread);
   draw(lastMoods);
   const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
   await tick();
   const t = setInterval(tick, 8000);
-  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
+  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); window.removeEventListener('resize', fit); fitWatch?.disconnect(); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
     if (g) finish(); };
 }
 

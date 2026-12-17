@@ -48,10 +48,10 @@ export const SETS = [
   { key: 'agents', screen: 'agents', chat: true, steps: [
     { title: 'Your agents', text: 'Each circle is an agent. Its chats are in the list beside or under them.', at: '.void-field .agent-mark .mark-top' },
     { title: 'Speak to one', text: 'Tap an agent and talk. Tap ■ and your words go to its chat.', at: '.void-field .agent-mark .mark-top', must: true },
-    { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-new' },
+    { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-tab-groups, .void-new' },
   ] },
   { key: 'agents.more', screen: 'agents', chat: true, later: true, steps: [
-    { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group', must: true },
+    { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group:not([inert] *)', must: true },
   ] },
   { key: 'agents.3', screen: 'agents', chat: true, news: true, steps: [
     { title: 'Tap to talk', text: 'Tap an agent, talk, then tap ■ to send.', at: '.void-field .agent-mark .mark-top' },

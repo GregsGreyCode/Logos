@@ -2828,6 +2828,34 @@ html.dialog-open { overflow: hidden; }
 /* "Unread" in a heading's line: a 30 px pill, still a 44 px target (its hit area reaches past the pill, over the heading's own line). */
 .void-sec-head .void-unread-toggle { position: relative; overflow: visible; flex: none; min-height: 30px; padding: 0 12px; }
 .void-sec-head .void-unread-toggle::before { content: ""; position: absolute; inset: -7px -4px; }
+/* The Agents page's own list below 1100 px (rooms-list.js, tabs): Agents and Groups are tabs, one list shows and the other waits
+   beside it. The line holds the tabs, then Unread and (with Groups shown) + New group at its right end. The region clips the
+   track that slides; a little padding keeps a row's focus ring from being cut. */
+.void-tabline { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.void-tabs { display: flex; flex: 0 1 auto; min-width: 0; gap: 2px; }
+.void-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 0; padding: 0 8px; border: 0; background: transparent; color: var(--muted);
+  font: inherit; font-size: var(--t-md); font-weight: 600; cursor: pointer; }
+.void-tab:hover { color: var(--ink); }
+.void-tab[aria-selected="true"] { color: var(--accent-text); }
+.void-tab[aria-selected="true"] .void-tab-name { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px; }
+.void-tabline-acts { display: flex; align-items: center; justify-content: flex-end; flex: 1 1 auto; min-width: 0; gap: 4px; }
+.void-tabline .void-new { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; white-space: nowrap; }
+.void-tabline .chip { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
+  color: var(--muted); font: inherit; font-size: var(--t-sm); cursor: pointer; }
+.void-tabline .chip.on { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.void-tabline .void-unread-toggle { position: relative; overflow: visible; flex: none; min-height: 30px; }
+.void-tabline .void-unread-toggle::before { content: ""; position: absolute; inset: -7px -4px; }
+.void-tabline .void-filter-n { opacity: 1; }
+.void-panes { box-sizing: content-box; overflow: hidden; margin: -3px; padding: 3px; touch-action: pan-y; }
+.void-track { display: flex; align-items: flex-start; will-change: transform; }
+.void-pane { flex: 0 0 100%; min-width: 0; box-sizing: border-box; margin: 0; }
+.void-pane.void-sec + .void-pane.void-sec { margin-top: 0; }
+.void-empty { margin: 8px 0; }
+/* The stage takes the height the shown list leaves (agents-void.js sets --stage-h) and eases to it when the pane changes. */
+.chat.void.tabbed > .void-field { flex: none; height: var(--stage-h, auto); }
+.chat.void.tabbed.fit-on > .void-field { transition: height .2s ease; }
+[data-motion="still"] .chat.void.tabbed.fit-on > .void-field, [data-anim="off"] .chat.void.tabbed.fit-on > .void-field { transition: none; }
+@media (prefers-reduced-motion: reduce) { .chat.void.tabbed.fit-on > .void-field { transition: none; } }
 /* An agent's picture in its colour (--mark): a disc and a thin ring of it behind the mark, and the mark itself in it
    whatever the state (the state is the dot on the picture; a stopped agent's mark is no longer grey here). */
 /* The disc is wider than the picture's box: the mark is a 24 px square, 34 px corner to corner, and a disc inside the

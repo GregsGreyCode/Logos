@@ -8,6 +8,7 @@ const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => e
 await page.addInitScript(() => { try { localStorage.setItem('fake.groups', '10'); } catch (e) {} });
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
 const rows = () => page.locator('.void-groups a.void-group');
+await page.locator('.void-tab-groups').tap(); await page.waitForTimeout(500);      // Agents and Groups are tabs on a phone; the groups are on the second
 // 13 Dec: two sections (Agents, always whole; Groups, paged), so the 12 chats are 1 agent and 11 groups: the agent and the first 8 groups.
 // 11 Dec: eight to a page with the shared pager (pager.js), centred under the list; it was "Show 4 more".
 const pager = page.locator('.void-groups .pager');
@@ -31,7 +32,7 @@ ok(await unread.getAttribute('aria-pressed') === 'true', 'Unread is a toggle, on
 await unread.tap(); await page.waitForTimeout(300);
 ok(await unread.getAttribute('aria-pressed') === 'false', 'and off again');
 await page.fill('.void-search', 'trip'); await page.waitForTimeout(400);
-ok(await rows().count() === 4 && await page.locator('.void-sec[data-sec="agents"]').count() === 0 && await page.evaluate(() => document.activeElement?.classList.contains('void-search')), `search finds the 4 trips, hides the empty Agents section and keeps typing in the box (${await rows().count()})`);
+ok(await rows().count() === 4 && await page.locator('.void-pane[data-sec="agents"] a.void-group').count() === 0 && await page.evaluate(() => document.activeElement?.classList.contains('void-search')), `search finds the 4 trips, leaves no row on the Agents tab and keeps typing in the box (${await rows().count()})`);
 await page.screenshot({ path: process.argv[2] + '/chatlist-phone.png', fullPage: true });
 await page.evaluate(() => { location.hash = '#/home'; }); await page.waitForTimeout(800);
 await page.evaluate(() => { location.hash = '#/chat'; }); await page.waitForTimeout(1500);

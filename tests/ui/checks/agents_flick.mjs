@@ -12,9 +12,10 @@ const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 
-async function open(w, h, mob, { extra = 0 } = {}) {
+async function open(w, h, mob, { extra = 0, groups = 0 } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob, permissions: ['microphone'], deviceScaleFactor: 1 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  if (groups) await page.addInitScript((k) => { try { localStorage.setItem('fake.groups', String(k)); } catch (e) { /* about:blank */ } }, groups);
   const down = {};                                           // name: 'unplugged' | 'off', answered by the mocked agent list
   await page.route('**/api/v2/agents', async (r) => { const res = await r.fetch(); const d = await res.json();
     for (let i = 0; i < extra; i += 1) d.agents.push({ ...d.agents[1], name: `extra${i}`, display_name: `Extra ${i}`, matrix_id: `@extra${i}-agent:test` });
@@ -225,7 +226,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
 // 11. Phone: a vertical flick moves the circle, not the page; dragging on empty stage scrolls the page; no tab switch
 {
-  const { ctx, page, errs, hand } = await open(412, 915, true, { extra: 5 });
+  const { ctx, page, errs, hand } = await open(412, 915, true, { extra: 5, groups: 10 });      // the page scrolls when the shown list is long
   const info = () => page.evaluate(() => { const s = document.querySelector('.chat.void'); return { sy: window.scrollY, sc: s.scrollTop, can: s.scrollHeight - s.clientHeight, hash: location.hash }; });
   const i0 = await info();
   const c = await centre(page, 0);
@@ -238,6 +239,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const side = await centre(page, 0);
   await hand.swipe(side.x, side.y, 160, 6, 100, 10); await page.waitForTimeout(500);
   ok((await info()).hash === '#/chat', `phone: a sideways flick on a circle does not switch tab`);
+  await page.locator('.void-tab-groups').tap(); await page.waitForTimeout(800);
   // empty stage: find a spot clear of every circle
   const spot = await page.evaluate(() => { const f = document.querySelector('.void-field').getBoundingClientRect();
     for (let y = Math.min(f.bottom, innerHeight - 140) - 10; y > f.top; y -= 20) for (let x = 20; x < innerWidth - 20; x += 20) { const e = document.elementFromPoint(x, y); if (e && e.classList.contains('void-field')) return { x, y }; } return null; });

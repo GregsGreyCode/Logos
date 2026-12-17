@@ -180,7 +180,7 @@ for (const [w, hgt] of [[1280, 800], [1440, 900], [1920, 1080]]) {
   await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2200);
   ok(!(await page.locator('#rooms-rail').isVisible()) && await page.locator('.chat.void > .void-groups').count() === 1, '412: no column; the Agents page has its list');
   await page.screenshot({ path: `${out}/wide/rail-phone-agents.png`, fullPage: true });
-  ok(await page.locator('.void-sec[data-sec="agents"]').count() === 1 && await page.locator('.void-sec[data-sec="groups"] .void-new').count() === 1 && await page.locator('.void-sec-link').count() === 0, '412: the phone list has the same two sections (the Agents label is not a link on the Agents page itself)');
+  ok(await page.locator('.void-sec[data-sec="agents"]').count() === 1 && await page.locator('.void-sec[data-sec="groups"]').count() === 1 && await page.locator('.void-tab').count() === 2 && await page.locator('.void-sec-link').count() === 0, '412: the phone list has the same two lists, as tabs (the Agents label is not a link on the Agents page itself)');
   await page.goto(`${BASE}#/chat/gary`); await page.waitForTimeout(2500);
   ok(!(await page.locator('#rooms-rail').isVisible()) && await page.locator('.mx-chips.phone-only').count() >= 1, '412: in a chat, no column; the chips strip');
   ok(errs.length === 0, `412: no page errors ${errs.join('|')}`);

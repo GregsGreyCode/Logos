@@ -18,12 +18,28 @@ const scrollerOf = (el) => {
 // `#/chat/gary/thread/x` is the row of `#/chat/gary`; a query is not part of the path.
 const roomPath = (href) => String(href || '').split('?')[0].replace(/\/thread\/.*$/, '');
 
-// roomsList(agents, { pageSize, onDraw }) -> { el, refresh(), setHere(path), rowOf(path), setActive(bool), destroy() }
-export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = false } = {}) {
+// With `tabs` (the Agents page's own list, below 1100 px, where the list sits under the stage) the two sections are two tabs
+// side by side, Agents and Groups, one list showing and the other beside it, off screen: a tap on the other tab or a sideways
+// swipe on the list slides it in. The choice is kept on this device, per person.
+let seq = 0;
+const SLIDE_MS = 200;
+const TABS_MAX = '(max-width: 1099px)';
+const PANES = ['agents', 'groups'];
+const still = () => document.documentElement.dataset.motion === 'still' || document.documentElement.dataset.anim === 'off'
+  || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// roomsList(agents, { pageSize, onDraw, tabs }) -> { el, refresh(), setHere(path), rowOf(path), setActive(bool), tabbed(), height(), destroy() }
+// `height()` is the list's height once the shown pane has finished sliding in (tabs only).
+export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = false, tabs = false } = {}) {
   const SHOWN = pageSize === Infinity ? Number.MAX_SAFE_INTEGER : pageSize;
   let alive = true, active = true, here = null, moodNow = {}, moodAt = 0;
   const convBox = h('nav', { class: 'void-groups', 'aria-label': 'Chats' }, loading('cards', 2));
   let convShown = false;
+  const uid = `rl${++seq}`;
+  const mq = window.matchMedia(TABS_MAX);
+  const tabbed = () => tabs && mq.matches;
+  let sel = null, ui = null, sliding = false, dragging = false, dirty = false, slideT = 0, user = '';
+  const tabKey = () => `logos-chats-tab:${user}`;
   const autoJoined = new Set();         // own agents' rooms asked to join once this view (refresh)
   // Kept across the 15-second refresh (23 Nov).
   const convView = { unread: false, query: '', page: 0 };
@@ -37,7 +53,10 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
   };
   // The row's wrapper (.void-item): the column puts the open agent's conversations after it and its ⋯ buttons in it.
   const rowOf = (path) => [...convBox.querySelectorAll('a.void-group')].find((row) => roomPath(row.getAttribute('href')) === roomPath(path))?.closest('.void-item') || null;
-  const setHere = (path) => { here = path ? roomPath(path) : null; applyHere(); };
+  const setHere = (path) => {
+    here = path ? roomPath(path) : null; applyHere();
+    if (ui && /\/group\//.test(here || '') && sel !== 1) choose(1, false);        // a link to a group shows the Groups tab
+  };
   // Each agent's state as a dot on its picture and in words after its name: asked at most every 5 s, painted at once from the
   // last answer. Only text and classes change, so a row never moves. The Agents page's own polling (moods() in agents-void.js)
   // announces its answers as `logos:moods`, which are painted here and count as the last ask.
@@ -114,10 +133,136 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
   }
   const newBtn = h('button', { type: 'button', class: 'linkish void-new', onclick: () => openForm() }, '+ New group');
 
+  // ---- The two tabs (tabs only): the shown pane, the slide to the other, the swipe, the keys.
+  const paint = () => {
+    if (!ui) return;
+    ui.tabEls.forEach((t, i) => { t.setAttribute('aria-selected', String(sel === i)); t.tabIndex = sel === i ? 0 : -1; });
+    ui.panes.forEach((p, i) => { p.inert = sel !== i; });
+    ui.acts.replaceChildren(...(ui.toggle ? [ui.toggle] : []), ...(sel === 1 ? [newBtn] : []));     // "+ New group" belongs to Groups
+  };
+  const endSlide = () => {
+    sliding = false;
+    if (ui) { ui.region.style.transition = 'none'; ui.track.style.transition = 'none'; }
+    if (dirty) { dirty = false; refresh(); }
+  };
+  // Put the track at the shown pane (plus `px` of finger) and the region at that pane's height; with `animate` both go over
+  // SLIDE_MS (the stage follows: agents-void.js asks height()).
+  const slideTo = (animate, px = 0) => {
+    if (!ui) return;
+    const { region, track, panes } = ui;
+    track.style.transition = animate ? `transform ${SLIDE_MS}ms cubic-bezier(.2, .8, .2, 1)` : 'none';
+    track.style.transform = `translate3d(calc(${-sel * 100}% + ${px}px), 0, 0)`;
+    const hgt = panes[sel].offsetHeight;
+    region.style.transition = animate ? `height ${SLIDE_MS}ms ease` : 'none';
+    if (hgt) region.style.height = `${hgt}px`;
+    clearTimeout(slideT);
+    if (animate) { sliding = true; slideT = setTimeout(endSlide, SLIDE_MS + 40); } else if (sliding) endSlide();
+  };
+  const choose = (to, animate = !still(), settle = false) => {
+    if (!ui) { sel = to; return; }
+    const changed = to !== sel;
+    sel = to;
+    try { localStorage.setItem(tabKey(), PANES[sel]); } catch (e) { /* private mode */ }
+    paint();
+    slideTo(animate && (changed || settle));
+    if (changed && onDraw) onDraw();
+  };
+  const tabNav = (e) => {
+    const to = { ArrowRight: 1, ArrowLeft: 0, Home: 0, End: 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    choose(to);
+    ui.tabEls[to].focus();
+  };
+  // A sideways swipe on the list takes the other pane; at the end (right on Agents, left on Groups) it is not taken and the
+  // app's own swipe between its tabs gets it (app.js reads data-swiping, set from the first move that is taken to its end).
+  const wireSwipe = (region) => {
+    let g = null;
+    const done = (cancel) => {
+      if (!g) return;
+      const w = g; g = null;
+      delete region.dataset.swiping;
+      if (!w.take) return;
+      dragging = false;
+      const wide = region.clientWidth || window.innerWidth;
+      const far = Math.abs(w.dx) > wide * 0.3, flick = !cancel && Math.abs(w.v) > 0.45 && Math.abs(w.dx) > 30 && Math.sign(w.v) === Math.sign(w.dx);
+      choose(far || flick ? 1 - sel : sel, !still(), true);
+      if (dirty && !sliding) { dirty = false; refresh(); }
+    };
+    region.addEventListener('touchstart', (e) => {
+      g = null; delete region.dataset.swiping;
+      if (e.touches.length !== 1 || sliding) return;
+      const t = e.touches[0];
+      g = { x: t.clientX, y: t.clientY, lock: null, take: false, dx: 0, v: 0, t: e.timeStamp, lx: t.clientX };
+    }, { passive: true });
+    region.addEventListener('touchmove', (e) => {
+      if (!g || e.touches.length !== 1) return;
+      const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (!g.lock) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        g.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+        if (g.lock === 'x' && (dx < 0 ? 1 : 0) !== sel) { g.take = true; dragging = true; region.dataset.swiping = '1'; }
+      }
+      if (!g.take) return;
+      const dt = Math.max(1, e.timeStamp - g.t);
+      g.v = 0.8 * ((t.clientX - g.lx) / dt) + 0.2 * g.v; g.t = e.timeStamp; g.lx = t.clientX;
+      const wide = region.clientWidth || window.innerWidth;
+      g.dx = sel === 0 ? Math.min(0, Math.max(-wide, dx)) : Math.max(0, Math.min(wide, dx));
+      if (!still()) slideTo(false, g.dx);
+    }, { passive: true });
+    region.addEventListener('touchend', () => done(false), { passive: true });
+    region.addEventListener('touchcancel', () => done(true), { passive: true });
+  };
+  const drawTabs = ({ search, toggle, agentRows, groupRows, visible, invites, list, rowOfChat, inviteRow, filtering }) => {
+    const fresh = (kind) => list.filter((r) => r.kind === kind && r.fresh).length;
+    const counts = [fresh('agent'), fresh('group') + invites.length];       // a waiting invitation counts for Groups
+    const names = ['Agents', 'Groups'];
+    const tabEls = names.map((name, i) => h('button', { type: 'button', role: 'tab', id: `${uid}-tab-${i}`, class: `void-tab void-tab-${PANES[i]}`, 'data-pane': PANES[i],
+      'aria-controls': `${uid}-pane-${i}`, onclick: () => choose(i), onkeydown: tabNav },
+    h('span', { class: 'void-tab-name' }, name),
+    counts[i] ? h('span', { class: 'void-unread', 'aria-label': `${counts[i]} unread` }, String(counts[i])) : null));
+    const acts = h('div', { class: 'void-tabline-acts' });
+    const none = () => (filtering ? h('p', { class: 'none void-empty' }, 'No chat matches.') : null);
+    const pane = (i, ...kids) => h('section', { class: 'void-sec void-pane', role: 'tabpanel', id: `${uid}-pane-${i}`, 'aria-labelledby': `${uid}-tab-${i}`, 'data-sec': PANES[i] }, ...kids);
+    const panes = [
+      pane(0, ...agentRows.map(rowOfChat), agentRows.length ? null : none()),
+      pane(1, ...invites.map(inviteRow), ...visible.map(rowOfChat), groupRows.length || invites.length ? null : none(),
+        pager({ total: groupRows.length, size: SHOWN, page: convView.page, label: 'Groups', top: () => convBox, onPage: (to) => { convView.page = to; return refresh(); } })),
+    ];
+    const track = h('div', { class: 'void-track' }, ...panes);
+    const region = h('div', { class: 'void-panes' }, track);
+    const hadFocus = convBox.contains(document.activeElement) && document.activeElement.closest('[role="tab"]')?.dataset.pane;
+    ui?.watch?.disconnect();
+    ui = { region, track, panes, tabEls, acts, toggle, watch: null };
+    wireSwipe(region);
+    convBox.replaceChildren(...(search ? [h('div', { class: 'void-tools' }, search)] : []),
+      h('div', { class: 'void-tabline' }, h('div', { class: 'void-tabs', role: 'tablist', 'aria-label': 'Chats' }, ...tabEls), acts), region);
+    paint();
+    slideTo(false);
+    if (hadFocus) tabEls[PANES.indexOf(hadFocus)]?.focus({ preventScroll: true });
+    if (typeof ResizeObserver === 'function') {            // a row arriving or a font loading changes the shown pane's height
+      ui.watch = new ResizeObserver(() => { if (ui && !sliding && !dragging && ui.panes[sel].offsetHeight && parseFloat(ui.region.style.height) !== ui.panes[sel].offsetHeight) slideTo(false); });
+      panes.forEach((p) => ui.watch.observe(p));
+    }
+  };
+  // The list's height once the shown pane is all the way in (the region may still be on its way there).
+  const height = () => {
+    if (!ui || !tabbed()) return convBox.offsetHeight;
+    const cs = getComputedStyle(ui.region), now = ui.region.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    return convBox.offsetHeight - now + ui.panes[sel].offsetHeight;
+  };
+  mq.addEventListener?.('change', () => { if (tabs) refresh(); });
+
   const refresh = async () => {
     if (convBox.querySelector('.rail-acts details[open]')) return;     // not under an open ⋯ menu: the next refresh draws it
+    if (sliding || dragging) { dirty = true; return; }                  // not under a finger or a slide: it is drawn when that ends
     try {
       const [{ conversationsOf }, c] = await Promise.all([import('./chat-mx.js'), mx.get()]);
+      if (sel === null) {
+        user = c.getUserId() || '';
+        let was = null; try { was = localStorage.getItem(tabKey()); } catch (e) { /* private mode */ }
+        sel = was === 'groups' ? 1 : 0;
+      }
       const list = conversationsOf(c, agents);
       // Invitations to groups waiting for you: Join or Decline (agents accept theirs by themselves).
       // Your own agent's chat with you (its home room, made by People › Add a person) is joined by itself: docs/people.md
@@ -187,23 +332,30 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
         muteOnHold(row, r.roomId);
         return h('div', { class: 'void-item' }, row);
       };
+      const inviteRow = (r) => h('div', { class: 'void-group invite' },
+        h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, inviteName(r)), h('span', { class: 'void-unread' }, 'Invited')),
+        h('span', { class: 'void-group-last' }, inviter(r) ? `${inviter(r)} invited you` : 'You are invited'),
+        h('span', { class: 'row void-invite-actions' },
+          h('button', { type: 'button', class: 'btn small', onclick: async (e) => { e.target.disabled = true; try { await c.joinRoom(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(refresh, 800); } }, 'Join'),
+          h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => { e.target.disabled = true; try { await c.leave(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(refresh, 800); } }, 'Decline')));
       const secHead = (label, ...more) => h('div', { class: 'void-sec-head' }, h('h2', { class: 'label void-sec-title' }, label), ...more);
       const agentsLabel = headLink ? h('a', { href: '#/chat', class: 'void-sec-link', 'aria-current': here === '#/chat' ? 'page' : null }, 'Agents') : 'Agents';
       const showGroups = groupRows.length || invites.length || !filtering;
-      convBox.replaceChildren(
-        ...(search ? [h('div', { class: 'void-tools' }, search)] : []),
-        // "Unread" sits on the first heading's line, to the right of it (the Groups one when no agent is left to show).
-        ...(agentRows.length ? [h('section', { class: 'void-sec', 'data-sec': 'agents', 'aria-label': 'Agents' }, secHead(agentsLabel, toggle), ...agentRows.map(rowOfChat))] : []),
-        ...(showGroups ? [h('section', { class: 'void-sec', 'data-sec': 'groups', 'aria-label': 'Groups' }, secHead('Groups', agentRows.length ? null : toggle, newBtn),
-          ...invites.map((r) => h('div', { class: 'void-group invite' },
-            h('span', { class: 'void-group-head' }, h('span', { class: 'void-group-name' }, inviteName(r)), h('span', { class: 'void-unread' }, 'Invited')),
-            h('span', { class: 'void-group-last' }, inviter(r) ? `${inviter(r)} invited you` : 'You are invited'),
-            h('span', { class: 'row void-invite-actions' },
-              h('button', { type: 'button', class: 'btn small', onclick: async (e) => { e.target.disabled = true; try { await c.joinRoom(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(refresh, 800); } }, 'Join'),
-              h('button', { type: 'button', class: 'btn quiet small', onclick: async (e) => { e.target.disabled = true; try { await c.leave(r.roomId); } catch (err) { e.target.disabled = false; } setTimeout(refresh, 800); } }, 'Decline')))),
-          ...visible.map(rowOfChat),
-          pager({ total: groupRows.length, size: SHOWN, page: convView.page, label: 'Groups', top: () => convBox, onPage: (to) => { convView.page = to; return refresh(); } }))] : []),
-        ...(!agentRows.length && !showGroups ? [h('div', { class: 'void-sec-head' }, h('p', { class: 'none void-sec-title' }, 'No chat matches.'), toggle)] : []));
+      convBox.classList.toggle('tabbed', tabbed());
+      if (tabbed()) drawTabs({ search, toggle, agentRows, groupRows, visible, invites, list, rowOfChat, inviteRow, filtering });
+      else {
+        ui?.watch?.disconnect(); ui = null;
+        convBox.replaceChildren(
+          ...(search ? [h('div', { class: 'void-tools' }, search)] : []),
+          // "Unread" sits on the first heading's line, to the right of it (the Groups one when no agent is left to show).
+          ...(agentRows.length ? [h('section', { class: 'void-sec', 'data-sec': 'agents', 'aria-label': 'Agents' }, secHead(agentsLabel, toggle), ...agentRows.map(rowOfChat))] : []),
+          ...(showGroups ? [h('section', { class: 'void-sec', 'data-sec': 'groups', 'aria-label': 'Groups' }, secHead('Groups', agentRows.length ? null : toggle, newBtn),
+            ...invites.map(inviteRow),
+            ...visible.map(rowOfChat),
+            pager({ total: groupRows.length, size: SHOWN, page: convView.page, label: 'Groups', top: () => convBox, onPage: (to) => { convView.page = to; return refresh(); } }))] : []),
+          ...(!agentRows.length && !showGroups ? [h('div', { class: 'void-sec-head' }, h('p', { class: 'none void-sec-title' }, 'No chat matches.'), toggle)] : []));
+
+      }
       setUnread(Object.fromEntries(list.filter((r) => r.kind === 'agent').map((r) => [r.agent.name, r.unread || 0])));   // the floating circles' badges
       paintMoods();
       applyHere();
@@ -215,8 +367,8 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
   refresh();
   const muteOff = onMuteChange(() => { if (active) refresh(); });
   const convTimer = setInterval(() => { if (active && document.visibilityState === 'visible') refresh(); }, 15000);
-  return { el: convBox, refresh, setHere, rowOf,
+  return { el: convBox, refresh, setHere, rowOf, tabbed, height,
     setActive: (on) => { const was = active; active = !!on; if (active && !was) refresh(); },
-    destroy: () => { alive = false; clearInterval(convTimer); muteOff(); window.removeEventListener('logos:moods', onMoods); window.removeEventListener('logos:listening', apply); sheet.remove(); document.removeEventListener('keydown', onKey);
+    destroy: () => { alive = false; clearInterval(convTimer); clearTimeout(slideT); ui?.watch?.disconnect(); muteOff(); window.removeEventListener('logos:moods', onMoods); window.removeEventListener('logos:listening', apply); sheet.remove(); document.removeEventListener('keydown', onKey);
       document.documentElement.classList.remove('sheet-open'); } };
 }

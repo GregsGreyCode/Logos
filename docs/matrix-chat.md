@@ -94,7 +94,13 @@ already exist.
   and an unread count; the state in words follows the name unless the agent is ready, and goes first when the row is
   narrow, then the time) and **Groups** (latest
   first, with the last message, the member count and an unread count; invitations first, **+ New group**
-  in its heading). Unread (a toggle) and the search filter both. From 1100 px it is a column left of every
+  in its heading). Unread (a toggle) and the search filter both. On the Agents page below 1100 px (a phone, an opened
+  foldable) the list sits under the floating agents and the two sections are two tabs side by side, **Agents** and
+  **Groups**, with one list showing; each tab carries its own unread count (a waiting invitation counts for Groups),
+  Unread sits at the right end of the tab line, and **+ New group** beside it while Groups is shown. The other list
+  slides in sideways on a tap of its tab or a swipe on the list (at the ends a phone's swipe goes on to the app's own tab swipe),
+  the arrow keys move between the tabs, and the stage of agents takes the height the shown list leaves. The tab last
+  chosen is kept on the device, per person. From 1100 px it is a column left of every
   Agents screen and a chat has no top bar: the lit row carries the chat's ⋯ menu (and the side panel's
   button), a group's ⋯ has **Members**, the account initial is at the foot of the side menu, and the
   **Agents** heading goes to the Agents page. Hidden by ⋯ › Hide chats, narrower than 1100 px, or tucked for
@@ -161,7 +167,7 @@ already exist.
 - **An agent's chat that is a shared room:** with no two-person room with an agent, its chat opens the
   busiest room you share with it; there every message carries the agent in `m.mentions`, so it still
   answers.
-- **New group:** "+ New group" in the Groups heading of the chats list (`gateway/ui/rooms-list.js`) asks for a
+- **New group:** "+ New group" in the Groups heading of the chats list (on the tab line while the Groups tab is shown) (`gateway/ui/rooms-list.js`) asks for a
   name, people and agents (at
   least one agent). It creates an encrypted room and invites them. An agent joins by itself when
   someone allowed to use it invites it (hermes `_on_invite`). A private agent therefore joins only

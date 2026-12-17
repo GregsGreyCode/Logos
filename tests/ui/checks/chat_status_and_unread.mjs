@@ -29,7 +29,7 @@ ok(names[0] === "Gary's agent" && names.includes('Household Group') && await hg.
 ok(await hg.locator('.void-dot').count() === 1, 'with a dot on its picture');
 ok(await page.locator('.void-group.with-pic').first().locator('.void-dot').count() === 0, 'and none on the one with nothing new');
 // the picture of an agent's chat and of a group line up: their text starts at the same place
-const starts = await page.locator('.void-group.with-pic').evaluateAll((els) => els.map((e) => Math.round(e.querySelector('.void-group-body').getBoundingClientRect().left)));
+const starts = await page.locator('.void-group.with-pic').evaluateAll((els) => els.map((e) => Math.round(e.querySelector('.void-group-body').getBoundingClientRect().left - (e.closest('.void-pane')?.getBoundingClientRect().left || 0))));   // a phone's panes sit side by side
 ok(new Set(starts).size === 1, `every chat's text starts at the same place (${starts.join(', ')})`);
 await page.screenshot({ path: `${OUT}/chats-unread.png`, fullPage: true });
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);

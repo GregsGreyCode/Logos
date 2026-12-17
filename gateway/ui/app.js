@@ -654,7 +654,7 @@ function swipeTabs(el) {
     if (leaving || !phone() || e.touches.length !== 1 || here() < 0 || document.querySelector('.sheet:not([hidden])')) return;
     if (e.target.closest('textarea, input, select, [contenteditable], .mx-chips, .table-box, .md-table, pre, .tabs, .home-widgets.editing, .widget-handle, .list-handle, .item-handle, .home-light, .home-lights-sec, .home-lists-row.pager')) return;
     const t = e.touches[0];
-    s = { x: t.clientX, y: t.clientY, at: here(), dx: 0, lock: null, v: 0, t: e.timeStamp, lx: t.clientX };
+    s = { x: t.clientX, y: t.clientY, at: here(), dx: 0, lock: null, v: 0, t: e.timeStamp, lx: t.clientX, panes: e.target.closest('.void-panes') };
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
     if (!s || e.touches.length !== 1) return;
@@ -665,6 +665,7 @@ function swipeTabs(el) {
       s.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
     }
     if (s.lock !== 'x') return;
+    if (s.panes?.dataset.swiping) { s = null; return; }   // the Agents/Groups tabs' list takes this swipe (rooms-list.js); at its ends it is ours
     const dt = Math.max(1, e.timeStamp - s.t);
     s.v = 0.8 * ((t.clientX - s.lx) / dt) + 0.2 * s.v;  // px per ms, smoothed
     s.t = e.timeStamp; s.lx = t.clientX; s.dx = dx;
