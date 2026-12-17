@@ -866,7 +866,7 @@ export function thisPhoneGroup(state) {
   const SAYS = { who: h('span', {}, 'Shows who wrote, or the group, and for an agent\'s reply its first words: "', hhName(true), ' · The green bin goes out tonight". A person\'s message says only "New message".'),
     private: 'Shows only "Logos · New message", or for other alerts only what kind they are ("A reminder", "A timer is done", "Something on the noticeboard"), with no name or group on your lock screen, and no event, timer or notice title. Tapping it opens the whole of it in Logos.' };
   const LOCK = { who: 'Lock screen: who wrote, and an agent’s first words.', private: 'Lock screen: only “Logos · New message”, “A reminder” and the like.' };
-  const privacy = setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private }),
+  const privacy = setRow({ title: 'What an alert shows', short: LOCK[getPref('alerts', 'who')] || LOCK.who, more: [h('p', {}, 'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words.'), ...optionWords({ 'who wrote it': SAYS.who, nothing: SAYS.private })],
     cls: 'notify-privacy',
     control: choice({ name: 'alerts', label: 'What an alert shows', value: getPref('alerts', 'who'),
       onPick: (v) => { privacy.querySelector('.st-short').textContent = LOCK[v]; say(cNote, setPref('alerts', v)); },
@@ -878,8 +878,7 @@ function notifications(state, focus = '') {
   const settingsP = getJSON('/api/v2/notifications/settings');
   settingsP.catch(() => {});
   return [
-    intro({ title: 'Notifications', short: 'Alert: also on your phone. Quiet: here only. Off: not shown.',
-      more: 'Messages are end-to-end encrypted: an alert never has a person\'s words, only an agent\'s first words (see What an alert shows).' }),
+    intro({ title: 'Notifications', short: 'Alert: also on your phone. Quiet: here only. Off: not shown.' }),      // the legend of every choice below
     thisPhoneGroup(state),
     pauseSection(settingsP), onScreen(), ...kindSections(settingsP, focus)];      // (11 Dec: the after-updates switch is on What's new only)
 }
@@ -893,7 +892,7 @@ function onScreen() {
   // Two rows (setting.js): the corner, its picture beside the dropdown (in the sheet on a phone); and what an update does.
   const pic = (v) => () => h('span', { class: 'note-corner-pic', 'data-c': v });
   return group('On screen', { cls: 'notify-on-screen', after: [note, rNote] },
-    setRow({ title: 'Where messages appear', short: 'On this computer.', cls: 'note-corner-row',
+    setRow({ title: 'Where messages appear', short: 'On this computer.', cls: 'note-corner-row wide-only',
       more: 'Where messages appear on this computer: can’t reach Logos, Logos has been updated, the chat is open in another window. On a phone they show just under the top bar, and can’t reach Logos and Logos was updated just above the bottom bar.',
       control: choice({ name: 'notice_corner', label: 'Where messages appear on this computer', value: getPref('notice_corner', 'tr'),
         onPick: (v) => { notices.setCorner(v); say(note, setPref('notice_corner', v)); },

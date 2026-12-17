@@ -74,13 +74,8 @@ ok(await convos.locator('.notify-kind').count() === 4, 'Agent conversations: one
 ok((await convos.innerText()).includes('A request waiting on you always shows'), 'a request waiting on you always shows');
 await convos.locator('.notify-kind[data-kind="fyi"] .switch').tap(); await page.waitForTimeout(400);
 ok(puts.some((p) => JSON.stringify(p) === '{"conversations_off":["fyi"]}'), 'switching one off is saved');
-// On screen (2 Dec): the corner and what an update does, each the row's value opening a sheet; the corners pictured.
-const cornerRow = page.locator('.notify-on-screen .note-corner-row');
-await cornerRow.locator('.st-pick').tap(); await page.waitForTimeout(300);
-ok(await page.locator('.pick-panel .st-option').count() === 4 && await page.locator('.pick-panel .st-option .note-corner-pic').count() === 4,
-  'On screen: the four corners in a sheet, each pictured');
-await page.locator('.pick-panel .st-option:has(input[value="bl"])').tap(); await page.waitForTimeout(400);
-ok(puts.some((p) => JSON.stringify(p) === '{"notice_corner":"bl"}') && await cornerRow.locator('.st-pick').getAttribute('data-value') === 'bl', 'Bottom left saved, and shown');
+// On screen: what an update does, the row's value opening a sheet. Where messages appear is for a computer only.
+ok(await page.locator('.notify-on-screen .note-corner-row').isHidden(), 'On screen: Where messages appear is not shown on a phone');
 const reloadRow = page.locator('.notify-on-screen .update-reload-row');
 await reloadRow.locator('.st-pick').tap(); await page.waitForTimeout(300);
 await page.locator('.pick-panel .st-option:has(input[value="auto"])').tap(); await page.waitForTimeout(400);
@@ -105,6 +100,11 @@ page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => errs.push(e.message));
 await page.goto(URL); await page.waitForTimeout(2000);
 ok(await page.locator('.set-row[href="#/settings/notifications"]', { hasText: 'Notifications' }).count() === 1, 'desktop: the row in the Settings list');
+const dPuts = []; page.on('request', (r) => { if (r.method() === 'PUT' && r.url().includes('/me/prefs')) dPuts.push(JSON.parse(r.postData())); });
+const cornerSel = page.locator('.notify-on-screen .note-corner-row select.st-select');
+ok(await cornerSel.isVisible() && await cornerSel.locator('option').count() === 4, 'desktop: On screen has Where messages appear, its four corners');
+await cornerSel.selectOption('bl'); await page.waitForTimeout(400);
+ok(dPuts.some((p) => JSON.stringify(p) === '{"notice_corner":"bl"}'), 'desktop: Bottom left saved');
 const row = page.locator('.notify-kind[data-kind="agent_messages"]');
 const [a, b] = await Promise.all([row.locator('.st-text').boundingBox(), row.locator('select.st-select').boundingBox()]);
 ok(b.x > a.x + a.width - 1 && Math.abs(a.y - b.y) < 40, 'desktop: a dropdown beside each kind ("Title …… [Alert ▾]")');
