@@ -309,6 +309,8 @@ export async function voidView(root, agents, others = []) {
   // them (equal masses; a fixed circle returns the whole of it), losing a little while one of them is fast, and give.
   function separate(bounce, now) {
     const live = cs.filter((c) => c.ok);
+    for (let sweep = 0; sweep < 3; sweep += 1) {      // a push can shove a circle into a third: sweep again until nothing overlaps
+    let hit = false;
     for (let i = 0; i < live.length; i += 1) for (let j = i + 1; j < live.length; j += 1) {
       const a = live[i], b = live[j];
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
@@ -316,11 +318,20 @@ export async function voidView(root, agents, others = []) {
       if (d >= gap) continue;
       const fa = !fixed(a), fb = !fixed(b);
       if (!fa && !fb) continue;                                // two fixed circles never overlap (a hand's yields, below)
+      hit = true;
       if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
       const nx = dx / d, ny = dy / d, push = gap - d;
       if (fa && fb) { a.x -= nx * push / 2; a.y -= ny * push / 2; b.x += nx * push / 2; b.y += ny * push / 2; }
       else if (fa) { a.x -= nx * push; a.y -= ny * push; }
       else { b.x += nx * push; b.y += ny * push; }
+      // A wall behind one of them takes its share of the push back (the stage clamps it): the other gives way the rest of the way.
+      if (fa) clampIn(a);
+      if (fb) clampIn(b);
+      const left = gap - Math.hypot(b.x - a.x, b.y - a.y);
+      if (left > 1e-3) {
+        if (fb) { b.x += nx * left; b.y += ny * left; clampIn(b); }
+        if (fa && gap - Math.hypot(b.x - a.x, b.y - a.y) > 1e-3) { const l2 = gap - Math.hypot(b.x - a.x, b.y - a.y); a.x -= nx * l2; a.y -= ny * l2; clampIn(a); }
+      }
       if (!bounce) continue;
       const [ax, ay] = vOf(a), [bx, by] = vOf(b), vn = (ax - bx) * nx + (ay - by) * ny;
       if (vn <= 0) continue;
@@ -330,6 +341,8 @@ export async function voidView(root, agents, others = []) {
       else { b.vx += (1 + e) * vn * nx; b.vy += (1 + e) * vn * ny; }
       if (fa) { capSpeed(a); give(a, nx, ny, now, vn * k); }
       if (fb) { capSpeed(b); give(b, -nx, -ny, now, vn * k); }
+    }
+    if (!hit) break;
     }
   }
   const capSpeed = (c) => { const s = Math.hypot(c.vx, c.vy), top = THROW_CAP / gain(); if (s > top) { c.vx *= top / s; c.vy *= top / s; } };
@@ -567,15 +580,16 @@ export async function voidView(root, agents, others = []) {
   function follow(e) {
     const c = g.c, fr = field.getBoundingClientRect(), px = e.clientX - fr.left, py = e.clientY - fr.top;
     c.gx = Math.min(Math.max(px + c.dx, c.loX), c.hiX); c.gy = Math.min(Math.max(py + c.dy, c.loY), c.hiY);
-    c.hist.push({ t: e.timeStamp, x: px, y: py });
-    while (c.hist.length > 2 && c.hist[0].t < e.timeStamp - 2 * FLICK_WINDOW) c.hist.shift();
+    const t = performance.now();                      // one clock for the pointer's history and the frame loop
+    c.hist.push({ t, x: px, y: py });
+    while (c.hist.length > 2 && c.hist[0].t < t - 2 * FLICK_WINDOW) c.hist.shift();
   }
   // The circle is let go: thrown with the pointer's velocity (`up` is the release event), or, after a cancel or with next to no
   // velocity, dropped where it is to drift on as before.
   function letGo(was, up) {
     const c = was.c;
     if (!c?.grab) return;
-    let [vx, vy] = up ? pointerVelocity(c.hist, up.timeStamp) : [0, 0];
+    let [vx, vy] = up ? pointerVelocity(c.hist, performance.now()) : [0, 0];
     const k = gain(), top = THROW_CAP, s = Math.hypot(vx, vy);
     if (s > top) { vx *= top / s; vy *= top / s; }
     c.grab = false; c.hist = null; c.el.classList.remove('grabbed');

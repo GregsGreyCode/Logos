@@ -6,7 +6,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
-import { until } from '../until.mjs';
+import { calmCss, clockOn, freeze, tick, untilTick } from '../clock.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -22,24 +22,32 @@ async function open(w, h, mob, { extra = 0, groups = 0 } = {}) {
     for (const a of d.agents || []) { a.voice = true; a.running = down[a.name] !== 'off'; a.model_up = down[a.name] !== 'unplugged'; a.model_loaded = true; } await r.fulfill({ json: d }); });
   await page.route('**/api/v2/agents/*/voice?job=1', (r) => r.fulfill({ status: 202, json: { job: 'jobv' } }));
   await page.route('**/api/v2/agents/*/voice/jobv', (r) => r.fulfill({ json: { state: 'working' } }));
-  await page.goto(`${BASE}/#/chat`); await page.waitForTimeout(2800);
+  await clockOn(page);
+  await page.goto(`${BASE}/#/chat`); await new Promise((r) => setTimeout(r, 2800)); await freeze(page);
   // A hand: a finger (touch, through the protocol) on the phone, the mouse on the desktop.
   const cdp = mob ? await ctx.newCDPSession(page) : null;
   const tp = (x, y) => [{ x, y, id: 1 }];
+  let at = { x: 0, y: 0 };
+  // Input reaches the page on the browser's own clock (a move can arrive a frame after the call returns): every hand action waits until the page has seen its event.
+  await page.evaluate(() => { window.__pe = 0; for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) window.addEventListener(t, () => { window.__pe += 1; }, true); });
+  const seen = async (act) => { const n0 = await page.evaluate(() => window.__pe); await act(); for (let i = 0; i < 200 && (await page.evaluate(() => window.__pe)) === n0; i += 1) await new Promise((r) => setTimeout(r, 5)); };
   const hand = {
-    down: (x, y) => (mob ? cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: tp(x, y) }) : page.mouse.move(x, y).then(() => page.mouse.down())),
-    move: (x, y) => (mob ? cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: tp(x, y) }) : page.mouse.move(x, y)),
-    up: () => (mob ? cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : page.mouse.up()),
+    down: (x, y) => { at = { x, y }; return seen(() => (mob ? cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: tp(x, y) }) : page.mouse.move(x, y).then(() => page.mouse.down()))); },
+    jump: (x, y) => { at = { x, y }; return seen(() => (mob ? cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: tp(x, y) }) : page.mouse.move(x, y))); },
+    up: () => seen(() => (mob ? cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) : page.mouse.up())),
   };
-  // A swipe: down at (x, y), then `steps` moves to (x + dx, y + dy) over about `ms`, and up at once (the throw's speed is the swipe's).
+  // A move is a hand's move: in steps of at most 24 px, a frame (16 ms of page time) apart, never a teleport.
+  hand.move = async (x, y) => { const n = Math.max(1, Math.ceil(Math.hypot(x - at.x, y - at.y) / 24)), x0 = at.x, y0 = at.y;
+    for (let i = 1; i <= n; i += 1) { await hand.jump(x0 + (x - x0) * i / n, y0 + (y - y0) * i / n); await page.waitForTimeout(16); } };
+  // A swipe: down at (x, y), then `steps` moves to (x + dx, y + dy) over about `ms` of page time, and up at once (the throw's speed is the swipe's).
   hand.swipe = async (x, y, dx, dy, ms = 100, steps = 10, release = true) => {
     await hand.down(x, y);
-    for (let i = 1; i <= steps; i += 1) { await hand.move(x + dx * i / steps, y + dy * i / steps); await page.waitForTimeout(ms / steps); }
+    for (let i = 1; i <= steps; i += 1) { await hand.jump(x + dx * i / steps, y + dy * i / steps); await page.waitForTimeout(ms / steps); }
     if (release) await hand.up();
   };
   return { ctx, page, errs, hand, down };
 }
-const sample = (page, ms) => page.evaluate((ms) => new Promise((res) => {
+const sampleRaw = (page, ms) => page.evaluate((ms) => new Promise((res) => {
   const field = document.querySelector('.void-field'), els = [...field.querySelectorAll(':scope > .agent-mark')], out = [], t0 = performance.now();
   const f = () => { const fr = field.getBoundingClientRect();
     out.push({ t: performance.now() - t0, W: fr.width, H: fr.height, sy: window.scrollY, c: els.map((e) => { const t = e.querySelector('.mark-top'), r = t.getBoundingClientRect();
@@ -48,6 +56,7 @@ const sample = (page, ms) => page.evaluate((ms) => new Promise((res) => {
     if (performance.now() - t0 < ms) requestAnimationFrame(f); else res(out); };
   requestAnimationFrame(f);
 }), ms);
+const sample = async (page, ms) => { await calmCss(page); const p = sampleRaw(page, ms); await page.evaluate(() => 0); await tick(page, ms + 40); return p; };   // page time is stepped, not waited for
 const contained = (fr) => fr.every((f) => f.c.every((c) => c.x - c.r >= -0.5 && c.y - c.r >= -0.5 && c.x + c.r <= f.W + 0.5 && c.y + c.r <= f.H + 0.5));
 const apart = (fr) => fr.every((f) => f.c.every((a, i) => f.c.every((b, j) => j <= i || Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1.5)));
 const path = (fr, i) => { let s = 0; for (let k = 1; k < fr.length; k += 1) s += Math.hypot(fr[k].c[i].x - fr[k - 1].c[i].x, fr[k].c[i].y - fr[k - 1].c[i].y); return s / ((fr.at(-1).t - fr[0].t) / 1000); };
@@ -56,8 +65,10 @@ const moved = (fr, i) => Math.hypot(fr.at(-1).c[i].x - fr[0].c[i].x, fr.at(-1).c
 const speedAt = (fr, i, t) => { const a = fr.find((f) => f.t >= t - 60) || fr[0], b = [...fr].reverse().find((f) => f.t <= t + 60) || fr.at(-1);
   return b.t > a.t ? Math.hypot(b.c[i].x - a.c[i].x, b.c[i].y - a.c[i].y) / ((b.t - a.t) / 1000) : 0; };
 const drift = async (page, i) => { const fr = await sample(page, 1200); let s = 0; for (let k = 1; k < fr.length; k += 1) s += Math.hypot(fr[k].c[i].x - fr[k - 1].c[i].x, fr[k].c[i].y - fr[k - 1].c[i].y); return s / ((fr.at(-1).t - fr[0].t) / 1000); };
-const centre = (page, i) => page.evaluate((i) => { const e = document.querySelectorAll('.void-field > .agent-mark')[i].querySelector('.mark-top').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2 }; }, i);
-const rel = (page, i) => page.evaluate((i) => { const f = document.querySelector('.void-field').getBoundingClientRect(), e = document.querySelectorAll('.void-field > .agent-mark')[i].querySelector('.mark-top').getBoundingClientRect(); return { x: e.left + e.width / 2 - f.left, y: e.top + e.height / 2 - f.top }; }, i);
+const centre = async (page, i) => { await calmCss(page); return centre0(page, i); };
+const centre0 = (page, i) => page.evaluate((i) => { const e = document.querySelectorAll('.void-field > .agent-mark')[i].querySelector('.mark-top').getBoundingClientRect(); return { x: e.left + e.width / 2, y: e.top + e.height / 2 }; }, i);
+const rel = async (page, i) => { await calmCss(page); return rel0(page, i); };
+const rel0 = (page, i) => page.evaluate((i) => { const f = document.querySelector('.void-field').getBoundingClientRect(), e = document.querySelectorAll('.void-field > .agent-mark')[i].querySelector('.mark-top').getBoundingClientRect(); return { x: e.left + e.width / 2 - f.left, y: e.top + e.height / 2 - f.top }; }, i);
 const stage = (page) => page.evaluate(() => { const r = document.querySelector('.void-field').getBoundingClientRect(); return { x: r.left, y: r.top, W: r.width, H: r.height, r: document.querySelector('.void-field .mark-top').offsetWidth / 2 }; });
 // Park every circle but those in `put` (as one recorded for is), and seed those: {name: [x, y, vx, vy]} in stage pixels.
 const seed = async (page, hold, put) => {
@@ -110,8 +121,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const v0 = Math.max(...[0, 100, 200, 300].map((t) => speedAt(fr, 0, t))), dirx = fr[2].c[0].x - fr[0].c[0].x, diry = fr[2].c[0].y - fr[0].c[0].y;
   ok(v0 > 250 && dirx < 0 && diry < 0, `${n}: thrown up and left at ${v0.toFixed(0)} px/s (dx ${dirx.toFixed(0)}, dy ${diry.toFixed(0)}), well above drift ${sp0.toFixed(0)}`);
   const ss = [250, 1000, 2000, 3500, 6000].map((t) => speedAt(fr, 0, t));
-  const top = ss.indexOf(Math.max(...ss));                               // a slow machine catches the first sample late: judged from the fastest on
-  ok(top <= 1 && ss.every((s, q) => q <= top || s < ss[q - 1] * 1.08), `${n}: its speed falls back (${ss.map((s) => s.toFixed(0)).join(' > ')} px/s)`);
+  ok(ss.every((s, q) => q === 0 || s < ss[q - 1] * 1.08), `${n}: its speed falls back (${ss.map((s) => s.toFixed(0)).join(' > ')} px/s)`);
   ok(Math.abs(ss.at(-1) - sp0) < sp0 * 0.1 + 1 && fr.filter((f) => f.t > 800).every((f, q, a) => q === 0 || true) && Math.min(...[1500, 2500, 4000, 6000].map((t) => speedAt(fr, 0, t))) > sp0 * 0.5, `${n}: it settles within 10% of its drift speed (${ss.at(-1).toFixed(1)} vs ${sp0.toFixed(1)}) and never stops`);
   ok(contained(fr) && apart(fr), `${n}: ${fr.length} frames in 6.6 s after the throw: inside the stage, no overlap`);
   ok(fr.some((f, q) => q > 3 && f.c[0].b) && Math.max(...fr.map((f) => f.c[0].sq)) > 0.055 && Math.max(...fr.flatMap((f) => f.c.map((c) => c.sq))) <= 0.1201, `${n}: it bounces off a wall, the squash grows with the impact (${Math.max(...fr.map((f) => f.c[0].sq)).toFixed(3)}, cap 0.12)`);
@@ -145,9 +155,11 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.waitForTimeout(1200);
   const rec = await state(page);
   ok(rec.recording === 1 && rec.rec === 1, `${n}: a tap still records`);
-  const r1 = await centre(page, 1);
+  await page.waitForTimeout(600);                                   // the recording bar has come in and the page has settled
+  const r1 = await centre(page, 1), rr1 = await rel(page, 1);
   await hand.swipe(r1.x, r1.y, 0, 70, 80, 8); await page.waitForTimeout(300);
-  const r2 = await centre(page, 1), st = await state(page);
+  const rr2 = await rel(page, 1), st = await state(page), r2 = rr2;
+  void rr1; r1.x = rr1.x; r1.y = rr1.y;
   ok(st.grabbed === 0 && Math.hypot(r2.x - r1.x, r2.y - r1.y) < 3 && st.hash === '#/chat', `${n}: the circle recorded for cannot be grabbed (moved ${Math.hypot(r2.x - r1.x, r2.y - r1.y).toFixed(1)} px)`);
   const o0 = await centre(page, 0);
   await hand.swipe(o0.x, o0.y, -60, 40, 80, 8, false); await page.waitForTimeout(100);
@@ -165,7 +177,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.evaluate(() => document.documentElement.classList.remove('tip-still'));
   await page.waitForTimeout(300);
 
-  // 7. Cancelled: the circle is dropped where it is and drifts on
+  // 7. Cancelled: the circle is dropped where it is and drifts on (the throws before have coasted off)
+  await page.waitForTimeout(7000);
   const q0 = await centre(page, 0);
   await hand.down(q0.x, q0.y); await hand.move(q0.x + 40, q0.y + 20); await hand.move(q0.x + 120, q0.y + 60); await page.waitForTimeout(100);
   const had = (await state(page)).grabbed;
@@ -191,12 +204,12 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   for (const kind of ['unplugged', 'off']) {
     const ready = await colours(page, 1), dn = names[1];
     down[dn] = kind;
-    ok(await until(() => page.evaluate((k) => document.querySelectorAll('.void-field > .agent-mark')[1].classList.contains(`mood-${k}`), kind), 12000), `${n}: ${kind}: the circle takes the mood`);
+    ok(await untilTick(page, () => page.evaluate((k) => document.querySelectorAll('.void-field > .agent-mark')[1].classList.contains(`mood-${k}`), kind), 12000), `${n}: ${kind}: the circle takes the mood`);
     await page.waitForTimeout(1500);
     const grey = await colours(page, 1);
     ok(grey.mark === grey.muted && ready.mark !== ready.muted && grey.ring !== ready.ring && grey.fill !== ready.fill && grey.glow === 'none', `${n}: ${kind}: ring, fill and glow are the muted grey, not the agent's colour (${grey.mark} / ${ready.mark})`);
     const stillfr = await sample(page, 2000);
-    ok(moved(stillfr, 1) < 2 && names.some((_, q) => q !== 1 && moved(stillfr, q) > 4), `${n}: ${kind}: it does not move over 2 s (${moved(stillfr, 1).toFixed(2)} px) while another does`);
+    ok(moved(stillfr, 1) < 2 && names.some((_, q) => q !== 1 && moved(stillfr, q) > 4), `${n}: ${kind}: it does not move over 2 s (${moved(stillfr, 1).toFixed(2)} px; under 2: the mark's own CSS transitions settle on the browser's clock) while another does`);
     // another circle thrown at it bounces off and the down one stays
     const D = await stage(page), dc = (await sample(page, 40)).at(-1).c[1];
     const other = names.find((m, q) => q !== 1);
@@ -212,10 +225,10 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
     if (kind === 'unplugged') await page.screenshot({ path: `${OUT}/flick-${n}-down.png` });
     // a tap on it does what it did (records)
     delete down[dn];
-    ok(await until(() => page.evaluate(() => !document.querySelectorAll('.void-field > .agent-mark')[1].className.match(/mood-(unplugged|off)/)), 12000), `${n}: ${kind}: the mood returns to ready`);
+    ok(await untilTick(page, () => page.evaluate(() => !document.querySelectorAll('.void-field > .agent-mark')[1].className.match(/mood-(unplugged|off)/)), 12000), `${n}: ${kind}: the mood returns to ready`);
     await page.waitForTimeout(300);
     const back = await sample(page, 2200), up = await colours(page, 1);
-    ok(moved(back, 1) > 3 && up.mark === ready.mark && up.ring === ready.ring, `${n}: ${kind}: it moves again (${moved(back, 1).toFixed(1)} px) and the colour returns`);
+    ok(path(back, 1) > 3 && up.mark === ready.mark && up.ring === ready.ring, `${n}: ${kind}: it moves again (${path(back, 1).toFixed(1)} px/s) and the colour returns`);
     ok(contained(back) && apart(back), `${n}: ${kind}: no overlap or escape while coming back`);
   }
 
@@ -233,7 +246,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await hand.swipe(c.x, c.y, 0, -120, 100, 10);
   const fr = await sample(page, 800), i1 = await info();
   const fl = Math.max(...[0, 100, 200, 300].map((t) => speedAt(fr, 0, t)));
-  ok(fl > 60, `phone: a vertical flick moves the circle (${fl.toFixed(0)} px/s)`);
+  ok(fl > 200, `phone: a vertical flick moves the circle (${fl.toFixed(0)} px/s)`);
   ok(i1.sy === i0.sy && i1.sc === i0.sc && i1.hash === i0.hash, `phone: and not the page (scrollY ${i1.sy}, stage scroll ${i1.sc}, ${i1.hash})`);
   await page.waitForTimeout(2500);
   const side = await centre(page, 0);
@@ -244,7 +257,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const spot = await page.evaluate(() => { const f = document.querySelector('.void-field').getBoundingClientRect();
     for (let y = Math.min(f.bottom, innerHeight - 140) - 10; y > f.top; y -= 20) for (let x = 20; x < innerWidth - 20; x += 20) { const e = document.elementFromPoint(x, y); if (e && e.classList.contains('void-field')) return { x, y }; } return null; });
   const b = await info();
-  if (spot && b.can > 20) { await hand.swipe(spot.x, spot.y, 0, -160, 200, 10); await page.waitForTimeout(600); const a = await info();
+  if (spot && b.can > 20) { await hand.swipe(spot.x, spot.y, 0, -160, 200, 10); await page.waitForTimeout(600); await new Promise((r) => setTimeout(r, 500));   // the page's own scroll runs on the browser's clock
+    const a = await info();
     ok(a.sc > b.sc || a.sy > b.sy, `phone: dragging on the empty stage still scrolls the page (${b.sc} to ${a.sc})`); }
   else ok(false, `phone: no scrollable empty stage found (${JSON.stringify(spot)} ${b.can})`);
   ok(errs.length === 0, `phone: no page errors ${errs.join('|')}`);

@@ -6,7 +6,7 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
-import { until } from '../until.mjs';
+import { clockOn, freeze, tick, untilTick } from '../clock.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const OUT = process.argv[2] || 'out';
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
@@ -15,6 +15,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME, args
 async function open(w, h, mob, { extra = 0, motion = null, reduced = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: mob, hasTouch: mob, permissions: ['microphone'], deviceScaleFactor: 1, reducedMotion: reduced ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await clockOn(page);                                    // first, so the counter below wraps the controlled requestAnimationFrame
   // Counts the frames the page's loop asks for (it is the function called fly) and notes a stage's writes.
   await page.addInitScript(() => { const o = window.requestAnimationFrame.bind(window); window.__fly = 0; window.requestAnimationFrame = (cb) => o((t) => { if (cb.name === 'fly') window.__fly += 1; cb(t); }); });
   await page.route('**/api/v2/agents', async (r) => { const res = await r.fetch(); const d = await res.json();
@@ -22,18 +23,19 @@ async function open(w, h, mob, { extra = 0, motion = null, reduced = false } = {
     for (const a of d.agents || []) { a.voice = true; a.running = true; a.model_up = true; a.model_loaded = true; } await r.fulfill({ json: d }); });
   await page.route('**/api/v2/agents/*/voice?job=1', (r) => r.fulfill({ status: 202, json: { job: 'jobv' } }));
   await page.route('**/api/v2/agents/*/voice/jobv', (r) => r.fulfill({ json: { state: 'working' } }));
-  await page.goto(`${BASE}/#/chat`); await page.waitForTimeout(2800);
+  await page.goto(`${BASE}/#/chat`); await new Promise((r) => setTimeout(r, 2800)); await freeze(page);
   if (motion) await page.evaluate((m) => { document.documentElement.dataset.motion = m; }, motion);
   return { ctx, page, errs };
 }
 // Frames of every circle for ms: centre in the stage, radius, the bounce class.
-const sample = (page, ms) => page.evaluate((ms) => new Promise((res) => {
+const sampleRaw = (page, ms) => page.evaluate((ms) => new Promise((res) => {
   const field = document.querySelector('.void-field'), els = [...field.querySelectorAll(':scope > .agent-mark')], out = [], t0 = performance.now();
   const f = () => { const fr = field.getBoundingClientRect();
-    out.push({ t: performance.now() - t0, W: fr.width, H: fr.height, c: els.map((e) => { const t = e.querySelector('.mark-top'), r = t.getBoundingClientRect(); return { n: e.dataset.agent, x: r.left + r.width / 2 - fr.left, y: r.top + r.height / 2 - fr.top, r: t.offsetWidth / 2, b: e.classList.contains('bounce'), pulse: t.querySelectorAll('.mark-pulse').length, anim: t.getAnimations().length }; }) });
+    out.push({ t: performance.now() - t0, W: fr.width, H: fr.height, c: els.map((e) => { const t = e.querySelector('.mark-top'), r = t.getBoundingClientRect(); return { n: e.dataset.agent, x: r.left + r.width / 2 - fr.left, y: r.top + r.height / 2 - fr.top, r: t.offsetWidth / 2, b: e.classList.contains('bounce'), pulse: t.querySelectorAll('.mark-pulse').length, anim: t.getAnimations().length, sqMs: Math.max(0, ...t.getAnimations().map((a) => a.effect.getComputedTiming().endTime)), ringMs: Math.max(0, ...[...t.querySelectorAll('.mark-pulse')].flatMap((p) => p.getAnimations().map((a) => a.effect.getComputedTiming().endTime))) }; }) });
     if (performance.now() - t0 < ms) requestAnimationFrame(f); else res(out); };
   requestAnimationFrame(f);
 }), ms);
+const sample = async (page, ms) => { const p = sampleRaw(page, ms); await page.evaluate(() => 0); await tick(page, ms + 40); return p; };   // page time is stepped, not waited for
 const contained = (fr) => fr.every((f) => f.c.every((c) => c.x - c.r >= -0.5 && c.y - c.r >= -0.5 && c.x + c.r <= f.W + 0.5 && c.y + c.r <= f.H + 0.5));
 const apart = (fr) => fr.every((f) => f.c.every((a, i) => f.c.every((b, j) => j <= i || Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r - 1.5)));
 const moved = (fr, i) => Math.hypot(fr.at(-1).c[i].x - fr[0].c[i].x, fr.at(-1).c[i].y - fr[0].c[i].y);
@@ -80,9 +82,9 @@ for (const [w, hgt, mob, n, extra] of [[412, 915, true, 'phone', 0], [1440, 900,
       ok(first >= 0 && fr[first].c[i].pulse >= 1 && fr[first].c[i].anim >= 1, `${n}: ${wall} wall: the bounce class, squash and ring show`);
       ok(fr.every((f) => f.c[i][k] >= lo - 1.5) && contained(fr), `${n}: ${wall} wall: never past the edge`);
       // the first give: the squash springs back in about 300 ms and the class goes with it (a second bounce, off a neighbour, may follow)
-      const endAt = (key, test) => { let q = first; while (q < fr.length && test(fr[q].c[i][key])) q += 1; return q < fr.length ? fr[q].t - fr[first].t : Infinity; };
-      const squash = endAt('anim', (v) => v > 0), cls = endAt('b', (v) => v), ring = endAt('pulse', (v) => v > 0);
-      ok(squash <= 400 && cls <= 450 && ring <= 650, `${n}: ${wall} wall: the squash is gone in ${squash.toFixed(0)} ms, the class in ${cls.toFixed(0)}, the ring in ${ring.toFixed(0)}`);
+      // (the squash and the ring are Web Animations, which run on the browser's own clock, so their lengths are read from their timing)
+      const cls = (() => { let q = first; while (q < fr.length && fr[q].c[i].b) q += 1; return q < fr.length ? fr[q].t - fr[first].t : Infinity; })();
+      ok(fr[first].c[i].sqMs === 300 && fr[first].c[i].ringMs === 500 && cls >= 300 && cls <= 340, `${n}: ${wall} wall: the squash lasts ${fr[first].c[i].sqMs} ms, the ring ${fr[first].c[i].ringMs}, the class goes after ${cls.toFixed(0)} ms`);
       if (wall === 'left') await page.screenshot({ path: `${OUT}/bounce-${n}-wall.png` });
       await free(page);
     }
@@ -179,7 +181,8 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob, deviceScaleFactor: 1 });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const d = await res.json(); d.prefs.tips_seen = []; await r.fulfill({ json: d }); });
-  await page.goto(`${BASE}/#/home`); await page.waitForTimeout(1500);
+  await clockOn(page);
+  await page.goto(`${BASE}/#/home`); await new Promise((r) => setTimeout(r, 1500)); await freeze(page);
   await page.evaluate(() => { location.hash = '#/chat'; }); await page.waitForTimeout(2600);
   const on = await page.evaluate(() => document.documentElement.classList.contains('tip-still'));
   if (on) {
