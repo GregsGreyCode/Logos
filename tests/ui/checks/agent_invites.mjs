@@ -18,6 +18,7 @@ for (const [tag, size] of [['phone', { viewport: { width: 412, height: 915 }, is
     return r.fulfill({ response: res, json: d });
   });
   await page.goto(`${BASE}/#/chat`); await page.waitForTimeout(2500);
+  await page.locator('.void-tab-groups').click({ timeout: 1500 }).catch(() => {}); await page.waitForTimeout(400);   // the Groups tab, where the list is tabbed
   const joined = await page.evaluate(() => window.__mx.joined || []);
   ok(joined.includes('!own:test'), `${tag}: their own agent's chat is joined by itself (${JSON.stringify(joined)})`);
   ok(!joined.includes('!hhdm:test'), `${tag}: another agent's invitation is not`);

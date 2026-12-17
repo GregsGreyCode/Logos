@@ -125,7 +125,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
 
   // The chats list and Notifications, for an answer written in a chat that is not on screen (the household group):
   // one more unread, not one per edit, and the row says what the answer says now.
-  await page.goto(BASE + '#/chat'); await page.waitForSelector('.void-group.with-pic'); await page.waitForTimeout(800);
+  await page.goto(BASE + '#/chat'); await page.waitForSelector('.void-group.with-pic', { state: 'attached' }); await page.waitForTimeout(800); await page.locator('.void-tab-groups').click({ timeout: 1500 }).catch(() => {}); await page.waitForTimeout(400);   // the Groups tab, where the list is tabbed
   const row = page.locator('.void-group.with-pic[data-room="!group:test"]');
   const unread = async () => Number(await row.locator('.void-unread').count() ? await row.locator('.void-unread').innerText() : 0);
   const u0 = await unread();
@@ -137,7 +137,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.waitForTimeout(900);
   const items = await page.evaluate(async () => (await (await import('/ui/notify.js')).unreadFromAgents([{ name: 'household', display_name: 'Household agent', matrix_id: '@household-agent:test' }])).map((i) => i.text));
   ok(items.length - b0 === 1 && items.includes('The bins go out tonight, both of them.') && !items.some((x) => x.startsWith('*')), `${label}: Notifications lists the answer once, as it reads now (${b0} → ${items.length})`);
-  await page.goto(BASE + '#/home'); await page.waitForTimeout(600); await page.goto(BASE + '#/chat'); await page.waitForSelector('.void-group.with-pic'); await page.waitForTimeout(800);
+  await page.goto(BASE + '#/home'); await page.waitForTimeout(600); await page.goto(BASE + '#/chat'); await page.waitForSelector('.void-group.with-pic', { state: 'attached' }); await page.waitForTimeout(800); await page.locator('.void-tab-groups').click({ timeout: 1500 }).catch(() => {}); await page.waitForTimeout(400);   // the Groups tab, where the list is tabbed
   ok(await unread() - u0 === 1, `${label}: the chats list counts it as one unread message (${u0} → ${await unread()})`);
   ok((await row.locator('.void-group-last').innerText()).includes('The bins go out tonight, both of them.'), `${label}: and shows what it says now, not its first word (${await row.locator('.void-group-last').innerText()})`);
   ok(errs.length === 0, `${label}: no page errors ${errs.join('|')}`);
