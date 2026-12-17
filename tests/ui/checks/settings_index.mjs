@@ -125,6 +125,9 @@ function read() {
     out.push({ intro: r.classList.contains('st-intro'), t: titleOf(r), u: under, g: txt(head), s: txt(main.querySelector('.st-short')),
       k: [...main.querySelectorAll('.st-keep')].map(txt).join(' '), m: more ? [...more.children].map(txt).filter(Boolean).join(' ') : '' });
   }
+  // A line that stays in view over the page itself (privacy, safety), in no row: the page is found by its words too.
+  const loose = [...scope.querySelectorAll('.st-keep')].filter((e) => !e.closest('.st-row, .ask-layer, .st-panel, .st-content') && vis(e)).map(txt).filter(Boolean).join(' ');
+  if (loose) { const had = out.find((r) => r.intro); if (had) had.k = [had.k, loose].filter(Boolean).join(' '); else out.push({ intro: true, t: '', u: '', g: '', s: '', k: loose, m: '' }); }
   const name = document.querySelector('.agents-title');
   return { rows: out, agent: name ? name.textContent.replace(/: settings$/, '') : '' };
 }

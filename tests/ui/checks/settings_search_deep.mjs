@@ -39,6 +39,8 @@ for (const [n, mob] of [['desktop', false], ['phone', true]]) {
   ok(got.length && got[0][0] === 'Calendar events from email' && got[0][1] === 'Email › Calendar events from email', `${n}: a row inside a page, any case and accents, with its path (${JSON.stringify(got[0])})`);
   ok(await page.locator('.set-hits h2', { hasText: 'In the pages' }).isVisible(), `${n}: under "In the pages"`);
   await page.screenshot({ path: `${OUT}/settings-search-${n}.png` });
+  got = await search('never sends');                     // Email's privacy line, over its page in no row
+  ok(got.some(([t]) => t === 'Email'), `${n}: a page found by the line that stays over it (${got.map((x) => x[0]).join(' | ')})`);
   got = await search('lower some cells');                // Permissions' own line over its page
   ok(got.some(([t]) => t === 'Permissions'), `${n}: a page found by its explanation's words (${got.map((x) => x[0]).join(' | ')})`);
   got = await search('color');
