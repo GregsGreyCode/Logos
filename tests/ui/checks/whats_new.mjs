@@ -29,7 +29,7 @@ const history = (url, asked) => { const day = new URL(url).searchParams.get('day
 const cell = (page, day) => page.locator(`.wn-cell[data-day="${day}"]`);
 const shown = (page) => page.locator('.wn-day-view').innerText();
 
-async function setup(viewport, phone, look = null) {
+async function setup(viewport, phone, look = null, prefs = {}) {
   const ctx = await browser.newContext({ viewport, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   const s = { show: true, posts: [], gets: 0, days: [] };
@@ -37,7 +37,7 @@ async function setup(viewport, phone, look = null) {
   await page.route('**/api/v2/whats-new/history?*', (r) => r.fulfill({ json: history(r.request().url(), s.days) }));
   await page.route('**/api/v2/whats-new/s*', (r) => { const p = new URL(r.request().url()).pathname; s.posts.push([p.split('/').pop(), JSON.parse(r.request().postData() || '{}')]);
     if (p.endsWith('/seen')) s.show = false; return r.fulfill({ json: { ok: true } }); });
-  if (look) await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const d = await res.json(); d.look = look; d.prefs = { ...(d.prefs || {}), animations: 'off' }; await r.fulfill({ json: d }); });
+  if (look) await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const d = await res.json(); d.look = look; d.prefs = { ...(d.prefs || {}), ...prefs }; await r.fulfill({ json: d }); });
   return { ctx, page, errs, s };
 }
 const panel = (page) => page.locator('.wn-panel');
@@ -185,7 +185,7 @@ const calendarFirst = (page) => page.evaluate(() => {
 
 // ── every look, and Animations off (the device's own hint changes nothing) ──
 for (const [look, mode] of [['glass', 'dark'], ['hud', 'dark'], ['warm', 'light'], ['paper', 'light'], ['pop', 'light']]) {
-  const { ctx: c2, page, errs } = await setup({ width: 412, height: 915 }, true, { look, mode });
+  const { ctx: c2, page, errs } = await setup({ width: 412, height: 915 }, true, { look, mode }, { animations: 'off' });   // Animations off: shown without motion
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`${BASE}/#/home`); await page.waitForTimeout(2600);
   const anim = await panel(page).evaluate((el) => getComputedStyle(el).animationName).catch(() => '');

@@ -83,7 +83,17 @@ lit, went dark, and lit again only when the house had answered. What changed:
   is written afterwards, only when it changed (a file under a build's name never does; any other when its tag differs).
 - **The Agents screen's line along the top** ends once the agents are drawn, not once the chat has started.
 
+## Motion
 
+Two settings decide what moves, and nothing else does. Settings › Agent movement (Full, Calm, Still) governs the agents' circles
+(drifting, bouncing, throwing, shaking, gliding, the waking words) and their own marks (the sleeping and reply marks). Still also
+quiets the Agents page's own slides: the Agents and Groups panes, the stage's height and the recording guide. Settings › Animations
+(on or off) governs everything else: slides, swipes, fades, spinners, loading placeholders, and the header logo's busy colour cycle.
+A device's own reduce-motion setting (battery saver, Remove animations) changes none of this: with Calm or Full the circles move,
+with Animations on the screens slide. The defaults are Calm and Animations on. Only the sign-in page and the first splash, shown
+before any setting is known, follow the device.
+
+## Measuring
 
 `tests/ui/measure/run.sh` opens the app in a real browser on a slowed connection, with this serving in front of
 the screen checks' stand-in server, and prints the times (`plain` as its argument: nothing compressed, no list of scripts in the page, to compare).

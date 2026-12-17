@@ -400,7 +400,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const sleeping = log.querySelector('.empty.sleeping');
     if (sleeping) {                       // the sleeping mark fades back, then the conversation starts
       sleeping.classList.add('waking');
-      await new Promise((ok) => setTimeout(ok, document.documentElement.dataset.anim === 'off' ? 0 : 450));
+      await new Promise((ok) => setTimeout(ok, document.documentElement.dataset.motion === 'still' ? 0 : 450));
     }
     if (log.querySelector('.empty')) log.replaceChildren();
     bubble('user', text);

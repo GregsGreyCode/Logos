@@ -120,10 +120,4 @@ as they are touched.
   button on every width.
 - **Who sees what.** Token counts, disk and window sizes are for whoever manages Logos only.
 
-## Motion
-
-Two settings decide what moves, and nothing else does. Settings › Agent movement (Full, Calm, Still) governs the agents' circles:
-drifting, bouncing, throwing, shaking, gliding and the waking words. Settings › Animations (on or off) governs everything else: slides,
-swipes, fades, spinners, loading placeholders and the Agents and Groups panes sliding. A device's own reduce-motion setting (battery
-saver, Remove animations) does not change either: with Calm or Full the circles move, with Animations on the screens slide. The
-defaults are Calm and Animations on. Only the sign-in page and the first splash, shown before any setting is known, follow the device.
+What moves, and which setting decides it: [opening.md](opening.md), “Motion”.

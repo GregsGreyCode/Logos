@@ -1,8 +1,9 @@
 /* Logos dashboard. Dark is the default; [data-theme="light"] on <html> switches.
    Motion: Logos's own settings decide, never the device's reduce-motion hint (battery saver, Remove animations).
-   [data-motion="still"] (Settings > Agent movement) holds the agents' circles and their marks' own animations still;
-   [data-anim="off"] (Settings > Animations) stops every other animation and transition (slides, fades, spinners,
-   placeholders). The defaults are Calm and animations on. Only pages shown before any setting is known (the sign-in page
+   [data-motion="still"] (Settings > Agent movement) holds the agents' circles and their own marks still (the sleeping
+   mark, the reply mark) and, as it always did, also quiets the Agents page's own slides (the Agents/Groups panes, the
+   stage's height, the recording guide); [data-anim="off"] (Settings > Animations) stops every other animation and
+   transition (slides, fades, spinners, placeholders) and the header logo's busy colour cycle. The defaults are Calm and animations on. Only pages shown before any setting is known (the sign-in page
    and the splash in app.html) follow the device. */
 :root {
   --ground: #0f1115; --surface: #171a21; --raised: #1e222b; --line: #2a2f3a;
@@ -973,9 +974,10 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .badge { background: var(--attn, var(--warn-bg)); color: var(--attn-ink, var(--warn-ink)); }
 
 /* ST3: how much things move. Calm is the default; Full is livelier; Still stops it all, leaving
-   colour and glow to show each state (also what a device set to reduce motion gets). */
+   colour and glow to show each state. The header logo's busy colour cycle also stops with Animations off. */
 [data-motion="full"] .sleep-mark { animation-duration: 4s; }
-[data-motion="still"] .sleep-mark, [data-motion="still"] .reply-mark, [data-motion="still"] .logo.busy { animation: none !important; }
+[data-motion="still"] .sleep-mark, [data-motion="still"] .reply-mark, [data-motion="still"] .logo.busy, [data-anim="off"] .logo.busy { animation: none !important; }
+[data-motion="still"] .sleep-mark { transition: none; }
 [data-anim="off"] .mic[aria-pressed="true"] .mic-dot { animation: none !important; }
 [data-motion="still"] .sleep-mark { opacity: 0.35; }
 [data-motion="still"] .reply-mark { transition: none !important; }
@@ -1764,7 +1766,7 @@ form.recording > :not(.rec-bar) { display: none !important; }
   background: url("/static/glyph.svg") no-repeat; background-size: calc(var(--logo-s) * 394 / 690) calc(var(--logo-s) * 450 / 690);
   background-position: calc(var(--logo-s) * 148 / 690) calc(var(--logo-s) * 120 / 690); animation: logo-cycle 6s linear infinite; }
 .logo-link:hover:has(.logo.busy)::after { transform: scale(1.06); }
-[data-motion="still"] .logo-link:has(.logo.busy)::after { animation: none; }
+[data-motion="still"] .logo-link:has(.logo.busy)::after, [data-anim="off"] .logo-link:has(.logo.busy)::after { animation: none; }
 .ai-off .logo:not(.busy), :root[data-theme="light"].ai-off .logo:not(.busy) { filter: grayscale(1); opacity: .45; }
 .void-field .agent-mark[data-href] { cursor: pointer; }
 /* A circle that can be grabbed and thrown (agents-void.js): a slide on it is the throw, in any direction, so the page does not
@@ -4762,7 +4764,8 @@ button.run-row { cursor: pointer; }
   .mdp-arrow { margin: 0; justify-self: center; transform: rotate(90deg); }
   .mdp-lane { min-height: 56px; }
 }
-[data-anim="off"] .mdp-run.busy::before, [data-anim="off"] .mdp-chip.run, [data-anim="off"] .mdp-pips .now { animation: none; }
+[data-anim="off"] .mdp-run.busy::before, [data-anim="off"] .mdp-chip.run, [data-anim="off"] .mdp-chip.run::after, [data-anim="off"] .mdp-pips .now { animation: none; }
+[data-anim="off"] .mdp-chip { transition: none; }
 
 /* An arrangeable board on another screen than Home (8 Dec; board.js arrangeable: the Models page). The grid, the edit
    outlines, the handle and the corners are Home's own (.home-widgets, .home-widget above); this is only what differs:
@@ -4943,4 +4946,5 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   html[data-anim="off"].nav-icons .rooms-rail, html[data-anim="off"].nav-icons .chat.void > .void-groups { transition: none; }
   html.nav-icons .nav .nav-label, html.nav-icons .nav .nav-links .beta-tag { transition: opacity .12s ease; }
   html[data-anim="off"].nav-icons .nav, html[data-anim="off"].nav-icons .shell::after { transition: none; }
+  html[data-anim="off"].nav-icons .nav .nav-label, html[data-anim="off"].nav-icons .nav .nav-links .beta-tag { transition: none; }
 }

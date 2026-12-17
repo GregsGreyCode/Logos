@@ -171,7 +171,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await ctx.close();
   const r = await open(w, hgt, mob, { reduced: true });
   const rf = await flies(r.page), rr = await sample(r.page, 1500);
-  ok((await flies(r.page)) > rf + 5 && rr[0].c.every((_, i) => moved(rr, i) > 3), `${n}: the device asking for less motion changes nothing: Calm still drifts`);
+  ok((await flies(r.page)) > rf + 5 && rr[0].c.length >= 2 && rr[0].c.every((_, i) => path(rr, i) > 6), `${n}: the device asking for less motion changes nothing: Calm still drifts`);
   ok(r.errs.length === 0 && errs.length === 0, `${n}: no page errors`);
   await r.ctx.close();
 }

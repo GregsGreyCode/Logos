@@ -1072,7 +1072,7 @@ export async function homeView(root, rest, state) {
     decorate(); drawTray(); drawPhoneSeg();
     if (grid.on()) grid.editing(before);
     // Done (2 Dec: "when people click done the homepage fills upwards"): the edit bars and the Add row gone, Home
-    // packs up again and goes back to its top, smoothly (at once for someone who asked for less motion).
+    // packs up again and goes back to its top, smoothly (at once with Animations off).
     if (!v) { requestAnimationFrame(pack); toTop(); }
   }
   function toTop() {
