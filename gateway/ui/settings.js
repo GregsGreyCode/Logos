@@ -1871,7 +1871,7 @@ function gather(state) {
     fromRow('updates', '#/settings/updates'), fromRow('notifications', '#/settings/notifications'),
     fromRow('email', '#/settings/email'), fromRow('speaker', '#/settings/speaker'),
     // Home connectors are on each household's page: a set-up that does not work is still said here.
-    can('homelab_approve') ? homeConnectorsSummary().then((s) => (s && s.problem ? { key: 'connectors', text: s.problem, href: connectorsHref() } : null)).catch(() => null) : null,
+    can('home_connectors', 'household') ? homeConnectorsSummary().then((s) => (s && s.problem ? { key: 'connectors', text: s.problem, href: connectorsHref() } : null)).catch(() => null) : null,
     // The AI computer off, and an agent that is not running.
     agentsP.then((d) => {
       const all = (d && d.agents) || [];

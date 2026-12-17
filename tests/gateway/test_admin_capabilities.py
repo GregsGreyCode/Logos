@@ -908,7 +908,54 @@ def test_every_household_route_is_tested_with_its_household(app):
                    "GET /api/v2/speaker/tests/test-mode": "route", "POST /api/v2/speaker/tests/test-mode": "route",   # 13 Dec
                    "GET /api/v2/speaker/tests/clips": "route", "GET /api/v2/speaker/tests/clips/{id}/audio": "route",
                    "DELETE /api/v2/speaker/tests/clips/{id}": "route",
-                   "GET /api/v2/voice/speaker-versions": "route"}
+                   "GET /api/v2/voice/speaker-versions": "route",
+                   # a household's home connectors: the household from ?household=, or the agent named
+                   "GET /api/v2/homelab/connectors": "route", "PUT /api/v2/homelab/more/{id}": "route",
+                   "DELETE /api/v2/homelab/spaces/{agent}/{space}": "route"}
+
+
+def test_home_connectors_are_a_households_own(two):
+    """home_connectors is a household capability: a household admin sees their own household's connectors (never
+    another's, never where one is or who it signs in as) and chooses which of its agents use a server. Setting one up,
+    and what an agent asks to change through one, stay whoever manages Logos's (homelab_approve)."""
+    from gateway import home_connectors as hc, homelab_gate as hg, mcp_connectors as mcp
+    assert rbac.ADMIN["home_connectors"].scope == rbac.HOUSEHOLD and rbac.ADMIN["homelab_approve"].scope == rbac.LOGOS
+    routes = [("GET", "/api/v2/homelab/connectors", hc.handle_view), ("POST", "/api/v2/homelab/more", hc.handle_more),
+              ("PUT", "/api/v2/homelab/more/{id}", hc.handle_more_access), ("DELETE", "/api/v2/homelab/more/{id}", hc.handle_more),
+              ("POST", "/api/v2/homelab/more/{id}/test", hc.handle_more),
+              ("PUT", "/api/v2/homelab/connectors/{name}", hc.handle_setup), ("DELETE", "/api/v2/homelab/connectors/{name}", hc.handle_setup),
+              ("DELETE", "/api/v2/homelab/spaces/{agent}/{space}", hc.handle_revoke)]
+    view = lambda who, q="": hit(routes, who, "GET", "/api/v2/homelab/connectors" + q)[0]
+    assert view(ANN) == 200 and view(ANN, "?household=household") == 200          # her own (the first)
+    assert view(ANN, "?household=rivers") == 403 and view(ANN, "?household=nowhere") == 403
+    assert view(SAM, "?household=rivers") == 200 and view(SAM) == 403 and view(SAM, "?household=household") == 403
+    assert view(BOB) == 403 and view(TOM, "?household=rivers") == 403               # members
+    assert view(GARY) == 200 and view(GARY, "?household=rivers") == 200 and view(GARY, "?household=nowhere") == 404
+    # Setting up: whoever manages Logos only, in her own household too.
+    server = {"name": "Notes", "url": "http://192.168.0.9:9000/mcp", "key": "s3cret"}
+    for who, q in ((ANN, ""), (ANN, "?household=rivers"), (SAM, "?household=rivers"), (BOB, "")):
+        assert hit(routes, who, "POST", "/api/v2/homelab/more" + q, server)[0] == 403
+        assert hit(routes, who, "PUT", "/api/v2/homelab/connectors/jellyseerr" + q, {"url": "http://192.168.0.9:5055", "key": "k"})[0] == 403
+        assert hit(routes, who, "DELETE", "/api/v2/homelab/connectors/jellyseerr" + q)[0] == 403
+    hc.save_setup(two.env, "jellyseerr", {"url": "http://192.168.0.9:5055", "key": "k"})
+    sid = mcp.save_server(hg.household_env(two.env, "household"), None, server)
+    assert hit(routes, ANN, "POST", f"/api/v2/homelab/more/{sid}/test")[0] == 403 and hit(routes, ANN, "DELETE", f"/api/v2/homelab/more/{sid}")[0] == 403
+    # What she sees: that it is set up, never where; whoever manages Logos sees the address. No key to either.
+    s, hers = hit(routes, ANN, "GET", "/api/v2/homelab/connectors")
+    s2, his = hit(routes, GARY, "GET", "/api/v2/homelab/connectors")
+    assert hers["can_setup"] is False and his["can_setup"] is True
+    assert "192.168.0.9" not in json.dumps(hers) and "192.168.0.9:9000" in json.dumps(his) and "192.168.0.9:5055" in json.dumps(his)
+    assert "s3cret" not in json.dumps(hers) + json.dumps(his) and [m["name"] for m in hers["more"]] == ["Notes"]
+    # Which of her household's agents use the server: hers to choose; its name, address or key are not.
+    put = lambda who, body, q="": hit(routes, who, "PUT", f"/api/v2/homelab/more/{sid}" + q, body)[0]
+    assert put(ANN, {"access": {"ann": "read"}}) == 200
+    assert put(ANN, {"access": {"ann": "read"}, "url": "http://192.168.0.66/mcp"}) == 403 and put(ANN, {"name": "Mine"}) == 403
+    assert put(SAM, {"access": {"sam": "read"}}, "?household=household") == 403 and put(BOB, {"access": {"bob": "read"}}) == 403
+    assert mcp.load(hg.household_env(two.env, "household"))[sid]["url"] == server["url"]
+    # A space is taken from an agent by its own household's admin only (404: it has none; never 403 for her own).
+    gone = lambda who, agent: hit(routes, who, "DELETE", f"/api/v2/homelab/spaces/{agent}/abc123")[0]
+    assert gone(ANN, "household-rivers") == 403 and gone(SAM, "household") == 403 and gone(SAM, "nobody") == 403
+    assert gone(ANN, "household") == 404 and gone(SAM, "household-rivers") == 404
 
 
 def test_every_logos_route_refuses_a_household_admin(app, two, monkeypatch):

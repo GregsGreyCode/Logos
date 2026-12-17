@@ -574,7 +574,21 @@ def test_through_the_gates_door_and_the_admins_doors(http, monkeypatch):  # noqa
 def test_the_new_doors_need_a_login_and_csrf():
     from gateway.auth import middleware
     assert not any("connectors" in p or "spaces" in p for p in middleware._PUBLIC_PATHS)
-    assert hc.handle_view.admin_capability == hc.handle_revoke.admin_capability == "homelab_approve"
+    # Seeing a household's connectors, who of its agents uses a server, and taking a space away: its own admin too.
+    assert hc.handle_view.admin_capability == hc.handle_revoke.admin_capability == hc.handle_more_access.admin_capability == "home_connectors"
+    assert {h.admin_household for h in (hc.handle_view, hc.handle_revoke, hc.handle_more_access)} == {"route"}
+    # Setting one up (address, key, test, remove, a new server): whoever manages Logos.
+    assert hc.handle_setup.admin_capability == hc.handle_more.admin_capability == "homelab_approve"
+
+
+def test_a_new_address_never_gets_the_saved_key(env):
+    hc.save_setup(env, "jellyseerr", {"url": "http://192.168.0.9:5055", "key": "old-key"})
+    with pytest.raises(hc.BadArgs, match="again"):
+        hc.save_setup(env, "jellyseerr", {"url": "http://elsewhere.example:5055"})
+    assert js.config(env)["url"] == "http://192.168.0.9:5055"                      # nothing was written
+    hc.save_setup(env, "jellyseerr", {"url": "http://192.168.0.9:5055"})            # the same address: the key stays
+    hc.save_setup(env, "jellyseerr", {"url": "http://192.168.0.7:5055", "key": "new-key"})
+    assert js.config(env)["url"] == "http://192.168.0.7:5055" and "new-key" in str(js.config(env))
 
 
 def test_lowering_the_menu_in_permissions_cancels_a_question_about_a_space(env, docmost):
@@ -850,7 +864,7 @@ def test_a_connector_is_set_up_from_the_page(env, jelly, docmost):
     assert js.config(env)["key"] == API_KEY and hc.test_setup(env, "jellyseerr")["ok"]
     view = {f["id"]: f for f in hc.setup_view(env, "jellyseerr")}
     assert view["url"]["value"] == base.rstrip("/") and view["key"] == {"id": "key", "label": "API key", "kind": "secret", "saved": True}
-    hc.save_setup(env, "jellyseerr", {"url": "http://192.0.2.1:9"})
+    hc.save_setup(env, "jellyseerr", {"url": "http://192.0.2.1:9", "key": API_KEY})    # a new address: its key typed with it
     assert hc.test_setup(env, "jellyseerr")["words"] == "It did not answer at that address."
     for bad in ({}, {"url": "ftp://192.0.2.1"}, {"url": "http://u:p@192.0.2.1"}, {"url": "http://192.0.2.1\nX=1"}, {"key": 3}, {"other": "x"}, None):
         with pytest.raises(hc.BadArgs):

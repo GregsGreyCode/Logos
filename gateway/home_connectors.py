@@ -880,6 +880,13 @@ def save_setup(env: Mapping[str, str], name: str, body: Any) -> None:
     """Write the change into the connector's file (owner-only), every other line as it was."""
     new = clean_setup(name, body)
     path = _setup_path(env, name)
+    # A new address never gets the key or password saved for the old one: it is typed again with it.
+    old = _env_pairs(_env_lines(path))
+    url_keys = [f["key"] for f in SETUP[name]["fields"] if f["kind"] == "url"]
+    if any(k in new and old.get(k, "").strip() and new[k] != old.get(k, "").strip() for k in url_keys):
+        for f in SETUP[name]["fields"]:
+            if f["kind"] == "secret" and old.get(f["key"], "").strip() and not new.get(f["key"]):
+                raise BadArgs(f"{f['label']}: type it again. A new address needs it typed with it.")
     keep = [l for l in _env_lines(path) if l.strip().startswith("#") or l.split("=", 1)[0].strip() not in new]
     _write_env(path, keep + [f"{k}={v}" for k, v in new.items() if v])
 
@@ -918,6 +925,33 @@ def test_setup(env: Mapping[str, str], name: str, now: Optional[float] = None) -
             return {"ok": False, "words": f"Connected, but it has no space named {', '.join(missing)}."}
         return {"ok": True, "words": f"Connected. {len(found)} space{'' if len(found) == 1 else 's'} found."}
     return {"ok": False, "words": "There is no such connector."}
+
+
+async def _route_household(request: Any) -> Optional[str]:
+    """The household a connectors request acts on, for the admin check: worked out here from ``?household=``, and
+    only one that is there (None refuses everyone but whoever manages Logos)."""
+    import asyncio
+    runtime = hg._runtime(request.app)
+    if runtime is None:
+        return None
+    return await asyncio.to_thread(_household, runtime.env, request)
+
+
+async def _agent_household(request: Any) -> Optional[str]:
+    """The household of the agent a request names (DELETE …/spaces/{agent}/{space}); None for no such agent."""
+    import asyncio
+    from gateway import permissions
+    runtime = hg._runtime(request.app)
+    agent = str(request.match_info.get("agent") or "")
+    if runtime is None or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", agent):
+        return None
+
+    def find() -> Optional[str]:
+        try:
+            return str(permissions.agent_household(runtime.env, runtime.load(agent)) or "") or None
+        except Exception:
+            return None
+    return await asyncio.to_thread(find)
 
 
 @rbac.require_admin("homelab_approve")
@@ -970,7 +1004,7 @@ def _household(env: Mapping[str, str], request: Any) -> Optional[str]:
     return hid if hh.ID_RE.match(hid) and hid in known else None
 
 
-@rbac.require_admin("homelab_approve")
+@rbac.require_admin("home_connectors", household=_route_household)
 async def handle_view(request: Any) -> Any:
     """GET /api/v2/homelab/connectors?household=<id>: one household's connectors and its agents."""
     import asyncio
@@ -981,6 +1015,8 @@ async def handle_view(request: Any) -> Any:
     hid = await asyncio.to_thread(_household, runtime.env, request)
     if hid is None:
         return web.json_response({"error": "not_found", "message": "There is no such household."}, status=404)
+    from gateway.dashboard_api import _user
+    full = rbac.is_admin(_user(request), "homelab_approve")
 
     def gather() -> Dict[str, Any]:
         from gateway import permission_table
@@ -1005,6 +1041,14 @@ async def handle_view(request: Any) -> Any:
         out["household"] = hid
         from gateway import mcp_connectors
         out["more"] = mcp_connectors.view(hg.household_env(runtime.env, hid), agents)
+        # Where a connector is and who it signs in as are whoever manages Logos's (the first household's Docmost login
+        # is the web reader's too): a household's admin sees that it is set up, and which agents use it.
+        out["can_setup"] = full
+        if not full:
+            for name in ("jellyseerr", "docmost"):
+                out[name]["setup"] = [({**f, "value": ""} if "value" in f and f.get("kind") != "number" else f) for f in out[name].get("setup") or []]
+            for srv in out["more"]:
+                srv["url"] = ""
         for row in out["agents"]:                      # what it may do now, and the most its definition gives it
             row["top"] = top.get(row["name"], "")
             row["household"] = households.get(row["name"], "")
@@ -1013,7 +1057,7 @@ async def handle_view(request: Any) -> Any:
     return web.json_response(await asyncio.to_thread(gather))
 
 
-@rbac.require_admin("homelab_approve")
+@rbac.require_admin("home_connectors", household=_agent_household)
 async def handle_revoke(request: Any) -> Any:
     """DELETE /api/v2/homelab/spaces/{agent}/{space}"""
     import asyncio
@@ -1047,8 +1091,7 @@ def _household_agents(runtime: Any, hid: str) -> Dict[str, str]:
     return out
 
 
-@rbac.require_admin("homelab_approve")
-async def handle_more(request: Any) -> Any:
+async def _more(request: Any) -> Any:
     """The household's MCP servers (gateway/mcp_connectors.py), each call with ``?household=<id>``:
     POST /api/v2/homelab/more {name, url, key}: add one. PUT …/more/{id} {name, url, key, access: {agent: level}}:
     change it. POST …/more/{id}/test: ask it for its tools. DELETE …/more/{id}: remove it. Each answers with the
@@ -1091,6 +1134,30 @@ async def handle_more(request: Any) -> Any:
     return await handle_view(request)
 
 
+# Adding, testing and removing a server, and its address and key, are whoever manages Logos's: they choose what on the
+# home network the agents can reach. Which of the household's agents use a server is its own admin's too.
+handle_more = rbac.require_admin("homelab_approve")(_more)
+
+
+async def _more_access(request: Any) -> Any:
+    """PUT /api/v2/homelab/more/{id}: for a household's admin only ``{"access": {agent: level}}``; whoever manages
+    Logos may change its name, address and key too."""
+    from aiohttp import web
+    from gateway.dashboard_api import _user
+    if not rbac.is_admin(_user(request), "homelab_approve"):
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or set(body) != {"access"}:
+            return web.json_response({"error": "forbidden", "message": "Only whoever manages Logos can change a connector's "
+                                      "name, address or key."}, status=403)
+    return await _more(request)
+
+
+handle_more_access = rbac.require_admin("home_connectors", household=_route_household)(_more_access)
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     app.router.add_get("/api/v2/homelab/connectors", handle_view)
@@ -1099,6 +1166,6 @@ def register(app: Any) -> None:
     app.router.add_delete("/api/v2/homelab/connectors/{name}", require_csrf(handle_setup))
     app.router.add_delete("/api/v2/homelab/spaces/{agent}/{space}", require_csrf(handle_revoke))
     app.router.add_post("/api/v2/homelab/more", require_csrf(handle_more))
-    app.router.add_put("/api/v2/homelab/more/{id}", require_csrf(handle_more))
+    app.router.add_put("/api/v2/homelab/more/{id}", require_csrf(handle_more_access))
     app.router.add_post("/api/v2/homelab/more/{id}/test", require_csrf(handle_more))
     app.router.add_delete("/api/v2/homelab/more/{id}", require_csrf(handle_more))

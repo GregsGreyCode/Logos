@@ -69,7 +69,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(/Access\s+(?:i\s+)?Searches, and reads spaces it already has/.test(await mine.innerText()) && /No spaces/.test(await mine.innerText()), `${n}: an agent lowered to looking says so, as its Access`);
   ok(await page.locator('section.hc-agent .hc-access').count() === 3 && await page.locator('section.hc-agent .hc-today').count() === 3, `${n}: each agent's access and requests today`);
   const dm = await page.locator('section.hc-docmost').innerText();
-  ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /until you approve a space for one\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
+  ok(/On offer: House notes, Holiday plans, Recipes\./.test(dm) && /until a space is approved for one\. Read only\./.test(dm), `${n}: the Docmost spaces on offer, and that each needs approving`);
   const agent = page.locator('section.hc-agent[data-agent="household"]');
   ok(await agent.locator('.hc-space').count() === 2, `${n}: the agent's two spaces`);
   ok(/Asked for Recipes: answer in Notifications\./.test(await agent.innerText()), `${n}: a space it asked for is answered in Notifications`);
