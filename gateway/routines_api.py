@@ -477,6 +477,8 @@ async def _run(app: Any, steps: List[Mapping[str, Any]], ctx: Mapping[str, Any],
             if first:
                 out.said.append(str(step.get("text") or ""))
                 await note(i, "done")
+            elif ctx.get("hand"):                         # started by hand: nothing is posted or spoken, on any later part
+                await note(i, "done")
             else:
                 how = await _say(app, agent, str(step.get("text") or ""), where, chat, late)
                 await note(i, "done" if how else "failed", "" if how else "there was nowhere to say it")
@@ -529,7 +531,8 @@ async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[
     where = where if _DEVICE.match(where or "") else ""
     rid = await asyncio.to_thread(store(app, agent).run_start, a["id"], "hand" if hand else "test" if test else "speaker" if where else "chat",
                                   str(a["trigger"].get("kind") or ""), list(a["steps"]))
-    ctx = {"routine": a["id"], "name": a["name"], "chat": chat if _ROOM.match(chat or "") else "", "run": rid, "at": 0}
+    ctx = {"routine": a["id"], "name": a["name"], "chat": chat if _ROOM.match(chat or "") else "", "run": rid, "at": 0,
+           **({"hand": True} if hand else {})}                  # a press: what a later `say` would post is dropped as well
     ran = await _run(app, list(a["steps"]), ctx, agent=agent, household=household, who=who, where=where,
                      lang=lang if lang in ("en", "fr") else "en", first=True, definition=definition, heard=heard)
     logger.info("routines: one of %s's started (%d step%s, %s%s)", agent, len(a["steps"]),
@@ -1029,8 +1032,11 @@ PRESS_GAP = 3.0                                   # seconds: a second press of t
 async def _run_now(request: Any, name: str, user: Mapping[str, str], definition: Mapping[str, Any], a: Mapping[str, Any],
                    *, hand: bool) -> Any:
     """Run ``a`` now as if its first phrase was said in this person's chat (the same ``start`` as a spoken one), kept in
-    its record as ``test`` or ``hand``. The agent's step, if it has one, is done in a conversation of its own and its
-    answer posted in the chat (routine_waits.run_one). What a step says is posted in the chat, never on a speaker."""
+    its record as ``test`` (the Routines page's Test) or ``hand`` (a button on Home). The agent's step, if it has one, is
+    done in a conversation of its own and its answer posted in the chat (routine_waits.run_one). Test posts what the
+    routine said in the chat, never on a speaker; a press posts and speaks nothing of what the routine says, in any later
+    part either (``hand`` travels in the run's context through waits and timers), and a second press of the same routine
+    within ``PRESS_GAP`` seconds answers ``again`` without running it."""
     from aiohttp import web
     import secrets
     who = str(user.get("username") or "")                 # as the speaker and the chat pass it: a timer's owner
@@ -1057,7 +1063,8 @@ async def _run_now(request: Any, name: str, user: Mapping[str, str], definition:
     mine = next((r for r in runs if r["id"] == out.run), None)
     steps = (mine or {}).get("steps", [])
     problems = sum(1 for s in steps if s.get("outcome") in ("failed", "skipped"))
-    return web.json_response({"reply": out.reply, "run": out.run, "asked": bool(out.ask_agent), "problems": problems,
+    asked = bool(out.ask_agent) or any(s.get("outcome") in ("handed", "parked") for s in steps)   # handed over, or waiting for the model
+    return web.json_response({"reply": out.reply, "run": out.run, "asked": asked, "problems": problems,
                               "steps": len(steps)})
 
 
@@ -1096,6 +1103,11 @@ WIDGET_JOBS_MAX = 40
 JOBS_KEPT = 90.0                                  # seconds an agent's timed jobs are kept (each read is a call into its sandbox)
 JOBS_WAIT = 8.0                                   # seconds one agent's jobs may take
 _jobs_kept: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+
+
+def forget_jobs(name: str) -> None:
+    """An agent's timed jobs changed (removed, paused, renamed): the widget's kept list of them is dropped."""
+    _jobs_kept.pop(name, None)
 
 
 async def _jobs_of(runtime: Any, name: str) -> Optional[List[Dict[str, Any]]]:
@@ -1148,9 +1160,11 @@ async def widget_listing(request: Any) -> Dict[str, Any]:
                     jobs = await _jobs_of(runtime, name)
                     if jobs is not None:
                         got["jobs_known"] = True
-                        rows += [{"key": f"job:{name}/{j['id']}", "name": j.get("label") or j["name"], "agent": shown, "kind": "job",
+                        every = [{"key": f"job:{name}/{j['id']}", "name": j.get("label") or j["name"], "agent": shown, "kind": "job",
                                   "on": bool(j.get("active", True))}
-                                 for j in jobs if not j.get("managed") and j.get("name")][:WIDGET_JOBS_MAX]
+                                 for j in jobs if not j.get("managed") and j.get("name")]
+                        # At most WIDGET_JOBS_MAX offered; a chosen one past that is still listed, so it is never taken for gone.
+                        rows += every[:WIDGET_JOBS_MAX] + [r for r in every[WIDGET_JOBS_MAX:] if r["key"] in chose]
                 else:
                     got["jobs_known"] = True                     # nothing to list: none offered, so none chosen can be kept
             except Exception:

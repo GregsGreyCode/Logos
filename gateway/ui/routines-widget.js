@@ -9,7 +9,7 @@ import { getPref, setPref } from './prefs.js';
 
 const PREF = 'routines_home';
 const MAX = 24;
-const WORDS = { busy: 'Running…', done: 'Done', queued: 'Queued', asked: 'Asked', partly: 'Partly done', failed: 'Failed' };
+const WORDS = { busy: 'Running…', again: 'Started elsewhere', done: 'Done', queued: 'Queued', asked: 'Asked', partly: 'Partly done', failed: 'Failed' };
 const state = new Map();                 // key → a phase (kept across redraws)
 let said = '';                           // what went wrong with the last press, in words (gone at the next press, or after 8 s)
 let saidTimer = 0;
@@ -54,10 +54,11 @@ async function press(key, name) {
   let phase = 'failed', words = '';
   if (r && r.ok && got) {
     const bad = got.problems || 0, all = got.steps || 0;
-    if (!bad) phase = key.startsWith('job:') ? 'queued' : got.asked ? 'asked' : 'done';
+    if (got.again) phase = 'again';                          // another device pressed it just now: not claimed as done
+    else if (!bad) phase = key.startsWith('job:') ? 'queued' : got.asked ? 'asked' : 'done';
     else if (all && bad < all) { phase = 'partly'; words = `${name}: partly done. ${bad === 1 ? 'One step was' : `${bad} steps were`} not done. The chat says which.`; }
     else words = `${name}: nothing was done. The chat says why.`;
-  } else words = `${name}: ${(got && got.message) || (r ? 'Logos could not run it.' : 'Logos did not answer.')}`;
+  } else words = `${name}: ${(got && got.message) || (r && r.status === 404 ? 'That routine is no longer there.' : r ? 'Logos could not run it.' : 'Logos did not answer.')}`;
   state.set(key, phase); sayFor(words); paint(key); settle(key, phase, phase === 'failed' || phase === 'partly' ? 5000 : 2500);
 }
 
@@ -154,7 +155,7 @@ export function routinesButtons(d, compact) {
     const fresh = await getJSON('/api/v2/widgets/routines?jobs=1').catch(() => null);
     if (fresh && Array.isArray(fresh.routines)) { data = fresh; byKey = index(); view(); }
   }
-  root._choose = () => { if (total()) open(); };
+  root._choose = () => { if (total()) open(); else root.querySelector('a, button')?.focus(); };   // none at all: the link to Routines is what there is
   view();
   return [root];
 }

@@ -867,3 +867,69 @@ def test_the_routines_home_choice_is_a_short_list_of_unique_keys():
     assert not ok("routines_home", ["gary/a1", "gary/a1"]) and not ok("routines_home", ["../x/y"]) and not ok("routines_home", "gary/a1")
     assert not ok("routines_home", [f"gary/a{i}" for i in range(dash.MAX_ROUTINES_HOME + 1)])
     assert not ok("routines_home", ["gary/a1\n"])                               # `$` would let a newline through
+
+
+def test_a_press_posts_nothing_in_any_later_part_either(tmp_path, monkeypatch):
+    """wait then say, and timer then say: the line after a wait or a timer is recorded as done and neither posted nor
+    spoken when the run was started by hand; started by phrase it is still said. The mark travels in the timer's
+    context, so it survives a restart of Logos."""
+    app, t, f, clock, said = _app(tmp_path, monkeypatch)
+    posted = []
+    monkeypatch.setattr(api, "_post", lambda a, agent, text, chat: posted.append(text) or True)
+    slept = []
+
+    async def sleep(s):
+        slept.append(s)
+    app["routines_sleep"] = sleep
+    st = api.store(app, "household")
+    waits = st.create({"name": "Night", "trigger": {"kind": "phrase", "phrases": ["night night"]},
+                       "steps": [{"kind": "wait", "seconds": 60}, {"kind": "say", "text": "Good night"}]}, GARY)
+    timed = st.create(TEA, GARY)
+
+    async def go(a, hand):
+        out = await api.start(app, "household", HOUSEHOLD, a, "x", who="gary", hand=hand, test=not hand)
+        await asyncio.sleep(0.05)
+        return out
+    asyncio.run(go(waits, True))
+    assert posted == [] and [r["steps"][1]["outcome"] for r in st.runs(waits["id"])] == ["done"] and [r["where"] for r in st.runs(waits["id"])] == ["hand"]
+    asyncio.run(go(waits, False))
+    assert [r["steps"][1]["outcome"] for r in st.runs(waits["id"])][0] == "done"        # by test: said as before (chat: nowhere to speak)
+    assert posted == ["Good night"]                       # by test (not by hand) the line after the wait is still posted
+    posted.clear()
+    # a timer then a say, by hand, and Logos starts again before the timer ends: the mark is in the timer's kept context
+    asyncio.run(go(timed, True))
+    again = timers_api.Timers(env(tmp_path), clock=clock, path=tmp_path / "timers.json")
+    clock.t += 185
+    (ev,) = again.store.tick()
+    assert ev.timer.then.get("hand") is True
+    asyncio.run(api.after_timer({**app, "timers": again}, ev.timer))
+    assert posted == [] and said == [] and [s["outcome"] for s in st.runs(timed["id"])[-1]["steps"]] == ["done", "done"]
+
+
+def test_job_rows_past_the_cap_are_kept_when_chosen_and_the_job_cache_is_dropped(tmp_path, monkeypatch):
+    import gateway.dashboard_api as dash
+    app0, t, f, clock, said = _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "admin"})
+
+    async def visible(request, username):
+        return {"household": {"owners": ["gary"], "definition": HOUSEHOLD}}
+
+    async def yes(*a, **k):
+        return True
+    monkeypatch.setattr(dash, "_visible_agents", visible)
+    monkeypatch.setattr(dash, "may_change_routines", yes)
+    monkeypatch.setattr(dash, "prefs_of", lambda uid: {"routines_home": ["job:household/%08x" % 55]})
+    monkeypatch.setattr("gateway.agent_chat.runtime_of", lambda b: object())
+    app0["sandbox_backend"] = object()
+    calls = []
+    monkeypatch.setattr(api, "_jobs", lambda rt, name: calls.append(name) or [
+        {"id": "%08x" % i, "name": f"job{i}", "label": f"job{i}", "managed": False, "active": True} for i in range(60)])
+    api._jobs_kept.clear()
+    got = asyncio.run(api.widget_listing(SimpleNamespace(app=app0, query={})))
+    keys = [r["key"] for r in got["routines"]]
+    assert len(keys) == api.WIDGET_JOBS_MAX + 1 and "job:household/%08x" % 55 in keys and got["jobs_known"] == ["household"]
+    asyncio.run(api.widget_listing(SimpleNamespace(app=app0, query={})))
+    assert calls == ["household"]                                   # kept: one read
+    api.forget_jobs("household")
+    asyncio.run(api.widget_listing(SimpleNamespace(app=app0, query={})))
+    assert calls == ["household", "household"]

@@ -101,6 +101,11 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
 
   // Failed: the server's words, and Failed on the button.
   await page.waitForTimeout(2800);
+  fake.reply = { status: 200, json: { reply: '', run: '', asked: false, problems: 0, steps: 0, again: true } };
+  await page.getByRole('button', { name: 'Good night' }).click();
+  ok(await until(async () => /Started elsewhere/.test(await page.getByRole('button', { name: 'Good night' }).textContent())
+    && !/Done/.test(await page.getByRole('button', { name: 'Good night' }).textContent())), `${n}: a press another device just made is "Started elsewhere", not Done`);
+  await page.waitForTimeout(2800);
   fake.reply = { status: 409, json: { error: 'refused', message: 'That routine is off. Turn it on in Routines.' } };
   await page.getByRole('button', { name: 'Good night' }).click();
   ok(await until(async () => /Failed/.test(await page.getByRole('button', { name: 'Good night' }).textContent())

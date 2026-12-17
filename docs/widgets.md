@@ -68,17 +68,17 @@ marked **by hand** (also in the audit log as `routine_pressed`, with the person 
 speaks nowhere: what a routine would say is dropped, and the button's state is the only feedback (a step that could not be
 done still gets the routine system's usual note in the chat, as for a spoken trigger); a last step for the agent is handed to it as a test run's is, and the agent's answer is posted in the chat
 as the routine's last-step line. While it runs the button says **Running…** (laid over its name, so nothing moves) and cannot be pressed again; then **Done**,
-**Asked** (its last step was handed to the agent, which is still at it), **Queued** (a timed routine), **Partly done** or
-**Failed**, with a line under the buttons saying what happened ("Good night: That routine is off. Turn it on
-in Routines."; "one step was not done. The chat says which."). Nothing asks to confirm: a routine runs when its phrase is said.
+**Asked** (its last step was handed to the agent, or waits for the model, and is answered in the chat later), **Queued** (a timed routine), **Started elsewhere** (another device pressed it a moment ago), **Partly done** or
+**Failed**, with a line under the buttons saying what happened ("Good night: partly done. One step was not done. The chat says which."; "Good night: That routine is no longer there.";
+"Good night: nothing was done. The chat says why."). Nothing asks to confirm: a routine runs when its phrase is said.
 
 **What can be chosen**: every **When I say** routine of an agent you may use, including the household agent's (its other
 people may press what only its household admin may change), and the timed jobs of an agent whose routines you may change,
 other than the ones Logos installs for itself (their **Run now**: it starts at the scheduler's next tick). A routine's
 phrase has no variable part, so every one can run as it is. Ready-made wordings are not routines and have no button. A
 routine that is turned off keeps its button, greyed out with "Off" beside its name: a press does nothing. Timed jobs cost a call into each agent, so they are listed
-only while choosing, or once you have chosen one; each agent's are kept for 90 s. Pressing the same routine from two
-devices within 3 s runs it once.
+only while choosing, or once you have chosen one; each agent's are kept for 90 s. Pressing the same **When I say** routine from two
+devices within 3 s runs it once (the second device says "Started elsewhere"); a timed routine has no such guard.
 
 **Choosing**: with nothing chosen the widget has one button, **Choose routines** (Home › Edit › **Set up…** on the
 widget does the same): a tick for each routine, ↑ and ↓ for the order, **Done**. The choice is kept with the login as

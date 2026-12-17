@@ -1711,6 +1711,8 @@ async def handle_job_edit(request: web.Request) -> web.Response:
     the agent for (7 Dec: before, the page said to ask the agent). ``schedule``: a cron line or once at a moment
     (_CRON, _ONCE)."""
     name, info, user = await _agent_or_404(request)
+    from gateway import routines_api
+    routines_api.forget_jobs(name)
     job_id = request.match_info["job"]
     if not re.fullmatch(JOB_ID, job_id):
         return web.json_response({"error": "invalid_request"}, status=400)
@@ -1765,6 +1767,8 @@ async def handle_job_action(request: web.Request) -> web.Response:
     (queued, not waited for)."""
     import re as _re
     name, info, user = await _agent_or_404(request)
+    from gateway import routines_api
+    routines_api.forget_jobs(name)                  # Home's Routines widget keeps each agent's jobs for a while
     job_id, action = request.match_info["job"], request.match_info["action"]
     if not _re.fullmatch(r"[0-9a-f]{8,32}", job_id) or action not in ("pause", "resume", "remove", "run"):
         return web.json_response({"error": "invalid_request"}, status=400)
@@ -1776,7 +1780,7 @@ async def handle_job_action(request: web.Request) -> web.Response:
         jobs = parse_jobs(await asyncio.to_thread(runtime.sbx, name, f"{hermes} list"))
         job = next((j for j in jobs if j["id"] == job_id), None)
         if job is None:
-            return web.json_response({"error": "not_found"}, status=404)
+            return web.json_response({"error": "not_found", "message": "That routine is no longer there."}, status=404)
         if job["managed"]:
             return web.json_response({"error": "managed", "message": "That one is part of how the agent works."}, status=400)
         if action == "run":
@@ -1798,6 +1802,8 @@ async def handle_job_cancel(request: web.Request) -> web.Response:
     Logos installs cannot be removed here."""
     import re as _re
     name, info, user = await _agent_or_404(request)
+    from gateway import routines_api
+    routines_api.forget_jobs(name)
     job_id = request.match_info["job"]
     if not _re.fullmatch(r"[0-9a-f]{8,32}", job_id):
         return web.json_response({"error": "invalid_job"}, status=400)
