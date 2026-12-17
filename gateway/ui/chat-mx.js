@@ -21,7 +21,7 @@ import { getPref } from './prefs.js';
 import * as rail from './rail.js';
 import { chatAsPage } from './appearance.js';
 import { keepDraft } from './drafts.js';
-import { peek, keep } from './cache.js';
+import { peek, keep, forget } from './cache.js';
 import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 import { dropZone, takeFiles, filesOf } from './file-drop.js';
@@ -430,6 +430,31 @@ export function backGestures(el, back) {
 // on a real server that error, every 10 s and inside Send's own error handling, left a failed send saying nothing).
 export function pendingOf(room) {
   try { return room.getPendingEvents?.() || []; } catch (e) { return []; }
+}
+
+// ── the last chat shown, kept on this device (17 Dec) ───────────────────────────────────────────────────────────────
+// The last LOG_ROWS rows of each of the last LOG_CHATS chats opened, as drawn (cache.js: this person's, cleared when
+// they sign out). Pictures and voice held only in this page's memory (blob: addresses) are left out: gone with the page.
+const LOG_ROWS = 40, LOG_CHATS = 8, LOG_BYTES = 200000;
+const logKey = (agent, threadId, group) => `chatlog:${group ? `group:${group}` : `${agent.name}:${threadId || 'main'}`}`;
+function lastLog(key) {
+  const k = peek(key);
+  return k && k.v && typeof k.v.html === 'string' && k.v.html ? k.v.html : null;
+}
+function keepLog(key, log) {
+  const rows = [...log.children].filter((el) => !el.matches('.mx-older, .loading, .notice, .empty') && !el.querySelector('.loading')).slice(-LOG_ROWS);
+  if (!rows.length) return;
+  const box = document.createElement('div');
+  for (const el of rows) box.append(el.cloneNode(true));
+  for (const el of box.querySelectorAll('[src^="blob:"], [href^="blob:"], [poster^="blob:"]')) { el.removeAttribute('src'); el.removeAttribute('href'); el.removeAttribute('poster'); }
+  for (const el of box.querySelectorAll('.flash, .jumped')) el.classList.remove('flash', 'jumped');
+  const html = box.innerHTML;
+  if (html.length > LOG_BYTES || html === lastLog(key)) return;
+  keep(key, { html });
+  const list = (peek('chatlog-list')?.v || []).filter((k) => k !== key);
+  list.unshift(key);
+  for (const old of list.splice(LOG_CHATS)) forget(old);
+  keep('chatlog-list', list);
 }
 
 export async function matrixChat(root, agent, agents, state, sideBits, threadId = null, groupId = null) {
@@ -859,6 +884,19 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     }
   } catch (e) { /* no storage: no tip */ }
 
+  // The chat as it was last shown on this device, drawn at once while the chat connects (17 Dec: on a phone the chat
+  // library and its encryption take seconds to start, and the chat showed empty bubbles meanwhile). Only what this
+  // person was shown here, kept with their other copies (cache.js: gone when they sign out, or disconnect chat on this
+  // device); read only, until the live chat replaces it.
+  const keptLog = isNew ? null : lastLog(logKey(agent, threadId, group));
+  if (keptLog) {
+    const box = document.createElement('div');
+    box.innerHTML = keptLog;
+    log.replaceChildren(...box.childNodes);
+    log.classList.add('mx-kept');
+    log.scrollTop = log.scrollHeight;
+    requestAnimationFrame(() => { if (log.classList.contains('mx-kept')) log.scrollTop = log.scrollHeight; });
+  }
   let c, room;
   try {
     c = await mx.get();
@@ -1798,6 +1836,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
 
   let drawnOnce = false;
+  // What is drawn, kept for the next opening (above), a moment after the last draw.
+  let keepTimer = 0;
+  const keepLogSoon = () => { if (isNew) return; clearTimeout(keepTimer); keepTimer = setTimeout(() => { if (alive && log.isConnected) keepLog(logKey(agent, threadId, group), log); }, 1500); };
+  off.push(() => clearTimeout(keepTimer));
   let drawn = null;                          // what draw() last drew with, for growAnswer(): { edits, reactions, inMain, rows, list, shown }
   const drawStats = { full: 0, patched: 0, built: 0 };
   // The next draw builds every bubble (11 Dec): after Earlier messages, a reset of the timeline, a sync after a break, a
@@ -1928,7 +1970,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   function draw(stick) {
     if (!room || !alive) return;
     const t0 = performance.now();
-    if (!drawnOnce) { drawnOnce = true; reveal(log); }
+    if (!drawnOnce) { drawnOnce = true; if (log.classList.contains('mx-kept')) log.classList.remove('mx-kept'); else reveal(log); }
+    keepLogSoon();
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const events = eventsNow();
     replyMap = threadReplies();

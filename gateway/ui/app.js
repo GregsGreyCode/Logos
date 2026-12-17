@@ -9,7 +9,7 @@ import { calendarView, warmCalendar } from './calendar.js';
 import { adoptPrefs, getPref } from './prefs.js';
 import * as notices from './notices.js';
 import { watch as watchAnswers } from './answers.js';
-import { startAddress, rememberOpensOn, OPENS_COPY } from './opens-on.js';
+import { startAddress, startsOnChat, rememberOpensOn, OPENS_COPY } from './opens-on.js';
 import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAgents, AGENTS_COPY } from './phone-layout.js';
 import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
@@ -455,6 +455,10 @@ push.listen();
 // (sw.js), so it runs for everyone, with or without notifications.
 if ('serviceWorker' in navigator && window.isSecureContext) push.worker().catch(() => {});
 
+// A page that opens on a chat: the chat library loads meanwhile (mx.js warm), and the chat starts as soon as it is known
+// whose it is (below), not once the chat's screen has drawn.
+const onChat = () => /^#\/chat(\/|\?|$)/.test(location.hash) || (/^#?\/?$/.test(location.hash) && startsOnChat());
+if (onChat()) mx.warm();
 // Out of reach on opening (reach.js shows why): wait, and start over once the server answers.
 state.me = await getJSON('/api/v2/me').catch((e) => {
   if (e.status) throw e;
@@ -474,6 +478,7 @@ if (state.me.passkeys) setTimeout(() => import('./signin.js').then((m) => m.offe
 // The Calendar's months (this one and those either side) quietly, once the first screen has had its turn, so it opens at once.
 setTimeout(() => { if (!location.hash.startsWith('#/calendar')) warmCalendar(); }, 400);
 mx.bind(state.me.matrix_id);
+if (onChat() && mx.saved()) mx.get().catch(() => {});
 // An installed web app reopened from the recents list keeps running the code it loaded days ago (23 Nov:
 // a phone still had the old chat, without the fixes made since). So when the app comes back to the screen,
 // and every ten minutes, it asks which Logos the server runs; if that is not the one it loaded, it starts

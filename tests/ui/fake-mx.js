@@ -272,6 +272,7 @@ export const setUp = async (password) => { (window.__mx.setUps ||= []).push(pass
   return { privateKey: new Uint8Array(32).fill(7), encoded: 'EsTc F1rs tK3y 0001 xR8v Nq4s Hj6t Yb2c Fg5w Zp7k Mn1d Qq2w' }; };
 export const saved = () => fresh.saved;
 export const get = async () => client;
+export const warm = () => {};
 export const bind = () => {}; export const isVerified = async () => fresh.verified;
 export const connect = async (u, pw) => { (window.__mx.connects ||= []).push(pw); fresh.saved = true; }; export const unlock = async () => { fresh.verified = true; return { verified: true }; }; const DAY = 86400000;
 export const devices = async () => [

@@ -6,6 +6,7 @@
 // The session is kept per dashboard account: a browser only ever uses the Matrix session of whoever
 // is signed in to the dashboard (owner, from /api/v2/me), never one a previous person left behind.
 import * as reach from './reach.js';
+import { forgetWhere } from './cache.js';
 import { reloadWhenSafe, reloadFor, wouldLose, held, refreshSession } from './util.js';
 
 const LEGACY = 'logos-mx-session';
@@ -42,6 +43,18 @@ async function loadSdk() {
   }
 }
 export const sdk = () => (sdkP ||= loadSdk());
+// The chat library and its encryption module, loaded ahead (17 Dec: on a phone about 1.2 s for the library and 2.5 s for
+// the encryption, and only begun once a chat was on screen). For a page that opens on a chat in a browser that has a
+// chat session kept: asked for as the app starts, before it knows who is signed in (the library is the same for
+// everyone; nothing is started with it). Once only.
+let warmed = false;
+export function warm() {
+  if (warmed) return;
+  warmed = true;
+  try { if (!Object.keys(localStorage).some((k) => k.startsWith(`${LEGACY}:`))) return; } catch (e) { return; }
+  sdk().catch(() => {});
+  import('@matrix-org/matrix-sdk-crypto-wasm').then((m) => m.initAsync && m.initAsync()).catch(() => {});
+}
 const base = () => location.origin;
 // The Matrix library sends its requests without cookies; the pass-through needs the dashboard's
 // session cookie (same origin only), alongside the Matrix token in the Authorization header.
@@ -675,6 +688,8 @@ export async function disconnect() {
 
 async function wipe(s) {
   client = null; startP = null;
+  forgetWhere('chatlog');                   // the chats' copies kept for a quick opening (chat-mx.js) go with the chat
+
   try { localStorage.removeItem(key()); } catch (e) { /* private window */ }
   if (s && window.indexedDB && indexedDB.databases) {
     for (const db of await indexedDB.databases()) if (db.name && db.name.startsWith(`logos-${s.userId}`)) indexedDB.deleteDatabase(db.name);

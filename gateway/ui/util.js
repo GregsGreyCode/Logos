@@ -311,7 +311,22 @@ let lockGate = null;
 export function setLockGate(fn) { lockGate = fn; }
 
 // fetch with the session cookie; refreshes an expired session once, else goes to the login page.
+// The first screen's data, asked for by the page itself before the app's scripts are in (gateway/html/app.html, 17 Dec:
+// /api/v2/me went out 2.5 s into a phone's cold start, after a hundred scripts). Each answer is taken once, by the
+// first plain GET of that address within EARLY_MS; an answer that is not a 200 is dropped and asked again as usual (a
+// session to renew: the usual way handles it).
+const EARLY_MS = 15000;
+function early(path, opts) {
+  const kept = typeof window !== 'undefined' && window.__logosEarly && window.__logosEarly[path];
+  if (!kept || (opts.method && opts.method !== 'GET') || opts.body !== undefined || opts.signal) return null;
+  delete window.__logosEarly[path];
+  if (Date.now() - kept.at > EARLY_MS) return null;
+  return kept.r.then((r) => (r && r.status === 200 ? r : null), () => null);
+}
+
 export async function api(path, opts = {}, retried = false) {
+  const got = early(path, opts);
+  if (got) { const r = await got; if (r) { reach.ok(); return r; } }
   const headers = { ...(opts.headers || {}) };
   // opts.body is sent as JSON; opts.raw (a Blob, with its own Content-Type header) is sent as it is.
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';

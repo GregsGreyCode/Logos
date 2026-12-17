@@ -57,6 +57,25 @@ try {
   // Side menu (Settings › Layout): a rail of icons unless kept open, from the first paint
   if (localStorage.getItem('logos-side-menu') !== 'open') d.classList.add('nav-icons');
 } catch (e) { d.classList.add('nav-icons'); }
+// The first screen's data, asked for now rather than once the app's scripts are in (17 Dec: a second or more on a phone).
+// The app takes each answer once (util.js api); nothing else reads them. Your account, and what the screen you open on
+// shows first: a chat's agents, or Home's day and Notifications. A plain address opens on your own start page
+// (opens-on.js; Automatic: Agents in the installed app, Home in a browser).
+(function () { try {
+  var early = window.__logosEarly = {}, hash = location.hash, ask = function (u) {
+    var r = fetch(u, { credentials: 'same-origin' }); r.catch(function () {}); early[u] = { at: Date.now(), r: r };
+  };
+  if (location.pathname === '/') {
+    ask('/api/v2/me');
+    if (/^#?\/?$/.test(hash)) {
+      var opens = localStorage.getItem('logos-opens-on') || 'auto';
+      var app = /(^|[?&])source=app/.test(location.search) || matchMedia('(display-mode: standalone)').matches;
+      hash = '#/' + (opens === 'auto' ? (app ? 'chat' : 'home') : opens);
+    }
+    if (/^#\/chat(\/|\?|$)/.test(hash)) ask('/api/v2/agents');
+    else if (/^#\/home(\/|\?|$)/.test(hash)) { ask('/api/v2/home'); ask('/api/v2/noticeboard'); }
+  }
+} catch (e) { /* the app asks for itself */ } })();
 </script>
 </head>
 <body>

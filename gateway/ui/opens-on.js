@@ -31,6 +31,14 @@ const standalone = () => {
   catch (e) { return false; }
 };
 const FIRST = 'logos-first-load';
+// Before anyone is known (the app's first moments): whether a plain address will open on Agents, from this browser's
+// copy of the choice. A guess only: it decides what loads ahead.
+export function startsOnChat() {
+  let v = null;
+  try { v = localStorage.getItem(OPENS_COPY); } catch (e) { /* private window */ }
+  if (v && v !== 'auto') return v === 'chat';
+  return new URLSearchParams(window.location.search).get('source') === 'app' || standalone();
+}
 
 // Run once before the first route. Returns the address to start on, or null to leave it as it is.
 //  - A launch: the app opened at "/?source=app" (the manifest's start), or, for an app installed before that address

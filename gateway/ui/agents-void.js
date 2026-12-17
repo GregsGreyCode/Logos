@@ -692,7 +692,7 @@ export async function voidView(root, agents, others = []) {
   window.addEventListener('logos:unread', onUnread);
   draw(lastMoods);
   const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
-  await tick();
+  tick().catch(() => {});                // the marks are drawn: their moods follow (the chat may still be starting, 17 Dec)
   const t = setInterval(tick, 8000);
   return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); window.removeEventListener('resize', fit); fitWatch?.disconnect(); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
     if (g) finish(); };

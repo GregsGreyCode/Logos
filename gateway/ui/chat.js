@@ -8,6 +8,7 @@ import { matrixChat } from './chat-mx.js';
 import { createPanels } from './panel.js';
 import { voidView, MOODS, baseMood } from './agents-void.js';
 import { takeAsk, takeDraft } from './home.js';
+import { peek, keep } from './cache.js';
 
 const newId = () => Math.random().toString(36).slice(2, 12);
 
@@ -93,11 +94,16 @@ export function replyArrived(messages, text) {
   return last.role === 'assistant' && Boolean((last.text || '').trim());
 }
 
-let agentsKept = null, othersKept = [];
+// The agent list as last seen, kept on this device too (cache.js: yours only, gone when you sign out), so a chat opened
+// from cold draws at once instead of waiting for the list (17 Dec); a fresh copy replaces it as soon as it comes.
+const AGENTS = '/api/v2/agents';
+const keptList = () => { const k = peek(AGENTS); return k && k.v && Array.isArray(k.v.agents) && k.v.agents.length ? k.v : null; };
+let agentsKept = (keptList() || {}).agents || null, othersKept = (keptList() || {}).others || [];
+const askAgents = () => getJSON(AGENTS).then((d) => { agentsKept = d.agents; othersKept = d.others || []; keep(AGENTS, d); return d.agents; });
 // Home warms these in the background (21 Nov), so the swipe to Agents draws at once: the agent list,
 // and this browser's Matrix connection when it has one.
 export function warmAgents() {
-  if (!agentsKept) getJSON('/api/v2/agents').then((d) => { agentsKept = d.agents; othersKept = d.others || []; }).catch(() => {});
+  if (!agentsKept || !peek(AGENTS)) askAgents().catch(() => {});
   if (mx.saved()) mx.get().catch(() => {});
 }
 
@@ -106,8 +112,9 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   if (!agentArg || agentArg === 'room') setChatMine(generalChatMine());       // no agent's chat yet: the general look
   // The agent list is kept from the last visit, so switching between chats draws at once; a fresh
   // copy is fetched in the background for next time (21 Nov: switching lagged on a phone).
-  let agents = agentsKept;
-  const fresh = getJSON('/api/v2/agents').then((d) => { agentsKept = d.agents; othersKept = d.others || []; return d.agents; }).catch(() => null);
+  let agents = agentsKept || (keptList() || {}).agents || null;
+  if (!othersKept.length) othersKept = (keptList() || {}).others || [];
+  const fresh = askAgents().catch(() => null);
   if (!agents) agents = (await fresh) || [];
   if (!agents.length) {
     root.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'No agents yet'),
