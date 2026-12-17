@@ -86,6 +86,7 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   ok(await until(async () => /Running/.test(await movie.textContent()) && await movie.isDisabled()), `${n}: busy: it says Running… and cannot be pressed again`);
   const busyBox = await movie.boundingBox();
   ok(Math.abs(busyBox.width - rest.width) < 1 && Math.abs(busyBox.height - rest.height) < 1, `${n}: busy: the button keeps its size`);
+  ok(/^Movie time/.test(await movie.getAttribute('aria-label')), `${n}: while busy its accessible name still has the routine's name (${await movie.getAttribute('aria-label')})`);
   await shot('one-busy');
   ok(await until(async () => /Done/.test(await movie.textContent())), `${n}: then Done`);
   ok(fake.presses.length === 1 && fake.presses[0] === '/api/v2/agents/gary/routines/spoken/a1/press', `${n}: a double tap runs it once (${fake.presses.join(' ')})`);
@@ -130,6 +131,15 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   fake.avail = ROUTINES().map((r) => (r.key === 'gary/a3' ? { ...r, on: false } : r)); await open();
   const tea = wdg.getByRole('button', { name: 'Tea time' });
   ok(await tea.count() === 1 && /Off/.test(await tea.textContent()) && await tea.getAttribute('aria-disabled') === 'true', `${n}: a routine turned off keeps a greyed-out button that says Off`);
+  ok(/Tea time/.test(await tea.locator('.w-routine-name').textContent()) && await tea.locator('.w-routine-name').evaluate((e) => getComputedStyle(e).opacity) === '1'
+    && await tea.getByText('Off', { exact: true }).isVisible(), `${n}: the off button still shows its name, with Off beside it`);
+  ok(await tea.getAttribute('aria-label') === 'Tea time, off', `${n}: its accessible name is "Tea time, off"`);
+  fake.avail = ROUTINES().map((r) => (r.key === 'gary/a3' ? { ...r, on: false, name: 'A very long routine name for a small button' } : r)); await open();
+  await page.addStyleTag({ content: '.w-routine-grid { width: 160px !important; }' });
+  const long = wdg.locator('.w-routine-btn.is-off');
+  ok(await long.locator('.w-routine-name').evaluate((e) => e.scrollWidth > e.clientWidth) && await long.getByText('Off', { exact: true }).isVisible()
+    && (await long.locator('.w-routine-offtag').boundingBox()).x + 1 >= (await long.boundingBox()).x, `${n}: at 160 px a long name is cut with an ellipsis and Off stays visible`);
+  fake.avail = ROUTINES().map((r) => (r.key === 'gary/a3' ? { ...r, on: false } : r)); await open();
   fake.presses.length = 0; await tea.click({ force: true }); await page.waitForTimeout(400);
   ok(fake.presses.length === 0, `${n}: pressing a greyed-out button does nothing`);
   await shot('one-off');

@@ -3199,13 +3199,14 @@ html.dialog-open { overflow: hidden; }
 .w-routine-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 /* The state is laid over the name inside the same box: nothing changes size or moves. */
 .w-routine-state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 600; pointer-events: none; }
-.w-routine-btn[class*="is-"] .w-routine-name { opacity: 0; }
+.w-routine-btn[class*="is-"]:not(.is-off) .w-routine-name { opacity: 0; }   /* the state is laid over the name, except for Off, which sits beside it */
 .w-routine-btn[aria-busy="true"]::before { position: absolute; left: 10px; top: 50%; margin: -0.45em 0 0; }   /* the spinner is laid over too */
 .w-routine-btn.is-done .w-routine-state, .w-routine-btn.is-queued .w-routine-state { color: var(--ok, var(--accent)); }
 .w-routine-btn.is-failed { border-color: var(--bad, #d44); }
 .w-routine-btn.is-failed .w-routine-state { color: var(--bad, #d44); }
 .w-routine-btn.is-off { opacity: .55; cursor: not-allowed; }
-.w-routine-offtag { margin-left: 8px; font-size: var(--t-sm); color: var(--muted); }
+.w-routine-name { flex: 0 1 auto; min-width: 0; }
+.w-routine-offtag { flex: none; margin-left: 8px; font-size: var(--t-sm); color: var(--muted); }
 .w-routines-in.compact .w-routine-grid { display: flex; flex-wrap: wrap; }
 .w-routines-in.compact .w-routine-btn { min-height: 44px; padding-inline: 14px; }
 .w-routines-said { margin: 0; }

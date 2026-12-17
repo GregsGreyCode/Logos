@@ -33,6 +33,8 @@ function paint(key) {
     b.setAttribute('aria-busy', String(now === 'busy'));
     b.className = `btn quiet w-routine-btn${b.classList.contains('is-off') ? ' is-off' : ''}${now ? ` is-${now}` : ''}`;
     b.querySelector('.w-routine-state').textContent = WORDS[now] || '';
+    const off = b.classList.contains('is-off');
+    b.setAttribute('aria-label', `${b.dataset.name}${off ? ', off' : ''}${now ? `, ${WORDS[now].replace('…', '').toLowerCase()}` : ''}`);   // the name stays whatever it is doing
   }
   paintSaid();
 }
@@ -90,8 +92,8 @@ export function routinesButtons(d, compact) {
     return [h('div', { class: 'w-routine-grid', role: 'group', 'aria-label': 'Routines' }, ...picks.map((r) => {
       const name = labelOf(r, picks);
       const off = r.on === false;                                // turned off: greyed out, a press does nothing
-      return h('button', { type: 'button', class: `btn quiet w-routine-btn${off ? ' is-off' : ''}`, 'data-key': r.key, 'data-focus': r.key,
-        ...(off ? { 'aria-disabled': 'true' } : {}), onclick: () => { if (!off) press(r.key, name); } },
+      return h('button', { type: 'button', class: `btn quiet w-routine-btn${off ? ' is-off' : ''}`, 'data-key': r.key, 'data-focus': r.key, 'data-name': name,
+        'aria-label': off ? `${name}, off` : name, ...(off ? { 'aria-disabled': 'true' } : {}), onclick: () => { if (!off) press(r.key, name); } },
         h('span', { class: 'w-routine-name' }, name), off ? h('span', { class: 'w-routine-offtag' }, 'Off') : null,
         h('span', { class: 'w-routine-state', 'aria-hidden': 'true' }));
     })), sayEl];
