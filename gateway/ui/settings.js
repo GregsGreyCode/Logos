@@ -60,7 +60,7 @@ const SECTIONS = [
   { id: 'email', name: 'Email', icon: 'mail', group: 'Connected' },
   { id: 'shopify', name: 'Shopify', icon: 'store', group: 'Connected', admin: 'shopify' },     // the household's own key for shop searches (12 Dec)
   { id: 'spotify', name: 'Spotify', icon: 'play', group: 'Connected' },     // your own Spotify, for music asked at the speaker (8 Dec)
-  { id: 'calendar', name: 'Calendar', icon: 'calendar', group: 'Connected' },     // F52: the energy budget
+  { id: 'calendar', name: 'Energy budget', icon: 'calendar', group: 'Connected' },     // F52 (the row was called Calendar, and held nothing else)
   { id: 'matrix', name: 'Chats & devices', icon: 'shield', group: 'Connected' },
   { id: 'voice', name: 'Your voice', icon: 'mic', group: 'Voice and home' },
   { id: 'speaker', name: 'Speaker', icon: 'speaker', group: 'Voice and home' },
@@ -1710,7 +1710,7 @@ function statusOf(id, state) {
   if (id === 'signin') return signInSummary().then((t) => v(t));
   if (id === 'quick') return v('In Routines');
   if (id === 'switches') return switchesSummary().then((t) => v(t));
-  if (id === 'calendar') return energySummary().then((t) => v(t ? `Energy budget ${t}` : ''));
+  if (id === 'calendar') return energySummary().then((t) => v(t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}` : ''));
   if (id === 'updates') return getJSON('/api/v2/updates?check=1').then((d) => {
     const n = ((d.plan || {}).commits || []).length;
     return n ? v(`${n} waiting`, `${n} update${n === 1 ? '' : 's'} waiting`) : v('Up to date');

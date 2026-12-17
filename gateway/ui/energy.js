@@ -1,9 +1,9 @@
 // F52 Energy budget (29 Nov: "we add too many people into our calendar because there is space but in reality
-// we're low on energy"): a calendar that protects your energy. Settings › Calendar holds your own rules, off until you
+// we're low on energy"): a calendar that protects your energy. Settings › Energy budget holds your own rules, off until you
 // turn them on; the Calendar screen shows a load bar a week, days kept free striped, and a warning in the form before
 // saving. Nothing is ever blocked: you decide. Everything goes through your own keys (gateway/home.py energy_call).
 import { h, api, getJSON, loading, ask } from './util.js';
-import { setRow, intro, group, actionRow, button, choice, toggle, blocks, slot } from './setting.js';
+import { setRow, group, actionRow, button, choice, toggle, blocks, slot } from './setting.js';
 import { getPref, setPref } from './prefs.js';
 
 const PATH = '/api/v2/me/energy';
@@ -56,7 +56,7 @@ export const saveEnergy = save;
 
 const range = ([lo, hi]) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 
-// Rows made once and used in more than one place (9 Dec): Settings › Calendar, the Calendar's own settings sheet and
+// Rows made once and used in more than one place (9 Dec): Settings › Energy budget, the Calendar's own settings sheet and
 // the first-run setup (onboarding.js). `put(payload, words)` is the caller's save (it says the words once kept).
 // Turning the budget on asks two questions first.
 export function energyQuestions(data, { put, cancel }) {
@@ -94,19 +94,19 @@ export function barRows({ said, redraw = () => {} }) {
       options: [{ value: 'outings', label: 'Outings', short: 'Against your week’s budget' }, { value: 'evenings', label: 'Free evenings', short: 'Weekday evenings still free' }] }) })];
 }
 
-// Settings › Calendar: the energy budget (3 Dec: every Settings page one shape). Its one line with More; off, one
-// row with Turn on (two questions first); on, each rule a row whose value is Off or its number, what each kind of plan
-// costs you, the weekly check-in, and Turn off last.
+// Settings › Energy budget: the energy budget (3 Dec: every Settings page one shape). No line over it: what it is sits behind
+// the ⓘ of the row that turns it on or off. Off, one row with Turn on (two questions first); on, each rule a row whose
+// value is Off or its number, the weekly check-in, what each kind of plan costs you, then Reset and Turn off last.
 export function energyPage(body) {
   let alive = true, data = null, asking = false;
   const msg = h('p', { class: 'when en-msg', role: 'status' });
   const box = slot(loading('rows', 3));
   body.replaceChildren(blocks({ cls: 'en-page', attrs: { 'aria-label': 'Energy budget' } },
-    intro({ title: 'Energy budget', short: 'The calendar says when plans pile up.',
-      more: ['When the calendar fills up, Logos says so: too many evenings out, too many days in a row, no quiet weekend left. Your agent says it too, and offers another date. Nothing is ever blocked: you decide.',
-        'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you. Time with friends that runs long counts as big, at yours or out.',
-        'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.'] }),
     ...box.nodes, msg));
+  // What it is, behind the ⓘ of the row that turns it on or off (no text over the page).
+  const ABOUT = ['When the calendar fills up, Logos says so: too many evenings out, too many days in a row, no quiet weekend left. Your agent says it too, and offers another date. Nothing is ever blocked: you decide.',
+    'It is your social energy. Each event says what kind of plan it is, and counts what that kind costs you. Time with friends that runs long counts as big, at yours or out.',
+    'Your own calendar counts for you, Household for everyone in it, Other for no one. Events added on a phone count as an outing until you say what they are: the event shows it as a guess.'];
 
   async function put(payload, done) {
     msg.textContent = 'Saving…';
@@ -121,8 +121,8 @@ export function energyPage(body) {
 
   // Off: one row, and Turn on asks two questions first ("a few questions when switched on").
   function offView() {
-    return group('Energy budget', { cls: 'en-intro' },
-      actionRow({ title: 'Energy budget', short: 'Off', label: 'Turn on', btnCls: 'en-on',
+    return group('', { cls: 'en-intro', label: 'Energy budget' },
+      actionRow({ title: 'Energy budget', short: 'Off', label: 'Turn on', btnCls: 'en-on', more: ABOUT,
         onClick: () => { asking = true; draw(); } }));
   }
   const questions = () => energyQuestions(data, { put, cancel: () => { asking = false; draw(); } });
@@ -139,7 +139,7 @@ export function energyPage(body) {
   // What each kind of plan costs you (2 Dec: everyone has their own).
   function weightsGroup() {
     const wt = data.weights || {};
-    return group('What each plan costs you', { cls: 'en-weights', note: 'Your own: someone else may feel these differently.' },
+    return group('What each plan costs you', { cls: 'en-weights' },
       ...TAGS.map(([k, words]) => setRow({ title: words, short: KIND_HINTS[k], cls: 'en-weight', attrs: { 'data-kind': k },
         control: choice({ name: `en-w-${k}`, id: `en-w-${k}`, label: `${words} costs`, value: wt[k] || 'normal',
           onPick: (v) => put({ settings: { weights: { [k]: v } } }, `${words}: ${(LEVEL_WORDS.find(([x]) => x === v) || [v, v])[1].toLowerCase()}.`),
@@ -163,15 +163,14 @@ export function energyPage(body) {
     };
     return [
       suggestionGroup(),
-      group('Your rules', { cls: 'en-rules' }, ...Object.keys(RULE_WORDS).map(ruleRow)),
-      weightsGroup(),
-      group('More', { cls: 'en-more' },
+      group('Your rules', { cls: 'en-rules' }, ...Object.keys(RULE_WORDS).map(ruleRow),
         checkinRow({ id: 'en-checkin', checked: !!data.checkin, put,
-          more: 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.' }),
-        setRow({ title: 'Keep days free', short: 'On the Calendar: + then Keep free.', cls: 'en-rest-moved' }),
+          more: 'Your agent asks on Mondays how last week felt, and may suggest new numbers. They change only if you say yes.' })),
+      weightsGroup(),
+      group('', { cls: 'en-more', label: 'Energy budget' },
         actionRow({ title: 'Back to the usual numbers', short: 'Every rule and cost as they started.', label: 'Reset', btnCls: 'en-reset',
           onClick: () => put({ settings: { rules: data.defaults.rules, weights: data.defaults.weights } }, 'Back to the usual numbers.') }),
-        actionRow({ title: 'Turn off', short: 'Your rules are kept.', label: 'Turn off', danger: true, btnCls: 'en-off', onClick: off })),
+        actionRow({ title: 'Energy budget', short: 'On', label: 'Turn off', danger: true, btnCls: 'en-off', more: ABOUT, onClick: off })),
     ];
   }
   function draw() {

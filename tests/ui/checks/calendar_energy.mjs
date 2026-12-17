@@ -1,4 +1,4 @@
-// F52 Energy budget (29 Nov): Settings › Calendar turns it on with two questions and shows each rule with its
+// F52 Energy budget (29 Nov): Settings › Energy budget turns it on with two questions and shows each rule with its
 // switch and number; the Calendar screen shows a load strip under each week of the month (amber when over; kept six
 // months either side, so paging draws them at once: 2 Dec), the week's load in a day's card, days kept free striped, what kind of plan an event is in the form with a warning before saving, (no who goes since 2 Dec) for a
 // household event, and a one-tap fix for a phone event's guess. Phone (360 px) and desktop; five looks, light and dark.
@@ -95,9 +95,9 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   };
   const valueOf = async (id) => (touch ? page.getAttribute(`#${id}-pick`, 'data-value') : page.inputValue(`#${id}`));
 
-  // 1. Settings › Calendar (3 Dec: one row shape): off, one row with Turn on; two questions; then the rules.
+  // 1. Settings › Energy budget (3 Dec: one row shape): off, one row with Turn on; two questions; then the rules.
   await page.goto(`${BASE}/#/settings/calendar`); await page.waitForLoadState('networkidle'); await page.waitForTimeout(600);
-  ok(await page.isVisible('.en-intro .en-on'), `${n}: Settings › Calendar starts off, with a Turn on row`);
+  ok(await page.isVisible('.en-intro .en-on'), `${n}: Settings › Energy budget starts off, with a Turn on row`);
   await tap(page.locator('.en-intro .en-on')); await page.waitForTimeout(200);
   ok(await page.isVisible('.en-questions'), `${n}: Turn on asks two questions first`);
   await pick('en-q-week', '2');
@@ -124,7 +124,7 @@ for (const [n, vp, touch] of [['phone', { width: 360, height: 780 }, true], ['de
   await pick('en-week', '4'); await page.waitForTimeout(300);
   ok(JSON.stringify(state.puts.at(-1)) === JSON.stringify({ settings: { rules: { week: { n: 4 } } } }), `${n}: a new number is saved alone`);
   ok(await page.locator('.settings-body .en-step, .settings-body .en-radio').count() === 0, `${n}: no − and + or pills left in Settings`);
-  ok(await wide() <= 0, `${n}: Settings › Calendar fits the width`);
+  ok(await wide() <= 0, `${n}: Settings › Energy budget fits the width`);
   await page.screenshot({ path: `${OUT}/energy-${n}-settings.png`, fullPage: true });
   state.suggest = true;
   await page.goto(`${BASE}/#/settings`); await page.goto(`${BASE}/#/settings/calendar`); await page.waitForTimeout(1000);

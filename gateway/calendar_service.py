@@ -2519,7 +2519,7 @@ class Service:
 
     def suggest_energy(self, agent: str, rules: Any, why: str = "") -> Dict[str, Any]:
         """A person's own agent suggests new numbers (after the weekly "how did last week feel?"); nothing changes until
-        the person says yes on Settings › Calendar."""
+        the person says yes on Settings › Energy budget."""
         person = self.agents[agent].get("person")
         if not person or self.agents[agent].get("read_only") or person not in self.people:
             raise Refused("Only a person's own agent can suggest their energy numbers.")
@@ -2531,7 +2531,7 @@ class Service:
                         (person, json.dumps(st), json.dumps(sug)))
         self.log(f"{agent} suggest_energy")
         return {"suggested": sug["rules"],
-                "note": "Saved as a suggestion: your person sees it in Settings › Calendar and decides. Nothing changed yet."}
+                "note": "Saved as a suggestion: your person sees it in Settings › Energy budget and decides. Nothing changed yet."}
 
     def energy_settings(self, agent: str) -> Dict[str, Any]:
         """A person's own settings (their keys and their agent), with the defaults and limits, and any suggestion."""
@@ -2557,7 +2557,7 @@ class Service:
         """Change a person's own settings: only with their own editor key (the Settings screen), never by an agent."""
         person = self._me(agent)
         if not self.agents[agent].get("editor") or not person or person not in self.people:
-            raise Refused("Only the person themselves changes their energy budget, in Settings › Calendar.")
+            raise Refused("Only the person themselves changes their energy budget, in Settings › Energy budget.")
         st = self._settings(person)
         rows = self.drafts.run("SELECT suggestion FROM energy WHERE person = ?", (person,))
         sug_raw = rows[0]["suggestion"] if rows else None
@@ -2996,7 +2996,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "set_kind": lambda: svc.set_kind(agent, args.get("id"), args.get("kind") or ""),
             "protect_rest": lambda: svc.protect_rest(agent, args.get("start"), args.get("end") or "", args.get("title") or ""),
             "suggest_energy_rules": lambda: svc.suggest_energy(agent, args.get("rules"), args.get("why") or ""),
-            # The person's own, from Settings › Calendar only (not in TOOLS: no agent's sandbox lets them through).
+            # The person's own, from Settings › Energy budget only (not in TOOLS: no agent's sandbox lets them through).
             "empty_calendar": lambda: svc.empty_calendar(agent, args.get("calendar"), str(args.get("to") or ""),
                                                          args.get("peek") or False),
             "energy_settings": lambda: svc.energy_settings(agent),

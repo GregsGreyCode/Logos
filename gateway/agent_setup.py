@@ -57,7 +57,7 @@ CHANGES = ("spotify_choose_speaker", "spotify_set_app")
 
 #: The Settings pages a link may open: page id -> its name there (gateway/ui/settings.js SECTIONS; the chat shows
 #: only these as links, gateway/ui/util.js SETTINGS_LINK; a test holds the three together).
-PAGES = {"spotify": "Spotify", "email": "Email", "calendar": "Calendar", "notifications": "Notifications",
+PAGES = {"spotify": "Spotify", "email": "Email", "calendar": "Energy budget", "notifications": "Notifications",
          "voice": "Your voice", "signin": "Sign-in"}
 
 CONNECT = ("Open Settings › Spotify and press Connect Spotify; you approve it at Spotify, I never see your password.")

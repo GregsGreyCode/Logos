@@ -351,7 +351,7 @@ FAKE['/api/v2/me/visibility'] = {
                                        {'name': 'Gym', 'shared_with': [], 'agents_too': []}],
                  'shared_with_you': [{'name': 'Choir', 'owner': 'Béla'}]},
 }
-# Settings › Calendar (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
+# Settings › Energy budget (F52): the energy budget on, so its page is drawn in full (checks/settings_consistency.mjs);
 # checks/calendar_energy.mjs answers it for itself, starting off.
 _EN_RULES = {'week': {'on': True, 'n': 3}, 'row': {'on': True, 'n': 2}, 'evenings': {'on': True, 'n': 2}, 'weekend': {'on': False, 'n': 1},
              'quiet': {'on': False, 'n': 1}, 'heavy': {'on': True, 'n': 2}, 'recovery': {'on': True, 'n': 1}, 'long': {'on': True, 'n': 4}}

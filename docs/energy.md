@@ -10,7 +10,7 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   (`X-LOGOS-ENERGY`, so it travels with it): `friends_out`, `friends_home` (hosting), `date` (the couple on their
   own: a dinner, an exhibition; light by default), `call` (a planned call),
   `work`, `errand` (an errand or appointment), `big` (a trip, a wedding, a weekend away), or `rest` (a day kept free).
-  Each person sets what each kind costs them (Settings › Calendar › What each plan costs you: nothing, light ½, an
+  Each person sets what each kind costs them (Settings › Energy budget › What each plan costs you: nothing, light ½, an
   outing 1, big); the defaults: errands nothing, big days big, the rest an outing. Time with friends of 4 hours or
   more (the "long" rule, its own number) counts as big, out or at home. The older tags `home` (0), `light` (½),
   `normal` (1) and `heavy` are still read as the weight itself. An event added on a phone with no tag counts as a
@@ -30,9 +30,10 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   days of each weekend free (1); at least n quiet weekends a month, nothing out on the Saturday or Sunday (1); what a
   big event counts (2); n quiet days after a big event (off; asked when switched on). Days kept free (`rest`) are
   always protected.
-- **Off by default.** Settings › Calendar shows a "Turn on" card with two questions (how many outings a week feel
-  right, what is needed after a big day). The rules then show with one choice list each (Off or a number), a weekly check-in switch
-  (off), and an agent's suggestion to accept or not. Days are kept free from the Calendar's + (a third kind,
+- **Off by default.** Settings › Energy budget shows one row, Turn on, which asks two questions first (how many outings a
+  week feel right, what is needed after a big day). On, the page shows an agent's suggestion to accept or not (when there
+  is one), the rules with one choice list each (Off or a number) and a weekly check-in switch (off), what each kind of
+  plan costs you, then Back to the usual numbers and Turn off. Days are kept free from the Calendar's + (a third kind,
   "Keep free", beside Event and Reminder, while the budget is on).
 - **Where they are kept.** In the calendar service's own state (`logos-calendar-drafts` volume, table `energy`), one
   row per person, next to the drafts: the service is what checks them, for every agent, and no sandbox can reach it.
@@ -79,8 +80,8 @@ dashboard"), which holds the everyday choices of the budget:
 - **Energy bar**: each week's line on the month, *below the week* (the default), *above the week*, or *hidden*.
   Each person's own (`energy_bar` in their preferences); the day's card and the warnings say the load either way.
 - **Every rule** of the energy budget (Outings a week, Days out in a row, Quiet days after a big event and the
-  rest) and the **weekly check-in**: the same values as Settings › Calendar, saved the same way.
-- **All energy settings** leads to Settings › Calendar.
+  rest) and the **weekly check-in**: the same values as Settings › Energy budget, saved the same way.
+- **All energy settings** leads to Settings › Energy budget.
 - **The bar counts**: *Outings* against the week's budget (the default), or *Free evenings*: weekday evenings still
   free out of five, amber when fewer than you keep (`energy_bar_shows`).
 - **Days not counted**: time off the budget (a holiday, visitors), as first and last day. What happens on those

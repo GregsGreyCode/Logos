@@ -3605,7 +3605,7 @@ async def handle_calendar_energy(request: web.Request) -> web.Response:
 
 
 async def handle_my_energy(request: web.Request) -> web.Response:
-    """GET /api/v2/me/energy — your energy budget's rules (Settings › Calendar), the defaults, and any suggestion from
+    """GET /api/v2/me/energy — your energy budget's rules (Settings › Energy budget), the defaults, and any suggestion from
     your agent. PUT {settings?, suggestion?: "use" | "dismiss"} — only you change them, with your own key."""
     from gateway import home
     user = _user(request)

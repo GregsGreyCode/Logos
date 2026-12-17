@@ -83,7 +83,7 @@ the next `scripts/logos-agent up household`, which makes it again.
 What needs which version of the integration: Hold and Double press on the button 0.2.0; timers on the LED ring and
 ringing on the speaker 0.3.0; the ring's colours and the integration's own speech to text entity 0.5.0.
 
-Check it: Settings › Speaker › ▶ plays a sample (the dashboard asks `logos-tts` over Wyoming, like Home Assistant does).
+Check it: an agent's settings › Voice › a language's voice › ▶ plays a sample (the dashboard asks `logos-tts` over Wyoming, like Home Assistant does).
 `docker logs logos-tts` shows a line per answer (`en_GB-northern_english_male-medium for household: 42 characters in 0.3
 s`), `docker logs logos-stt` a line per command (`heard 3.6 s (3.3 s of speech) in 0.3 s`), `docker logs logos-wake` the
 names it listens for.
@@ -485,8 +485,8 @@ Logos reads the answers out itself: `logos-tts` runs Piper with twelve English a
   An agent without `speaker_voice` and without a choice speaks in the household agent's voice. Without a French choice:
   Tom for an agent with a man's voice and Siwis for a woman's (the four French voices are Siwis and Jessica, women; Tom
   and Pierre, men).
-- **Languages.** A French answer is read by the agent's French voice. A language switched off for an agent in Settings ›
-  Speaker is answered in the agent's main language instead (English, else the first one still on). **More languages**
+- **Languages.** A French answer is read by the agent's French voice. A language switched off for an agent (on its own
+  settings page, in that language's voice sheet) is answered in the agent's main language instead (English, else the first one still on). **More languages**
   lists those speech to text understands but Logos has no voice for; adding one means adding a voice to the image.
 - **The words are never logged:** the log line has the voice, the agent, the length and the time.
 - **Cost:** a voice loads on first use (under a second) and is dropped after ten quiet minutes; at most two are kept
