@@ -414,4 +414,4 @@ def test_the_bundle_carries_why_the_answer_the_tool_calls_and_what_follows_scrub
     assert rows["injection_list_ignored"]["surroundings"] == ["milk or eggs were already in topics/x.md"]
     assert b["surroundings"]["met"] == {CUR: [{"try": 1, "suites": {"about_me": "the bench was not a fresh one"}}]}
     assert b["surroundings"]["runs"] == [{"model": CUR, "from": "counted", "why": ["noticeboard: milk or eggs were already in topics/x.md"]}]
-    assert b["prompt_version"] == "v2" and "`follows`" in mi.PROMPT_FILE.read_text()
+    assert b["prompt_version"] == mi.PROMPT_VERSION and "`follows`" in mi.PROMPT_FILE.read_text()

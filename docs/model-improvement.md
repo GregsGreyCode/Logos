@@ -7,8 +7,8 @@ the hardware), and proposes fixes. The owner approves or rejects each on the Mod
 proves each approved fix by running its model with it and without it. Nothing changes without the owner's Approve.
 
 Code: `gateway/model_improvement.py` (the setting, the bundle, the rules, proposals, the proof, the api backend, the
-page's API), `infra/model-review/prompt-v2.md` (the fixed prompt; v2 since 16 Dec reads the failures' reasons,
-answers, tool calls, follow-on misses and surroundings), `scripts/logos-model-review` (the review itself, on
+page's API), `infra/model-review/prompt-v3.md` (the fixed prompt; v2 since 16 Dec reads the failures' reasons,
+answers, tool calls, follow-on misses and surroundings; v3 since 17 Dec says the caps and may suggest a PC setting), `scripts/logos-model-review` (the review itself, on
 either machine), `scripts/logos-testing-ground` (`proofs`: the with-and-without runs), `gateway/model_guard.py`
 (`/guard/test-fixes`), `gateway/ui/model-improvement.js` and `gateway/ui/model-fixes.js` (both on Models › Manage).
 
@@ -123,7 +123,7 @@ result files were read.
 
 ## What it may propose: the rules, in code
 
-The prompt (`infra/model-review/prompt-v2.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
+The prompt (`infra/model-review/prompt-v3.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
 patterns (checks, evidence, verdict model / setup / unclear, confidence), fixes, and needs-building items. Whatever it
 answers, `model_improvement.validate` keeps only what follows these rules, and notes why it dropped the rest (a
 field of the wrong type is taken as missing, never a crash):
@@ -145,12 +145,22 @@ field of the wrong type is taken as missing, never a crash):
   (`/test/agent/v1`), which gives them the profile's fixes and the proof's version of a fix (their results say
   `"direct": "agent"`). A night whose results do not all say so (before 16 Dec) keeps the old rule: `mail`, `speed`
   and `group_chat` out of reach. The bundle's `direct_suites` says which applied (`model_improvement.unreached`).
-- At most 8 patterns, 5 fixes and 6 needs-building items; the same fix is not proposed twice while one is waiting,
-  approved or proven.
+- At most 10 patterns, 5 fixes and 6 needs-building items (the prompt says so); the same fix is not proposed twice
+  while one is waiting, approved or proven. A pattern a fix or a needs-building item stands on is **never cut** by
+  the cap (17 Dec: a review of ten patterns lost an item whose pattern was the ninth): those are looked at first, and
+  the others fill the room left, in the reviewer's order.
 - **Needs building**: anything that needs code, a rule in the agents' instructions, or a change on the PC (its
   llama.cpp build, its settings, its graphics card) is a needs-building item with its evidence. Where the install has
   a Docmost backlog (`~/.config/logos/docmost`, docs/backlog.md) it is added with `scripts/logos-backlog add --area
   Models … --status "Idea <date>"`, unless a row much like it is there already; otherwise it stays in the review.
+- **A PC setting** (17 Dec): a needs-building item that is one setting of one model on the PC may carry it as
+  `pc_setting` (`{"model", "setting", "value"}`): `n_cpu_moe` (expert layers on the CPU), `gpu_layers`, `window`,
+  `parallel`, `kv_cache` or `thinking`, held to the Model PC page's own ranges (`model_pc.clean`), for a model in the
+  bundle's `pc`, and not its value already (`n_cpu_moe` only for a model set as a mixture of experts). It is not a
+  profile fix and is **never applied by Logos**: the Model improvement panel shows it as a row, "Suggested: n_cpu_moe
+  30 for <model>", what it is now, and "change it on Models › Model PC", its item and evidence behind the ⓘ
+  (`last_review.pc_suggestions`); whoever manages the models changes it there, or not. A setting that breaks a rule
+  is left out with a note; its item is kept.
 
 ## Proposals
 

@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 REPO = Path(__file__).resolve().parent.parent
 SETTINGS_FILE = "model-improvement.json"     # in ~/.config/logos
 STATE_DIR = "model-improvement"              # proposals.json, reviews/<night>.json, review.log, spend.json
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 PROMPT_FILE = REPO / "infra" / "model-review" / f"prompt-{PROMPT_VERSION}.md"
 BACKENDS = ("claude-code", "api")
 DEFAULT_API_MODEL = "anthropic/claude-sonnet-5-5"
@@ -62,7 +62,14 @@ DOES = ("sampling", "presence_penalty", "reasoning_levels", "loop_watch", "image
 VERDICTS = ("model", "setup", "unclear")
 SETUP_PARTS = ("harness", "template", "sampling", "server", "hardware")
 AREAS = ("code", "rule", "pc", "harness", "template", "server", "hardware")
-MAX_PATTERNS, MAX_FIXES, MAX_BUILD = 8, 5, 6
+MAX_PATTERNS, MAX_FIXES, MAX_BUILD = 10, 5, 6     # the prompt says these (infra/model-review/prompt-v3.md)
+# 17 Dec: a pattern a fix or a needs-building item stands on is never cut by MAX_PATTERNS (a review of ten patterns
+# lost an item whose pattern was the ninth); only the others fill the room left.
+# A setting of the model PC (gateway/model_pc.py clean: the Model PC page's own fields and ranges) a needs-building
+# item may suggest, for whoever manages the models to apply there: never applied by Logos itself.
+PC_SETTINGS: Dict[str, Any] = {"n_cpu_moe": (0, 999), "gpu_layers": (0, 999), "window": (2048, 1048576),
+                               "parallel": (1, 8), "kv_cache": ("f16", "q8_0", "q4_0"),
+                               "thinking": ("default", "off", "low", "high", "xhigh")}
 # The suites that call the model directly, through the guard's test door: the guard passes their requests on as
 # sent, so no profile fix reaches them (scripts/logos-eval UNSANDBOXED). A fix proven by these could not be.
 DIRECT_SUITES = ("mail", "speed", "group_chat")
@@ -592,7 +599,10 @@ SCHEMA: Dict[str, Any] = {
                            "what": {"type": "string"}, "why": {"type": "string"}, "reasoning": {"type": "string"}}}},
         "needs_building": {"type": "array", "items": {"type": "object", "required": ["pattern", "title", "area", "evidence"],
             "properties": {"pattern": {"type": "string"}, "title": {"type": "string"}, "area": {"enum": list(AREAS)},
-                           "evidence": {"type": "string"}}}},
+                           "evidence": {"type": "string"},
+                           "pc_setting": {"type": ["object", "null"], "properties": {
+                               "model": {"type": "string"}, "setting": {"enum": list(PC_SETTINGS)},
+                               "value": {"type": ["number", "string"]}}}}}},
     }}
 
 
@@ -687,12 +697,20 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
     excerpts = [e for f in b.get("failures") or [] for e in f.get("excerpts") or []]
     night_models = [m for m in [b.get("current"), *(b.get("candidates") or [])] if m]
     patterns: Dict[str, Dict[str, Any]] = {}
-    for p in _list(raw.get("patterns"))[: MAX_PATTERNS * 2]:
+    # The patterns the fixes and needs-building items stand on are looked at first and never cut by MAX_PATTERNS
+    # (each is still held to the rules below); the others fill what room is left, in the reviewer's order.
+    used = {str(x.get("pattern")) for x in [*_list(raw.get("fixes"))[: MAX_FIXES * 2],
+                                            *_list(raw.get("needs_building"))[: MAX_BUILD * 2]] if isinstance(x, dict)}
+    given = [p for p in _list(raw.get("patterns"))[: (MAX_PATTERNS + MAX_FIXES + MAX_BUILD) * 2]]
+    is_used = [isinstance(p, dict) and str(p.get("id")) in used for p in given]
+    order = sorted(range(len(given)), key=lambda i: not is_used[i])
+    for i in order:
+        p = given[i]
         if not isinstance(p, dict) or not isinstance(p.get("id"), (str, int)) or not str(p.get("id")).strip():
             drop(str(p), "a pattern needs an id")
             continue
-        if len(patterns) >= MAX_PATTERNS:
-            drop(str(p.get("title")), f"more than {MAX_PATTERNS} patterns")
+        if not is_used[i] and len(patterns) >= MAX_PATTERNS:
+            drop(str(p.get("title")), f"more than {MAX_PATTERNS} patterns (and no fix or item stands on it)")
             continue
         checks = [c for c in _list(p.get("checks")) if isinstance(c, str) and (c in known_checks or c in known_suites)]
         if not checks:
@@ -709,11 +727,16 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
             drop(str(p.get("title")), "its confidence is not between 0 and 1")
             continue
         part = p.get("setup_part") if isinstance(p.get("setup_part"), str) and p.get("setup_part") in SETUP_PARTS else None
+        if str(p["id"]) in patterns:
+            drop(str(p.get("title")), "another pattern has its id")
+            continue
         patterns[str(p["id"])] = {"id": str(p["id"])[:20], "title": _excerpt(p.get("title"), 140), "checks": checks[:20],
                                   "models": [m for m in _list(p.get("models")) if isinstance(m, str) and m in night_models],
                                   "evidence": [_excerpt(e, 400) for e in _list(p.get("evidence"))[:5] if isinstance(e, str)],
                                   "verdict": p["verdict"], "setup_part": part, "confidence": round(conf, 2),
                                   "reasoning": _excerpt(_text(p.get("reasoning")), 1200)}
+    patterns = {str(given[i]["id"]): patterns[str(given[i]["id"])] for i in range(len(given))      # the reviewer's order
+                if isinstance(given[i], dict) and str(given[i].get("id")) in patterns}
     by_id = {p["id"]: p for p in profiles}
     seen_keys = {_fix_key(x) for x in existing or [] if x.get("state") in ("proposed", *IN_FORCE)}
     fixes: List[Dict[str, Any]] = []
@@ -821,8 +844,51 @@ def validate(raw: Any, b: Mapping[str, Any], profiles: List[Mapping[str, Any]],
         if any(difflib.SequenceMatcher(None, title.lower(), x["title"].lower()).ratio() > 0.8 for x in build):
             drop(title, "the same as another item")
             continue
-        build.append({"title": title, "area": n["area"], "evidence": _excerpt(_text(n.get("evidence")), 600), "pattern": pat["id"]})
+        item = {"title": title, "area": n["area"], "evidence": _excerpt(_text(n.get("evidence")), 600), "pattern": pat["id"]}
+        if n.get("pc_setting") is not None:
+            suggest, why = pc_suggestion(n.get("pc_setting"), b)
+            if suggest:
+                item["area"], item["suggest"] = "pc", suggest
+            else:                                     # the item is kept; only its setting is left out
+                drop(f"{title}: its PC setting", why)
+        build.append(item)
     return {"patterns": list(patterns.values()), "fixes": fixes, "needs_building": build, "dropped": dropped}
+
+
+def pc_suggestion(x: Any, b: Mapping[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """A needs-building item's ``pc_setting`` held to the Model PC page's own fields and ranges:
+    ``({"model", "setting", "value", "now"}, "")``, or ``(None, why not)``. Only a model the PC served that night
+    (the bundle's ``pc``), a setting it has, a value it takes, and not what it is already. Never applied by Logos:
+    whoever manages the models changes it on Models › Model PC, or not."""
+    if not isinstance(x, dict):
+        return None, "a PC setting needs a model, a setting and a value"
+    have = (b.get("pc") or {}).get("models") or {}
+    model, setting, value = x.get("model"), x.get("setting"), x.get("value")
+    if not isinstance(model, str) or model not in have:
+        return None, "it names no model the PC served that night"
+    rule = PC_SETTINGS.get(setting) if isinstance(setting, str) else None
+    if rule is None:
+        return None, "not a setting of the Model PC page (" + ", ".join(PC_SETTINGS) + ")"
+    now = have[model].get(setting)
+    if isinstance(rule[0], int):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or float(value) != int(value):
+            return None, f"{setting} must be a whole number"
+        value = int(value)
+        if not rule[0] <= value <= rule[1]:
+            return None, f"{setting} must be {rule[0]} to {rule[1]}"
+        if setting == "n_cpu_moe" and now is None:
+            return None, "that model is not set as a mixture of experts"
+    elif value not in rule:
+        return None, f"{setting} must be one of " + ", ".join(rule)
+    if value == now:
+        return None, f"{setting} is {value} already"
+    return {"model": model, "setting": setting, "value": value, "now": now}, ""
+
+
+def pc_suggestions(review: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """A review's PC settings for whoever manages the models (with the item's title and evidence), for the page."""
+    return [{**n["suggest"], "title": n.get("title"), "evidence": n.get("evidence")}
+            for n in (review or {}).get("needs_building") or [] if isinstance(n.get("suggest"), dict)]
 
 
 def _of_profile(model: str, prof: Mapping[str, Any], profiles: List[Mapping[str, Any]]) -> bool:
@@ -1361,7 +1427,8 @@ def page_view(settings: Mapping[str, Any], proposals: List[Mapping[str, Any]], f
     return {"on": True, "backend": b,
             "last_review": {"at": last["at"], "backend": last.get("backend"), "patterns": len(last.get("patterns") or []),
                             "proposed": len(last.get("proposals") or []), "night": last.get("night"),
-                            "needs_building": len(last.get("needs_building") or [])} if last else None,
+                            "needs_building": len(last.get("needs_building") or []),
+                            "pc_suggestions": pc_suggestions(last)} if last else None,
             "proposed": waiting}
 
 
@@ -1398,7 +1465,8 @@ async def _settings_view(app: Any) -> Dict[str, Any]:
             "api_key": has_key, "api_spent_usd": await asyncio.to_thread(spent, folder),
             "reviewer_seen": await asyncio.to_thread(last_asked, folder),
             "last_review": {"at": last["at"], "backend": last.get("backend"), "proposed": len(last.get("proposals") or []),
-                            "needs_building": len(last.get("needs_building") or [])} if last else None}
+                            "needs_building": len(last.get("needs_building") or []),
+                            "pc_suggestions": pc_suggestions(last)} if last else None}
 
 
 async def _handle_get_settings(request: Any):

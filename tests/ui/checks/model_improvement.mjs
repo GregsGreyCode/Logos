@@ -47,6 +47,13 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   await page.reload(); await page.waitForSelector(ROW('mi-backend'));
   ok(/Reviewer Asked for work 6 min ago/.test(await text(ROW('mi-backend'))), `${n}: when the reviewer last asked (${await text(ROW('mi-backend'))})`);
   ok(/· 2 fixes proposed, 1 to build/.test(await text(ROW('mi-last'))), `${n}: what the last review found (${await text(ROW('mi-last'))})`);
+  // 17 Dec: a PC setting the review suggests: the exact change in view, made by hand on Models › Model PC
+  await reset({ on: true, reviewer_seen: now - 360, last_review: { at: now - 7200, backend: 'claude-code', proposed: 0, needs_building: 1,
+    pc_suggestions: [{ model: 'qwen/qwen3.6-35b-a3b-iq3', setting: 'n_cpu_moe', value: 30, now: 25, title: 'Keep more expert layers on the CPU', evidence: 'Stalls with the card almost full.' }] } });
+  await page.reload(); await page.waitForSelector(ROW('mi-pc-suggest'));
+  ok(/^Suggested: n_cpu_moe 30 for qwen\/qwen3\.6-35b-a3b-iq3 Now 25 · change it on Models › Model PC$/.test(await text(ROW('mi-pc-suggest'))),
+    `${n}: a suggested PC setting, exactly, and where to change it (${await text(ROW('mi-pc-suggest'))})`);
+  ok(!/Stalls with the card/.test(await text(ROW('mi-pc-suggest'))), `${n}: its evidence is behind the ⓘ`);
   await reset({ on: true, reviewer_seen: now - 86400 });
   await page.reload(); await page.waitForSelector(ROW('mi-backend'));
   ok(/Not seen since \d+ \w+ /.test(await text(ROW('mi-backend'))), `${n}: a reviewer gone quiet is said in view`);

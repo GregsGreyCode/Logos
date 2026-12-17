@@ -201,6 +201,91 @@ def test_patterns_and_items_that_break_rules_are_dropped(night):
     assert "names no failed check" in whys and "confidence" in whys and "weaken" in whys and "area" in whys
 
 
+def _patterns(n):
+    return [{"id": f"p{i}", "title": f"pattern {i}", "checks": ["judgement"], "evidence": [], "verdict": "unclear",
+             "confidence": 0.5} for i in range(1, n + 1)]
+
+
+def test_the_patterns_a_fix_or_an_item_stands_on_are_never_cut_by_the_cap(night):
+    """17 Dec: a review of ten patterns lost the ninth and tenth to the cap, and with them a needs-building item that
+    stood on one ("it needs a title and one of the review's patterns")."""
+    raw = answer(pattern=f"p{mi.MAX_PATTERNS + 2}")
+    raw["patterns"] = _patterns(mi.MAX_PATTERNS + 2)
+    raw["needs_building"][0]["pattern"] = f"p{mi.MAX_PATTERNS + 1}"
+    got = checked(night, raw)
+    ids = [p["id"] for p in got["patterns"]]
+    assert len(ids) == mi.MAX_PATTERNS and ids[-2:] == [f"p{mi.MAX_PATTERNS + 1}", f"p{mi.MAX_PATTERNS + 2}"]
+    assert ids[:-2] == [f"p{i}" for i in range(1, mi.MAX_PATTERNS - 1)]            # the others fill the room, in order
+    assert len(got["fixes"]) == 1 and len(got["needs_building"]) == 1
+    cut = [d for d in got["dropped"] if "more than" in d["why"]]
+    assert [d["what"] for d in cut] == [f"pattern {mi.MAX_PATTERNS - 1}", f"pattern {mi.MAX_PATTERNS}"]
+    assert not any("one of the review's patterns" in d["why"] for d in got["dropped"])
+
+
+def test_the_prompt_says_the_caps():
+    text = mi.PROMPT_FILE.read_text()
+    assert f"At most {mi.MAX_PATTERNS} patterns, {mi.MAX_FIXES} fixes and {mi.MAX_BUILD} needs-building items" in text
+    assert "pc_setting" in text and set(mi.SCHEMA["properties"]["needs_building"]["items"]["properties"]["pc_setting"]
+                                       ["properties"]["setting"]["enum"]) == set(mi.PC_SETTINGS)
+
+
+def test_the_pc_settings_are_the_model_pc_pages_own():
+    from gateway import model_pc
+    assert mi.PC_SETTINGS["kv_cache"] == model_pc.KV_CACHE and mi.PC_SETTINGS["thinking"] == model_pc.THINKING
+    entry = {"id": "m", "model": "/models/m.gguf"}
+    for k, v in mi.PC_SETTINGS.items():
+        if isinstance(v[0], int):                                                    # the same ranges as the page's
+            assert model_pc.clean({**entry, k: v[0]})[k] == v[0] and model_pc.clean({**entry, k: v[1]})[k] == v[1]
+            with pytest.raises(ValueError):
+                model_pc.clean({**entry, k: v[1] + 1})
+
+
+def _pc_bundle(night):
+    store, rec = night
+    b = mi.bundle(rec, store.result, [], mp.load(), {})
+    b["pc"] = {"models": {CUR: {"window": 135168, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": 25, "kv_cache": "q8_0",
+                                "thinking": "default", "gguf": "Qwen.gguf"},
+                          CAND: {"window": 65536, "parallel": 1, "gpu_layers": 99, "n_cpu_moe": None, "kv_cache": "q8_0",
+                                 "thinking": "default", "gguf": "Qwen4.gguf"}}}
+    return b
+
+
+def test_a_pc_setting_becomes_a_suggestion_for_whoever_manages_the_models(tmp_path, night):
+    b = _pc_bundle(night)
+    raw = answer()
+    raw["needs_building"] = [{"pattern": "p1", "title": "Keep more expert layers on the CPU", "area": "server",
+                              "evidence": "stalls with the card almost full",
+                              "pc_setting": {"model": CUR, "setting": "n_cpu_moe", "value": 30}}]
+    got = mi.validate(raw, b, mp.load())
+    (item,) = got["needs_building"]
+    assert item["area"] == "pc" and item["suggest"] == {"model": CUR, "setting": "n_cpu_moe", "value": 30, "now": 25}
+    review = mi.keep_review(night[1], b, got, "claude-code", "test", folder=tmp_path / "mi")
+    (s,) = mi.pc_suggestions(review)
+    assert s["setting"] == "n_cpu_moe" and s["value"] == 30 and s["title"] == "Keep more expert layers on the CPU"
+    view = mi.page_view({"on": True, "backend": "claude-code"}, [], tmp_path / "mi")
+    assert view["last_review"]["pc_suggestions"] == [s]
+
+
+@pytest.mark.parametrize("setting,why", [
+    ({"model": "qwen/other", "setting": "n_cpu_moe", "value": 30}, "no model the PC served"),
+    ({"model": CUR, "setting": "flash_attention", "value": 1}, "not a setting"),
+    ({"model": CUR, "setting": "n_cpu_moe", "value": 1000}, "0 to 999"),
+    ({"model": CUR, "setting": "n_cpu_moe", "value": 2.5}, "whole number"),
+    ({"model": CUR, "setting": "n_cpu_moe", "value": "30"}, "whole number"),
+    ({"model": CUR, "setting": "n_cpu_moe", "value": 25}, "already"),
+    ({"model": CAND, "setting": "n_cpu_moe", "value": 10}, "not set as a mixture of experts"),
+    ({"model": CUR, "setting": "kv_cache", "value": "q2_k"}, "must be one of"),
+    ("30 on the CPU", "needs a model"),
+])
+def test_a_pc_setting_that_breaks_the_pages_rules_is_left_out_and_the_item_kept(night, setting, why):
+    b = _pc_bundle(night)
+    raw = answer()
+    raw["needs_building"][0]["pc_setting"] = setting
+    got = mi.validate(raw, b, mp.load())
+    (item,) = got["needs_building"]
+    assert "suggest" not in item and any(why in d["why"] for d in got["dropped"]), got["dropped"]
+
+
 def test_the_same_fix_is_not_proposed_twice(night):
     first = checked(night, answer())["fixes"][0]
     again = checked(night, answer(), [{**first, "state": "approved"}])

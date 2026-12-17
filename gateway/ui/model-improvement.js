@@ -91,6 +91,13 @@ export function improvementRows({ onChange = null } = {}) {
     const lr = d.last_review;
     const found = lr ? [lr.proposed ? `${count(lr.proposed, 'fix')} proposed` : 'nothing proposed', lr.needs_building ? `${lr.needs_building} to build` : ''].filter(Boolean).join(', ') : '';
     out.push(setRow({ title: 'Last review', short: lr ? `${when(lr.at)} · ${found}` : 'None yet', cls: 'mi-last' }));
+    // 17 Dec: a PC setting the review suggests (n_cpu_moe and the like): the exact change, made by hand on Models ›
+    // Model PC or not at all; Logos never makes it.
+    for (const s of (lr && lr.pc_suggestions) || []) {
+      out.push(setRow({ title: `Suggested: ${s.setting} ${s.value} for ${s.model}`,
+        short: `Now ${s.now == null ? 'none' : s.now} · change it on Models › Model PC`,
+        more: [s.title, s.evidence].filter(Boolean), cls: 'mi-pc-suggest' }));
+    }
     return out;
   }
   function draw(d) {
