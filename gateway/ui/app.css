@@ -2524,9 +2524,7 @@ html.dialog-open { overflow: hidden; }
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
     .page > header.page-band > h1:not(.visually-hidden) + :last-child { margin-left: auto; }
     .page > header:not(.subpage-head):not(.page-band):not(.home-head) > h1, .page > h1 { justify-content: center; }
-    .page.home > .home-head { position: relative; }
-    .page.home > .home-head .home-date { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); white-space: nowrap; }
-    .page.home > .home-head .home-date-row > .home-date + * { margin-left: auto; }
+    /* Home keeps its date on the left: the middle of its band is where a widget can be placed. */
   }
   /* The Agents title on the left like every other screen's (UI review, 28 Nov; it was centred over the floating marks). */
   .chat.void > .void-band { display: flex; align-items: center; justify-content: flex-start; min-height: 68px; padding: 0 40px; border-bottom: 1px solid var(--line); }
