@@ -5,7 +5,8 @@
 // recreates the agent's sandbox from them, the same as scripts/logos-agent up. See docs/agent-settings.md.
 import { h, api, getJSON, loading, when, ask, modelName, sheet, formSheet, isAdmin } from './util.js';
 import { agentBar } from './agents-void.js';
-import { setRow, intro, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, block, OVERRULED } from './setting.js';
+import { setRow, group, actionRow, button, openRow, valueButton, choice, toggle, sidePanel, blocks, block, slot, OVERRULED } from './setting.js';
+import { speakerVoices } from './speaker-voices.js';
 import { reveal } from './settings-search.js';
 import { yourMessages, agentColourRow } from './settings.js';
 import { glanceRow } from './activity.js';
@@ -143,11 +144,13 @@ export async function agentSettingsView(root, name) {
       if (!preview.hidden) preview.replaceChildren(diffView(v.soul.text, soul.value));
     } }, 'Preview changes');
     recount();
+    // Earlier versions: in the editor, where one is wanted (a row of its own stood beside "Changes", two histories).
+    const kept = (v.soul.history || []).length;
+    const versionsBtn = kept ? h('button', { type: 'button', class: 'btn quiet small soul-versions-btn', 'aria-haspopup': 'dialog', onclick: () => openHistory() }, `Earlier versions · ${kept}`) : null;
     formSheet({ title: 'Personality', cls: 'soul-sheet', focus: soul,
-      body: h('div', { class: 'st-form soul-editor' }, soul, h('div', { class: 'row soul-tools' }, count, previewBtn), preview),
+      body: h('div', { class: 'st-form soul-editor' }, soul, h('div', { class: 'row soul-tools' }, count, previewBtn, versionsBtn), preview),
       onSave: async ({ msg }) => (await put({ soul: soul.value }, soulRow)) || (soulRow.querySelector('.st-saved') || msg).textContent });
   }
-  const historyRow = openRow({ title: 'Earlier versions', short: 'None yet', cls: 'soul-history', onOpen: () => openHistory() });
   const resetRow = actionRow({ title: 'Back to the default', label: 'Reset', cls: 'soul-reset',
     onClick: async () => {
       if (!await ask({ title: 'Back to the default personality?', text: 'The one in use now is kept in the history, so you can restore it.', yes: 'Reset' })) return;
@@ -188,11 +191,8 @@ export async function agentSettingsView(root, name) {
     const s = soulRow.querySelector('.st-short');
     if (s) s.textContent = v.soul.custom ? 'Your own version' : 'The default';
     resetRow.hidden = !v.soul.custom;
-    const k = (v.soul.history || []).length;
-    const hs = historyRow.querySelector('.st-short');
-    if (hs) hs.textContent = k ? `${k} kept` : 'None yet';
   }
-  const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, historyRow, resetRow);
+  const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, resetRow);
 
   // ── Changes (4 Dec): who changed what, and when, and who stopped or started it ───────────────────────────
   // The kind of change only, never the new text (gateway/agent_settings.py changes). Its other people are told too
@@ -312,7 +312,7 @@ export async function agentSettingsView(root, name) {
       more: ['Two at a time, three in a turn, 20 model requests each. They wait behind people and the house speaker.',
         'A turn that uses them takes longer.'] });
   }
-  const model = group('Model', { label: 'Model', cls: 'agent-model', after: modelNote }, modelRow, ...(isAdmin() ? [windowRow] : []), ...(subRow ? [subRow] : []));
+  const model = group('Model', { label: 'Model', cls: 'agent-model', after: modelNote }, modelRow, ...(isAdmin() ? [windowRow] : []));
 
   // ── Chat ──────────────────────────────────────────────────────────────────────────────────
   const c = v.chat;
@@ -321,7 +321,8 @@ export async function agentSettingsView(root, name) {
   const nameR = nameRow({ id: 'chat-name', key: 'display_name', title: 'Name', label: 'Name', short: 'In Logos, and its name in chats.', max: 40,
     locked: c.display_name.locked, hint: () => `Default: ${c.display_name.default}.` });
   let echo = null, spkR = null;
-  const chatRows = [nameR];
+  // Its name first on the page; how it sounds and listens under Voice; what it does on its own under Behaviour.
+  const voiceRows = [], behaviourRows = subRow ? [subRow] : [];
   let echoRow = null;
   if (c.voice_echo) {
     const echoSw = toggle({ id: 'chat-echo', label: 'Show what it heard', checked: !!c.voice_echo.value, disabled: !!c.voice_echo.locked,
@@ -330,13 +331,13 @@ export async function agentSettingsView(root, name) {
     if (c.voice_echo.locked) echo.dataset.off = '1';
     echoRow = setRow({ title: 'Show what it heard', labelFor: 'chat-echo', short: 'The words of each voice note, before the answer.',
       keep: c.voice_echo.locked || [], control: echoSw });
-    chatRows.push(echoRow);
+    voiceRows.push(echoRow);
   }
   if (c.speaker_name) {
     spkR = nameRow({ id: 'chat-speaker', key: 'speaker_name', title: 'Name at the house speaker', label: 'Name at the house speaker', max: 20,
       short: 'The word that wakes the speaker for it.', locked: c.speaker_name.locked || (c.speaker_name.off ? OVERRULED : ''),
       hint: () => `The speaker wakes to "${(c.speaker_name.wake || [])[0] || `Hey ${c.speaker_name.value}`}". One or two words; "Hey" is added.` });
-    chatRows.push(spkR);
+    voiceRows.push(spkR);
   }
   // Think before answering at the speaker (3 Dec): read by Logos on every turn, so it applies from the next
   // question, without a restart. Chats always think, as before.
@@ -356,7 +357,7 @@ export async function agentSettingsView(root, name) {
       cls: 'speaker-think-row', keep: c.speaker_think.locked ? [c.speaker_think.locked] : [], control: thinkPick,
       more: ['Only when asked: it answers at once, in a sentence or two, unless you say "think about it" or "take your time" (in French "réfléchis bien" or "prends ton temps"); then it thinks first.',
         'Always: it thinks before every answer at the speaker. Slower, by a few seconds or more. Its answers in chats always think first, whatever is chosen here.'] });
-    chatRows.push(thinkRow);
+    voiceRows.push(thinkRow);
   }
   // Ask after reading the web (10 Dec; docs/web-confirm.md): only for an agent that reads the
   // web. On unless switched off; in use after the restart.
@@ -369,13 +370,26 @@ export async function agentSettingsView(root, name) {
       keep: v.web_confirm.locked ? [v.web_confirm.locked] : [], control: webSw,
       more: ['A web page can be written to steer an AI. After a search or a page, it asks you before messaging anyone, changing shared calendars, the house, scheduled jobs or files.',
         'Notes, your own calendar and adding to lists are not asked about.'] });
-    chatRows.push(webRow);
+    behaviourRows.unshift(webRow);
   }
   // How the chat looks, here too (10 Dec: looked for in the chat's own settings before the main ones, "and she was
   // surprised it wasn't available from there"). Here it is this agent's own, over the one in Settings › Appearance.
   const lookNote = h('p', { class: 'when appearance-note', role: 'status' });
-  chatRows.push(openRow({ title: 'Speaker voice', short: 'In Settings › Speaker', href: '#/settings/speaker', cls: 'speaker-link' }));
-  const chat = group('Chat', { label: 'Chat', cls: 'agent-chat' }, ...chatRows);
+  // Its voices at the house speaker, changed here (speaker-voices.js): for an agent the speaker knows.
+  const voiceNote = h('p', { class: 'when appearance-note agent-voice-note', role: 'status' });
+  const voices = speakerVoices(voiceNote);
+  const voiceSlot = slot();
+  const nameGroup = group('', { label: 'Name', cls: 'agent-name' }, nameR);
+  const voice = group('Voice', { label: 'Voice', cls: 'agent-voice', after: voiceNote }, ...voiceRows, ...voiceSlot.nodes);
+  voice.hidden = !voiceRows.length;
+  voices.load().then((d) => {
+    const a = (d.agents || []).find((x) => x.name === name);
+    if (!alive || !a) return;
+    const draw = () => voiceSlot.fill(...voices.rows(a, draw));
+    draw();
+    voice.hidden = false;
+  }).catch(() => {});
+  const behaviour = behaviourRows.length ? group('Behaviour', { label: 'Behaviour', cls: 'agent-behaviour' }, ...behaviourRows) : null;
   // Its own block (11 Dec): the tiles are tall, and beside the other rows they made one column seven times the others.
   // Its colour, here too (it was only in Settings › Appearance › Colours, and looked for here): for those who may change it.
   const mine = agents.find((a) => a.name === name);
@@ -519,13 +533,12 @@ export async function agentSettingsView(root, name) {
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
   root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
-      v.shared ? intro({ title: v.display_name, short: 'Shared: everyone it belongs to can change these.' }) : null,
-      h('div', { class: 'agent-col' }, personality, model, day, history, power),
-      h('div', { class: 'agent-col' }, chat, look, isAdmin() ? block('agent-glance', glanceRow(name).el) : null))))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
+      h('div', { class: 'agent-col' }, nameGroup, personality, model, day, history, power),
+      h('div', { class: 'agent-col' }, voice, behaviour, look, isAdmin() ? block('agent-glance', glanceRow(name).el) : null))))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');
   lay.append(sidePanel(lay.firstChild, lay));
   if (job.state !== 'idle') follow(job); else banner();
   reveal(root);                // a Settings search result led here: its row, in view and highlighted
-  return () => { alive = false; clearTimeout(poll); clearTimeout(hideDone); };
+  return () => { alive = false; clearTimeout(poll); clearTimeout(hideDone); voices.stop(); };
 }

@@ -1,6 +1,6 @@
-// Settings › Speaker (Voice V1.2; settings, not a status page, since 28 Nov): for each agent, its languages
-// with a switch each, the voice for each language with ▶ and Change, and the full list in a sheet (phone) or
-// a dialog (desktop), grouped by language, each voice with its sample.
+// An agent's voices at the house speaker, on its own settings page (Voice): its languages with a switch each, the
+// voice for each language with ▶ and Change, and the full list in a sheet (phone) or a dialog (desktop), grouped by
+// language, each voice with its sample. Settings › Speaker has none of it.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -25,21 +25,19 @@ for (const phone of [true, false]) {
   else ok((await page.locator('.set-crumb-page').textContent()) === 'Speaker', `${n}: Settings › Speaker over the page`);
   ok(await page.locator('.speaker-service, .speaker-off').count() === 0, `${n}: working speaker voices take no row`);
 
-  // 3 Dec (rows of one shape): each agent a group, a row a language with its voice and ›, opening the voices.
-  // 16 Dec: one group, an agent one line until opened, with its voices in the line.
+  // An agent's voices are on its own settings page, under Voice: a row a language with its voice and ›.
+  ok(await page.locator('.speaker-voices, .speaker-agent, .speaker-lang').count() === 0, `${n}: no voices on the Speaker page`);
+  const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
+  await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForSelector('.agent-voice .speaker-lang');
+  ok(/Not on the speaker yet/.test(await page.locator('.agent-voice .speaker-lang').first().textContent()), `${n}: an agent not on the speaker says so`);
+  await page.goto(`${BASE}/#/agents/household/settings`); await page.waitForSelector('.agent-voice .speaker-lang[data-agent="household"]');
   const of = (agent) => ({ locator: (sel) => page.locator(sel.replace(/^(\.[\w-]+)/, `$1[data-agent="${agent}"]`)) });
   const home = of('household');
-  const fold = home.locator('.speaker-agent').locator('.st-open');
-  ok(await page.locator('.speaker-voices .speaker-agent').count() === 2 && await home.locator('.speaker-lang').count() === 0, `${n}: each agent is one line at first`);
-  ok(await fold.getAttribute('aria-expanded') === 'false' && /Northern English/.test(await fold.textContent()), `${n}: the line says its voices`);
-  await tap(fold); await page.waitForTimeout(200);
-  ok(await home.locator('.speaker-agent').locator('.st-open').getAttribute('aria-expanded') === 'true', `${n}: opened`);
+  ok(await page.locator('.agent-voice .speaker-lang').count() === 2 && await page.locator('.speaker-link').count() === 0, `${n}: its voices are rows of its Voice group, not a link to Settings`);
   ok(await home.locator('.speaker-lang').count() === 2, `${n}: Household: English and French, each a line`);
   ok(await home.locator('.speaker-lang.off').count() === 0, `${n}: both on`);
   ok(/Northern English/.test(await home.locator('.speaker-lang[data-lang="en"]').textContent())
     && /Tom/.test(await home.locator('.speaker-lang[data-lang="fr"]').textContent()), `${n}: with the voice for each`);
-  ok(await page.locator('.speaker-shared').count() === 0 && /shared/.test(await home.locator('.speaker-agent').locator('.speaker-status').textContent()) && /last answered/.test(await home.locator('.speaker-agent').locator('.speaker-status').textContent()), `${n}: shared, and when it last answered, under its name`);
-  ok(/Not on the speaker yet/.test(await page.locator('.speaker-agent:not([data-agent="household"])').first().textContent()), `${n}: an agent not on the speaker says so`);
   const fits = await page.$$eval('.speaker-lang', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
   ok(fits, `${n}: every line fits the screen`);
   if (phone) await page.screenshot({ path: `${OUT}/speaker-${n}.png`, fullPage: true });

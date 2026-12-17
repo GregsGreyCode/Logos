@@ -472,7 +472,7 @@ Logos reads the answers out itself: `logos-tts` runs Piper with twelve English a
   (`~/.local/state/logos/speaker/said.json`, hashes only), and the same words arriving without a mark are read in that
   voice.
 - **Anything else** (Home Assistant's own announcements) is read in the voice the pipeline names.
-- **Choosing the voice.** Settings › Speaker lists your agents, each with one row per language (English, French): its
+- **Choosing the voice.** An agent's own settings page (Voice) has one row per language (English, French): its
   voice, with ▶ to hear a sample, or Off. For the household agent anyone in the household can change it. It applies from
   the next answer. The choice is kept in the dashboard's database (table `agent_voices`, beside the agents' colours);
   until someone chooses, the agent's definition decides:

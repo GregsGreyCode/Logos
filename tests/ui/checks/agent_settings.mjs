@@ -31,7 +31,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   await link.click(); await page.waitForTimeout(1500);
   ok(page.url().endsWith('#/agents/gary/settings'), `${label}: it opens #/agents/gary/settings`);
   const heads = await page.$$eval('.agent-settings .st-group > .st-h', (els) => els.map((e) => e.textContent));
-  ok(heads.join('|') === 'Personality|Model|Day and night|Changes|Chat|Chat look', `${label}: six sections (Day and night for whoever manages Logos), no Apply section (${heads})`);
+  ok(heads.join('|') === 'Personality|Model|Day and night|Changes|Voice|Behaviour|Chat look', `${label}: its sections (Day and night for whoever manages Logos), no Apply section (${heads})`);
   ok(await page.locator('.agent-look .colour-row .st-title', { hasText: /^Colour$/ }).count() === 1, `${label}: the agent's colour is set here, in Chat look`);
   // Changes (4 Dec): who changed what, and when; the latest in view, the rest in a sheet.
   ok(/Stopped · .* · by Robin/.test(await page.locator('.agent-changes .st-short').innerText()), `${label}: the latest change, by whom`);
@@ -76,15 +76,15 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   ok(await nameSheet.count() === 0 && !puts().some((r) => r.includes('Something else')), `${label}: Discard closes it, nothing saved`);
 
   // Sub-agents (9 Dec): a switch in the Model group, off, for whoever manages Logos (the server sends it to no one else).
-  const sub = page.locator('.agent-model .st-row.agent-subagents-row');
-  ok(await sub.count() === 1 && !(await page.locator('#agent-subagents').isChecked()), `${label}: Sub-agents is a row under Model, off`);
+  const sub = page.locator('.agent-behaviour .st-row.agent-subagents-row');
+  ok(await sub.count() === 1 && !(await page.locator('#agent-subagents').isChecked()), `${label}: Sub-agents is a row under Behaviour, off`);
   await page.locator('label.switch:has(#agent-subagents)').click(); await page.waitForTimeout(500);
   ok(puts().at(-1).includes('"subagents":true') && await page.locator('#agent-subagents').isChecked(), `${label}: turning it on saves it`);
   await page.locator('label.switch:has(#agent-subagents)').click(); await page.waitForTimeout(500);
   ok(puts().at(-1).includes('"subagents":false'), `${label}: and off again`);
 
   // Ask after reading the web (10 Dec): a switch in the Chat group, on, for an agent that reads the web.
-  const webOk = page.locator('.agent-chat .st-row.agent-web-confirm-row');
+  const webOk = page.locator('.agent-behaviour .st-row.agent-web-confirm-row');
   ok(await webOk.count() === 1 && await page.locator('#agent-web-confirm').isChecked(), `${label}: Ask after reading the web is a row under Chat, on`);
   ok((await webOk.locator('.st-short').innerText()).length <= 70, `${label}: with one short line under it`);
   await page.locator('label.switch:has(#agent-web-confirm)').click(); await page.waitForTimeout(500);
@@ -96,7 +96,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   const before = puts().length;
   await page.locator('label.switch:has(#chat-echo)').click(); await page.waitForTimeout(500);
   ok(puts().length === before + 1 && puts().at(-1).includes('"voice_echo":true'), `${label}: a switch is saved the moment it is turned`);
-  ok(/Saved/.test(await savedOn('.agent-chat .st-row:has(#chat-echo)')), `${label}: its row says Saved`);
+  ok(/Saved/.test(await savedOn('.agent-voice .st-row:has(#chat-echo)')), `${label}: its row says Saved`);
   ok(await banner.isVisible() && /Saved\. Applies when Gary's (agent|helper) restarts/.test(await banner.innerText()) && await banner.locator('.apply-restart', { hasText: 'Restart now' }).isVisible(),
     `${label}: the banner: "Saved. Applies when … restarts · Restart now" (${await banner.innerText().catch(() => '')})`);
   // 4 Dec: a card at the bottom right, over the page (a phone: across the bottom, above the tab bar), so nothing moves.
@@ -125,11 +125,17 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   ok(puts().some((r) => r.includes('Answer in French')) && await page.locator('.soul-sheet').count() === 0, `${label}: Save keeps it and closes the sheet`);
   ok((await page.locator('.soul-row .st-short').innerText()) === 'Your own version' && /Saved/.test(await savedOn('.soul-row')), `${label}: the row says it is your own now, Saved`);
   // History: compare an earlier version.
-  await page.locator('.soul-history .st-open').click(); await page.waitForTimeout(300);
+  ok(await page.locator('.soul-history').count() === 0, `${label}: no Earlier versions row on the page`);
+  await page.locator('.soul-edit').click(); await page.waitForSelector('.soul-sheet .soul-versions-btn');
+  ok(/Earlier versions · 2/.test(await page.locator('.soul-versions-btn').innerText()), `${label}: Earlier versions is in the editor, with how many`);
+  await page.locator('.soul-versions-btn').click(); await page.waitForTimeout(300);
   ok((await page.locator('.ask-panel .soul-version').count()) === 2, `${label}: two earlier versions, in a sheet`);
   await page.locator('.ask-panel .soul-version').first().locator('button', { hasText: 'Compare' }).click(); await page.waitForTimeout(300);
   ok((await page.locator('.ask-panel .soul-old .diff').count()) === 1, `${label}: an earlier version compares with the one in use`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(250);
+  ok(await page.locator('.soul-sheet').count() === 1, `${label}: closing the versions leaves the editor open`);
+  await page.locator('.soul-sheet .fs-cancel').click(); await page.waitForTimeout(250);
+  ok(await page.locator('.soul-sheet').count() === 0, `${label}: Cancel closes the editor, nothing changed`);
 
   // Model and window: a dropdown on a desktop; on a phone the value, opening a sheet of the choices. A pick is saved.
   const optionsOf = async (id) => {
@@ -146,7 +152,7 @@ for (const [label, opts] of [['phone', { viewport: { width: 412, height: 915 }, 
   else { await page.locator('#model-window-pick').tap(); await page.waitForTimeout(300); await page.locator('.ask-panel .st-option', { hasText: '32,768' }).tap(); }
   await page.waitForTimeout(500);
   ok(puts().at(-1).includes('"context_length":32768') && /Saved/.test(await savedOn('.window-row')), `${label}: a window picked is saved at once, its row says so`);
-  ok(await page.locator('a[href="#/settings/speaker"]').isVisible(), `${label}: its speaker voice links to Settings › House speaker`);
+  ok(await page.locator('.agent-voice .speaker-lang .voice-change').first().isVisible() && await page.locator('a[href="#/settings/speaker"]').count() === 0, `${label}: its speaker voice is changed here, not linked to`);
 
   // On a phone the banner stays in view as the page scrolls.
   if (label === 'phone') {
