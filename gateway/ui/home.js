@@ -1,7 +1,7 @@
 // Home (S6.11): the first screen. What needs you, today's calendar, what the agents did, and an
 // ask box that hands the question to Chat.
 import { freeGrid } from './board.js';
-import { swr, forget, peek, clearAll } from './cache.js';
+import { swr, forget, peek, clearAll, keep as keepCopy } from './cache.js';
 import { widget as homelabWidget, BAND, setupSheet } from './widgets.js';
 import { createRecorder } from './voice.js';
 import * as mx from './mx.js';
@@ -136,8 +136,9 @@ export async function homeView(root, rest, state) {
   const LIVE = '/api/v2/home/lists';
   const showLists = () => swr(LIVE, 60 * 1000, drawLive, { error: 'x' });            // kept 1 minute
   const showListsCopy = () => swr('/api/v2/agents/household/brain/page?path=lists.md', 5 * 60000, drawLists, null);
+  let listsTicking = 0;                       // ticks on their way: the lists are not drawn again under them (17 Dec)
   function drawLive(d) {
-    if (!alive) return;
+    if (!alive || listsTicking) return;
     if (!d || d.error || !Array.isArray(d.lists)) { showListsCopy(); return; }
     listsLive = true;
     listsOffered = typeof d.offered === 'number' ? d.offered : d.lists.length;
@@ -198,7 +199,8 @@ export async function homeView(root, rest, state) {
   async function tickOff(l, i, row, box) {
     row.classList.add('ticking'); box.setAttribute('aria-checked', 'true'); box.disabled = true;
     listsNote.replaceChildren();
-    const r = await tickCall(l, i, true);
+    listsTicking += 1;
+    const r = await tickCall(l, i, true).finally(() => { listsTicking -= 1; });
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok || d.error) {
       row.classList.remove('ticking'); box.setAttribute('aria-checked', 'false'); box.disabled = false;
@@ -385,10 +387,19 @@ export async function homeView(root, rest, state) {
     const d = r ? await r.json().catch(() => ({})) : {};
     return { problem: !r || !r.ok ? (d.message || 'The lights did not answer just now.') : '', d };
   }
+  // What was asked and not yet answered (17 Dec: a light tapped while Home was still loading lit up, then went dark again
+  // when Home's own fresh copy of the lights came in, and lit only once the house had answered). Every drawing of the
+  // lights shows each room as asked until the house has answered that request; an answer the house gave before the
+  // latest request was sent is not drawn. If the house says no, the room goes back to how it was, with the reason.
+  const asked = new Map();                                    // room (or 'everything') -> { on, brightness }
+  let lightsSent = 0;                                         // when the latest request went out
+  const askedOf = (room) => asked.get(room) || asked.get('everything') || null;
   function switchLights(targets, value, brightness, colour) {
     lightsNote.textContent = '';
     const key = targets.join('|');
     const job = { targets, value, brightness, colour };
+    for (const t of targets) asked.set(t, { on: value, brightness: value ? brightness || null : null });
+    lightsSent = Date.now();
     const q = lightJobs.get(key);
     if (q) { q.next = job; return q.done; }
     const run = { next: null };
@@ -397,15 +408,20 @@ export async function homeView(root, rest, state) {
       let out = { problem: '', d: {} }, j = job;
       while (j) { run.next = null; out = await sendLights(j); j = run.next; }
       lightJobs.delete(key);
-      if (out.problem) lightsNote.textContent = out.problem;
+      for (const t of targets) asked.delete(t);
       if (!lightJobs.size) {
-        const d = out.d.rooms ? out.d : await getJSON('/api/v2/home/lights').catch(() => ({}));
-        if (lightsHeld) lightsLast = d; else drawLights(d);
+        const d = out.d.rooms ? out.d : await getJSON('/api/v2/home/lights').catch(() => null);
+        const shown = d && d.rooms ? d : lightsData;            // the house did not say: as it was before the tap
+        if (d && d.rooms) keepCopy('/api/v2/home/lights', d);
+        lightsAnswered = Date.now();
+        if (lightsHeld) lightsLast = shown; else drawLights(shown);
       }
+      if (out.problem) lightsNote.textContent = out.problem;     // with the room back as it was
       return out.problem;
     })();
     return run.done;
   }
+  let lightsAnswered = 0;
   function lightsLetGo() {                                    // a finger left a pill: draw what came meanwhile
     lightsHeld = Math.max(0, lightsHeld - 1);
     if (!lightsHeld && lightsLast && !lightJobs.size) { const d = lightsLast; lightsLast = null; drawLights(d); }
@@ -510,7 +526,13 @@ export async function homeView(root, rest, state) {
   let lightsData = null;
   // Compact: smaller pills with the room's name only (how bright still shows as the fill).
   function drawLights(d) {
-    lightsData = d;
+    lightsData = d;                                           // as the house said (the rooms as asked are drawn over it)
+    if (d && d.rooms && asked.size) {                         // as asked, until the house has answered
+      d = { ...d, rooms: d.rooms.map((r) => {
+        const a = askedOf(r.room);
+        return a ? { ...r, on: a.on ? (r.on || r.of || 1) : 0, brightness: a.on ? a.brightness || r.brightness || 100 : null } : r;
+      }) };
+    }
     lightsBox.classList.toggle('compact', compactOf('lights'));
     // No Home Assistant on this Logos (12 Dec): said, and All off goes, rather than "no agent can work the lights".
     lightsSec.classList.toggle('no-ha', !!(d && d.error === 'no_ha'));
@@ -580,7 +602,18 @@ export async function homeView(root, rest, state) {
           title: what[0].toUpperCase() + what.slice(1), style: shown ? `background: ${css(shown)}` : null, onclick: () => colourSheet(r) }));
     }));
   }
-  const showLights = () => swr('/api/v2/home/lights', 0, (d) => { if (alive) drawLights(d); }, { error: 'x' });   // kept, but always asked again
+  // Kept, but always asked again; once at a time (Home draws itself twice as it opens: from the last copy, then fresh).
+  // An answer asked for before the latest switch was sent is too old to draw (the room shows as asked meanwhile).
+  let lightsAsking = null;
+  const showLights = () => {
+    if (lightsAsking) { if (lightsData && !lightsHeld) drawLights(lightsData); return lightsAsking; }
+    const since = Date.now();
+    lightsAsking = swr('/api/v2/home/lights', 0, (d, stale) => {
+      if (!alive || (!stale && (since < lightsSent || since < lightsAnswered) && lightsData && lightsData.rooms)) return;
+      if (lightsHeld) lightsLast = d; else drawLights(d);
+    }, { error: 'x' }).finally(() => { lightsAsking = null; });
+    return lightsAsking;
+  };
 
   // Coming up: the next two weeks from tomorrow, one line each (all-day ones, like birthdays, too). From tomorrow
   // (4 Dec), so a day is never half shown; an event already under way is listed on the first day shown.
