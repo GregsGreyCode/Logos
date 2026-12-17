@@ -49,7 +49,38 @@ While the scripts load, the logo breathes lightly in the middle of the page (a s
 someone who asked their device for less motion). The sign-in page's logo does the same while it finds out whether
 you are signed in. In the Calendar app (entered at /calendar, or its own host) both are the Calendar's own logo.
 
-## Measuring
+## Nothing on the way waits (17 Dec)
+
+A phone took about 11 s to open on Agents with the AI computer off, and a light tapped on Home while Home was loading
+lit, went dark, and lit again only when the house had answered. What changed:
+
+- **No question waits for the AI computer.** Whether it is on (`dashboard_api.model_server_up`, and which model is
+  loaded) is answered from the last look; when that look is over 20 s old a fresh one is taken in the background, one
+  per server at a time. Only the very first look after the dashboard starts is waited for, at most half a second (the
+  minute's background check takes one as it starts). A computer that is off took 3 s per look, and Home, Agents and the
+  logo's activity each waited for one.
+- **More threads for blocking reads.** The dashboard's thread pool (`asyncio.to_thread`) has 48 threads, not
+  Python's default of the CPU count + 4, so a light switched while a page's first questions are being answered does not
+  wait its turn.
+- **The first data is asked for by the page itself.** A small script in the page asks for your account, and for what
+  the screen you open on shows first (a chat's agents; Home's day and Notifications), before the hundred scripts are
+  in. The app takes each answer once (`util.js` `api`); an answer that is not a 200 is dropped and asked again the
+  usual way (a session to renew).
+- **A chat draws from this device first.** The agent list and the last 40 rows of the last 8 chats opened are kept on
+  the device (`cache.js`, as Home's and Notifications' copies are: only what this person was shown, cleared when they
+  sign out, when someone else signs in, and when chat is disconnected on this device). A chat opened again draws them at
+  once, read only, while the chat library starts; the live chat replaces them. Pictures and voice held only in a page's
+  memory are left out.
+- **The chat starts sooner.** On a page that opens on a chat, the chat library and its encryption module start loading
+  before the app knows who is signed in (`mx.warm`), and the chat connects as soon as it does, not once the chat's
+  screen has drawn. On a phone the library and its encryption take about 4 s of a slowed CPU (see Measuring).
+- **A control acts at once and stays as asked.** Home's lights show the new state on the tap, send it at once, and every
+  drawing of the lights (Home draws itself twice as it opens: from its last copy, then fresh) shows each room as asked
+  until the house has answered; an answer the house gave before the latest request was sent is not drawn. If the house
+  says no, the room goes back to how it was, with the reason. A list item being ticked off is not drawn again under it.
+- **The Agents screen's line along the top** ends once the agents are drawn, not once the chat has started.
+
+
 
 `tests/ui/measure/run.sh` opens the app in a real browser on a slowed connection, with this serving in front of
 the screen checks' stand-in server, and prints the times (`plain` as its argument: nothing compressed, no list of scripts in the page, to compare).
@@ -57,6 +88,12 @@ the screen checks' stand-in server, and prints the times (`plain` as its argumen
 never mixed. It needs Python with aiohttp (`PY=…`) as well as what the screen checks need.
 
 `FILES=1` prints what a first open fetched.
+
+`SCRIPT=start.mjs tests/ui/measure/run.sh` (with `DELAYS` for `front.py`) opens a chat and
+Home cold and again on a phone with its CPU slowed 4x, then goes from a chat to Home and taps a light: when it shows its
+new state, when its request goes out, and whether it was ever shown back off. `DELAYS='{"/api/v2/home": 3150}'` makes the
+stand-in server answer that late, as the real one did with the AI computer off. `SCRIPT=mx_start.mjs` times the
+real chat library and its encryption starting (no server).
 
 The stand-in server answers the data at once, and the browser reaches it over HTTP/1.1; a real phone goes through
 the proxy over HTTP/2 and waits for real data, so its numbers differ. The proportions are what to read.

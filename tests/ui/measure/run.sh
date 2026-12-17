@@ -23,4 +23,4 @@ trap 'kill $S1 $S2 2>/dev/null; rm -rf "$OUT"' EXIT
 for _ in $(seq 1 80); do curl -sf "http://127.0.0.1:$PORT/" >/dev/null && break; sleep 0.1; done
 if [ "${1:-}" = versions ]; then node "$HERE/versions.mjs"; exit $?; fi
 echo "Opening Logos on a phone (${1:-as served now}${WORKER:+, with the service worker}); the middle of ${RUNS:-3} runs:"
-node "$HERE/open.mjs"
+node "$HERE/${SCRIPT:-open.mjs}"          # SCRIPT=start.mjs or mx_start.mjs: the others here

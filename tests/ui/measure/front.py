@@ -42,7 +42,27 @@ async def sw(request):
     return web.FileResponse(UI / "sw.js", headers={"Content-Type": "text/javascript", "Cache-Control": "no-cache"})
 
 
+# DELAYS (19 Dec, start.mjs): '{"GET /api/v2/home": 3100, "/api/v2/agents": 3100}': the API answers that much later, as a
+# real server does (a path alone: every method). The longest matching start wins.
+import json as _json  # noqa: E402
+DELAYS = _json.loads(os.environ.get("DELAYS") or "{}")
+
+
+def _delay(request) -> float:
+    best = (0, 0)
+    for k, ms in DELAYS.items():
+        meth, _, path = k.rpartition(" ")
+        if (not meth or meth == request.method) and request.path.startswith(path) and len(path) > best[0]:
+            best = (len(path), ms)
+    return best[1] / 1000
+
+
 async def passed(request):
+    if DELAYS:
+        import asyncio
+        wait = _delay(request)
+        if wait:
+            await asyncio.sleep(wait)
     async with request.app["http"].request(request.method, f"http://127.0.0.1:{BACK}{request.rel_url}",
                                            data=await request.read(), headers={k: v for k, v in request.headers.items()
                                                                                 if k.lower() in ("content-type", "cookie", "accept")}) as r:
