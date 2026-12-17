@@ -221,3 +221,15 @@ def test_opening_the_app_after_the_session_ran_out_gets_the_app_not_the_sign_in_
     assert out["app, never signed in"] == (302, "/login") and out["calendar, never signed in"] == (302, "/calendar/login")
     assert out["another page, was signed in"] == (302, "/login")
     assert out["data, was signed in"][0] == 401 and out["data asked as a page"] == (302, "/login")
+
+
+def test_logo_is_the_glyph_in_a_circle_and_the_bare_glyph_is_kept_for_masks():
+    # logo.svg is the product mark: the glyph inside a circle. The agents' marks and the small inline marks draw the bare glyph
+    # (a mask or a colour-cycled picture), so they use glyph.svg: a circle there would be a second circle, or a filled blob.
+    from pathlib import Path
+    assets = Path(__file__).resolve().parents[2] / "assets"
+    logo, glyph = (assets / "logo.svg").read_text(), (assets / "glyph.svg").read_text()
+    assert "<circle" in logo and "<circle" not in glyph
+    assert glyph.split("<path d=")[1] == logo.split("<path d=")[1].replace("\n  </g>\n</svg>\n", "\n  </g>\n</svg>\n"), "the same glyph"
+    css = (Path(__file__).resolve().parents[2] / "gateway" / "ui" / "app.css").read_text()
+    assert 'mask: url("/static/glyph.svg")' in css and 'mask: url("/static/logo.svg")' not in css

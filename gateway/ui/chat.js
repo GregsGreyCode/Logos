@@ -242,7 +242,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
 
   // The small mark beside the agent's newest reply: it cycles its colours while the agent thinks and
   // settles when the reply is done. One mark, which moves to each new reply.
-  const mark = h('img', { class: 'reply-mark', src: '/static/logo.svg', alt: '' });
+  const mark = h('img', { class: 'reply-mark', src: '/static/glyph.svg', alt: '' });
   let marked = null;
   function placeMark(el, busy) {
     marked = el || null;

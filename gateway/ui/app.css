@@ -1214,7 +1214,7 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .mx-thinking[hidden] { display: none; }
 /* The answer's words are arriving (written into the chat as they come, docs/streaming.md): no "is thinking" under them. */
 .mx-thinking.writing { display: none; }
-.mx-thinking-mark { width: 16px; height: 16px; flex: none; background: url("/static/logo.svg") center / contain no-repeat;
+.mx-thinking-mark { width: 16px; height: 16px; flex: none; background: url("/static/glyph.svg") center / contain no-repeat;
   animation: logo-cycle 6s linear infinite; }
 [data-motion="still"] .mx-thinking-mark { animation: none; }
 .mx-note:empty { display: none; }
@@ -1275,7 +1275,7 @@ a.btn.mx-new { justify-content: center; }
 .mark-fy { display: flex; flex-direction: column; align-items: center; }
 .mark-glow { display: block; filter: drop-shadow(0 0 0 var(--mark)); transition: filter 0.6s ease; }
 .mark-glyph { display: block; width: var(--glyph); height: calc(var(--glyph) * 450 / 394); background: var(--mark);
-  -webkit-mask: url("/static/logo.svg") center / contain no-repeat; mask: url("/static/logo.svg") center / contain no-repeat; }
+  -webkit-mask: url("/static/glyph.svg") center / contain no-repeat; mask: url("/static/glyph.svg") center / contain no-repeat; }
 .agent-mark:hover .mark-glow, .agent-mark:focus-visible .mark-glow { filter: brightness(1.3) drop-shadow(0 0 16px var(--mark)); }
 .agent-mark:focus-visible { outline: none; }
 .agent-mark:focus-visible .mark-glyph { outline: 2px solid var(--accent-text); outline-offset: 8px; }

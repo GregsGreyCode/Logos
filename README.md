@@ -49,7 +49,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 ### Chat
 
 <p align="center">
-  <img src="docs/images/readme/agents-phone.png" alt="The Agents tab on a phone: two agents, and a list of chats including a group invitation" width="30%">
+  <img src="docs/images/readme/agents-phone.png" alt="The Agents tab on a phone: each agent is its mark inside a plain circle, with the Agents and Groups tabs and the chats below" width="30%">
 </p>
 
 - **Chat in Logos**, end-to-end encrypted, on your own Matrix server
@@ -106,7 +106,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 ### The household
 
 <p align="center">
-  <img src="docs/images/readme/people-desktop.png" alt="The People screen: Add a person, the current people and the agents each uses, an invitation, a removed person and a log of admin actions" width="60%">
+  <img src="docs/images/readme/people-desktop.png" alt="The Household screen: the people and the agents each uses, an invitation, removed people, and Add a person, History and New household" width="60%">
 </p>
 
 - **People.** Whoever manages Logos invites someone with a one-time link, which sets up their
@@ -131,7 +131,7 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 <p align="center"><em>Permissions: what each agent may do in each area, and how strongly each rule holds.</em></p>
 
 <p align="center">
-  <img src="docs/images/readme/households-desktop.png" alt="Settings, Households: a household with its agent, its people, who is a household admin, and New household" width="60%">
+  <img src="docs/images/readme/households-desktop.png" alt="The Household screen: a household with its agent, its people, its agents and their Permissions and Sites" width="60%">
 </p>
 
 <p align="center">
@@ -156,7 +156,7 @@ repository, [logos-voice-pe](https://github.com/GregsGreyCode/logos-voice-pe).
   back unless a command for them really went through.
 
 <p align="center">
-  <img src="docs/images/readme/speaker-voices-desktop.png" alt="Settings, Speaker: each agent's languages and the voice it uses for each" width="49%">
+  <img src="docs/images/readme/speaker-voices-desktop.png" alt="An agent's settings, Voice: the voice it uses for each language, and whether it thinks before answering at the speaker" width="49%">
 </p>
 
 ### Outside the house
