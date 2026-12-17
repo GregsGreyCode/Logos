@@ -2516,16 +2516,6 @@ html.dialog-open { overflow: hidden; }
   .page > header.page-band { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; min-height: 68px;
     margin: -32px -40px 0; padding: 0 40px; border-bottom: 1px solid var(--line); }
   .page > header.page-band > h1 { display: block; margin: 0; font-size: 22px; line-height: 28px; min-height: 0; border: 0; padding: 0; }
-  /* On a computer a screen's title sits in the middle of its band; what the band holds besides (a button, a filter)
-     keeps its side. */
-  @media (min-width: 1100px) {
-    .page > header.page-band, .chat.void > .void-band { position: relative; }
-    .page > header.page-band > h1:not(.visually-hidden), .chat.void > .void-band > h1 { position: absolute; left: 50%; transform: translateX(-50%); max-width: 50%;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-    .page > header.page-band > h1:not(.visually-hidden) + :last-child { margin-left: auto; }
-    .page > header:not(.subpage-head):not(.page-band):not(.home-head) > h1, .page > h1 { justify-content: center; }
-    /* Home keeps its date on the left: the middle of its band is where a widget can be placed. */
-  }
   /* The Agents title on the left like every other screen's (UI review, 28 Nov; it was centred over the floating marks). */
   .chat.void > .void-band { display: flex; align-items: center; justify-content: flex-start; min-height: 68px; padding: 0 40px; border-bottom: 1px solid var(--line); }
   .chat.void > .void-band > h1 { margin: 0; font-size: 22px; line-height: 28px; }
@@ -2534,6 +2524,16 @@ html.dialog-open { overflow: hidden; }
   .page.home > .home-head { margin: -32px -40px 0; padding: 0 40px; min-height: 68px; justify-content: center; border-bottom: 1px solid var(--line); }
   .page.home > .home-head .home-date { font-size: 22px; line-height: 28px; }
   [data-look="glass"] .page.home > .home-head { background: var(--glass); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
+}
+/* On a computer a screen's title sits in the middle of its band; what the band holds besides (a button, a filter)
+   keeps its side. */
+@media (min-width: 1100px) {
+  .page > header.page-band, .chat.void > .void-band { position: relative; }
+  .page > header.page-band > h1:not(.visually-hidden), .chat.void > .void-band > h1 { position: absolute; left: 50%; transform: translateX(-50%); max-width: 50%;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+  .page > header.page-band > h1:not(.visually-hidden) + :last-child { margin-left: auto; }
+  .page > header:not(.subpage-head):not(.page-band):not(.home-head) > h1, .page > h1 { justify-content: center; }
+  /* Home keeps its date on the left: the middle of its band is where a widget can be placed. */
 }
 
 /* Agents on a desktop (23 Nov): the agents float in a band under the title, their names showing,
