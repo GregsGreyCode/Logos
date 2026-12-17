@@ -2819,7 +2819,9 @@ html.dialog-open { overflow: hidden; }
 .void-sec-head .void-unread-toggle::before { content: ""; position: absolute; inset: -7px -4px; }
 /* An agent's picture in its colour (--mark): a disc and a thin ring of it behind the mark, and the mark itself in it
    whatever the state (the state is the dot on the picture; a stopped agent's mark is no longer grey here). */
-.void-pic.tinted::before { content: ""; position: absolute; inset: 3px; border-radius: 50%;
+/* The disc is wider than the picture's box: the mark is a 24 px square, 34 px corner to corner, and a disc inside the
+   box cut its corners (the tree's top leaves and the L's foot). */
+.void-pic.tinted::before { content: ""; position: absolute; inset: -3px; border-radius: 50%;
   background: color-mix(in srgb, var(--mark) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 45%, transparent); }
 .void-pic.tinted .agent-mark.tiny { position: relative; opacity: 1; }
 .void-pic.tinted .agent-mark.mood-off .mark-glyph, .void-pic.tinted .agent-mark.mood-unplugged .mark-glyph { background: var(--mark); opacity: 0.6; }
