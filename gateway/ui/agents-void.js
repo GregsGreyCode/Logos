@@ -228,26 +228,43 @@ export async function voidView(root, agents, others = []) {
   };
 
   // ── bouncing ─────────────────────────────────────────────────────────────────────────────────
-  // One animation-frame loop moves every circle in a straight line at its own slow, constant speed. A circle bounces off the
-  // stage's edges and off the other circles (equal masses, elastic) and keeps its speed; the bounce is a brief squash along
-  // the line of impact and a faint ring in the agent's colour. Circles are placed with `transform` on the mark (so its hit area
-  // moves with it), from sizes measured outside the frame (measure()). Nothing moves with motion Still or reduced motion, while
-  // a tip points at a circle, while a finger or button is down on a mark, or (that circle only) while it is recorded for.
+  // One animation-frame loop moves every circle in a straight line at its own slow speed (its drift speed, `sp`). A circle
+  // bounces off the stage's edges and off the other circles (equal masses; a little energy is lost while one is fast) and its
+  // speed eases back to its own drift speed, never below it and never stopping; the bounce is a brief squash along the line of
+  // impact, growing with the impact, and a faint ring in the agent's colour. A slide that begins on a circle grabs it: it
+  // follows the pointer, pushing the others aside, and on release flies off with the pointer's last 100 ms of velocity (the
+  // press section below). Circles are placed with `transform` on the mark (so its hit area moves with it), from sizes measured
+  // outside the frame (measure()). Nothing moves with motion Still or reduced motion, while a tip points at a circle, or while
+  // a finger or button is down on a mark that has not been slid; the circle recorded for holds still.
   const EDGE = 8, GIVE = 0.05, GIVE_MS = 300, PULSE_MS = 500;
+  const THROW_CAP = 1600, SETTLE_S = 0.3, RESTITUTION = 0.85, SQUASH_MAX = 0.12, FLICK_WINDOW = 100, FLICK_MIN = 60;
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  // Full motion runs the step half as fast again; speeds that come from a pointer are divided by it so a throw leaves at the pointer's speed.
+  const gain = () => (document.documentElement.dataset.motion === 'full' ? 1.5 : 1);
   let cs = [], raf = 0, last = 0, gone = false;
   const stillMotion = () => document.documentElement.dataset.motion === 'still' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hashOf = (name) => { let n = 2166136261; for (const ch of name) n = Math.imul(n ^ ch.charCodeAt(0), 16777619) >>> 0; return n; };
   // Heading and speed (8 to 14 px a second) from the agent's name: the same every visit, never along an axis.
   const heading = (c) => {
     const n = hashOf(c.name), ang = (n % 4) * (Math.PI / 2) + 0.3 + (((n >>> 8) % 1000) / 1000) * (Math.PI / 2 - 0.6);
-    c.sp = 8 + ((n >>> 20) % 7); c.vx = Math.cos(ang) * c.sp; c.vy = Math.sin(ang) * c.sp;
+    c.sp = 8 + ((n >>> 20) % 7); c.vx = Math.cos(ang) * c.sp; c.vy = Math.sin(ang) * c.sp; c.ux = Math.cos(ang); c.uy = Math.sin(ang);
   };
-  const keepSpeed = (c) => {
+  // The velocity at speed `to` along its present heading (along the open axis for a circle that can only move on one).
+  const keepSpeed = (c, to = c.sp) => {
     if (c.fixX) c.vx = 0;
     if (c.fixY) c.vy = 0;
     const len = Math.hypot(c.vx, c.vy);
-    if (len < 1e-6) { if (!c.fixX) c.vx = c.sp; else if (!c.fixY) c.vy = c.sp; } else { c.vx *= c.sp / len; c.vy *= c.sp / len; }
+    if (len < 1e-6) { if (!c.fixX) c.vx = to; else if (!c.fixY) c.vy = to; } else { c.vx *= to / len; c.vy *= to / len; }
   };
+  // One rule for every circle: its speed eases toward its own drift speed (from above after a throw or a knock, from below after
+  // being stopped), keeping its heading.
+  const ease = (c, dt) => {
+    const s = Math.hypot(c.vx, c.vy);
+    if (s > 1e-3) { c.ux = c.vx / s; c.uy = c.vy / s; } else { c.vx = c.ux * 1e-3; c.vy = c.uy * 1e-3; }
+    const to = c.down ? 0 : c.sp;     // a down agent's circle eases to a stop where it is, and back into its drift when it is up again
+    keepSpeed(c, to + (s - to) * Math.exp(-dt / SETTLE_S));
+  };
+  const excess = (c) => clamp01((Math.hypot(c.vx, c.vy) - c.sp) / 60);
   const clampIn = (c) => { c.x = c.fixX ? c.cx : Math.min(Math.max(c.x, c.loX), c.hiX); c.y = c.fixY ? c.cy : Math.min(Math.max(c.y, c.loY), c.hiY); };
   const place = (c) => {
     const tx = Math.round((c.x - c.hx) * 100) / 100, ty = Math.round((c.y - c.hy) * 100) / 100;
@@ -272,18 +289,24 @@ export async function voidView(root, agents, others = []) {
       c.loX = c.r + EDGE; c.hiX = W - c.r - EDGE; c.loY = c.r + EDGE; c.hiY = H - c.r - EDGE;
       c.fixX = c.hiX - c.loX < 2; c.fixY = c.hiY - c.loY < 2; c.cx = W / 2; c.cy = H / 2;
       if (Number.isNaN(c.x)) { c.x = c.hx; c.y = c.hy; heading(c); }
+      c.ux ??= 1; c.uy ??= 0;
       clampIn(c);
     }
     const seed = field.dataset.seed;                          // test hook: {"name": [x, y, vx, vy]} in stage pixels, read once
     if (seed) {
       delete field.dataset.seed;
-      try { const o = JSON.parse(seed); for (const c of cs) if (c.ok && o[c.name]) { [c.x, c.y, c.vx, c.vy] = o[c.name]; c.sp = Math.hypot(c.vx, c.vy) || c.sp; } } catch (e) { /* not a seed */ }
+      try { const o = JSON.parse(seed); for (const c of cs) if (c.ok && o[c.name]) { [c.x, c.y, c.vx, c.vy] = o[c.name]; c.sp = Math.hypot(c.vx, c.vy) || c.sp; if (c.sp) { c.ux = c.vx / c.sp; c.uy = c.vy / c.sp; } } } catch (e) { /* not a seed */ }
     }
     for (let k = 0; k < 4; k += 1) { separate(); for (const c of cs) if (c.ok) clampIn(c); }
     if (stillMotion()) rest();
     sync();
   }
-  // Pushes overlapping circles apart. With `bounce`, circles that were closing also trade their speed along the line between them.
+  // A circle that does not move on its own account: recorded for, held in a hand, or down (its agent is unplugged or not running)
+  // and come to rest. Others bounce off it as off a wall; a hand's circle moves at the pointer's velocity (hvx, hvy).
+  const fixed = (c) => c.rec || c.grab || c.parked;
+  const vOf = (c) => (c.grab ? [c.hvx, c.hvy] : fixed(c) ? [0, 0] : [c.vx, c.vy]);
+  // Pushes overlapping circles apart. With `bounce`, circles that were closing also trade their velocity along the line between
+  // them (equal masses; a fixed circle returns the whole of it), losing a little while one of them is fast, and give.
   function separate(bounce, now) {
     const live = cs.filter((c) => c.ok);
     for (let i = 0; i < live.length; i += 1) for (let j = i + 1; j < live.length; j += 1) {
@@ -291,59 +314,107 @@ export async function voidView(root, agents, others = []) {
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
       const gap = a.r + b.r;
       if (d >= gap) continue;
+      const fa = !fixed(a), fb = !fixed(b);
+      if (!fa && !fb) continue;                                // two fixed circles never overlap (a hand's yields, below)
       if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
-      const nx = dx / d, ny = dy / d, push = gap - d, fa = !a.held, fb = !b.held;
+      const nx = dx / d, ny = dy / d, push = gap - d;
       if (fa && fb) { a.x -= nx * push / 2; a.y -= ny * push / 2; b.x += nx * push / 2; b.y += ny * push / 2; }
       else if (fa) { a.x -= nx * push; a.y -= ny * push; }
-      else if (fb) { b.x += nx * push; b.y += ny * push; }
+      else { b.x += nx * push; b.y += ny * push; }
       if (!bounce) continue;
-      const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+      const [ax, ay] = vOf(a), [bx, by] = vOf(b), vn = (ax - bx) * nx + (ay - by) * ny;
       if (vn <= 0) continue;
-      if (fa && fb) { a.vx -= vn * nx; a.vy -= vn * ny; b.vx += vn * nx; b.vy += vn * ny; }
-      else if (fa) { a.vx -= 2 * vn * nx; a.vy -= 2 * vn * ny; }
-      else if (fb) { b.vx += 2 * vn * nx; b.vy += 2 * vn * ny; }
-      if (fa) { keepSpeed(a); give(a, nx, ny, now); }
-      if (fb) { keepSpeed(b); give(b, -nx, -ny, now); }
+      const k = gain(), e = 1 - (1 - RESTITUTION) * Math.max(fa ? excess(a) : 0, fb ? excess(b) : 0, !fa || !fb ? clamp01(vn * k / 60) : 0);
+      if (fa && fb) { const j2 = (1 + e) * vn / 2; a.vx -= j2 * nx; a.vy -= j2 * ny; b.vx += j2 * nx; b.vy += j2 * ny; }
+      else if (fa) { a.vx -= (1 + e) * vn * nx; a.vy -= (1 + e) * vn * ny; }
+      else { b.vx += (1 + e) * vn * nx; b.vy += (1 + e) * vn * ny; }
+      if (fa) { capSpeed(a); give(a, nx, ny, now, vn * k); }
+      if (fb) { capSpeed(b); give(b, -nx, -ny, now, vn * k); }
     }
   }
-  // The give: a squash along the line of impact (nx, ny) that springs back, and a ring that fades out.
-  function give(c, nx, ny, now) {
+  const capSpeed = (c) => { const s = Math.hypot(c.vx, c.vy), top = THROW_CAP / gain(); if (s > top) { c.vx *= top / s; c.vy *= top / s; } };
+  // A hand's circle never overlaps another: where the others cannot give way (a wall behind them, a fixed circle), it does.
+  function yield_() {
+    for (const g of cs) if (g.ok && g.grab) for (let k = 0; k < 3; k += 1) for (const o of cs) {
+      if (o === g || !o.ok) continue;
+      const dx = g.x - o.x, dy = g.y - o.y, d = Math.hypot(dx, dy) || 1, gap = g.r + o.r;
+      if (d >= gap) continue;
+      g.x += dx / d * (gap - d); g.y += dy / d * (gap - d); clampIn(g);
+    }
+  }
+  // The give: a squash along the line of impact (nx, ny) that springs back, and a ring that fades out. Both grow with the
+  // impact speed (px/s): a drift touch is the small give, a hard hit the squash of up to SQUASH_MAX.
+  function give(c, nx, ny, now, impact = 0) {
     if (now - c.pulsedAt < GIVE_MS) return;
     c.pulsedAt = now; c.bounceUntil = now + GIVE_MS + 20;
     c.el.classList.add('bounce');
+    const t = clamp01((impact - 30) / 600), amt = GIVE + (SQUASH_MAX - GIVE) * t;
     const a = Math.atan2(ny, nx), pose = (sx, sy) => `rotate(${a}rad) scale(${sx}, ${sy}) rotate(${-a}rad)`;
     if (!c.top.animate) return;
-    c.top.animate([{ transform: pose(1, 1) }, { transform: pose(1 - GIVE, 1 + GIVE * 0.6), offset: 0.25 }, { transform: pose(1, 1) }], { duration: GIVE_MS, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    c.top.animate([{ transform: pose(1, 1) }, { transform: pose(1 - amt, 1 + amt * 0.6), offset: 0.25 }, { transform: pose(1, 1) }], { duration: GIVE_MS, easing: 'cubic-bezier(.2, .8, .2, 1)' });
     const ring = h('span', { class: 'mark-pulse', 'aria-hidden': 'true' });
     c.top.append(ring);
-    ring.animate([{ transform: 'scale(1)', opacity: 0.5 }, { transform: 'scale(1.5)', opacity: 0 }], { duration: PULSE_MS, easing: 'ease-out' }).onfinish = () => ring.remove();
+    ring.animate([{ transform: 'scale(1)', opacity: 0.5 + 0.2 * t }, { transform: `scale(${1.5 + 0.4 * t})`, opacity: 0 }], { duration: PULSE_MS, easing: 'ease-out' }).onfinish = () => ring.remove();
   }
+  const isDown = (el) => el.classList.contains('mood-unplugged') || el.classList.contains('mood-off');
+  // The speed of a hand's circle: the pointer's travel over its last FLICK_WINDOW ms (stage px/s), 0 once it has rested that long.
+  function pointerVelocity(hist, t) {
+    const seen = hist.filter((p) => p.t >= t - FLICK_WINDOW);
+    if (!seen.length) return [0, 0];
+    const first = seen[0], last = hist[hist.length - 1], dt = Math.max(t - first.t, 30) / 1000;
+    return [(last.x - first.x) / dt, (last.y - first.y) / dt];
+  }
+  // One frame: circles take their velocity, walls and each other turn them, speeds ease. Fast circles are advanced in small
+  // sub-steps (no more than a third of a radius each) so none passes through a wall or another circle.
   function step(dt, now) {
+    const clock = performance.now();
+    let fast = 0, small = Infinity;
     for (const c of cs) {
       if (!c.ok || Number.isNaN(c.x)) continue;
-      c.held = c.el.classList.contains('recording');
-      if (c.held) continue;
-      c.x += c.vx * dt; c.y += c.vy * dt;
-      if (c.x < c.loX && !c.fixX) { c.x = c.loX; c.vx = Math.abs(c.vx); keepSpeed(c); give(c, -1, 0, now); }
-      else if (c.x > c.hiX && !c.fixX) { c.x = c.hiX; c.vx = -Math.abs(c.vx); keepSpeed(c); give(c, 1, 0, now); }
-      if (c.y < c.loY && !c.fixY) { c.y = c.loY; c.vy = Math.abs(c.vy); keepSpeed(c); give(c, 0, -1, now); }
-      else if (c.y > c.hiY && !c.fixY) { c.y = c.hiY; c.vy = -Math.abs(c.vy); keepSpeed(c); give(c, 0, 1, now); }
-      clampIn(c);
+      c.rec = c.el.classList.contains('recording');
+      c.down = isDown(c.el);
+      if (c.grab) {
+        c.x = c.gx; c.y = c.gy; clampIn(c);
+        [c.hvx, c.hvy] = pointerVelocity(c.hist, clock); c.hvx /= gain(); c.hvy /= gain();
+      }
+      if (c.parked && !c.down) c.parked = false;
+      small = Math.min(small, c.r);
+      if (!fixed(c)) fast = Math.max(fast, Math.hypot(c.vx, c.vy));
     }
-    for (let k = 0; k < 2; k += 1) { separate(true, now); for (const c of cs) if (c.ok && !c.held) clampIn(c); }
+    const n = Math.min(40, Math.max(1, Math.ceil(fast * dt / (small / 3)))), sub = dt / n;
+    for (let q = 0; q < n; q += 1) {
+      for (const c of cs) {
+        if (!c.ok || Number.isNaN(c.x) || fixed(c)) continue;
+        c.x += c.vx * sub; c.y += c.vy * sub;
+        const k = gain(), e = 1 - (1 - RESTITUTION) * excess(c);
+        if (c.x < c.loX && !c.fixX) { c.x = c.loX; give(c, -1, 0, now, Math.abs(c.vx) * k); c.vx = Math.abs(c.vx) * e; }
+        else if (c.x > c.hiX && !c.fixX) { c.x = c.hiX; give(c, 1, 0, now, Math.abs(c.vx) * k); c.vx = -Math.abs(c.vx) * e; }
+        if (c.y < c.loY && !c.fixY) { c.y = c.loY; give(c, 0, -1, now, Math.abs(c.vy) * k); c.vy = Math.abs(c.vy) * e; }
+        else if (c.y > c.hiY && !c.fixY) { c.y = c.hiY; give(c, 0, 1, now, Math.abs(c.vy) * k); c.vy = -Math.abs(c.vy) * e; }
+        clampIn(c);
+        ease(c, sub);
+        if (c.down && Math.hypot(c.vx, c.vy) < 0.5) { c.vx = 0; c.vy = 0; c.parked = true; }   // a down circle has come to rest: now a fixed object
+      }
+      separate(true, now);
+      for (const c of cs) if (c.ok && !fixed(c)) clampIn(c);
+    }
+    separate(false, now);
+    for (const c of cs) if (c.ok && !fixed(c)) clampIn(c);
+    yield_();
     for (const c of cs) {
       if (!c.ok) continue;
       if (c.bounceUntil && now > c.bounceUntil) { c.bounceUntil = 0; c.el.classList.remove('bounce'); }
       place(c);
     }
   }
-  const holding = () => !!g || document.documentElement.classList.contains('tip-still');
+  const holding = () => (!!g && !g.grab) || document.documentElement.classList.contains('tip-still');
   function fly(ts) {
     raf = requestAnimationFrame(fly);
     const dt = last ? Math.min((ts - last) / 1000, 0.05) : 0;     // a tab coming back never throws the circles
     last = ts;
+    if (g?.grab && document.documentElement.classList.contains('tip-still')) letGo(g, null);   // a tip comes up: the circle is dropped
     if (holding()) return;
-    step(document.documentElement.dataset.motion === 'full' ? dt * 1.5 : dt, ts);   // Full: half as fast again as Calm
+    step(dt * gain(), ts);                                      // Full: half as fast again as Calm
   }
   // Back to the default spots, no effects: Still motion, or leaving.
   function rest() {
@@ -358,6 +429,7 @@ export async function voidView(root, agents, others = []) {
   // Runs while the page is shown, motion is allowed and some circle has room to move.
   function sync() {
     const want = !gone && !document.hidden && !stillMotion() && cs.some((c) => c.ok && (!c.fixX || !c.fixY));
+    if (!want && g?.grab) letGo(g, null);
     if (want && !raf) { last = 0; raf = requestAnimationFrame(fly); }
     else if (!want && raf) { cancelAnimationFrame(raf); raf = 0; if (stillMotion()) rest(); }
   }
@@ -392,26 +464,63 @@ export async function voidView(root, agents, others = []) {
     }
   }
 
-  // ── press, release, record ───────────────────────────────────────────────────────────────────
-  // A press released on the mark it began on, without sliding more than SLOP px, is a tap however long it was held.
-  // A slide (a scroll, a swipe) does nothing. The mark does not change while the finger rests on it.
+  // ── press, release, record, throw ────────────────────────────────────────────────────────────
+  // A press released on the mark it began on, without sliding more than SLOP px, is a tap however long it was held. A slide
+  // that begins on a circle that can move grabs it (grabStart): it follows the pointer, and on release (letGo) flies off with the
+  // pointer's velocity. With Still motion, a tip showing, or for the circle recorded for or a down agent's, a slide does nothing.
+  // The mark does not change while the finger rests on it.
   let g = null, swallowClick = false, swallowTimer = 0;
   const SLOP = 10;
   const tell = (t) => { ask.textContent = t; ask.hidden = !t; };
   function finish() {
     if (!g) return;
+    if (g.grab) letGo(g, null);
     window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp);
     g = null; busy = false;
     if (redrawWanted) { redrawWanted = false; const before = rects(); draw(lastMoods); glide(before); }
   }
+  function grabStart(e) {
+    const c = cs.find((x) => x.el === g.el);
+    if (!c || !c.ok || Number.isNaN(c.x) || !raf || (c.fixX && c.fixY) || stillMotion() || isDown(c.el) || c.el.classList.contains('recording')
+      || document.documentElement.classList.contains('tip-still')) return;
+    const fr = field.getBoundingClientRect();
+    c.grab = true; c.keep = [c.vx, c.vy]; c.hist = []; c.hvx = 0; c.hvy = 0;
+    c.dx = c.x - (e.clientX - fr.left); c.dy = c.y - (e.clientY - fr.top);   // the circle keeps the offset it was grabbed at
+    c.gx = c.x; c.gy = c.y;
+    g.grab = true; g.c = c;
+    c.el.classList.add('grabbed');
+    try { c.el.setPointerCapture(g.id); } catch (err) { /* the window's listeners still hear it */ }
+  }
+  // Follows the pointer: the circle's goal is the pointer's place plus its offset; the step puts it there, inside the stage.
+  function follow(e) {
+    const c = g.c, fr = field.getBoundingClientRect(), px = e.clientX - fr.left, py = e.clientY - fr.top;
+    c.gx = Math.min(Math.max(px + c.dx, c.loX), c.hiX); c.gy = Math.min(Math.max(py + c.dy, c.loY), c.hiY);
+    c.hist.push({ t: e.timeStamp, x: px, y: py });
+    while (c.hist.length > 2 && c.hist[0].t < e.timeStamp - 2 * FLICK_WINDOW) c.hist.shift();
+  }
+  // The circle is let go: thrown with the pointer's velocity (`up` is the release event), or, after a cancel or with next to no
+  // velocity, dropped where it is to drift on as before.
+  function letGo(was, up) {
+    const c = was.c;
+    if (!c?.grab) return;
+    let [vx, vy] = up ? pointerVelocity(c.hist, up.timeStamp) : [0, 0];
+    const k = gain(), top = THROW_CAP, s = Math.hypot(vx, vy);
+    if (s > top) { vx *= top / s; vy *= top / s; }
+    c.grab = false; c.hist = null; c.el.classList.remove('grabbed');
+    try { c.el.releasePointerCapture(was.id); } catch (err) { /* already let go */ }
+    if (s >= FLICK_MIN) { c.vx = vx / k; c.vy = vy / k; } else { [c.vx, c.vy] = c.keep; }
+    was.grab = false;
+  }
   function onMove(e) {
     if (!g || e.pointerId !== g.id) return;
-    if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > SLOP) g.slid = true;
+    if (!g.slid && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > SLOP) { g.slid = true; grabStart(e); }
+    if (g.grab) follow(e);
   }
   function onUp(e) {
     if (!g || (e.pointerId !== undefined && e.pointerId !== g.id)) return;
     const was = g;
     const here = e.type === 'pointerup' && !was.slid && document.elementFromPoint(e.clientX, e.clientY)?.closest('.agent-mark') === was.el;
+    if (was.grab && e.type === 'pointerup') { follow(e); letGo(was, e); }
     finish();
     // The click a mouse sends after any press is swallowed (a slide ended on the mark is not a tap; a tap already acted).
     swallowClick = true; clearTimeout(swallowTimer); swallowTimer = setTimeout(() => { swallowClick = false; }, 600);

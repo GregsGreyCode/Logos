@@ -1,6 +1,6 @@
 // The Agents screen: a tap on one of your agents' marks records for it (tap to start, tap ■ to send); there is no
 // microphone button on the mark. A press let go on the same mark counts as a tap however long it was held, and fires once;
-// a slide does nothing; nothing on the page shifts while a mark is held; the marks cannot be moved.
+// a slide grabs the circle and throws it, and neither records nor opens the chat; nothing on the page shifts while a mark is held.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -22,7 +22,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   const box = await first.boundingBox();
   if (!mob) { const hb = await page.locator('.void-band > h1').boundingBox(), pb = await page.locator('.void-band').boundingBox(); const wide = page.viewportSize().width >= 1100, off = wide ? (hb.x + hb.width / 2) - (pb.x + pb.width / 2) : hb.x - pb.x - 40; ok(Math.abs(off) <= 3, `${n}: "Agents" is ${wide ? 'in the middle of' : 'on the left of'} its band, like every screen's title (${Math.round(off)}px off)`); await page.screenshot({ path: `${OUT}/agents-top-desktop.png` }); }
 
-  // pressed, slid and let go: nothing (a scroll or a swipe); the mark stays where it is
+  // pressed, slid and let go: the circle is thrown (never a tap); the page stays where it is
   const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
   const layoutOf = () => page.evaluate(() => ({ y: window.scrollY, marks: [...document.querySelectorAll('.void-field .agent-mark')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(); }),
     list: [...document.querySelectorAll('.void-groups .void-group, #rooms-rail .void-group')].map((e) => Math.round(e.getBoundingClientRect().y)).join() }));
@@ -32,9 +32,9 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await page.locator('.void-rec-dock .rec-bar:not([hidden])').count() === 0 && !(await first.evaluate((e) => e.classList.contains('recording'))), `${n}: nothing records while a mark is held`);
   ok(JSON.stringify(await layoutOf()) === JSON.stringify(before) && !(await page.evaluate(() => document.documentElement.classList.contains('holding-mark'))), `${n}: nothing shifts, on the page or in the list, while a finger rests on a mark`);
   await page.mouse.move(cx + 40, cy + 30, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(900);
-  ok(await page.locator('.void-rec-dock .rec-bar:not([hidden])').count() === 0 && page.url().endsWith('#/chat'), `${n}: a press that slides does not record or open the chat`);
+  ok(await page.locator('.void-rec-dock .rec-bar:not([hidden])').count() === 0 && page.url().endsWith('#/chat'), `${n}: a press that slides (a throw) does not record or open the chat`);
   { const now = await layoutOf(), at = (l) => l.marks.map((m) => m.split(',').map(Number)); const far = Math.max(...at(now).map((m, i) => Math.hypot(m[0] - at(before)[i][0], m[1] - at(before)[i][1])));
-    ok(now.list === before.list && now.y === before.y && far < 24, `${n}: and the mark has not been dragged (it only drifts on, ${far.toFixed(0)} px; marks cannot be moved)`); }
+    ok(now.list === before.list && now.y === before.y && far > 24, `${n}: the circle went with the slide (${far.toFixed(0)} px) and the page and list did not move`); }
 
   // a tap on the mark
   const b2 = await first.locator('.mark-glyph').boundingBox();

@@ -628,6 +628,9 @@ if (getPref('onboarded', '') === 'todo' && !calendarApp() && /^(#\/?(home\/?)?)?
 // follows the finger. Settings › Animations › Off (or the phone's reduced motion) stops the movement; Agent
 // movement is only about the agents' marks. Inside an agent the swipe right goes back to all agents (chat-mx), not caught here.
 const SWIPE_TABS = ['#/home', '#/chat'];
+// A floating agent on the Agents screen that can be grabbed (its CSS sets touch-action: none): a slide that begins on it moves the
+// circle, so the page neither swipes to another tab nor pulls to refresh under it.
+const onFloater = (t) => { const m = t.closest && t.closest('.void-field .agent-mark'); return !!m && getComputedStyle(m).touchAction === 'none'; };
 function swipeTabs(el) {
   let s = null, leaving = false;
   const where = () => {
@@ -647,6 +650,7 @@ function swipeTabs(el) {
   };
   el.addEventListener('touchstart', (e) => {
     s = null;
+    if (onFloater(e.target)) return;                  // a slide on a floating agent is a throw (agents-void.js)
     if (leaving || !phone() || e.touches.length !== 1 || here() < 0 || document.querySelector('.sheet:not([hidden])')) return;
     if (e.target.closest('textarea, input, select, [contenteditable], .mx-chips, .table-box, .md-table, pre, .tabs, .home-widgets.editing, .widget-handle, .list-handle, .item-handle, .home-light, .home-lights-sec, .home-lists-row.pager')) return;
     const t = e.touches[0];
@@ -720,7 +724,7 @@ const pull = (() => {
     root.style.transform = px > 0 ? `translateY(${px}px)` : '';
     if (!px && settle) setTimeout(() => { root.style.transition = ''; }, 300);
   };
-  const skip = (t) => !phone() || running || window.scrollY > 0 || document.documentElement.classList.contains('in-agent') || document.documentElement.classList.contains('in-setup')
+  const skip = (t) => !phone() || running || onFloater(t) || window.scrollY > 0 || document.documentElement.classList.contains('in-agent') || document.documentElement.classList.contains('in-setup')
     || document.documentElement.classList.contains('in-conv') || document.querySelector('.sheet:not([hidden]), .ask-layer, .home-widgets.editing')
     || (t.closest && t.closest('textarea, input, select, [contenteditable], .topbar, .tabbar, .widget-handle, .list-handle, .item-handle, .home-light, .home-lights-sec, .table-box, pre, .mx-chips'));
   document.addEventListener('touchstart', (e) => {

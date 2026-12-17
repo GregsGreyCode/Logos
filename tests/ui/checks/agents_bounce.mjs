@@ -1,4 +1,4 @@
-// The floating agents on the Agents screen move in straight lines at a slow constant speed and bounce softly off the stage's
+// The floating agents on the Agents screen move in straight lines at a slow speed of their own and bounce softly off the stage's
 // edges and off one another, each bounce a brief squash and a faint ring. They hold still while a tip points at one, while a
 // finger or button is down on one, and (that one) while it is recorded for; with motion Still or reduced motion they never move;
 // leaving the page stops the loop. Test hook: the stage's data-seed ({"name": [x, y, vx, vy]}, stage pixels) sets a circle's
@@ -99,7 +99,7 @@ for (const [w, hgt, mob, n, extra] of [[412, 915, true, 'phone', 0], [1440, 900,
     ok(dx0 > 0 && fr.every((f) => f.c[b].x > f.c[a].x - 2) && apart(fr), `${n}: they never pass through each other or overlap`);
     ok(fr.at(-1).c[a].x < fr[hit].c[a].x + 5 && fr.at(-1).c[b].x > fr[hit].c[b].x, `${n}: and move apart afterwards (${dx0.toFixed(0)} to ${dxe.toFixed(0)} px apart)`);
     const sp = (f, g, i) => Math.hypot(f.c[i].x - g.c[i].x, f.c[i].y - g.c[i].y) / ((f.t - g.t) / 1000);
-    ok(Math.abs(path(fr.slice(hit + 8), a) - 130) < 12 && Math.abs(path(fr.slice(hit + 8), b) - 40) < 8, `${n}: each keeps its own speed after the bounce (${path(fr.slice(hit + 8), a).toFixed(0)}, ${path(fr.slice(hit + 8), b).toFixed(0)} px/s)`);
+    ok(Math.abs(path(fr.slice(-20), a) - 130) < 20 && Math.abs(path(fr.slice(-20), b) - 40) < 8, `${n}: each is back at its own speed shortly after the bounce (${path(fr.slice(-20), a).toFixed(0)}, ${path(fr.slice(-20), b).toFixed(0)} px/s)`);
     await free(page);
   }
 
