@@ -177,6 +177,7 @@ kept as `named` when it is one of Logos's own. The page counts only the `changed
   and `routine` turns);
   `session`: the session id;
   `how` (a `person` turn settled by a chat event): one of `again`, `words`, `reaction`, `recent`;
+  `background` (a `person` turn in a group that agents follow): how many messages of background the turn was given, `-1` when the room's history could not be read; never what they said;
   `renewal`: true on a row that is a renewed ticket.
   The session id is kept only when it fits `_SESSION` and is cut at 120 characters.
   It is, by kind of start: the speaker `voice-<agent>-<device>-<date>`, with a restart suffix `-r<time>` when the agent

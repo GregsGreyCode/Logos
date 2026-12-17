@@ -447,6 +447,18 @@ def sync(runtime: Any, sent: Dict[str, str], env: Optional[Mapping[str, str]] = 
                 continue
             runtime.put(vol, speaker_tests.AGENT_FILE, tests_body, mode="0644")
             sent[key] = _digest(tests_body)
+        # Which accounts are agents (logos-group-follow reads it): a new agent is known to the others at once.
+        from gateway import agent_runtime
+        accounts_body = json.dumps({"agents": runtime.agent_accounts()}) if hasattr(runtime, "agent_accounts") else ""
+        for name in (runtime.defined() if runtime is not None and accounts_body else []):
+            key = f"accounts:{name}"
+            if sent.get(key) == _digest(accounts_body):
+                continue
+            vol = f"logos-home-{name}"
+            if agent_volume and not agent_volume(vol):
+                continue
+            runtime.put(vol, agent_runtime.AGENTS_FILE, accounts_body, mode="0644")
+            sent[key] = _digest(accounts_body)
     except Exception as e:
         logger.info("household words: the speaker tests were not sent everywhere (%s)", type(e).__name__)
     return done

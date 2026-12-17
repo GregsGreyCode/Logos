@@ -105,6 +105,9 @@ def test_a_written_recovery_key_is_handed_back_on_start(monkeypatch):
         def get(self, vol, rel):
             return self.files.get((vol, rel), "")
 
+        def agent_accounts(self):
+            return []
+
     agent = {"name": "dev", "matrix": {"enabled": True}}
     cur = {}
     art.AgentRuntime._matrix_env(RT({}), agent, cur, "logos-home-dev")
@@ -319,7 +322,7 @@ def test_an_agent_starts_when_only_the_admin_is_missing(monkeypatch, capsys):
                           "agent_display_name": staticmethod(mh.agent_display_name)})
     monkeypatch.setattr(art, "_sibling", lambda name: fake)
     rt = type("RT", (), {"MATRIX_EXPORTED": art.AgentRuntime.MATRIX_EXPORTED,
-                         "MATRIX_RECOVERY_FILE": art.AgentRuntime.MATRIX_RECOVERY_FILE, "get": lambda s, v, r: ""})()
+                         "MATRIX_RECOVERY_FILE": art.AgentRuntime.MATRIX_RECOVERY_FILE, "get": lambda s, v, r: "", "agent_accounts": lambda s: []})()
     cur = {}
     art.AgentRuntime._matrix_env(rt, {"name": "dev", "matrix": {"enabled": True}}, cur, "logos-home-dev")
     assert cur["MATRIX_ACCESS_TOKEN"] == "at"
@@ -348,3 +351,43 @@ def test_logos_matrix_up_says_whether_the_admin_was_made(monkeypatch, capsys):
         assert cli.up() == 0
         out = capsys.readouterr().out
         assert line in out and "pw" not in out
+
+
+def test_an_agents_account_is_never_among_the_accounts_an_agent_answers(monkeypatch):
+    """logos-group-follow: agents never start each other, so no agent's chat account is in another's allowed users."""
+    from gateway import agent_runtime as art
+    host = type("Host", (), {"up": lambda s: False, "url": lambda s: "http://172.17.0.1:6167",
+                             "agent_login": lambda s, n, cur: {"MATRIX_ACCESS_TOKEN": "at", "MATRIX_USER_ID": "@juno-agent:x"},
+                             "set_display_name": lambda s, uid, tok, name: True})
+    fake = type("M", (), {"MatrixHost": lambda rt: host(), "MatrixError": mh.MatrixError,
+                          "agent_display_name": staticmethod(mh.agent_display_name)})
+    monkeypatch.setattr(art, "_sibling", lambda name: fake)
+
+    class RT:
+        MATRIX_EXPORTED = art.AgentRuntime.MATRIX_EXPORTED
+        MATRIX_RECOVERY_FILE = art.AgentRuntime.MATRIX_RECOVERY_FILE
+
+        def get(self, vol, rel):
+            return ""
+
+        def agent_accounts(self):
+            return ["@sam-agent:x", "@juno-agent:x"]
+
+    cur = {}
+    agent = {"name": "juno", "matrix": {"enabled": True, "allowed_users": ["@gary:x", "@Sam-Agent:x", "@bela:x"]}}
+    art.AgentRuntime._matrix_env(RT(), agent, cur, "logos-home-juno")
+    assert cur["MATRIX_ALLOWED_USERS"] == "@gary:x,@bela:x"
+
+
+def test_the_agents_list_is_every_agent_with_chat_on(tmp_path, monkeypatch):
+    from gateway import agent_runtime as art
+    (tmp_path / "agents").mkdir()
+    for name, on in (("juno", True), ("sam", True), ("quiet", False)):
+        (tmp_path / "agents" / f"{name}.yaml").write_text(f"name: {name}\nmatrix:\n  enabled: {str(on).lower()}\n")
+    monkeypatch.setattr(art, "_sibling", lambda n: type("M", (), {"MatrixHost": lambda rt: type(
+        "H", (), {"settings": lambda s: {"MATRIX_SERVER_NAME": "example.org"}})()}))
+    rt = art.AgentRuntime(tmp_path, object(), env={"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / ".c")})
+    assert rt.agent_accounts() == ["@juno-agent:example.org", "@sam-agent:example.org"]
+    monkeypatch.setattr(art, "_sibling", lambda n: type("M", (), {"MatrixHost": lambda rt: type(
+        "H", (), {"settings": lambda s: 1 / 0})()}))
+    assert rt.agent_accounts() == []

@@ -99,9 +99,9 @@ The household agent talks to the household's people in one shared room.
 1. Someone creates a group, for example "Household", in the Logos chat (**+ New group**, in the Groups heading of the chats list).
 2. They add the other people and the household agent. The agent joins by itself.
 
-In the room it answers only when asked (`require_mention: true`): an @mention, "@" and its name typed in full, or a reply to one of its own messages. The ways of asking are in [matrix-chat.md](matrix-chat.md) ("Asking an agent"). The names that count when typed in full are what Logos calls it, its wake name on the house speaker and its Matrix display name (`LOGOS_MENTION_NAMES` and the `logos-reply-mention` plugin).
+In the room it answers only when asked (`require_mention: true`): an @mention, "@" and its name typed in full, or a reply to one of its own messages. The ways of asking are in [matrix-chat.md](matrix-chat.md) ("Asking an agent"). The names that count when typed in full are what Logos calls it, its wake name on the house speaker and its Matrix display name (`LOGOS_MENTION_NAMES` and the `logos-reply-mention` plugin). A group can also say that its agents follow it: an agent that is asked there is given what was said since it was last asked, as background, by the `logos-group-follow` plugin (matrix-chat.md, "Agents follow this group").
 
-Every other message is for the people: hermes drops it before the agent, so the agent does not see it. Once it replies in a thread, follow-ups in that thread need no mention. A one-to-one chat with the agent (two members) always gets an answer, and so does the house speaker; what it says at the speaker is still posted into the room by the agent itself, which never wakes it.
+Every other message is for the people: hermes drops it before the agent, so the agent does not see it, unless the group's agents follow it ([matrix-chat.md](matrix-chat.md), Groups). Once it replies in a thread, follow-ups in that thread need no mention. A one-to-one chat with the agent (two members) always gets an answer, and so does the house speaker; what it says at the speaker is still posted into the room by the agent itself, which never wakes it.
 
 It answers only people in its `allowed_users`, and any room they invite it to works.
 

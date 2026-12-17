@@ -57,3 +57,31 @@ def take_reaction(room: str, message_id: str) -> str:
     with _REACTIONS_LOCK:
         got = _REACTIONS.pop((str(room), str(message_id)), None)
     return got[0] if got and time.time() - got[1] <= REACTION_KEEP_S else ""
+
+
+# ── what logos-group-follow tells logos-origin: how many messages of background a turn was given ──────────────────
+# Only a count (-1: the room's history could not be read), by the session's key, kept a few minutes. Never the words.
+
+_BACKGROUND: dict = {}
+BACKGROUND_KEEP_S = 600
+
+
+def note_background(conversation: str, count) -> None:
+    """The turn about to start in ``conversation`` (hermes's session key) was given ``count`` background messages (None: none, which also forgets an earlier count)."""
+    if not conversation:
+        return
+    now = time.time()
+    with _REACTIONS_LOCK:
+        for k in [k for k, v in _BACKGROUND.items() if now - v[1] > BACKGROUND_KEEP_S]:
+            _BACKGROUND.pop(k, None)
+        if count is None:                              # a turn with no background: nothing left from an earlier one
+            _BACKGROUND.pop(str(conversation), None)
+        elif len(_BACKGROUND) < 200:
+            _BACKGROUND[str(conversation)] = (int(count), now)
+
+
+def peek_background(conversation: str):
+    """The count noted for ``conversation`` (not taken: the turn's ticket may be asked for again), or None."""
+    with _REACTIONS_LOCK:
+        got = _BACKGROUND.get(str(conversation))
+    return got[0] if got and time.time() - got[1] <= BACKGROUND_KEEP_S else None

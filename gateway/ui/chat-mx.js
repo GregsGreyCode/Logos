@@ -26,6 +26,7 @@ import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
 import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 import { dropZone, takeFiles, filesOf } from './file-drop.js';
 import { KIND_ICON } from './panel-compare.js';
+import { FOLLOW_TYPE, followRow, changeLine } from './group-follow.js';
 
 const ARCHIVE_DAYS = 30;
 // Where each conversation was left, for this page's life (9 Dec: opened the first time, a conversation shows its end;
@@ -136,9 +137,12 @@ export function levelsPlan(content, want, power, keep) {
   const next = { ...content, ...rules };
   if (R.events === 'raised') {
     const ev = { ...(content.events || {}) };
-    const raised = Object.keys(ev).filter((e) => numOr(ev[e], 0) > 0 && numOr(ev[e], 0) <= lvl);
+    const at = R.events_at || {};          // events a household admin may send (agents follow this group): at that level, never raised
+    const raised = Object.keys(ev).filter((e) => !(e in at) && numOr(ev[e], 0) > 0 && numOr(ev[e], 0) <= lvl);
     for (const e of raised) { ev[e] = top; rules[`events.${e}`] = top; }
-    if (raised.length) next.events = ev;
+    const lowered = Object.keys(at).filter((e) => numOr(ev[e], Infinity) !== at[e]);
+    for (const e of lowered) { ev[e] = at[e]; rules[`events.${e}`] = at[e]; }
+    if (raised.length || lowered.length) next.events = ev;
   }
   if (added.length || removed.length) next.users = users;
   if (!added.length && !removed.length && !Object.keys(rules).length) return null;
@@ -1058,12 +1062,19 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }
   // The messages shown, as the rows drawn: messages, AI computer lines (an off directly followed by its on is one line,
   // keyed on the off event) and day marks. Returns [{ kind: 'msg'|'ai'|'day', ev, ... }].
-  function rowsOf(shown) {
-    const seq = [], ai = shown.map(aiEvent);
+  function rowsOf(messages, changes = []) {
+    // The group's "agents follow" changes are quiet lines between its messages, in time order.
+    const shown = changes.length ? [...messages, ...changes].sort((a, b) => a.getTs() - b.getTs()) : messages;
+    const seq = [], ai = shown.map((e) => (e.getType() === FOLLOW_TYPE ? null : aiEvent(e)));
     let lastDay = '';
     const day = (ms) => { const k = dayKey(ms); if (k !== lastDay && (lastDay || k !== dayKey(Date.now()))) seq.push({ kind: 'day', key: k, text: dayLabel(ms) }); lastDay = k; };
     for (let i = 0; i < shown.length; i++) {
       const ev = shown[i], a = ai[i];
+      if (ev.getType() === FOLLOW_TYPE) {
+        day(ev.getTs());
+        seq.push({ kind: 'ai', ev, text: changeLine(nameOf(ev.getSender()), ev.getContent()?.follow === true), evs: ev.getId() });
+        continue;
+      }
       if (!a) { day(ev.getTs()); seq.push({ kind: 'msg', ev }); continue; }
       if (a.state === 'on' && i > 0 && ai[i - 1] && ai[i - 1].state === 'off') continue;      // part of the off line above
       day(a.since);
@@ -1863,7 +1874,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const d = { edits, reactions, inMain };
     confirmStates = confirmStatesOf(events);
     const now = Date.now();
-    const seq = rowsOf(shown);
+    const seq = rowsOf(shown, group ? events.filter((ev) => ev.getType() === FOLLOW_TYPE && !ev.isRedacted?.()) : []);
     const rows = seq.map((it, i) => {
       if (it.kind === 'day') return { id: `day:${it.key}`, kind: 'day', ev: null, text: it.text, key: `day:${it.key}:${it.text}`, el: null };
       if (it.kind === 'ai') { const id = it.ev.getId() || ''; return { id, kind: 'ai', ev: it.ev, text: it.text, evs: it.evs, key: `ai:${id}:${it.text}`, el: null }; }
@@ -2298,8 +2309,16 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       if (!line || !alive) return;
       groupNote.textContent = line; drawMembers();
     }).catch(() => {});
-    // Who reads what (household admin, 4 Dec): an agent here sees only what asks it; the rest is for the people.
-    const askNote = h('p', { class: 'when group-ask-note' }, 'An agent sees only messages that @ it or reply to it.');
+    // Who reads what: an agent here sees only what asks it, unless the group says its agents follow it (group-follow.js).
+    const follow = followRow(c, room, me, (line) => { groupNote.textContent = line; });
+    if (m.RoomStateEvent?.Events) {
+      const onState = (ev) => { if (ev?.getType?.() === FOLLOW_TYPE && ev.getRoomId?.() === room.roomId) follow.draw(); };
+      c.on(m.RoomStateEvent.Events, onState); off.push(() => c.off(m.RoomStateEvent.Events, onState));
+    }
+    if (m.RoomEvent?.Timeline) {
+      const onLine = (ev, r) => { if (r?.roomId === room.roomId && ev?.getType?.() === FOLLOW_TYPE) follow.draw(); };
+      c.on(m.RoomEvent.Timeline, onLine); off.push(() => c.off(m.RoomEvent.Timeline, onLine));
+    }
     const inviteBox = h('div', { class: 'group-invite', hidden: true });
     const inviteBtn = h('button', { type: 'button', class: 'btn quiet small', 'aria-expanded': 'false', onclick: async () => {
       if (!inviteBox.hidden) { inviteBox.hidden = true; inviteBtn.setAttribute('aria-expanded', 'false'); return; }
@@ -2325,7 +2344,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try { await c.leave(room.roomId); go('#/chat'); }
       catch (err) { groupNote.textContent = `Could not leave: ${err.message}`; leaveBtn.disabled = false; }
     } }, 'Leave group');
-    sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox, askNote,
+    sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox, follow.el,
       h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote,
         h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',
           onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), ' Notifications for this group…'),

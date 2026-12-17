@@ -306,3 +306,14 @@ def test_the_agents_list_says_which_household_its_household_agent_is(tmp_path):
     assert hh.agent_home({"role": "household"}) == "household"
     assert hh.agent_home({"role": "household", "household_id": "rivers"}) == "rivers"
     assert hh.agent_home({"owners": ["kim"]}) is None
+
+
+def test_a_household_admin_may_change_whether_agents_follow_the_group():
+    new, _, _, rules = hrp.plan(PRESET, AGENT, [ALEX])
+    assert new["events"][hrp.FOLLOW_TYPE] == 50 and rules[f"events.{hrp.FOLLOW_TYPE}"] == 50
+    assert new["state_default"] == 100 and new["events"]["m.room.name"] == 100        # the rest of the room stays the agent's
+    again, _, _, rules2 = hrp.plan(new, AGENT, [ALEX])
+    assert again == new and rules2 == {}                                              # never raised back to the agent's level
+    mine = {**copy.deepcopy(PRESET), "events": {**PRESET["events"], hrp.FOLLOW_TYPE: 100}}
+    assert hrp.plan(mine, AGENT, [ALEX])[0]["events"][hrp.FOLLOW_TYPE] == 50           # asks no more than an admin has
+    assert hrp.RULES["events_at"] == {hrp.FOLLOW_TYPE: 50}                            # told to a person's own chat the same way

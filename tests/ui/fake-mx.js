@@ -18,6 +18,10 @@ const CREATOR = { '!group:test': '@household-agent:test' };
 try { Object.assign(PL, JSON.parse(localStorage.getItem('fake.pl') || '{}')); } catch (e) {}
 // Who made a room and its version (household group levels, 4 Dec): localStorage 'fake.create' = {"<room id>": {"sender":
 // "@gary:test", "room_version": "12"}}. Version 12: the creator outranks everyone and is not in "users".
+// Whether a group's agents follow it (org.logos.agents_follow, group-follow.js): localStorage 'fake.follow' = {"<room id>": true}.
+const FOLLOW_TYPE = 'org.logos.agents_follow';
+const FOLLOW = {};
+try { Object.assign(FOLLOW, JSON.parse(localStorage.getItem('fake.follow') || '{}')); } catch (e) {}
 const CREATE = {};
 try { Object.assign(CREATE, JSON.parse(localStorage.getItem('fake.create') || '{}')); } catch (e) {}
 for (const [id, c] of Object.entries(CREATE)) if (c.sender) CREATOR[id] = c.sender;
@@ -27,6 +31,7 @@ function mkRoom(id, name, members, events, mine = 'join') {
     get powerLevel() { const p = pl(); if ((CREATE[id] || {}).room_version === '12' && CREATOR[id] === u) return Infinity;
       return Number((p.users || {})[u] ?? p.users_default ?? 0); } }));
   const state = { getStateEvents: (type) => (type === 'm.room.power_levels' ? { getContent: () => pl() }
+    : type === FOLLOW_TYPE ? (FOLLOW[id] === undefined ? null : { getContent: () => ({ follow: FOLLOW[id] }) })
     : type === 'm.room.create' ? { getSender: () => CREATOR[id] || members[0], getContent: () => ({ room_version: (CREATE[id] || {}).room_version || '10' }) } : null) };
   return { roomId: id, name, currentState: state, hasEncryptionStateEvent: () => true, getMyMembership: () => mine, getMember: (u) => mems.find((m) => m.userId === u) || null, getMembers: () => mems,
     getJoinedMemberCount: () => mems.length, getLastActiveTimestamp: () => Date.now(), getLiveTimeline: () => ({ getEvents: () => events }),
@@ -158,7 +163,9 @@ const client = {
     (window.__mx.kicked ||= []).push([id, u]); const m = client.getRoom(id)?.getMember(u); if (m) m.membership = 'leave'; return {}; },
   // The room's levels changed (household group levels): kept as the room's new state; window.__mx.stateFails: the server says no.
   sendStateEvent: async (id, type, content, key) => { window.__mx.stateTries = (window.__mx.stateTries || 0) + 1; if (window.__mx.stateFails) { const e = new Error('You do not have permission'); e.errcode = 'M_FORBIDDEN'; e.httpStatus = 403; throw e; }
-    (window.__mx.state ||= []).push([id, type, JSON.parse(JSON.stringify(content)), key]); if (type === 'm.room.power_levels') PL[id] = JSON.parse(JSON.stringify(content)); return { event_id: '$state' }; },
+    (window.__mx.state ||= []).push([id, type, JSON.parse(JSON.stringify(content)), key]); if (type === 'm.room.power_levels') PL[id] = JSON.parse(JSON.stringify(content));
+    if (type === FOLLOW_TYPE) { FOLLOW[id] = content.follow === true; const r = client.getRoom(id); const ev = new Ev(id, FOLLOW_TYPE, { follow: content.follow === true }, ME); r.events.push(ev); emit('Room.timeline', ev, r); }
+    return { event_id: '$state' }; },
   mxcUrlToHttp: (mxc) => (window.__mx.blobs || {})[mxc] || null,
   getAccessToken: () => 'tok',
   fetchRoomEvent: async (roomId, id) => { const f = window.__mx.far[id]; if (!f) throw new Error('M_NOT_FOUND'); f.asked += 1;
@@ -214,6 +221,8 @@ class FakeSync {
 }
 Object.assign(client, { clientRunning: true, clientOpts: {}, buildSyncApiOptions: () => ({}), syncApi: Object.assign(new FakeSync(), { running: true }),
   retryImmediately: () => { window.__mx.retries += 1; if (syncMode === 'soft') recovered(); else poll(); return true; } });
+// Someone else turned "agents follow" on or off (the library's state event, in the timeline).
+window.__mx.setFollow = (roomId, on, sender, ago = 0) => { FOLLOW[roomId] = !!on; const r = client.getRoom(roomId); const ev = new Ev(roomId, FOLLOW_TYPE, { follow: !!on }, sender || BELA, ago); r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
 window.__mx.stall = (mode) => { syncMode = mode || 'soft'; if (syncMode === 'quiet' && out && answer) answer(); };
 window.__mx.identityChange = (u, master, wasVerified = false) => { ids_[u] = { master, changed: true, wasVerified }; emit('userTrustStatusChanged', u, vstatus(u)); };
 window.__mx.serverSend = (roomId, body, sender) => { const c = [roomId, { msgtype: 'm.text', body }, sender || GA]; if (syncMode === 'ok') deliver(...c); else held.push(c); };

@@ -30,7 +30,8 @@ Every claim adds one line to ``origin-observe.jsonl`` beside the request records
 job one of ``no_record``, ``changed``, ``off_time``); for a job, ``job`` (its name when it is one of Logos's own, ``other``
 for any other: :func:`job_label`; a ``job:probe`` row keeps ``probe``), ``verified``, ``timed`` and ``named`` (the name of
 Logos's own job that did not match); ``whom`` (who asked), ``session``, ``how`` (:data:`HOW`: how the plugin found the
-event that settled a person's chat turn) and ``renewal``. Never a message or a chat id.
+event that settled a person's chat turn), ``background`` (how many messages of a group's background a chat turn was given, docs/matrix-chat.md "Agents follow this group";
+``-1``: the history could not be read) and ``renewal``. Never a message or a chat id.
 """
 from __future__ import annotations
 
@@ -192,6 +193,9 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
         out["session"] = session
     if out["origin"] == "person" and row.get("how") in HOW:
         out["how"] = row["how"]
+    bg = row.get("background")
+    if out["origin"] == "person" and isinstance(bg, int) and not isinstance(bg, bool) and -1 <= bg <= 1000:
+        out["background"] = bg
     if row.get("renewal") is True:
         out["renewal"] = True
     return out
@@ -422,7 +426,7 @@ class Origins:
                            platform, renewal)
 
     def ticket(self, agent: str, got: Claim, session_id: str = "", turn: str = "", platform: str = "",
-               renewal: bool = False) -> Dict[str, Any]:
+               renewal: bool = False, background: Optional[int] = None) -> Dict[str, Any]:
         now = self.clock()
         if session_id:
             with self._lock:
@@ -435,7 +439,7 @@ class Origins:
         self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
                            "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else "",
                            "verified": got.verified, "timed": got.timed, "named": got.job if got.why else "",
-                           "whom": got.origin.partition(":")[2], "session": session_id, "how": got.how})
+                           "whom": got.origin.partition(":")[2], "session": session_id, "how": got.how, "background": background})
         return {"ticket": ticket, "exp": int(now + ot.TTL_S), "kind": kind, **({"event": got.event} if got.event else {})}
 
 
@@ -486,7 +490,9 @@ async def door(app: Any, agent: str, body: Mapping[str, Any]) -> Dict[str, Any]:
     except asyncio.TimeoutError:
         logger.info("turn origin: the chat server was slow; the turn's ticket is unknown")
         got = Claim("unknown", (), "matrix_down")
-    return await asyncio.to_thread(origins.ticket, agent, got, args["session_id"], args["turn"], args["platform"], args["renewal"])
+    background = body.get("background")
+    background = background if isinstance(background, int) and not isinstance(background, bool) else None
+    return await asyncio.to_thread(origins.ticket, agent, got, args["session_id"], args["turn"], args["platform"], args["renewal"], background)
 
 
 def candidates(raw: Any) -> List[Candidate]:

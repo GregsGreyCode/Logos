@@ -95,7 +95,10 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
                  "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel",
-                 "logos-buy-cards", "logos-origin")
+                 "logos-buy-cards", "logos-origin", "logos-group-follow")
+#: In each agent's home: the chat accounts of every agent on this install (logos-group-follow: a message from one is
+#: never passed to another agent). Written by `up` (:meth:`Runtime.agent_accounts`) and kept fresh by the household words sync.
+AGENTS_FILE = "logos-agents.json"
 # After reading the web, an action with outside effect waits for the person's yes (10 Dec;
 # docs/web-confirm.md). One of LOGOS_PLUGINS, so its files are always in the agent's home; it is enabled only for an agent
 # with the web tools whose definition or Settings page does not say ``web_confirm: false`` (:func:`web_confirm`).
@@ -811,6 +814,22 @@ class AgentRuntime:
             names |= {p.stem for p in folder.glob("*.yaml") if not p.stem.endswith(".local")}
         return sorted(names)
 
+    def agent_accounts(self) -> list[str]:
+        """The chat account (``@<name>-agent:server``) of every agent here that has chat on; ``[]`` when the chat server's
+        name is not known. The one list that says which accounts are agents (not a pattern in a name)."""
+        try:
+            server = _sibling("matrix_host").MatrixHost(self).settings()["MATRIX_SERVER_NAME"]
+        except Exception:
+            return []
+        out = []
+        for name in self.defined():
+            try:
+                if ((yaml.safe_load(self.definition_path(name).read_text()) or {}).get("matrix") or {}).get("enabled"):
+                    out.append(f"@{name}-agent:{server}")
+            except Exception:
+                continue
+        return out
+
     def member_agents(self, name: str, agent: Mapping[str, Any]) -> list[str]:
         """For the household agent: the agents that belong to one of its people alone (each person's own)."""
         if agent.get("role") != "household":
@@ -1312,7 +1331,9 @@ class AgentRuntime:
             cur[f"LOGOS_{k}"] = v
         cur.update({k: v for k, v in login.items() if k != "MATRIX_PASSWORD"})
         cur["MATRIX_HOMESERVER"] = host.url()
-        cur["MATRIX_ALLOWED_USERS"] = ",".join(str(u) for u in mx.get("allowed_users") or [])
+        # Never an agent's account: an agent's message must not start a turn in another agent (logos-group-follow).
+        accounts = {a.lower() for a in self.agent_accounts()}
+        cur["MATRIX_ALLOWED_USERS"] = ",".join(str(u) for u in mx.get("allowed_users") or [] if str(u).lower() not in accounts)
         cur["MATRIX_E2EE_MODE"] = str(mx.get("e2ee", "required"))
         # In a room with more than two people, answer only when @mentioned (DMs always answer).
         cur["MATRIX_REQUIRE_MENTION"] = "true" if mx.get("require_mention", True) else "false"
@@ -2635,6 +2656,7 @@ class AgentRuntime:
             tok(alh.TOKEN_ENV), shape=shape), mode="0600")
         # Beside the plugins, not one itself (no plugin.yaml): what they add to a turn is marked as Logos's.
         self.put(home, f"plugins/{NOTE_HELPER}", (self.repo / "infra" / "agent-plugins" / NOTE_HELPER).read_text())
+        self.put(home, AGENTS_FILE, json.dumps({"agents": self.agent_accounts()}), mode="0644")
         # 9 Dec: what the agent tells Logos it has parked (plugins and the rerun script both use it), and the outage
         # rules, which are Logos's (gateway/outage_rules.py), for the waiting list and the rerun script to read.
         self.put(home, f"plugins/{PARKED_HELPER}", (self.repo / "infra" / "agent-plugins" / PARKED_HELPER).read_text())

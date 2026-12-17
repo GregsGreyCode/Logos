@@ -2655,7 +2655,7 @@ class H(http.server.BaseHTTPRequestHandler):
 # The household's group levels (gateway/household_room_power.desired): Gary and Béla its household admins.
 ROOM_LEVELS_WANT = {'household': 'household', 'room_id': '!group:test', 'agent_id': '@household-agent:test',
                     'want': {'users': {'@gary:test': 50, '@bela:test': 50}, 'rules': {'admin_level': 50, 'at_most': {'kick': 50, 'invite': 50},
-                             'kept_above': ['ban', 'redact', 'state_default'], 'events': 'raised',
+                             'kept_above': ['ban', 'redact', 'state_default'], 'events': 'raised', 'events_at': {'org.logos.agents_follow': 50},
                              'defaults': {'kick': 50, 'ban': 50, 'redact': 50, 'invite': 0, 'state_default': 50, 'events_default': 0, 'users_default': 0}}}}
 ROOM_LEVELS = {'asked': 0, 'applied': []}
 http.server.ThreadingHTTPServer(('127.0.0.1', int(sys.argv[2])), H).serve_forever()

@@ -1,0 +1,10 @@
+name: logos-group-follow
+label: Agents follow a group they are asked in
+kind: standalone
+version: 1.0.0
+description: >
+  In a group whose room says "agents follow this group" (state event org.logos.agents_follow), an agent that is asked
+  something is first given, as marked background that is not for it to act on, what was said in the group since it was
+  last asked there. A message sent by any agent's account never starts a turn in an agent.
+author: Logos
+provides_hooks: [pre_gateway_dispatch, post_gateway_admission, pre_llm_call]

@@ -1912,6 +1912,10 @@ a.feed-item:hover .feed-title { color: var(--accent-text); }
 .mx-key-sheet .row { flex-wrap: wrap; gap: 8px; }
 .mx-key-sheet .row .btn.small { margin-left: 0; }
 /* A member, and Remove when you may (4 Dec). */
+.group-follow { margin: 10px 0 4px; }
+.group-follow-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.group-follow .group-ask-note, .group-follow-why { margin: 2px 0 0; }
+.group-follow .switch input:disabled + .switch-track { opacity: .55; }
 .group-member { align-items: center; }
 .group-member-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; flex: 1; min-width: 0; }
 .convs .group-member .group-remove { margin: 0 0 0 auto; flex: none; min-height: 36px; padding: 0 14px; display: inline-flex;

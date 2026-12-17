@@ -16,7 +16,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const MADE = { users_default: 0, events_default: 0, state_default: 50, ban: 50, kick: 50, redact: 50, invite: 0,
   events: { 'm.room.name': 50, 'm.room.avatar': 50, 'm.room.power_levels': 100, 'm.reaction': 0 } };
 const RIGHT = { ...MADE, users: { [B]: 50 }, ban: 100, redact: 100, state_default: 100,
-  events: { 'm.room.name': 100, 'm.room.avatar': 100, 'm.room.power_levels': 100, 'm.reaction': 0 } };
+  events: { 'm.room.name': 100, 'm.room.avatar': 100, 'm.room.power_levels': 100, 'm.reaction': 0, 'org.logos.agents_follow': 50 } };
 const post = (p) => fetch(BASE + p, { method: 'POST' });
 const server = async () => (await fetch(`${BASE}/__room_levels`)).json();
 
@@ -49,6 +49,7 @@ for (const [tag, opts, menuSel] of [
     ok(JSON.stringify(c.users) === JSON.stringify({ [B]: 50 }), `${tag}: Béla at 50; you (the creator) and the agent not listed (${JSON.stringify(c.users)})`);
     ok(c.kick === 50 && c.invite === 0 && c.ban === 100 && c.redact === 100 && c.state_default === 100
       && c.events['m.room.name'] === 100 && c.events['m.reaction'] === 0 && c.events['m.room.power_levels'] === 100, `${tag}: remove at 50, the rest kept above`);
+    ok(c.events['org.logos.agents_follow'] === 50, `${tag}: a household admin may change whether agents follow the group (the event's rule at 50)`);
     const srv = await server();
     ok(srv.applied.length === 1 && JSON.stringify(srv.applied[0].set) === JSON.stringify([B]) && srv.applied[0].unset.length === 0, `${tag}: the audit record is sent (${JSON.stringify(srv.applied)})`);
     const side = await panel(page);

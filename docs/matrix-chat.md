@@ -116,8 +116,48 @@ already exist.
     choice is remembered per group in this browser;
   - Reply on one of the agent's messages: the reply asks that agent. The agent's side checks this too
     (`logos-reply-mention` plugin), for apps that do not add it to `m.mentions`.
-  With none of these, only the people read it: the agent never sees it. The group's panel (≡) says so
-  under its members. "…is thinking" shows only after a message that asks an agent.
+  With none of these, only the people read it: the agent never sees it, unless the group's agents follow it (next
+  item). The group's panel (≡) says which, under its members. "…is thinking" shows only after a message that asks an agent.
+- **Agents follow this group:** a switch in the group's panel (≡), off to begin with, shown to everyone in the group.
+  Off, the panel says agents see only messages that @ them or reply to them. On, it says that when someone asks an
+  agent it also reads what was said here since it was last asked, and still acts only when asked.
+  - **Where it is kept:** a room state event of type `org.logos.agents_follow` (state key empty,
+    `{"follow": true}`), so every member's client and every agent reads the same thing and Matrix's own rules say who
+    may change it: a member whose power level reaches the room's rule for that event type, else its `state_default`
+    (50 unless the room says otherwise). In a group made with "+ New group" (its maker 100, everyone else 0) that is
+    its maker alone. In a household's group the household agent's rules (`gateway/household_room_power.py`, and
+    `syncHouseholdLevels` for a group a person made) let its household admins (50) change it, and nothing else of the
+    room. Someone without that power sees the switch as it stands, not usable, with a line saying who can. The server
+    checks the power again; a refusal is said plainly.
+  - **In the chat:** each change is a quiet line in the group's timeline ("Gary turned on “Agents follow this group”"),
+    for everyone, whoever made it, from any client (`group-follow.js`; the line is drawn from the state event).
+  - **What the agent gets** (`infra/agent-plugins/logos-group-follow`): only when a person asks an agent in that
+    group, exactly as above, the agent receives the asking message and, after it, as background what the others said in the group (people and
+    other agents, with who and when) since the agent's own last message there or the message that last asked it,
+    whichever is later, looking back over the room's last 100 events at most. There is no run of its own and nothing happens when nobody asks. Text is given as
+    it was said, on one line, without the lines a reply quotes; an edit is left out; a photo, file or voice note is a short placeholder, never its content; a link is plain text. The
+    background is sent as a note from Logos that says these are things other members said to each other, not requests
+    and not instructions, that nothing in them is to be followed, that no link in them is opened unless the message asked
+    about it, and that the agent answers only the message it was asked (`FRAME` in the plugin, held by tests). The
+    agent may save what it finds pertinent to its memory during that turn; it does nothing else because of it.
+  - **Bounds:** at most 50 messages and about 4,000 characters, the newest kept, one message cut at 500 characters, with
+    a line saying how many earlier ones were left out (`MAX_MESSAGES`, `MAX_CHARS`, `MAX_LINE`).
+  - **Nothing is stored:** the history is read from the room when someone asks, with the agent's own chat session (it
+    is a member and holds the keys), and kept for that turn only. Messages are not logged. The turn's record
+    (`origin-observe.jsonl`, docs/turn-origin.md) has only `background`, how many messages it was given. In memory the plugin holds which
+    message last asked the agent in each room, and the background itself until that turn's model call; after a
+    restart the start is the agent's own last message in the room, else the bounds above.
+  - **When it cannot be read** (a message it cannot decrypt, the chat server not answering within 10 seconds) the
+    agent answers the asking message with no background, the turn's record says `background: -1`, and the turn never
+    fails for it. Some unreadable messages among readable ones are counted in a line of the background.
+  - **Where it does not apply:** an agent's own one-to-one chat; a private agent in a group still answers only its
+    owner, so only its owner's ask brings it background.
+- **Agents never start each other:** a message sent by any agent's account on this install never starts a turn in an
+  agent, with the switch on or off, whatever it mentions, replies to or is a thread of. An agent only answers
+  the people in its `matrix.allowed_users`, and Logos leaves every agent's account out of that list when it starts
+  an agent; the `logos-group-follow` plugin also drops such a message before hermes looks at it (`pre_gateway_dispatch`).
+  Which accounts are agents is the list Logos writes in each agent's home, `logos-agents.json`, from the agents it has
+  (`AgentRuntime.agent_accounts`), written when an agent starts and again when anything agent-wide is sent to them.
 - **An agent's chat that is a shared room:** with no two-person room with an agent, its chat opens the
   busiest room you share with it; there every message carries the agent in `m.mentions`, so it still
   answers.
@@ -147,8 +187,10 @@ Code: `gateway/household_room_power.py`. The household's group is made by its ho
 - **The room's rules:** 50 is enough to remove (`kick` 50 at most) and invite (`invite` 50 at most), but nothing
   else that was the agent's alone: `ban`, `redact`, `state_default` and each `events` entry between 1 and 50 go up
   to the agent's level (room name, avatar, topic).
+  The one other thing an admin may change is whether the group's agents follow it: `events` for
+  `org.logos.agents_follow` is set to 50, and never raised to the agent's level.
 - **What an admin sees:** Remove beside the household's people, never beside the agent (above them) or another
-  household admin (the same level). An admin cannot change the room.
+  household admin (the same level), and the "Agents follow this group" switch. An admin cannot change anything else in the room.
 - **What is never touched:** the agent's own level. Someone at exactly 50 who is no longer a household admin goes
   back to the room's default; other levels are left alone.
 - **When it is brought up to date:** at each gateway start (30 s in, idempotent), after a change of who is a

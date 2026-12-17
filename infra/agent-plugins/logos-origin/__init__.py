@@ -37,7 +37,7 @@ import sys as _sys
 _HERE = __import__("os").path.dirname(__import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 if _HERE not in _sys.path:                     # logos_note.py sits beside the plugins (infra/agent-plugins)
     _sys.path.insert(0, _HERE)
-from logos_note import take_reaction, without_notes  # noqa: E402
+from logos_note import peek_background, take_reaction, without_notes  # noqa: E402
 
 logger = logging.getLogger("logos.origin")
 HOME = os.environ.get("HERMES_HOME", "/opt/data")
@@ -220,6 +220,8 @@ def _ask(session_id: str, turn_id: str, renew: bool) -> None:
         events = [{"event": turn["event"], "room": turn["room"], "reaction": turn["reaction"], "how": turn["how"]}] if turn["event"] else list(turn["cands"])
         body = {"op": "origin", "session_id": session_id, "turn": turn_id, "platform": turn["platform"], **(turn.get("job") or {}),
                 "parent_session_id": turn["parent"], "events": events, "renew": renew}
+        if turn.get("background") is not None:           # logos-group-follow: how many messages of background the turn had (-1: unread)
+            body["background"] = turn["background"]
     out = _post(body)
     ticket = out.get("ticket")
     if not isinstance(ticket, str) or not ticket:
@@ -277,8 +279,9 @@ def turn_starts(session_id=None, turn_id=None, user_message=None, platform=None,
         parent = str(parent_session_id or "")
         cands, hit = _candidates(sid, user_message) if platform == "matrix" and not parent else ([], [])
         job = _job() if platform == "cron" else {}
+        background = peek_background(session_key(sid)) if platform == "matrix" and not parent else None
         with _lock:
-            _turns[(sid, tid)] = {"platform": platform, "parent": parent, "job": job, "cands": cands, "hit": hit, "event": "",
+            _turns[(sid, tid)] = {"background": background, "platform": platform, "parent": parent, "job": job, "cands": cands, "hit": hit, "event": "",
                                   "room": "", "reaction": False, "how": "", "ticket": "", "exp": 0.0, "kind": "", "at": 0.0, "asked": 0.0}
             if len(_turns) > KEEP:
                 for k in sorted(_turns, key=lambda k: _turns[k]["asked"])[:len(_turns) - KEEP]:

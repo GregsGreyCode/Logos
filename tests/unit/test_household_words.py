@@ -274,6 +274,26 @@ def test_sync_sends_changes_only_and_the_speaker_every_time(tmp_path, monkeypatc
     assert len(voice_got) == 2 and len(words_puts()) == 2
 
 
+def test_sync_tells_each_agent_which_accounts_are_agents_and_again_when_that_changes(tmp_path, monkeypatch):
+    """logos-group-follow reads logos-agents.json: a new agent is known to the others without a restart."""
+    monkeypatch.setattr(api, "people_words", lambda env=None: [])
+    env = {"HOME": str(tmp_path)}
+    rt = FakeRuntime(env, {"juno": {}, "sam": {}})
+    rt.accounts = ["@juno-agent:example.org", "@sam-agent:example.org"]
+    rt.agent_accounts = lambda: rt.accounts
+    sent = {}
+    run = lambda: api.sync(rt, sent, env, stt_send=lambda e, n: None, voice_write=lambda e, n: True, agent_volume=lambda v: True)  # noqa: E731
+    run()
+    mine = lambda: [p for p in rt.puts if p[1] == "logos-agents.json"]  # noqa: E731
+    assert sorted(p[0] for p in mine()) == ["logos-home-juno", "logos-home-sam"]
+    assert json.loads(mine()[0][2]) == {"agents": rt.accounts} and mine()[0][3] == "0644"
+    run()
+    assert len(mine()) == 2                                           # nothing changed: nothing sent
+    rt.accounts = [*rt.accounts, "@wren-agent:example.org"]
+    run()
+    assert len(mine()) == 4
+
+
 def test_sync_tries_the_voice_service_again_until_it_exists(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "people_words", lambda env=None: [])
     env = {"HOME": str(tmp_path)}

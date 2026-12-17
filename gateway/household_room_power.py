@@ -30,6 +30,9 @@ DEFAULTS = {"kick": 50, "ban": 50, "redact": 50, "invite": 0, "state_default": 5
 ALLOWED = ("kick", "invite")
 KEPT_ABOVE = ("ban", "redact", "state_default")
 TYPE = "m.room.power_levels"
+#: The room state event that says a group's agents follow it (docs/matrix-chat.md, "Agents follow this group"): the one
+#: setting a household admin may change besides removing and inviting, so its rule asks ADMIN_LEVEL, not the agent's own.
+FOLLOW_TYPE = "org.logos.agents_follow"
 #: Room versions where the room's creators outrank everyone and are not listed in ``users`` (MSC4289).
 CREATORS_UNLISTED = {"12"}
 
@@ -72,11 +75,13 @@ def plan(content: Mapping[str, Any], agent_id: str, want: Iterable[str], agent_i
             rules[k] = keep
     new.update(rules)
     events = dict(new.get("events") or {})
-    raised = {e: keep for e, lvl in events.items() if 0 < _num(lvl, 0) <= ADMIN_LEVEL}
+    raised = {e: keep for e, lvl in events.items() if e != FOLLOW_TYPE and 0 < _num(lvl, 0) <= ADMIN_LEVEL}
+    if _num(events.get(FOLLOW_TYPE), 10 ** 9) != ADMIN_LEVEL:
+        raised[FOLLOW_TYPE] = ADMIN_LEVEL
     if raised:
         events.update(raised)
         new["events"] = events
-        rules.update({f"events.{e}": keep for e in raised})
+        rules.update({f"events.{e}": lvl for e, lvl in raised.items()})
     if added or removed:
         new["users"] = users
     return new, added, removed, rules
@@ -125,7 +130,7 @@ def admin_ids(matrix: Any, ids: Mapping[str, str], admins: Iterable[str]) -> Dic
 #: What the room's rules should be, as told to a person's own chat (:func:`desired`): it applies them as :func:`plan`
 #: does, where the household agent cannot (a group a person made, room version 12: the creator outranks all).
 RULES = {"admin_level": ADMIN_LEVEL, "at_most": {k: ADMIN_LEVEL for k in ALLOWED}, "kept_above": list(KEPT_ABOVE),
-         "events": "raised", "defaults": dict(DEFAULTS)}
+         "events": "raised", "events_at": {FOLLOW_TYPE: ADMIN_LEVEL}, "defaults": dict(DEFAULTS)}
 
 
 def desired(runtime: Any, hid: str, username: str, env: Optional[Mapping[str, str]] = None, matrix: Any = None,
