@@ -286,9 +286,12 @@ from tests.unit.test_people import Matrix as _Matrix  # noqa: E402
 
 
 class FakeMatrix(_Matrix):
-    def household_room(self, token, name, invitees):
+    def household_room(self, token, name, invitees, household=""):
         self.rooms.append((token, name, tuple(invitees)))
         return "!rivers:home.test"
+
+    def find_household_room(self, token, household):
+        return ""
 
 
 class FakeCalendar:

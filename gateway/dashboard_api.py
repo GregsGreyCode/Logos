@@ -771,6 +771,7 @@ async def handle_agents(request: web.Request) -> web.Response:
     from gateway.agent_settings_api import may_power
     stopped = await asyncio.to_thread(_stopped, runtime)
     where = await households_api.where_for(request.app, user)
+    hnames = await asyncio.to_thread(households_api.names_of, runtime)
     out: List[dict] = []
     for name, info in sorted(agents.items()):
         row = auth_db.get_agent_by_name(name) or {}
@@ -788,6 +789,9 @@ async def handle_agents(request: web.Request) -> web.Response:
             "household": definition.get("role") == "household",
             # Which household (for its group's levels, chat-mx.js: GET /api/v2/households/<id>/room-levels)
             "household_id": households.agent_home(definition),
+            # The household's name: its chat (the agent's home room) is listed and titled by it, never by the room's own name
+            "household_name": hnames.get(households.agent_home(definition) or "") or None
+            if definition.get("role") == "household" else None,
             "model": str((definition.get("model") or {}).get("default") or ""),
             "voice": bool(definition.get("voice")),
             "model_up": await model_server_up(request, definition),

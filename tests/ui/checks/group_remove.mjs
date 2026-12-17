@@ -17,6 +17,7 @@ for (const [tag, opts, menuSel] of [
   // pl: the room's power levels for this round (null: the fake's own, you a moderator under the household agent).
   const open = async (pl) => {
     const ctx = await browser.newContext(opts);
+    await ctx.addCookies([{ name: 'fake_hh_plain', value: '1', url: BASE }]);       // an ordinary group here: the household's chat has no Remove
     await ctx.addInitScript((p) => { try { localStorage.setItem('logos.side.wide', 'closed'); if (p) localStorage.setItem('fake.pl', JSON.stringify({ '!group:test': p })); } catch (e) {} }, pl);
     const page = await ctx.newPage();
     const errs = []; page.on('pageerror', (e) => errs.push(e.message));

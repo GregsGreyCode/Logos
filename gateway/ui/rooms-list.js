@@ -258,7 +258,7 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
     if (convBox.querySelector('.rail-acts details[open]')) return;     // not under an open ⋯ menu: the next refresh draws it
     if (sliding || dragging) { dirty = true; return; }                  // not under a finger or a slide: it is drawn when that ends
     try {
-      const [{ conversationsOf }, c] = await Promise.all([import('./chat-mx.js'), mx.get()]);
+      const [{ conversationsOf, householdChatOf }, c] = await Promise.all([import('./chat-mx.js'), mx.get()]);
       if (sel === null) {
         user = c.getUserId() || '';
         let was = null; try { was = localStorage.getItem(tabKey()); } catch (e) { /* private mode */ }
@@ -281,7 +281,7 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
       const inviter = (r) => { const by = invitedBy(r); return by ? (byAgent(r)?.display_name || r.getMember(by)?.name || by) : ''; };
       // A chat an agent invites you to has no name of its own: the agent's name, never its account ("sam-agent").
       const named = (r) => r.currentState?.getStateEvents?.('m.room.name', '')?.getContent?.()?.name;
-      const inviteName = (r) => named(r) || byAgent(r)?.display_name || r.name || 'A group';
+      const inviteName = (r) => (householdChatOf(agents, r.roomId)?.household_name) || named(r) || byAgent(r)?.display_name || r.name || 'A group';
       if (!convShown) { convShown = true; reveal(convBox); }
       // Two sections (13 Dec, the owner): Agents, the person's own agents in their fixed order (not by recency), compact rows;
       // Groups below by latest activity, invitations first, "+ New group" in its heading. Search and Unread filter both;
@@ -290,7 +290,7 @@ export function roomsList(agents, { pageSize = 8, onDraw = null, headLink = fals
       const keep = (r) => (!convView.unread || r.fresh) && (!q || `${r.name} ${r.text || ''}`.toLowerCase().includes(q));
       const order = (r) => agents.findIndex((a) => a.name === r.agent.name);
       const agentRows = list.filter((r) => r.kind === 'agent' && keep(r)).sort((x, y) => order(x) - order(y));
-      const groupRows = list.filter((r) => r.kind === 'group' && keep(r)).sort((x, y) => y.ts - x.ts);
+      const groupRows = list.filter((r) => r.kind === 'group' && keep(r)).sort((x, y) => (y.household ? 1 : 0) - (x.household ? 1 : 0) || y.ts - x.ts);   // the household's chat first
       convView.page = clampPage(convView.page, groupRows.length, SHOWN);
       const visible = pageOf(groupRows, convView.page, SHOWN);
       const unreadN = list.filter((r) => r.fresh).length;

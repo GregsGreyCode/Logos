@@ -60,7 +60,7 @@ It does not reply to a reaction: it is told at the start of its next turn in tha
 message that has emoji in its text.
 
 Only messages the agent sent since the plugin was installed are known; a reaction on an older one, or one taken away, is not
-told. In the household group chat a reaction counts as addressing the agent, as an @mention does.
+told. In the household's chat a reaction counts as addressing the agent, as an @mention does.
 
 ## Where the words live
 

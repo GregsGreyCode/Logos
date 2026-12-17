@@ -53,7 +53,7 @@ for (const [tag, opts, menuSel] of [
     const srv = await server();
     ok(srv.applied.length === 1 && JSON.stringify(srv.applied[0].set) === JSON.stringify([B]) && srv.applied[0].unset.length === 0, `${tag}: the audit record is sent (${JSON.stringify(srv.applied)})`);
     const side = await panel(page);
-    ok((await side.innerText()).includes('Household admins can now remove people here.'), `${tag}: says so in the group panel`);
+    ok(!(await side.innerText()).includes('can now remove'), `${tag}: the panel says nothing about it`);
     await page.screenshot({ path: `${out}/household-levels-${tag}.png` });
     // Opened again: all is right now, nothing more is sent.
     await page.goto(`${BASE}/#/chat`); await page.waitForTimeout(800);

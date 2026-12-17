@@ -86,8 +86,8 @@ They are served gzipped with the right types (`application/wasm`), and no reques
 ## Groups
 
 A group is a Matrix room you share with at least one of your agents and someone else, such as the
-Household Group. Logos adds no group mechanism of its own; the dashboard just shows the rooms that
-already exist.
+household's chat. Logos adds no group mechanism of its own; the dashboard just shows the rooms that
+already exist. The household's chat is the one fixed group (below).
 
 - **Where:** the chats list holds each agent's chat and each group in two sections: **Agents**
   (yours, in a fixed order; each row has a status dot, the last message and its time as a group's does (once something has been said),
@@ -131,7 +131,7 @@ already exist.
     `{"follow": true}`), so every member's client and every agent reads the same thing and Matrix's own rules say who
     may change it: a member whose power level reaches the room's rule for that event type, else its `state_default`
     (50 unless the room says otherwise). In a group made with "+ New group" (its maker 100, everyone else 0) that is
-    its maker alone. In a household's group the household agent's rules (`gateway/household_room_power.py`, and
+    its maker alone. In the household's chat the household agent's rules (`gateway/household_room_power.py`, and
     `syncHouseholdLevels` for a group a person made) let its household admins (50) change it, and nothing else of the
     room. Someone without that power sees the switch as it stands, not usable, with a line saying who can. The server
     checks the power again; a refusal is said plainly.
@@ -179,14 +179,54 @@ already exist.
   remove: your power level is at least the room's `kick` level (50 unless the room says otherwise) and above theirs
   (`mayRemove` in `chat-mx.js`; the library's own member levels, room creators included). It asks first; an invited
   person's invitation is cancelled the same way. An agent the room is set up for (its `matrix.home_room`, in
-  `/api/v2/agents`, or the agent that made the room, as the household agent made the household's group) is taken out
+  `/api/v2/agents`, or the agent that made the room, as the household agent made the household's chat) is taken out
   only with "Yes, take … out of this group" ticked as well; otherwise it stays and the panel says so. Whoever
   made a group has power 100 and everyone else 0 (`private_chat` preset). The server checks the power again; a
   refusal is said plainly.
 
-### Household admins in the household's group
+### The household's chat
 
-Code: `gateway/household_room_power.py`. The household's group is made by its household agent (level 100).
+Each household has one chat that is always there: a group of exactly the household's people who can sign in and its
+household agent, named as the household ("Home", never "Home group"). It is the household agent's `matrix.home_room`.
+Code: `gateway/household_room_power.py`.
+
+- **Made by default:** a household agent with chat on, a chat login and no `matrix.home_room` gets the chat made for it
+  (the first household's agent included), by the same reconcile as everything below: named after the household, its
+  people invited, encrypted, and marked in its room state (`org.logos.household_chat`, the household's id) so a chat made
+  but not yet written down is found again, never made twice. The room id is written to the agent's definition:
+  into `agents/<name>.local.yaml` for an agent defined in the repo (the first household's; the old file kept beside it as
+  `.bak`), into the agent's own file for one made in People. Nothing is made when `home_room` is set (a hand-made chat
+  stays the household's chat), when the agent cannot log in, or when none of the household's people can be read. The
+  running agent reads `home_room` when it next starts (its `MATRIX_HOME_ROOM`), so reminders and briefings use it from
+  then; the chat itself works at once. Audit: `household_room_made`.
+- **Its name** is the household's name and follows a rename. The chats list, the chat's header, notifications and the
+  agent switcher show the household's name (from `/api/v2/agents`, `household_name`) even before the room's own name is
+  up to date.
+- **Its members** are the household's people who can sign in (someone removed, or invited and not yet signed in, is not
+  one) plus the household agent. Someone added to the household is invited; someone moved out or removed is taken out
+  (a kick with the reason "Not in this household", never a ban); anyone else found in it (another agent, a person of
+  another household, a guest) is taken out. The agent's own membership is never touched.
+  - **No invite loop:** a pending invitation is not sent again. Someone is invited when they are not in the room, were
+    taken out by someone else, or left by hand after joining (the member event's previous membership is "join"). Someone
+    who declined an invitation, or left one, is not invited again; someone banned never is.
+  - **Safe:** nothing is changed when the household's people cannot be read (an error, an empty answer, the chat server's
+    name unknown); nobody is taken out unless every person of the household has a chat ID; nobody is taken out if no
+    person would be left in the room. Only a household agent's home room is ever acted on.
+- **Who does it:** where the household agent holds the power (it made the room), the gateway reconcile does name and
+  members with the levels, at gateway start, after People and household changes (adding, removing, restoring or moving
+  someone, renaming the household) and as a household's chat is made. Where a person made the room, that person's chat
+  does it the same way as the levels below, from the same answer (`want.name`, `want.members`, `want.complete`): when
+  they open the chat, if the agent has not the power and they have (invite, kick and the room's name each need the
+  room's own level for it); someone without the power does nothing and says nothing. Each is tried once per change in
+  a browser session. Audit (by username): `household_room_member_invited`, `household_room_member_removed`,
+  `household_room_renamed`, with `via: chat` from a person's chat.
+- **In the chat:** it is listed first among Groups, and its panel (≡) has no Invite someone, no Remove and no Leave
+  group, since membership follows the household; Notifications and "Agents follow this group" stay. A person in two
+  households sees each chat under its own household's name.
+
+### Household admins in the household's chat
+
+The household's chat is made by its household agent (level 100), as above.
 
 - **Who gets 50:** the agent gives the household's admins level **50**: those listed with the household, and
   whoever manages Logos when they are in it; only people who can sign in.
@@ -195,20 +235,19 @@ Code: `gateway/household_room_power.py`. The household's group is made by its ho
   to the agent's level (room name, avatar, topic).
   The one other thing an admin may change is whether the group's agents follow it: `events` for
   `org.logos.agents_follow` is set to 50, and never raised to the agent's level.
-- **What an admin sees:** Remove beside the household's people, never beside the agent (above them) or another
-  household admin (the same level), and the "Agents follow this group" switch. An admin cannot change anything else in the room.
+- **What an admin may do:** change whether the chat's agents follow it. Membership follows the household, so there is no Remove in this chat; the level still lets an admin use another Matrix client's kick on the household's people (never the agent or another household admin). An admin cannot change anything else in the room.
 - **What is never touched:** the agent's own level. Someone at exactly 50 who is no longer a household admin goes
   back to the room's default; other levels are left alone.
 - **When it is brought up to date:** at each gateway start (30 s in, idempotent), after a change of who is a
   household admin or who is in which household, after People changes someone's role or household admin, removes or
-  restores someone, and as a new household's group is made.
+  restores someone, and as a new household's chat is made.
 - **Audit log:** each change, by username (`household_room_admin_level_set` / `_unset`,
   `household_room_rules_set`).
 - **By hand:** `scripts/logos-matrix household-levels` prints each group's levels by name (reading only
   `m.room.power_levels`); `--apply` brings them up to date first.
-- **Other groups** (made with "+ New group") are as their maker set them.
+- **Other groups** (made with "+ New group") are as their maker set them, with Invite someone, Remove and Leave group.
 
-**A household group made by a person**, by hand, has that person as its maker. In room version 12 the maker
+**A household's chat made by a person**, by hand, has that person as its maker. In room version 12 the maker
 outranks everyone and the agent has only the default level, so the agent can change nothing there and nothing is
 tried (state "agent has no power here"); its maker can remove anyone already. Such a group is brought up to date
 from the Logos chat instead:
@@ -221,8 +260,7 @@ from the Logos chat instead:
 - If the room differs, it sends one `m.room.power_levels` merged into the current one: household admins to 50,
   50 taken from people no longer admins, `kick`/`invite` at most 50, `ban`/`redact`/`state_default`/events up to
   100; nobody above 50 lowered, the creators, the agent and the sender never touched.
-- The panel says "Household admins can now remove people here", and the audit log gets the same records by
-  username (`POST …/room-levels/applied`, `via: chat`).
+- The audit log gets the same records by username (`POST …/room-levels/applied`, `via: chat`); the panel says nothing.
 - Only a household agent's home room, once per change; a refusal is logged in the browser console and not tried
   again.
 

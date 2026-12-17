@@ -53,13 +53,15 @@ for (const [tag, opts, menuSel] of [
   // ▾: your chats, this group ticked.
   await page.locator('.chat-head .group-switch').click(); await page.waitForTimeout(400);
   const rows = await page.locator('.group-pop .switch-item').allInnerTexts();
-  ok(rows.length >= 2 && await page.locator('.group-pop .switch-item.on', { hasText: 'Household Group' }).count() === 1, `${tag}: ▾ lists your chats, this group ticked (${rows.length})`);
+  ok(rows.length >= 2 && await page.locator('.group-pop .switch-item.on', { hasText: 'Home' }).count() === 1, `${tag}: ▾ lists your chats, this group ticked (${rows.length})`);
   const pop = await box(page, '.group-pop');
   ok(pop && pop.x >= 0 && pop.x + pop.width <= opts.viewport.width, `${tag}: the list fits on the screen`);
   await page.screenshot({ path: `${out}/group-header-${tag}-switch.png` });
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   ok(await page.locator('.group-pop').isHidden(), `${tag}: Escape closes it`);
-  // ≡: members, Invite, Leave.
+  // ≡: members, Invite, Leave: in an ordinary group (the household's chat has none of the three, checks/household_chat.mjs).
+  await ctx.addCookies([{ name: 'fake_hh_plain', value: '1', url: `http://127.0.0.1:${process.env.PORT || 8779}` }]);
+  await page.reload(); await page.waitForTimeout(2500);
   await page.locator(menuSel || '.chat-head .conv-btn').click(); await page.waitForTimeout(700);
   const side = page.locator('#chat-side');
   ok(await side.getByText('In this group').isVisible() && (await side.innerText()).includes('Béla'), `${tag}: ≡ opens the group's panel with its members`);

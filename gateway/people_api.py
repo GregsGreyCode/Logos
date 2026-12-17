@@ -488,7 +488,7 @@ async def handle_invite_accept(request: web.Request) -> web.Response:
     if mgr is not None:
         async with _lock(request.app):
             steps = await asyncio.to_thread(mgr.accept_accounts, user["username"], display, password, options)
-        _start(request.app, user["username"], "setup", lambda: mgr.set_up_agent(user["username"], display, options))
+        _start(request.app, user["username"], "setup", lambda: _then_levels(mgr, mgr.set_up_agent(user["username"], display, options), None))
     password = None                                         # noqa: F841 — not kept
     access = issue_access_token(user["id"], user["email"], user["role"])
     raw_refresh, rtk_hash = issue_refresh_token()
@@ -640,7 +640,7 @@ async def handle_retry(request: web.Request) -> web.Response:
     opts = inv.get("options") or {}
     display = user.get("display_name") or user["username"]
     _audit(request, "person_setup", user, username=user["username"])
-    _start(request.app, user["username"], "setup", lambda: mgr.set_up_agent(user["username"], display, opts))
+    _start(request.app, user["username"], "setup", lambda: _then_levels(mgr, mgr.set_up_agent(user["username"], display, opts), None))
     return web.json_response({"ok": True}, status=202)
 
 
@@ -687,7 +687,8 @@ async def handle_restore(request: web.Request) -> web.Response:
 
 
 def _then_levels(mgr: Any, result: Any, by: Optional[str]) -> Any:
-    """After someone is removed or restored: their household's group levels follow (gateway/household_room_power.py)."""
+    """After someone is added, removed or restored: their household's chat follows, its levels, name and members
+    (gateway/household_room_power.py)."""
     from gateway import household_room_power as hrp
     logger.info("people: household room levels: %s", hrp.reconcile_quietly(getattr(mgr, "rt", None), by=by))
     return result

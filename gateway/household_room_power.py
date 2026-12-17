@@ -9,6 +9,11 @@ to remove (``kick``) or invite someone, and more than that for everything else t
 So a household admin can remove a person but never the agent (above them) nor another household admin
 (the same level), and cannot change the room.
 
+The same room is also the household's chat, a fixed thing (docs/matrix-chat.md, "The household's chat"): its name is
+the household's name and its members are exactly the household's people who can sign in plus the household agent
+(:func:`members_plan`, :func:`apply_members`). Where the agent holds the power, :func:`reconcile` does that too; where
+a person made the room it is done from that person's chat, from the same answer (:func:`desired`).
+
 Kept in sync by :func:`reconcile`: idempotent, run at gateway start and after each change of who is a
 household admin, who manages Logos, or who is in which household, and when a household's group is made.
 Someone at exactly :data:`ADMIN_LEVEL` who should no longer be is put back to the room's default; any
@@ -169,8 +174,15 @@ def desired(runtime: Any, hid: str, username: str, env: Optional[Mapping[str, st
     admins = wanted(data, homes, hid, managers, active)
     people = admin_ids(matrix, hh.person_matrix_ids(env), admins)
     agent_id = matrix.user_id(f"{name}-agent")
+    everyone = people_of(data, homes, hid, active)
+    members = admin_ids(matrix, hh.person_matrix_ids(env), everyone)
     return {"household": hid, "room_id": str(room), "agent_id": agent_id,
-            "want": {"users": {cid: ADMIN_LEVEL for cid in people.values() if cid != agent_id}, "rules": RULES},
+            "want": {"users": {cid: ADMIN_LEVEL for cid in people.values() if cid != agent_id}, "rules": RULES,
+                     "name": hh.household_name(data, hid),
+                     # The household's people (Matrix IDs; the agent is not in it), and whether every one of them has
+                     # one: taking people out is only right when so (members_plan).
+                     "members": sorted(cid for cid in members.values() if cid != agent_id),
+                     "complete": bool(members) and len(members) == len(everyone)},
             "missing": [u for u in admins if u not in people]}
 
 
@@ -180,6 +192,147 @@ def names_of(runtime: Any, ids_: Iterable[str], env: Optional[Mapping[str, str]]
     env = env if env is not None else runtime.env
     by_id = {v: k for k, v in hh.person_matrix_ids(env).items()}
     return [by_id.get(i) or i.lstrip("@").split(":", 1)[0].lower() for i in ids_]
+
+
+# ── making the household's chat ─────────────────────────────────────────────────────────────────
+
+import threading
+
+#: One chat is made at a time, here or by a household's set-up (gateway/household_agents.py), so none is made twice.
+ROOM_LOCK = threading.Lock()
+
+
+def make_room(matrix: Any, token: str, hid: str, name: str, invitees: Iterable[str]) -> str:
+    """The household's chat: the one this agent already made for ``hid`` (its marker), else a new one, named ``name``
+    with ``invitees`` invited. Blocking; raises when the server cannot say whether there is one."""
+    with ROOM_LOCK:
+        return matrix.find_household_room(token, hid) or matrix.household_room(token, name, list(invitees), hid)
+
+
+def save_home_room(runtime: Any, name: str, room: str, household_name: str = "") -> None:
+    """Write ``matrix.home_room`` into the agent's definition and nothing else: a definition added from the dashboard is
+    read and written back as it is; one in the repo (the first household's agent) gets it in its untracked
+    ``agents/<name>.local.yaml``, which is read over it (the old file kept beside it as ``.bak``). Atomic. Raises when the
+    file cannot be read or written; the room is found again next time by its marker. A running agent reads it when it
+    next starts (its ``MATRIX_HOME_ROOM``)."""
+    import os
+    import shutil
+    import yaml
+    from gateway import household_agents as ha
+    from gateway import people as pp
+    if runtime.is_private(name):
+        agent = pp.read_definition(runtime.definition_path(name))
+        agent.setdefault("matrix", {})["home_room"] = room
+        ha.write_definition(runtime, dict(agent, name=agent.get("name") or name), household_name or name)
+        return
+    path = runtime.repo / "agents" / f"{name}.local.yaml"
+    data = yaml.safe_load(path.read_text()) or {} if path.exists() else {}
+    if not isinstance(data, dict) or not isinstance(data.get("matrix") or {}, dict):
+        raise RuntimeError("its local definition is not in the usual form")
+    data.setdefault("matrix", {})["home_room"] = room
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + ".bak"))
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    os.replace(tmp, path)
+
+
+def ensure_room(runtime: Any, matrix: Any, token: str, hid: str, agent_name: str, hname: str,
+                invitees: Iterable[str]) -> str:
+    """Make the household's chat for an agent that has none, and write it to its definition. Returns the room id.
+    The caller has checked: chat on, a login, no ``home_room``, and the household's people read (``invitees`` not
+    empty). Raises when it could not be made or written."""
+    room = make_room(matrix, token, hid, hname, invitees)
+    save_home_room(runtime, agent_name, room, hname)
+    return room
+
+
+# ── the household's chat: its name and its members ──────────────────────────────────────────────
+
+#: Why someone is taken out (a plain reason in the room's history; a kick, never a ban).
+KICK_REASON = "Not in this household"
+
+
+def people_of(data: Optional[Mapping[str, Any]], homes: Optional[Mapping[str, str]], hid: str,
+              active: Iterable[str]) -> List[str]:
+    """Usernames who belong in household ``hid``'s chat: the household's people who can sign in. Someone removed, or
+    invited and not yet signed in (not ``active``), is not: they are not invited, and are taken out when there."""
+    from gateway import households as hh
+    return sorted(set(hh.members(homes, hid)) & {a.lower() for a in active})
+
+
+def members_plan(current: Mapping[str, Mapping[str, Any]], want: Iterable[str], agent_id: str, complete: bool = True
+                 ) -> Tuple[List[str], List[str]]:
+    """``(Matrix IDs to invite, Matrix IDs to take out)`` for the household's chat. ``current``: what
+    :meth:`MatrixHost.room_members` says. ``want``: the household's people's IDs (the agent is added by itself, and
+    never touched). Matrix IDs are compared in lowercase.
+
+    Invite someone wanted who is not in the room, or who was taken out by someone else, or who left by hand
+    after being in it (once: that invitation is then pending, and one they decline or never accept is not sent
+    again; a person who leaves again after accepting is invited again, which only they can repeat). Never someone who is
+    banned. Take out anyone joined or invited who is not wanted (another agent, a person of another household, a
+    guest), but never: when nobody is wanted (the household's people were not read), when ``complete`` is false (some
+    person has no chat ID so is not in ``want``), or when it would leave no person in the room."""
+    agent = (agent_id or "").lower()
+    wanted = {w.lower(): w for w in want if w and w.lower() != agent}
+    if not wanted:
+        return [], []
+    now = {str(k).lower(): (str(k), v if isinstance(v, Mapping) else {}) for k, v in current.items()}
+    invite: List[str] = []
+    for low, mxid in sorted(wanted.items()):
+        info = now.get(low, ("", {}))[1]
+        state = str(info.get("membership") or "")
+        if low not in now:
+            invite.append(mxid)
+        elif state == "leave" and (str(info.get("sender") or "").lower() != low or info.get("was") == "join"):
+            invite.append(mxid)
+    kick: List[str] = []
+    if complete:
+        kick = sorted(orig for low, (orig, info) in now.items()
+                      if low != agent and low not in wanted and info.get("membership") in ("join", "invite"))
+    if kick:
+        stay = [low for low, (_o, info) in now.items() if low != agent and info.get("membership") in ("join", "invite")
+                and low in wanted]
+        if not stay and not invite:
+            kick = []
+    return invite, kick
+
+
+def apply_members(matrix: Any, token: str, agent_id: str, room: str, people: Mapping[str, str], name: str,
+                  complete: bool = True, names: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    """Make one room's name and members right, with ``token`` (it must have the power: the caller checks). ``people``:
+    ``{username: Matrix ID}`` of the household's people. Returns ``{"invited": [usernames], "removed": [usernames],
+    "renamed": bool, "failed": [short words]}``; a refusal is a ``failed`` entry, never an exception."""
+    out: Dict[str, Any] = {"invited": [], "removed": [], "renamed": False, "failed": []}
+    by_id = {**(names or {}), **{v: k for k, v in people.items()}}
+    who = lambda i: by_id.get(i) or i.lstrip("@").split(":", 1)[0].lower()      # noqa: E731
+    current = matrix.room_members(token, room)
+    invite, kick = members_plan(current, people.values(), agent_id, complete)
+    for mxid in kick:
+        done = matrix.kick(token, room, mxid, KICK_REASON)
+        if isinstance(done, dict) and done.get("errcode"):
+            out["failed"].append(f"could not take out {who(mxid)} ({done['errcode']})")
+        else:
+            out["removed"].append(who(mxid))
+    for mxid in invite:
+        done = matrix.invite(token, room, mxid)
+        if isinstance(done, dict) and done.get("errcode"):
+            out["failed"].append(f"could not invite {who(mxid)} ({done['errcode']})")
+        else:
+            out["invited"].append(who(mxid))
+    if name:
+        now = matrix.room_state(token, room, "m.room.name")
+        if isinstance(now, dict) and not now.get("errcode") and now.get("name") == name:
+            pass
+        else:
+            done = matrix.set_room_state(token, room, "m.room.name", {"name": name})
+            if isinstance(done, dict) and done.get("errcode"):
+                out["failed"].append(f"could not rename ({done['errcode']})")
+            else:
+                out["renamed"] = True
+    return out
 
 
 # ── doing it ────────────────────────────────────────────────────────────────────────────────
@@ -219,6 +372,35 @@ def apply_room(matrix: Any, token: str, agent_id: str, room: str, people: Mappin
     return out
 
 
+def _make_missing(runtime: Any, matrix: Any, agent: Mapping[str, Any], name: str, hid: str, hname: str,
+                  people: Mapping[str, str], login: Callable[[str], Tuple[str, str]],
+                  audit: Optional[Callable[..., None]], by: Optional[str], entry: Dict[str, Any]) -> str:
+    """A household agent with chat on and no home room: make the household's chat (the first household's included).
+    Does nothing, and says why in ``entry["state"]``, when the agent cannot log in or the household's people (with a chat
+    ID each) cannot be read. Returns the room id, or "" when none was made."""
+    try:
+        _uid, token = login(name)
+    except Exception:
+        token = ""
+    if not token:
+        entry["state"] = "no group chat"
+        return ""
+    if not people:
+        entry["state"] = "no group chat: the household's people were not read"
+        return ""
+    try:
+        room = ensure_room(runtime, matrix, token, hid, name, hname, people.values())
+    except Exception as e:
+        logger.warning("household room: %s's chat was not made: %s", hid, str(e).splitlines()[0][:200] if str(e) else e)
+        entry["state"] = "failed"
+        entry["detail"] = str(e).splitlines()[0][:200] if str(e) else type(e).__name__
+        return ""
+    if audit:
+        audit(by, "household_room_made", household=hid)
+    entry["made"] = True
+    return room
+
+
 def reconcile(runtime: Any, env: Optional[Mapping[str, str]] = None, matrix: Any = None,
               who: Optional[Tuple[Iterable[str], Iterable[str]]] = None, only: Optional[str] = None,
               login: Optional[Callable[[str], Tuple[str, str]]] = None,
@@ -256,8 +438,11 @@ def reconcile(runtime: Any, env: Optional[Mapping[str, str]] = None, matrix: Any
         agent = agents.get(name or "")
         room = ((agent or {}).get("matrix") or {}).get("home_room")
         entry: Dict[str, Any] = {"household": hid, "admins": wanted(data, homes, hid, managers, active)}
+        if agent and not room and mh.uses_matrix(agent):
+            room = _make_missing(runtime, matrix, agent, name, hid, hh.household_name(data, hid),
+                                 admin_ids(matrix, ids, people_of(data, homes, hid, active)), login, audit, by, entry)
         if not agent or not room or not mh.uses_matrix(agent):
-            report.append({**entry, "state": "no group chat"})
+            report.append({"state": "no group chat", **entry})
             continue
         try:
             agent_id, token = login(name)
@@ -267,6 +452,27 @@ def reconcile(runtime: Any, env: Optional[Mapping[str, str]] = None, matrix: Any
             res = apply_room(matrix, token, agent_id, str(room), people, {v: k for k, v in ids.items()})
             entry.update(res, state=res.get("state") or ("changed" if res["changed"] else "ok"),
                          missing=[u for u in entry["admins"] if u not in people])
+            if res.get("state") != "agent has no power here":
+                # Its name and members too (only where the agent has the power: else the maker's chat does it).
+                everyone = people_of(data, homes, hid, active)
+                members = admin_ids(matrix, ids, everyone)
+                try:
+                    got = apply_members(matrix, token, agent_id, str(room), members, hh.household_name(data, hid),
+                                        complete=bool(members) and len(members) == len(everyone),
+                                        names={v: k for k, v in ids.items()})
+                except Exception as e:
+                    got = {"invited": [], "removed": [], "renamed": False,
+                           "failed": [f"not read ({str(e).splitlines()[0][:120] if str(e) else type(e).__name__})"]}
+                entry["members"] = got
+                if got["invited"] or got["removed"] or got["renamed"]:
+                    entry["state"] = "changed"
+                if audit:
+                    for u in got["invited"]:
+                        audit(by, "household_room_member_invited", household=hid, username=u)
+                    for u in got["removed"]:
+                        audit(by, "household_room_member_removed", household=hid, username=u)
+                    if got["renamed"]:
+                        audit(by, "household_room_renamed", household=hid, name=hh.household_name(data, hid))
             if audit and res["changed"]:
                 for u in res["set"]:
                     audit(by, "household_room_admin_level_set", household=hid, username=u, level=ADMIN_LEVEL)
@@ -329,5 +535,5 @@ async def on_startup(app: Any) -> None:
     app.on_cleanup.append(stop)
 
 
-__all__ = ["ADMIN_LEVEL", "plan", "apply_room", "reconcile", "reconcile_quietly", "schedule", "on_startup",
+__all__ = ["ADMIN_LEVEL", "plan", "members_plan", "apply_members", "people_of", "KICK_REASON", "apply_room", "reconcile", "reconcile_quietly", "schedule", "on_startup",
            "chat_id", "wanted", "accounts", "admin_ids", "desired", "names_of", "RULES"]

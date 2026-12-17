@@ -39,7 +39,7 @@ const column = (page) => page.evaluate(() => {
 for (const [label, w] of [['narrow', 220], ['default', 0]]) {
   const page = await open(w);
   const c = await column(page);
-  ok(c.nameText === 'Household Group' && !c.nameCut, `${label} (${c.w}px): the group's name is whole (${c.nameText}, ${c.nameW}px)`);
+  ok(c.nameText === 'Home' && !c.nameCut, `${label} (${c.w}px): the group's name is whole (${c.nameText}, ${c.nameW}px)`);
   ok(c.badge && c.badgeIn, `${label}: the unread count stays`);
   if (label === 'narrow') ok(c.countW <= 10 && c.whenW <= 10, `narrow: the people count and the time have given way (${c.countW}px, ${c.whenW}px: at most their leading space)`);
   else ok(c.countW > 20 && c.whenW > 20, `default: the people count and the time show`);

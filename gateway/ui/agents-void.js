@@ -700,12 +700,12 @@ export async function voidView(root, agents, others = []) {
 
 
 
-// Groups for the agent switcher (28 Nov: from Household Group you could switch to an agent but not back):
+// Groups for the agent switcher (28 Nov: from the household's chat you could switch to an agent but not back):
 // it lists the agents first, then your groups. Needs this browser's chat connection; none, no groups.
 async function groupRows(agents) {
   try {
     const [{ conversationsOf }, c] = await Promise.all([import('./chat-mx.js'), mx.get()]);
-    return c ? conversationsOf(c, agents).filter((r) => r.kind === 'group') : [];
+    return c ? conversationsOf(c, agents).filter((r) => r.kind === 'group').sort((x, y) => (y.household ? 1 : 0) - (x.household ? 1 : 0)) : [];
   } catch (e) { return []; }
 }
 const tick = () => h('span', { class: 'switch-tick', 'aria-hidden': 'true' }, '✓');

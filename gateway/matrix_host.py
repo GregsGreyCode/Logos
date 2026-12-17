@@ -387,17 +387,36 @@ class MatrixHost:
         self._call(path, direct, token=token, method="PUT")
         return str(rid)
 
-    def household_room(self, token: str, name: str, invitees: List[str]) -> str:
+    #: A state event in a household's chat that says whose it is (the household's id): so a chat made but not yet
+    #: written to its agent's definition is found again, never made twice.
+    HOUSEHOLD_MARK = "org.logos.household_chat"
+
+    def household_room(self, token: str, name: str, invitees: List[str], household: str = "") -> str:
         """An encrypted group chat for a household (F50), made by its household agent (with its own token),
-        with the household's people invited. Returns the room id."""
+        with the household's people invited. Returns the room id. ``household``: its id, kept in the room's state
+        (:meth:`find_household_room`)."""
+        initial = [{"type": "m.room.encryption", "state_key": "", "content": {"algorithm": "m.megolm.v1.aes-sha2"}}]
+        if household:
+            initial.append({"type": self.HOUSEHOLD_MARK, "state_key": "", "content": {"household": household}})
         room = self._call("/_matrix/client/v3/createRoom", {
             "preset": "private_chat", "name": name, "invite": sorted(set(invitees)),
-            "initial_state": [{"type": "m.room.encryption", "state_key": "",
-                               "content": {"algorithm": "m.megolm.v1.aes-sha2"}}]}, token=token)
+            "initial_state": initial}, token=token)
         rid = room.get("room_id")
         if not rid:
             raise MatrixError(f"could not make the chat: {room.get('error') or room}")
         return str(rid)
+
+    def find_household_room(self, token: str, household: str) -> str:
+        """The room this login is in that was made as ``household``'s chat (its marker), or "". Raises MatrixError
+        when the server's list cannot be read."""
+        out = self._call("/_matrix/client/v3/joined_rooms", token=token)
+        if out.get("errcode") or not isinstance(out.get("joined_rooms"), list):
+            raise MatrixError(f"could not list the agent's rooms ({out.get('errcode') or 'no answer'})")
+        for rid in out["joined_rooms"]:
+            mark = self.room_state(token, str(rid), self.HOUSEHOLD_MARK)
+            if isinstance(mark, dict) and not mark.get("errcode") and mark.get("household") == household:
+                return str(rid)
+        return ""
 
     def _state_path(self, room: str, event_type: str, state_key: str) -> str:
         q = lambda s: urllib.parse.quote(s, safe="")             # noqa: E731
@@ -414,6 +433,34 @@ class MatrixHost:
         if out.get("errcode") or not isinstance(out.get("joined"), dict):
             raise MatrixError(f"could not read the room's members ({out.get('errcode') or 'no answer'})")
         return sorted(out["joined"])
+
+    def room_members(self, token: str, room: str) -> Dict[str, Dict[str, Any]]:
+        """Everyone who has a membership in a room, as this login sees it (it must be in the room itself):
+        ``{Matrix ID: {"membership": join | invite | leave | ban | knock, "sender": who made that change, "was": the
+        membership before it ("" when the server does not say)}}``. Raises MatrixError when the server refuses."""
+        out = self._call(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room, safe='')}/members", token=token)
+        if out.get("errcode") or not isinstance(out.get("chunk"), list):
+            raise MatrixError(f"could not read the room's members ({out.get('errcode') or 'no answer'})")
+        got: Dict[str, Dict[str, Any]] = {}
+        for ev in out["chunk"]:
+            if not isinstance(ev, dict) or not ev.get("state_key"):
+                continue
+            prev = (ev.get("unsigned") or {}).get("prev_content") or {}
+            got[str(ev["state_key"])] = {"membership": str((ev.get("content") or {}).get("membership") or ""),
+                                         "sender": str(ev.get("sender") or ""), "was": str(prev.get("membership") or "")}
+        return got
+
+    def invite(self, token: str, room: str, user_id: str) -> dict:
+        """Invite someone to a room. The server's answer (``errcode`` set when it refused)."""
+        return self._call(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room, safe='')}/invite",
+                          {"user_id": user_id}, token=token)
+
+    def kick(self, token: str, room: str, user_id: str, reason: str = "") -> dict:
+        """Take someone out of a room (a kick, never a ban: they can be invited again). The server's answer."""
+        body = {"user_id": user_id}
+        if reason:
+            body["reason"] = reason
+        return self._call(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room, safe='')}/kick", body, token=token)
 
     def create_event(self, token: str, room: str) -> dict:
         """The room's m.room.create state event whole (its ``sender`` made the room; ``content`` its version)."""

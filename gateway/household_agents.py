@@ -23,7 +23,7 @@ HEADER = ("# Written by Logos (Household) for the household {name}. It names peo
           "# here, outside the repo. Change it here; `scripts/logos-agent up {agent}` applies it.\n")
 
 STEPS = ("definition", "room", "agent", "calendar")
-LABELS = {"definition": "Its definition", "room": "The household's group chat", "agent": "The household agent",
+LABELS = {"definition": "Its definition", "room": "The household's chat", "agent": "The household agent",
           "calendar": "Its calendars"}
 
 
@@ -154,8 +154,9 @@ def set_up(runtime: Any, env: Mapping[str, str], hid: str, db: Any, matrix: Opti
         save(steps)
         try:
             login = mgr.agent_login(name)
-            room = mgr.matrix().household_room(login["LOGOS_MATRIX_ACCESS_TOKEN"], h.get("name") or hid,
-                                               list((agent.get("matrix") or {}).get("allowed_users") or []))
+            from gateway import household_room_power as hrp
+            room = hrp.make_room(mgr.matrix(), login["LOGOS_MATRIX_ACCESS_TOKEN"], hid, h.get("name") or hid,
+                                 list((agent.get("matrix") or {}).get("allowed_users") or []))
             agent.setdefault("matrix", {})["home_room"] = room
             write_definition(runtime, agent, h.get("name") or hid)
             _step(steps, "room", "ok", "Its people are invited to it in the Logos chat")

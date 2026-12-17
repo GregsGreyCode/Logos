@@ -27,6 +27,7 @@ import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
 import { dropZone, takeFiles, filesOf } from './file-drop.js';
 import { KIND_ICON } from './panel-compare.js';
 import { FOLLOW_TYPE, followRow, changeLine } from './group-follow.js';
+import { tip } from './setting.js';
 
 const ARCHIVE_DAYS = 30;
 // Where each conversation was left, for this page's life (9 Dec: opened the first time, a conversation shows its end;
@@ -66,8 +67,19 @@ export function pickRoom(c, agentId) {
   return rooms[0] || null;
 }
 
+// The household agent whose chat (its home room) this is, with the household's name: the room is listed, titled and
+// treated as that household's fixed chat, whatever the room itself is still called (docs/matrix-chat.md, "The
+// household's chat"). null for any other room.
+export function householdChatOf(agents, roomId) {
+  return (agents || []).find((a) => a.household && a.household_name && a.home_room && a.home_room === roomId) || null;
+}
+// What a room is called here: the household's name for its chat, else its own name.
+export function roomTitle(agents, room, fallback = 'Group') {
+  return householdChatOf(agents, room?.roomId)?.household_name || room?.name || fallback;
+}
+
 // F36 (22 Nov): a group is a Matrix room you share with at least one agent and someone else
-// (the Household Group). Each opens like an agent's chat, at #/chat/<agent>/group/<room id>.
+// (the household's chat among them). Each opens like an agent's chat, at #/chat/<agent>/group/<room id>.
 export function groupsOf(c, agents) {
   const ids = new Set(agents.map((a) => a.matrix_id).filter(Boolean));
   const me = c.getUserId();
@@ -78,11 +90,13 @@ export function groupsOf(c, agents) {
     const bots = members.filter((mb) => ids.has(mb.userId));
     const people = members.filter((mb) => !ids.has(mb.userId) && mb.userId !== me);
     if (!bots.length || !people.length) continue;
-    const agent = agents.find((a) => a.matrix_id === bots[0].userId);
-    out.push({ room, agent, name: room.name || 'Group', link: groupLink(agent, room.roomId),
+    const home = householdChatOf(agents, room.roomId);
+    const agent = home || agents.find((a) => a.matrix_id === bots[0].userId);
+    out.push({ room, agent, household: !!home, name: roomTitle(agents, room), link: groupLink(agent, room.roomId),
       people: people.map((mb) => mb.name), agents: bots.map((mb) => mb.userId) });
   }
-  return out.sort((a, b) => b.room.getLastActiveTimestamp() - a.room.getLastActiveTimestamp());
+  // The household's chat first, the rest by latest activity.
+  return out.sort((a, b) => (b.household ? 1 : 0) - (a.household ? 1 : 0) || b.room.getLastActiveTimestamp() - a.room.getLastActiveTimestamp());
 }
 // Removing someone from a group (4 Dec): Matrix lets you only with the room's "kick" power, and only someone below
 // you. The library works out each member's level (room creators included); the room's own rules say what kick takes.
@@ -148,6 +162,80 @@ export function levelsPlan(content, want, power, keep) {
   if (!added.length && !removed.length && !Object.keys(rules).length) return null;
   return { content: next, added, removed, rules };
 }
+// The household's chat is a fixed thing: named as the household, its members the household's people and its agent.
+// Done here only where the household agent has not the power (a room a person made); where it has, the gateway does it.
+// What this person may do in the room: null (nothing), else what they have the power for.
+const topOf = (room, id) => {
+  const create = room?.currentState?.getStateEvents?.('m.room.create', '');
+  const cc = create?.getContent?.() || {};
+  const creators = new Set([create?.getSender?.(), ...(Array.isArray(cc.additional_creators) ? cc.additional_creators : [])].filter(Boolean));
+  return CREATORS_UNLISTED.has(String(cc.room_version || '1')) && creators.has(id) ? Infinity : powerOf(room, id);
+};
+const R_ADMIN = 50;
+export function chatPower(room, me) {
+  const pl = room?.currentState?.getStateEvents?.('m.room.power_levels', '')?.getContent?.() || {};
+  const top = topOf(room, me);
+  const may = { invite: top >= numOr(pl.invite, 0), kick: top >= numOr(pl.kick, 50),
+    name: top >= numOr((pl.events || {})['m.room.name'], numOr(pl.state_default, 50)) };
+  return top >= numOr(R_ADMIN, 50) && (may.invite || may.kick || may.name) ? { top, ...may } : null;       // level 0 may invite in a room, but is not who keeps it
+}
+// As household_room_power.members_plan: who to invite and who to take out. ``current``: [{userId, membership, sender, was}].
+export function membersPlan(current, want, agentId, complete = true) {
+  const agent = String(agentId || '').toLowerCase();
+  const wanted = new Map((want || []).filter((w) => w && String(w).toLowerCase() !== agent).map((w) => [String(w).toLowerCase(), w]));
+  if (!wanted.size) return { invite: [], kick: [] };
+  const now = new Map(current.map((m) => [String(m.userId).toLowerCase(), m]));
+  const invite = [];
+  for (const [low, id] of [...wanted].sort()) {
+    const m = now.get(low);
+    if (!m) invite.push(id);
+    else if (m.membership === 'leave' && (String(m.sender || '').toLowerCase() !== low || m.was === 'join')) invite.push(id);
+  }
+  let kick = [];
+  if (complete) kick = current.filter((m) => ['join', 'invite'].includes(m.membership) && String(m.userId).toLowerCase() !== agent
+    && !wanted.has(String(m.userId).toLowerCase())).map((m) => m.userId).sort();
+  if (kick.length) {
+    const stay = current.some((m) => ['join', 'invite'].includes(m.membership) && wanted.has(String(m.userId).toLowerCase()));
+    if (!stay && !invite.length) kick = [];
+  }
+  return { invite, kick };
+}
+const chatTried = new Set();
+async function syncHouseholdChat(c, room, hhAgent, got) {
+  try {
+    const me = c.getUserId(), want = got.want || {};
+    const may = chatPower(room, me);
+    if (!may || topOf(room, got.agent_id || hhAgent.matrix_id) > 50) return;       // nobody here has the power, or the agent has it: the gateway does it
+    try { await room.loadMembersIfNeeded?.(); } catch (e) { return; }
+    const current = room.getMembers().map((mb) => ({ userId: mb.userId, membership: mb.membership, sender: mb.events?.member?.getSender?.() || '',
+      was: mb.events?.member?.getPrevContent?.()?.membership || '' }));
+    const plan = Array.isArray(want.members) ? membersPlan(current, want.members, got.agent_id, want.complete === true) : { invite: [], kick: [] };
+    const invite = may.invite ? plan.invite : [];
+    const kick = may.kick ? plan.kick.filter((id) => id !== me && (may.top === Infinity || powerOf(room, id) < may.top)) : [];
+    const name = typeof want.name === 'string' && want.name && may.name
+      && (room.currentState?.getStateEvents?.('m.room.name', '')?.getContent?.()?.name ?? '') !== want.name ? want.name : '';
+    if (!invite.length && !kick.length && !name) return;
+    const key = `${room.roomId}|${JSON.stringify({ invite, kick, name })}`;
+    let tried = [];
+    try { tried = JSON.parse(sessionStorage.getItem('logos.chat.tried') || '[]'); } catch (e) { /* none */ }
+    if (chatTried.has(key) || tried.includes(key)) return;
+    chatTried.add(key);
+    try { sessionStorage.setItem('logos.chat.tried', JSON.stringify([...tried, key].slice(-20))); } catch (e) { /* private mode */ }
+    const done = { invited: [], removed: [], renamed: false };
+    for (const id of kick) {
+      try { await c.kick(room.roomId, id, 'Not in this household'); done.removed.push(id); } catch (err) { console.warn('Household chat: could not take someone out', err?.errcode || err?.httpStatus); }
+    }
+    for (const id of invite) {
+      try { await c.invite(room.roomId, id); done.invited.push(id); } catch (err) { console.warn('Household chat: could not invite someone', err?.errcode || err?.httpStatus); }
+    }
+    if (name) {
+      try { await c.sendStateEvent(room.roomId, 'm.room.name', { name }, ''); done.renamed = true; } catch (err) { console.warn('Household chat: could not rename', err?.errcode || err?.httpStatus); }
+    }
+    if (done.invited.length || done.removed.length || done.renamed) {
+      api(`/api/v2/households/${encodeURIComponent(hhAgent.household_id)}/room-levels/applied`, { method: 'POST', body: done }).catch(() => {});
+    }
+  } catch (e) { /* quiet: the next time it is opened */ }
+}
 const levelsTried = new Set();                 // once per change: a refusal is not tried again (this session)
 // Opening a household's group: bring its levels to what Logos wants, quietly, if this person can and something differs.
 // Never in a room that is not a household's group (its household agent's home room). Returns a line to show, or ''.
@@ -156,9 +244,12 @@ export async function syncHouseholdLevels(c, room, agents) {
   const hhAgent = (agents || []).find((a) => a.household && a.household_id && a.home_room && a.home_room === room?.roomId);
   if (!hhAgent) return '';
   const power = levelsPower(room, me);
-  if (!power) return '';
+  const mayChat = chatPower(room, me);
+  if (!power && !mayChat) return '';
   const got = await getJSON(`/api/v2/households/${encodeURIComponent(hhAgent.household_id)}/room-levels`).catch(() => null);
   if (!got || got.room_id !== room.roomId || !got.want) return '';
+  await syncHouseholdChat(c, room, hhAgent, got);
+  if (!power) return '';
   const content = room.currentState.getStateEvents('m.room.power_levels', '')?.getContent?.() || {};
   const plan = levelsPlan(content, got.want, power, [got.agent_id, hhAgent.matrix_id, me]);
   if (!plan) return '';
@@ -171,12 +262,12 @@ export async function syncHouseholdLevels(c, room, agents) {
   try {
     await c.sendStateEvent(room.roomId, 'm.room.power_levels', plan.content, '');
   } catch (err) {
-    console.warn('Household group levels not changed: the server said no', err?.errcode || err?.httpStatus || err?.message);
+    console.warn('Household chat levels not changed: the server said no', err?.errcode || err?.httpStatus || err?.message);
     return '';
   }
   api(`/api/v2/households/${encodeURIComponent(hhAgent.household_id)}/room-levels/applied`,
     { method: 'POST', body: { set: plan.added, unset: plan.removed, rules: plan.rules } }).catch(() => {});
-  return plan.added.length ? 'Household admins can now remove people here.' : '';
+  return '';
 }
 
 // An agent this room is set up for (its home room, or it made the room, as the household agent made the household's
@@ -297,7 +388,7 @@ export function conversationsOf(c, agents) {
       rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, roomId: room.roomId, ...sum });
     }
   }
-  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, name: g.name, link: g.link, roomId: g.room.roomId, members: g.room.getJoinedMemberCount?.() || 0, ...summary(g.room) });
+  for (const g of groupsOf(c, agents)) rows.push({ kind: 'group', agent: g.agent, household: g.household, name: g.name, link: g.link, roomId: g.room.roomId, members: g.room.getJoinedMemberCount?.() || 0, ...summary(g.room) });
   // A chat with a reply you have not seen comes first, the newest reply on top; then the rest by their last message
   // (23 Nov: "most recently responded to and not checked").
   for (const r of rows) r.fresh = !!(r.unread || r.fresh);
@@ -682,7 +773,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   syncSend();
   off.push(() => voice.destroy());
 
-  // In a group: the agent chat's header (28 Nov: "the Household Group UI is different from the agent UIs"), the one
+  // In a group: the agent chat's header (28 Nov: "the household's chat UI is different from the agent UIs"), the one
   // agent bar (agents-void.js agentBar): ‹ back, the group's picture, its name with ▾ (the agents, then your groups) and who
   // is in it underneath; ≡ on the right opens its panel (members, invite, leave). Above the box, the agents to ask: agents
   // answer in a group only when asked (an @mention), so the message says whom it is for.
@@ -881,11 +972,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   identity.watch(c, idAgents().map((a) => a.matrix_id));
   drawIdentity();
   if (group) {
-    groupTitle.textContent = room.name || 'Group';
-    pageTitle.textContent = room.name || 'Group';
+    groupTitle.textContent = roomTitle(allAgents, room);
+    pageTitle.textContent = roomTitle(allAgents, room);
     const people = room.getMembers().filter((mb) => mb.membership === 'join' && !agentIds.has(mb.userId)).map((mb) => (mb.userId === me ? 'you' : mb.name));
     groupWho.textContent = [...people, ...inRoom().map((a) => a.display_name)].join(', ');
-    basePlaceholder = `Message ${room.name || 'the group'}`; paintModel();
+    basePlaceholder = `Message ${roomTitle(allAgents, room, 'the group')}`; paintModel();
     try { asking = new Set(JSON.parse(localStorage.getItem(askKey) || '[]')); } catch (e) { asking = new Set(); }
     const drawAsk = () => {
       for (const id of [...asking]) if (!inRoom().some((a) => a.matrix_id === id)) asking.delete(id);
@@ -2268,6 +2359,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const archiveFold = h('details', { class: 'conv-archive', hidden: true }, archiveSum, archive);
   if (group) {
     // The group's panel (≡): who is in it, invite someone (a person of the household or an agent), leave the group.
+    // The household's chat: its members follow the household (People), so no inviting, removing or leaving here.
+    const hhChat = householdChatOf(allAgents, room.roomId);
     const memberBox = h('div', { class: 'convs' });
     const groupNote = h('p', { class: 'when', role: 'status' });
     // Remove (4 Dec): only for someone you have the power to remove (mayRemove), after a yes; an agent the room is set up
@@ -2301,13 +2394,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         h('span', { class: 'group-member-who' },
           h('span', { class: 'conv-title' }, mb.userId === me ? `${mb.name} (you)` : mb.name),
           h('span', { class: 'when' }, agentIds.has(mb.userId) ? 'agent · answers when @mentioned or replied to' : mb.membership === 'invite' ? 'invited' : '')),
-        mayRemove(room, me, mb.userId) ? h('button', { type: 'button', class: 'btn quiet small danger-text group-remove',
+        !hhChat && mayRemove(room, me, mb.userId) ? h('button', { type: 'button', class: 'btn quiet small danger-text group-remove',
           'aria-label': `Remove ${mb.name}`, onclick: (e) => removeOne(mb, e.currentTarget) }, 'Remove') : null)));
     drawMembers();
     // The household's group: its household admins' levels, from your login when you have the power and the agent not.
     syncHouseholdLevels(c, room, allAgents).then((line) => {
-      if (!line || !alive) return;
-      groupNote.textContent = line; drawMembers();
+      if (!alive) return;
+      if (line) groupNote.textContent = line;
+      drawMembers();
     }).catch(() => {});
     // Who reads what: an agent here sees only what asks it, unless the group says its agents follow it (group-follow.js).
     const follow = followRow(c, room, me, (line) => { groupNote.textContent = line; });
@@ -2344,11 +2438,12 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try { await c.leave(room.roomId); go('#/chat'); }
       catch (err) { groupNote.textContent = `Could not leave: ${err.message}`; leaveBtn.disabled = false; }
     } }, 'Leave group');
-    sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, 'In this group'), memberBox, follow.el,
-      h('div', { class: 'group-actions' }, inviteBtn, inviteBox, groupNote,
+    const whoTip = hhChat ? tip('who is in this chat', 'Everyone in the household, and its agent. It follows People.') : null;
+    sideBits.side.replaceChildren(sideBits.sideTop || '', h('h2', { class: 'label' }, hhChat ? 'In this chat' : 'In this group', whoTip ? whoTip.btn : null), whoTip ? whoTip.more : '', memberBox, follow.el,
+      h('div', { class: 'group-actions' }, hhChat ? null : inviteBtn, hhChat ? null : inviteBox, groupNote,
         h('button', { type: 'button', class: 'btn quiet small group-mute', 'aria-haspopup': 'menu',
-          onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), ' Notifications for this group…'),
-        leaveBtn));
+          onclick: (e) => openMuteMenu(e.currentTarget, room.roomId) }, icon(ICONS.bell), hhChat ? ' Notifications for this chat…' : ' Notifications for this group…'),
+        hhChat ? null : leaveBtn));
   } else {
     // Where the conversations list goes (13 Dec): from 1100 px under this agent's row in the chats column (rail.js); else in the
     // chat's own panel, headed Chats (the column's head lines up with the chat's, 28 Nov: "the alignment sucks"). Placed

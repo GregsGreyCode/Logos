@@ -289,7 +289,7 @@ def digest_prompt(jobs_dir: Path, agent: Mapping[str, Any]) -> str:
     text = logos_job(Path(jobs_dir) / "weekly_digest.md")
     if agent.get("role") == "household":
         # 22 Nov: the household's recap is about the household, never about one person.
-        text += ('\nYou are the household agent and this goes to the household group chat: start with '
+        text += ('\nYou are the household agent and this goes to the household\'s chat: start with '
                  '"**The household\'s week, ...**" instead of "Your week". Include only what belongs to the '
                  'household: the house, the shared lists, shared plans and dates. Leave out anything about '
                  'one person alone (their memories, hobbies, health, work or plans), even if it reached you '
@@ -320,7 +320,7 @@ def noticeboard_check_prompt(jobs_dir: Path, agent: Mapping[str, Any], member_ag
     if agent.get("role") == "household" and member_agents:
         names = ", ".join(f"`{n}`" for n in member_agents)
         text += ("\n" + answers_mark(member_agents) + "\n"
-                 "You are the household agent, and this report goes to the household group chat. One exception "
+                 "You are the household agent, and this report goes to the household's chat. One exception "
                  "to the rules above, for a **question** from " + names + " only: it is one of your own people "
                  "asking you, privately, through their own agent. Do not pass it on to the group and do not ask "
                  "anyone to decide it. Answer it yourself now. To find the answer you may read (read only) your "
@@ -1106,7 +1106,7 @@ class AgentRuntime:
         if (agent.get("matrix") or {}).get("enabled"):
             # Scheduled messages (the daily question, the changes post, briefings) go straight into
             # the chat. hermes otherwise opens a "Hermes — <job>" thread for each once
-            # cron.mirror_delivery is on (20 Nov, the changes post in the household group).
+            # cron.mirror_delivery is on (20 Nov, the changes post in the household's chat).
             cfg["platforms"] = {"matrix": {"gateway_restart_notification": False,
                                            "extra": {"cron_continuable_surface": "in_channel"}}}
             # One message per answer: which tools the agent is using goes to its log only, and

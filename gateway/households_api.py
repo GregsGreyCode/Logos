@@ -48,6 +48,15 @@ def _env(app: Any) -> Mapping[str, str]:
     return rt.env if rt is not None else os.environ
 
 
+def names_of(rt: Any) -> Dict[str, str]:
+    """Blocking: ``{household id: its name}``, for naming each household's chat (GET /api/v2/agents)."""
+    if rt is None:
+        return {}
+    agents = agents_of(rt)
+    data = hh.current(getattr(rt, "env", None) or os.environ, agents)
+    return {h["id"]: hh.household_name(data, h["id"]) for h in (data or {}).get("households") or [] if isinstance(h, dict) and h.get("id")}
+
+
 def agents_of(rt: Any) -> Dict[str, dict]:
     """Every agent defined here, loaded (household agents with the people who joined them)."""
     out: Dict[str, dict] = {}
@@ -319,6 +328,8 @@ async def handle_patch(request: web.Request) -> web.Response:
     _audit(request, "household_changed", household=hid, name=b.get("name"), addons=b.get("addons"))
     if isinstance(b.get("addons"), dict):
         _after_addons(request.app, hid)
+    if "name" in b:
+        _room_levels(request, hid)               # the household's chat is named as the household
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 
 
@@ -478,8 +489,8 @@ async def handle_room_levels(request: web.Request) -> web.Response:
 
 
 async def handle_room_levels_applied(request: web.Request) -> web.Response:
-    """POST /api/v2/households/{id}/room-levels/applied {set: [Matrix IDs], unset: [Matrix IDs], rules: {name: level}}:
-    a member's chat changed the group's levels. Logged by username only; only IDs Logos wanted (set) or that were at
+    """POST /api/v2/households/{id}/room-levels/applied {set: [Matrix IDs], unset: [Matrix IDs], rules: {name: level},
+    invited: [Matrix IDs], removed: [Matrix IDs], renamed: bool}: a member's chat changed the group's levels, members or name. Logged by username only; only IDs Logos wanted (set) or that were at
     50 (unset) are named."""
     from gateway import household_room_power as hrp
     refused, got = await _member_levels(request)
@@ -501,7 +512,20 @@ async def handle_room_levels_applied(request: web.Request) -> web.Response:
         _audit(request, "household_room_admin_level_unset", household=hid, username=u, via="chat")
     if rules:
         _audit(request, "household_room_rules_set", household=hid, rules=rules, via="chat")
-    return web.json_response({"ok": True, "logged": len(set_) + len(unset) + (1 if rules else 0)})
+    # The household's chat's members and name (a member's chat did it): only people Logos wants in (invited) or that
+    # it does not (removed; never the agent), and the name only when it is the household's.
+    members = set(got["want"].get("members") or [])
+    invited = [i for i in ids("invited") if i in members]
+    removed = [i for i in ids("removed") if i not in members and i != got["agent_id"]] if got["want"].get("complete") else []
+    for u in await asyncio.to_thread(hrp.names_of, rt, invited):
+        _audit(request, "household_room_member_invited", household=hid, username=u, via="chat")
+    for u in await asyncio.to_thread(hrp.names_of, rt, removed):
+        _audit(request, "household_room_member_removed", household=hid, username=u, via="chat")
+    renamed = b.get("renamed") is True and bool(got["want"].get("name"))
+    if renamed:
+        _audit(request, "household_room_renamed", household=hid, name=got["want"]["name"], via="chat")
+    return web.json_response({"ok": True, "logged": len(set_) + len(unset) + (1 if rules else 0)
+                              + len(invited) + len(removed) + (1 if renamed else 0)})
 
 
 def register(app: web.Application) -> None:

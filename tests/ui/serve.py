@@ -148,7 +148,7 @@ FAKE = {
   '/api/v2/home': {'me': 'gary', 'agent': {'name': 'gary', 'display_name': "Gary's agent"}, 'model_up': True, 'model_off_since': None, 'brain_changes': [],
     'today': _home_today()},
   '/api/v2/noticeboard': {'waiting': [], 'log': []},
-  '/api/v2/agents': {'agents': [{**AG('household', 'Household agent', '@household-agent:test'), 'home_room': '!group:test', 'household_id': 'household'}, AG('gary', "Gary's agent", '@gary-agent:test')], 'others': [AG('bela', "Béla's agent", '@bela-agent:test')]},
+  '/api/v2/agents': {'agents': [{**AG('household', 'Household agent', '@household-agent:test'), 'home_room': '!group:test', 'household_id': 'household', 'household_name': 'Home'}, AG('gary', "Gary's agent", '@gary-agent:test')], 'others': [AG('bela', "Béla's agent", '@bela-agent:test')]},
   '/api/v2/activity': {'working': [], 'model_up': True},
   '/api/v2/agents/identity-resets': {'resets': []},
   '/api/v2/notifications': {'items': [], 'seen_until': 0},
@@ -2311,6 +2311,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/api/v2/agents/gary/job-places': return self.send(200, json.dumps(JOB_PLACES).encode(), 'application/json')
         if p == '/api/v2/agents/household/job-places':
             return self.send(200, json.dumps({'can': False, 'editable': True, 'jobs': {'h1': {'place': 'main', 'thread': None, 'title': ''}}, 'conversations': []}).encode(), 'application/json')
+        if p == '/api/v2/agents' and 'fake_hh_plain=1' in (self.headers.get('Cookie') or ''):      # the household agent's room as any other group
+            v = json.loads(json.dumps(FAKE[p])); [a.pop('household_name', None) for a in v['agents']]
+            return self.send(200, json.dumps(v).encode(), 'application/json')
         if p in FAKE: return self.send(200, json.dumps(FAKE[p]).encode(), 'application/json')
         if p.startswith('/api/'): return self.send(200, b'{}', 'application/json')
         base, rest = (UI, p[4:]) if p.startswith('/ui/') else (ASSETS, p[8:]) if p.startswith('/static/') else (None, None)
@@ -2328,7 +2331,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path.split('?')[0] == '/api/v2/households/household/room-levels/applied':
             n = int(self.headers.get('Content-Length') or 0); ROOM_LEVELS['applied'].append(json.loads(self.rfile.read(n) or b'{}'))
             return self.send(200, b'{"ok": true}', 'application/json')
+        if self.path == '/__room_want':          # the household's chat as Logos wants it: name, members, complete
+            n = int(self.headers.get('Content-Length') or 0); ROOM_LEVELS_WANT['want'].update(json.loads(self.rfile.read(n) or b'{}'))
+            return self.send(200, b'{}', 'application/json')
         if self.path == '/__room_levels_reset':
+            for k in ('name', 'members', 'complete'): ROOM_LEVELS_WANT['want'].pop(k, None)
             ROOM_LEVELS.update(asked=0, applied=[]); return self.send(200, b'{}', 'application/json')
         p = self.path.split('?')[0]
         n = int(self.headers.get('Content-Length') or 0); body = json.loads(self.rfile.read(n) or b'{}') if n else {}

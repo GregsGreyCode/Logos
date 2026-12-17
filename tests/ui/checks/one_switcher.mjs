@@ -64,10 +64,10 @@ for (const [tag, opts] of [
     await page.locator('nav.agent-bar .agent-bar-switch').filter({ visible: true }).first().click(); await page.waitForTimeout(700);
     const pop = page.locator('.agent-bar-pop:not([hidden])');
     const names = await pop.locator('.switch-item .switch-text strong').allTextContents();
-    const g = names.findIndex((n) => /Group/.test(n)), lastAgent = names.findIndex((n) => /Household agent/.test(n));
+    const g = names.findIndex((n) => n === 'Home'), lastAgent = names.findIndex((n) => /Household agent/.test(n));
     const ticked = await pop.locator('.switch-item.on .switch-text strong').allTextContents();
     ok(names.length >= 3 && lastAgent > -1 && g > lastAgent, `${tag} ${name}: ▾ lists the agents, then the groups (${names.join(', ')})`);
-    ok(ticked.length === 1 && ticked[0] === (view ? "Gary's agent" : 'Household Group'), `${tag} ${name}: the one you are in is ticked (${ticked})`);
+    ok(ticked.length === 1 && ticked[0] === (view ? "Gary's agent" : 'Home'), `${tag} ${name}: the one you are in is ticked (${ticked})`);
     const box = await pop.boundingBox();
     ok(box && box.x >= 0 && box.x + box.width <= opts.viewport.width, `${tag} ${name}: the list fits on the screen`);
     if (name === 'activity') await page.screenshot({ path: `${out}/one-switcher-${tag}-activity-open.png` });

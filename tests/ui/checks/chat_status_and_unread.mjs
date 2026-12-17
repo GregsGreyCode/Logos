@@ -23,8 +23,8 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await pa
 await page.evaluate(() => window.__mx.addMine('!dm:test', 'something I just wrote', null)); await page.waitForTimeout(600);
 const names = await page.locator('.void-group.with-pic .void-group-name').allTextContents();
 // 13 Dec: Agents (fixed order) come first and Groups below by latest activity; a chat with a reply you have not seen is marked, not moved.
-const hg = page.locator('.void-group.with-pic', { hasText: 'Household Group' });
-ok(names[0] === "Gary's agent" && names.includes('Household Group') && await hg.evaluate((e) => e.classList.contains('unread')),
+const hg = page.locator('.void-group.with-pic', { hasText: 'Home' });
+ok(names[0] === "Gary's agent" && names.includes('Home') && await hg.evaluate((e) => e.classList.contains('unread')),
   `the agent is first in its own section; the group with a reply you have not seen is marked (${names.join(', ')})`);
 ok(await hg.locator('.void-dot').count() === 1, 'with a dot on its picture');
 ok(await page.locator('.void-group.with-pic').first().locator('.void-dot').count() === 0, 'and none on the one with nothing new');

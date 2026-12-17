@@ -144,8 +144,8 @@ their agent's.
 
 Until then their chat account stays open: they can still read rooms they are in (the household room) but no agent answers
 them. Logos does not take them out of group chats by itself; if that matters, someone with the power in that room
-removes them with Remove in the group's panel (≡). In the household's group that is any of its household admins
-(level 50 there, docs/matrix-chat.md); a removed person loses their own level there at once.
+removes them with Remove in the group's panel (≡). The household's chat needs none of that: Logos takes a removed person
+out of it (docs/matrix-chat.md, "The household's chat") and a removed person loses their own level there at once.
 
 ## Who can see what
 

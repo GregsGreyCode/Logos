@@ -18,6 +18,7 @@ for (const [tag, opts, menuSel] of [
   // init: what the fake room starts with (pl: its power levels, follow: whether its agents follow it).
   const open = async ({ pl = null, follow = null, panel = true } = {}) => {
     const ctx = await browser.newContext(opts);
+    await ctx.addCookies([{ name: 'fake_hh_plain', value: '1', url: BASE }]);       // an ordinary group here: the household's chat has no Remove
     await ctx.addInitScript((i) => { try { localStorage.setItem('logos.side.wide', 'closed');
       if (i.pl) localStorage.setItem('fake.pl', JSON.stringify({ '!group:test': i.pl }));
       if (i.follow !== null) localStorage.setItem('fake.follow', JSON.stringify({ '!group:test': i.follow })); } catch (e) {} }, { pl, follow });

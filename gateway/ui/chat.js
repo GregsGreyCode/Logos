@@ -144,7 +144,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   const connected = !!(agent.matrix_id && mx.saved());
   // M3: #/chat/<agent>/thread/<root event id> is one conversation (a thread); /thread/new starts one.
   const threadId = chatArg === 'thread' ? decodeURIComponent(threadArg || 'new') : null;
-  // F36: #/chat/<agent>/group/<room id> is a group room that agent is in (the Household Group).
+  // F36: #/chat/<agent>/group/<room id> is a group room that agent is in (the household's chat).
   const groupId = chatArg === 'group' && threadArg ? decodeURIComponent(threadArg) : null;
   const matrixMode = connected && (!chatArg || !!threadId || !!groupId);
   // How your messages look in this chat: this agent's own choice if it has one (Agent settings), else the general one; a

@@ -67,6 +67,9 @@ class Server:
     def __init__(self, levels=None, version="10"):
         self.levels = {"!group:home.test": copy.deepcopy(levels or PRESET)}
         self.version, self.writes, self.taken = version, [], {"alex", "sam", "kim"}
+        self.renames, self.invites, self.kicks, self.unreadable, self.refuse = [], [], [], False, False
+        join = {"membership": "join", "sender": "", "was": ""}
+        self.members = {u: dict(join) for u in (AGENT, ALEX, SAM, KIM)}
 
     def settings(self):
         return {"MATRIX_SERVER_NAME": self.server}
@@ -82,15 +85,38 @@ class Server:
     def create_event(self, token, room):
         return {"sender": self.maker, "content": {"room_version": self.version}}
 
+    name = "Household"                             # the room's own name; the household's is "Household" too
+
     def room_state(self, token, room, kind, key=""):
-        assert token == "tok" and kind == "m.room.power_levels"
-        return copy.deepcopy(self.levels[room])
+        assert token == "tok" and kind in ("m.room.power_levels", "m.room.name")
+        return {"name": self.name} if kind == "m.room.name" else copy.deepcopy(self.levels[room])
 
     def set_room_state(self, token, room, kind, content, key=""):
-        assert token == "tok" and kind == "m.room.power_levels"
+        assert token == "tok" and kind in ("m.room.power_levels", "m.room.name")
+        if kind == "m.room.name":
+            self.name = content["name"]
+            self.renames.append(content["name"])
+            return {"event_id": "$n"}
         self.writes.append(copy.deepcopy(content))
         self.levels[room] = copy.deepcopy(content)
         return {"event_id": "$x"}
+
+    # who is in the room: {Matrix ID: {"membership", "sender", "was"}}; the agent and the three people by default
+    def room_members(self, token, room):
+        assert token == "tok"
+        if self.unreadable:
+            raise RuntimeError("no answer")
+        return copy.deepcopy(self.members)
+
+    def invite(self, token, room, user_id):
+        self.invites.append(user_id)
+        self.members[user_id] = {"membership": "invite", "sender": AGENT, "was": ""}
+        return {"errcode": "M_FORBIDDEN"} if self.refuse else {}
+
+    def kick(self, token, room, user_id, reason=""):
+        self.kicks.append((user_id, reason))
+        self.members[user_id] = {"membership": "leave", "sender": AGENT, "was": "join"}
+        return {"errcode": "M_FORBIDDEN"} if self.refuse else {}
 
 
 @pytest.fixture
@@ -317,3 +343,234 @@ def test_a_household_admin_may_change_whether_agents_follow_the_group():
     mine = {**copy.deepcopy(PRESET), "events": {**PRESET["events"], hrp.FOLLOW_TYPE: 100}}
     assert hrp.plan(mine, AGENT, [ALEX])[0]["events"][hrp.FOLLOW_TYPE] == 50           # asks no more than an admin has
     assert hrp.RULES["events_at"] == {hrp.FOLLOW_TYPE: 50}                            # told to a person's own chat the same way
+
+
+# ── the household's chat: its name and its members ─────────────────────────────────────────────────────────────
+
+OTHER = "@other:home.test"
+J = {"membership": "join", "sender": "", "was": ""}
+
+
+def _m(**who):
+    return {k: dict(v) for k, v in who.items()}
+
+
+def test_members_plan_invites_the_missing_and_takes_out_the_rest_but_never_the_agent():
+    cur = {AGENT: J, ALEX: J, OTHER: J, "@bot-agent:home.test": J}
+    assert hrp.members_plan(cur, [ALEX, SAM], AGENT) == ([SAM], ["@bot-agent:home.test", OTHER])
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: J}, [ALEX, SAM, AGENT], AGENT) == ([], [])      # all right
+
+
+def test_a_pending_invitation_is_not_sent_again_and_a_declined_one_is_not_either():
+    pending = {"membership": "invite", "sender": AGENT, "was": ""}
+    declined = {"membership": "leave", "sender": SAM, "was": "invite"}
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: pending}, [ALEX, SAM], AGENT) == ([], [])
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: declined}, [ALEX, SAM], AGENT) == ([], [])
+    unknown = {"membership": "leave", "sender": SAM, "was": ""}          # the server did not say what it was before
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: unknown}, [ALEX, SAM], AGENT) == ([], [])
+
+
+def test_someone_who_left_by_hand_after_joining_or_was_taken_out_is_invited_again_but_never_a_banned_one():
+    left = {"membership": "leave", "sender": SAM, "was": "join"}
+    taken = {"membership": "leave", "sender": ALEX, "was": "join"}
+    banned = {"membership": "ban", "sender": ALEX, "was": "join"}
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: left}, [ALEX, SAM], AGENT)[0] == [SAM]
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: taken}, [ALEX, SAM], AGENT)[0] == [SAM]
+    assert hrp.members_plan({AGENT: J, ALEX: J, SAM: banned}, [ALEX, SAM], AGENT) == ([], [])
+
+
+def test_nothing_is_done_when_nobody_is_wanted_or_someone_has_no_chat_id_or_it_would_empty_the_room():
+    cur = {AGENT: J, ALEX: J, OTHER: J}
+    assert hrp.members_plan(cur, [], AGENT) == ([], [])                                  # the people were not read
+    assert hrp.members_plan(cur, [AGENT], AGENT) == ([], [])                             # only the agent: the same
+    assert hrp.members_plan(cur, [ALEX], AGENT, complete=False) == ([], [])             # someone is missing from the list
+    # Nobody wanted is in the room and nobody could be invited: taking the strays out would leave no one.
+    banned = {"membership": "ban", "sender": ALEX, "was": "join"}
+    assert hrp.members_plan({AGENT: J, OTHER: J, SAM: banned}, [SAM], AGENT) == ([], [])
+    # Invited at the same time, the strays go.
+    assert hrp.members_plan({AGENT: J, OTHER: J}, [SAM], AGENT) == ([SAM], [OTHER])
+
+
+def test_ids_are_compared_in_lowercase():
+    assert hrp.members_plan({AGENT: J, "@Alex:home.test": J}, [ALEX], AGENT) == ([], [])
+
+
+def test_reconcile_names_the_room_and_takes_out_strangers_and_logs_each_by_name(home):
+    s = Server()
+    s.name = "Household Group"
+    s.members[OTHER] = dict(J)
+    [r] = home["run"](s)
+    assert s.renames == ["Household"] and s.kicks == [(OTHER, hrp.KICK_REASON)] and s.invites == []
+    assert r["state"] == "changed" and r["members"]["removed"] == ["other"] and r["members"]["renamed"] is True
+    acts = [(a, m.get("username")) for a, _h, m in home["log"] if a.startswith("household_room_m") or a == "household_room_renamed"]
+    assert ("household_room_member_removed", "other") in acts and ("household_room_renamed", None) in acts
+    assert all("@" not in str(e) and "!" not in str(e) for e in home["log"])
+    home["log"].clear()
+    [r] = home["run"](s)                                            # again: all right, nothing sent
+    assert len(s.kicks) == 1 and len(s.renames) == 1 and r["state"] == "ok" and home["log"] == []
+
+
+def test_reconcile_invites_a_person_added_to_the_household_once(home):
+    s = Server()
+    del s.members[KIM]
+    home["run"](s)
+    assert s.invites == [KIM]
+    home["run"](s)                                                   # pending: not sent again
+    assert s.invites == [KIM]
+    s.members[KIM] = {"membership": "leave", "sender": KIM, "was": "invite"}      # they declined
+    home["run"](s)
+    assert s.invites == [KIM]
+
+
+def test_someone_who_cannot_sign_in_is_not_invited_and_is_taken_out(home):
+    s = Server()
+    home["run"](s, active=["alex", "sam"])
+    assert s.kicks == [(KIM, hrp.KICK_REASON)] and s.invites == []
+
+
+def test_nothing_is_taken_out_when_the_household_people_cannot_be_read_or_have_no_chat_id(home):
+    s = Server()
+    home["run"](s, active=[])                                        # nobody can sign in: an empty answer
+    assert s.kicks == [] and s.invites == [] and s.renames == []
+    s = Server()
+    s.taken = {"alex", "sam"}                                        # kim has no chat account: not in the list
+    home["run"](s)
+    assert s.kicks == []                                             # so nobody is taken out (kim would be)
+
+
+def test_a_failed_read_of_the_room_changes_nothing_and_a_refusal_is_reported(home):
+    s = Server()
+    s.unreadable = True
+    s.members[OTHER] = dict(J)
+    [r] = home["run"](s)
+    assert s.kicks == [] and r["members"]["failed"] and r["members"]["removed"] == []
+    s.unreadable, s.refuse = False, True
+    [r] = home["run"](s)
+    assert r["members"]["removed"] == [] and "could not take out other" in r["members"]["failed"][0]
+
+
+def test_a_room_the_agent_has_no_power_in_is_left_to_its_maker(home):
+    unlisted = {k: v for k, v in PRESET.items() if k != "users"}
+    s = Server(levels=unlisted, version="12")
+    s.maker = ALEX
+    s.name = "Household Group"
+    s.members[OTHER] = dict(J)
+    del s.members[KIM]
+    [r] = home["run"](s)
+    assert r["state"] == "agent has no power here" and s.kicks == [] and s.invites == [] and s.renames == []
+
+
+def test_desired_says_the_name_and_the_members_and_whether_every_one_has_a_chat_id(levels):
+    _, got = levels["call"]("GET", "/api/v2/households/household/room-levels", who=levels["member"])
+    assert got["want"]["name"] == "Household" and got["want"]["complete"] is True
+    assert "@gary:home.test" in got["want"]["members"] and "@household-agent:home.test" not in got["want"]["members"]
+    assert "@kim:home.test" not in got["want"]["members"]            # in no household
+    levels["mx"].taken -= {"bela"}                                   # bela's chat account is not there
+    _, got = levels["call"]("GET", "/api/v2/households/household/room-levels", who=levels["member"])
+    assert got["want"]["complete"] is False
+
+
+def test_what_a_members_chat_did_to_the_members_and_name_is_logged_by_name_and_only_what_logos_wanted(levels):
+    import gateway.auth.db as auth_db
+    _, got = levels["call"]("GET", "/api/v2/households/household/room-levels", who=levels["member"])
+    mine = got["want"]["members"][0]
+    status, out = levels["call"]("POST", "/api/v2/households/household/room-levels/applied",
+                                 {"invited": [mine, "@stranger:home.test"], "removed": ["@old:home.test", mine, got["agent_id"]],
+                                  "renamed": True}, who=levels["member"])
+    assert status == 200 and out["logged"] == 3
+    rows = auth_db.list_audit(["household_room_member_invited", "household_room_member_removed", "household_room_renamed"])
+    kinds = sorted(r["action"] for r in rows)
+    assert kinds == ["household_room_member_invited", "household_room_member_removed", "household_room_renamed"]
+    assert "@" not in str([r["metadata"] for r in rows]) and "stranger" not in str([r["metadata"] for r in rows])
+
+
+# ── making the household's chat when there is none ─────────────────────────────────────────────────────────────
+
+class Maker(Server):
+    """A chat server that also makes the household's chat, as MatrixHost.household_room does."""
+
+    def __init__(self):
+        super().__init__()
+        self.made, self.marked = [], {}
+
+    def household_room(self, token, name, invitees, household=""):
+        assert token == "tok"
+        self.made.append((name, sorted(invitees)))
+        self.marked[household] = f"!made{len(self.made)}:home.test"
+        return self.marked[household]
+
+    def find_household_room(self, token, household):
+        return self.marked.get(household, "")
+
+
+@pytest.fixture
+def bare(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "agents").mkdir(parents=True)
+    household = {**HOUSEHOLD, "owners": ["alex", "sam", "kim"], "matrix": {"enabled": True, "allowed_users": []}}
+    (repo / "agents" / "household.yaml").write_text(yaml.safe_dump(household))
+    (repo / "agents" / "gary.yaml").write_text(yaml.safe_dump(GARY))
+    env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
+    rt = Runtime(repo, env)
+    log = []
+
+    def run(server, active=("alex", "sam", "kim"), login=lambda n: (AGENT, "tok")):
+        return hrp.reconcile(rt, env, matrix=server, who=([], list(active)), login=login,
+                             audit=lambda by, action, household, **m: log.append((action, household, m)))
+    return {"run": run, "rt": rt, "env": env, "log": log, "repo": repo}
+
+
+def test_a_new_install_gets_the_household_chat_made_named_after_the_household_and_written_to_its_definition(bare):
+    s = Maker()
+    [r] = bare["run"](s)
+    assert s.made == [("Household", sorted([ALEX, SAM, KIM]))] and r.get("made") is True
+    assert bare["rt"].load("household")["matrix"]["home_room"] == "!made1:home.test"
+    assert (bare["repo"] / "agents" / "household.local.yaml").exists()           # the repo's own file is not touched
+    assert "home_room" not in (bare["repo"] / "agents" / "household.yaml").read_text()
+    assert ("household_room_made", "household", {}) in bare["log"]
+    [r] = bare["run"](s)                                                         # again: nothing new
+    assert len(s.made) == 1
+
+
+def test_a_hand_made_chat_set_as_home_room_means_nothing_new_is_made(home):
+    s = Maker()
+    home["run"](s)
+    assert s.made == []
+
+
+def test_no_chat_is_made_without_a_login_or_without_people_or_with_chat_off(bare):
+    s = Maker()
+    bare["run"](s, login=lambda n: ("", ""))
+    bare["run"](s, active=[])
+    bare["run"](s, login=lambda n: (_ for _ in ()).throw(RuntimeError("no volume")))
+    assert s.made == []
+    d = yaml.safe_load((bare["repo"] / "agents" / "household.yaml").read_text())
+    d["matrix"]["enabled"] = False
+    (bare["repo"] / "agents" / "household.yaml").write_text(yaml.safe_dump(d))
+    bare["run"](s)
+    assert s.made == []
+
+
+def test_if_the_definition_cannot_be_written_the_room_is_found_again_not_made_twice(bare, monkeypatch):
+    s = Maker()
+    real = hrp.save_home_room
+    monkeypatch.setattr(hrp, "save_home_room", lambda *a, **k: (_ for _ in ()).throw(OSError("read only")))
+    [r] = bare["run"](s)
+    assert r["state"] == "failed" and len(s.made) == 1 and bare["log"] == []
+    monkeypatch.setattr(hrp, "save_home_room", real)
+    bare["run"](s)
+    assert len(s.made) == 1 and bare["rt"].load("household")["matrix"]["home_room"] == "!made1:home.test"
+
+
+def test_a_private_agents_definition_gets_its_home_room_in_its_own_file(tmp_path):
+    from gateway import household_agents as ha
+    repo = tmp_path / "repo"
+    (repo / "agents").mkdir(parents=True)
+    env = {"HOME": str(tmp_path / "home"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
+    rt = Runtime(repo, env)
+    agent = {**HOUSEHOLD, "name": "household-rivers", "role": "household", "household_id": "rivers", "owners": ["kim"],
+             "matrix": {"enabled": True, "allowed_users": []}}
+    ha.write_definition(rt, agent, "The Rivers")
+    hrp.save_home_room(rt, "household-rivers", "!r:home.test", "The Rivers")
+    got = yaml.safe_load(rt.definition_path("household-rivers").read_text())
+    assert got["matrix"]["home_room"] == "!r:home.test" and got["owners"] == ["kim"]

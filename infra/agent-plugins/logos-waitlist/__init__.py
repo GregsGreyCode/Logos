@@ -5,7 +5,7 @@ When the model server is off (its PC is busy with something else), the model gua
 
 - tells hermes not to retry that error three more times (each would wait another minute), so
   the person hears at once: "I can't answer right now: the AI computer is off ..." (the
-  guard's own words). In the household group chat, once model-watch has told everyone, the
+  guard's own words). In the household's chat, once model-watch has told everyone, the
   household agent answers each message with one short line instead, so the explanation is not
   repeated under every message (docs/messages.md);
 - remembers the conversation in ``/opt/data/waitlist.json`` (session id and when, no text);
