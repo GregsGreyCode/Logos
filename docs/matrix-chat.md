@@ -90,7 +90,7 @@ Household Group. Logos adds no group mechanism of its own; the dashboard just sh
 already exist.
 
 - **Where:** the chats list holds each agent's chat and each group in two sections: **Agents**
-  (yours, in a fixed order; each row has a status dot, the last message and its time as a group's does,
+  (yours, in a fixed order; each row has a status dot, the last message and its time as a group's does (once something has been said),
   and an unread count; the state in words follows the name unless the agent is ready, and goes first when the row is
   narrow, then the time) and **Groups** (latest
   first, with the last message, the member count and an unread count; invitations first, **+ New group**

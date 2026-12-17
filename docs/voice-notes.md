@@ -112,9 +112,9 @@ On Home, **Ask** works the same way: finish a recording and it opens your agent'
 sent. On the Agents screen a tap on one of your agents' marks starts a recording: speak, tap ■, and that agent's
 chat opens with the voice message sent. A press that is let go on the same mark without sliding counts as a tap, however
 long it was held. A slide grabs the circle instead: it follows the finger or mouse, and on release flies off with the speed it
-was let go at, bouncing off the walls and the other circles while it eases back to its own slow drift (not with motion Still,
-not the circle being recorded for, not an agent that is down). A down agent (unplugged or not running) is a grey circle that
-stays put. A mark is its circle alone: while it records the circle
+was let go at, bouncing off the walls and the other circles while it eases back to its own slow drift (not with motion Still or
+reduced motion, not while a tip is showing, not the circle being recorded for, not an agent that is down). A down agent
+(unplugged or not running) is a grey circle that comes to rest and stays put. A mark is its circle alone: while it records the circle
 has a red ring, and the agent's state is in its row of the chats list ("Listening…" while it is being recorded for; a
 ready agent has no words, its dot says it). An agent's chat with unread messages shows their count on its circle's edge.
 With voice off for an agent, a tap opens its chat.
