@@ -84,16 +84,17 @@ In Shopify's Dev Dashboard open Agents › Agent identities and make one (free).
 
 **Settings › Shopify** (any admin) is the main way:
 
-1. Paste the API key and the client secret. Leave Profile address blank to use the profile published with Logos
+1. On the **Shopify key** row press Add (Change once one is saved) and paste the API key and the client secret. Leave Profile address blank to use the profile published with Logos
    (`infra/shopify/agent-profile.json` in the Logos repository, served as JSON through jsDelivr and pinned to a commit: Shopify refuses GitHub's raw address), or give the
    address of your own: `scripts/logos-shopify profile` prints one to host anywhere public over `https`.
 2. **Test** makes one token request (no search) and says Connected, Key refused or that Shopify could not be reached. It
    saves nothing.
 3. **Save** writes `~/.config/logos/shopify` (mode 0600) and restarts the web reader, which copies the file into its own
-   volume. The secret is never sent back to the browser: the page then says Saved, with Remove.
+   volume. The secret is never sent back to the browser: the row then says Saved, with Change (a blank secret keeps the
+   saved one) and a row to remove the key.
 
-The row says Not connected · works without a key, Connected, Key refused or Profile missing (Shopify could not fetch the
-profile address: the reader reports it after a search).
+The row says Not connected · works without a key, Connected, Key refused, Could not reach Shopify just now, or Profile
+missing (Shopify could not fetch the profile address: the reader reports it after a search).
 
 By hand instead (ssh), `~/.config/logos/shopify`, mode 0600:
 
