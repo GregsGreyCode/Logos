@@ -1,17 +1,23 @@
 // Home's Routines widget: a button for each routine the person chose, in their order. A press runs it now, as saying its
-// phrase would (POST …/routines/spoken/<id>/press), or, for an "At a time" routine someone asked an agent for, asks for
-// its Run now (POST …/jobs/<id>/run). What may be chosen is what GET /api/v2/widgets/routines lists; the choice is kept
+// phrase would (POST …/routines/spoken/<id>/press), or, for a timed routine of an agent they may change, asks for its
+// Run now (POST …/jobs/<id>/run). What may be chosen is what GET /api/v2/widgets/routines lists; the choice is kept
 // with the login as `routines_home` (a list of the keys, in order). A routine that is gone is not drawn; one renamed
-// shows its new name. docs/widgets.md.
-import { h, api } from './util.js';
+// shows its new name; a key the server did not list (an agent that was stopped, a failed read) is kept, not forgotten.
+// docs/widgets.md.
+import { h, api, getJSON } from './util.js';
 import { getPref, setPref } from './prefs.js';
 
 const PREF = 'routines_home';
-const WORDS = { busy: 'Running…', done: 'Done', queued: 'Queued', failed: 'Failed' };
-const state = new Map();                 // key → 'busy' | 'done' | 'queued' | 'failed' (kept across redraws)
-let said = '';                           // what happened to the last press, in words
+const MAX = 24;
+const WORDS = { busy: 'Running…', done: 'Done', queued: 'Queued', asked: 'Asked', partly: 'Partly done', failed: 'Failed' };
+const state = new Map();                 // key → a phase (kept across redraws)
+let said = '';                           // what went wrong with the last press, in words (gone at the next press, or after 8 s)
+let saidTimer = 0;
+// One line for all of them, moved into whichever widget is drawn: so a redraw does not announce it again.
+const sayEl = h('p', { class: 'notice w-routines-said', hidden: true });
 
 const chosen = () => { const v = getPref(PREF, []); return Array.isArray(v) ? v.filter((k) => typeof k === 'string') : []; };
+const agentOf = (key) => key.replace(/^job:/, '').split('/')[0];
 const pathOf = (key) => {
   const [agent, id] = key.replace(/^job:/, '').split('/');
   return key.startsWith('job:') ? `/api/v2/agents/${encodeURIComponent(agent)}/jobs/${encodeURIComponent(id)}/run`
@@ -23,83 +29,130 @@ function paint(key) {
   const now = state.get(key) || '';
   for (const b of document.querySelectorAll('.w-routine-btn')) {
     if (b.dataset.key !== key) continue;
-    b.setAttribute('aria-disabled', String(now === 'busy'));   // not `disabled`: that would take the keyboard's focus away
+    b.setAttribute('aria-disabled', String(now === 'busy' || b.classList.contains('is-off')));   // not `disabled`: that would take the keyboard's focus away
     b.setAttribute('aria-busy', String(now === 'busy'));
-    b.className = `btn quiet w-routine-btn${now ? ` is-${now}` : ''}`;
+    b.className = `btn quiet w-routine-btn${b.classList.contains('is-off') ? ' is-off' : ''}${now ? ` is-${now}` : ''}`;
     b.querySelector('.w-routine-state').textContent = WORDS[now] || '';
   }
-  for (const s of document.querySelectorAll('.w-routines-said')) s.textContent = said;
+  paintSaid();
+}
+function paintSaid() {
+  if (sayEl.textContent !== said) sayEl.textContent = said;
+  if (said) sayEl.setAttribute('role', 'alert'); else sayEl.removeAttribute('role');
+  sayEl.hidden = !said;
 }
 const settle = (key, phase, ms) => setTimeout(() => { if (state.get(key) === phase) { state.delete(key); paint(key); } }, ms);
+const sayFor = (words) => { clearTimeout(saidTimer); said = words; if (words) saidTimer = setTimeout(() => { said = ''; paintSaid(); }, 8000); };
 
 async function press(key, name) {
   if (state.get(key) === 'busy') return;                   // a second tap while it runs: nothing
-  state.set(key, 'busy'); said = ''; paint(key);
+  state.set(key, 'busy'); sayFor(''); paint(key);
   const r = await api(pathOf(key), { method: 'POST', body: {} }).catch(() => null);
   const got = r ? await r.json().catch(() => null) : null;
-  if (r && r.ok && !(got && got.problems)) {
-    const job = key.startsWith('job:');
-    state.set(key, job ? 'queued' : 'done'); said = '';
-    paint(key); settle(key, job ? 'queued' : 'done', 2500);
-    return;
-  }
-  state.set(key, 'failed');
-  said = r && r.ok ? `${name}: ${got.problems === 1 ? 'one step was' : `${got.problems} steps were`} not done. The chat says which.`
-    : `${name}: ${(got && got.message) || (r ? 'Logos could not run it.' : 'Logos did not answer.')}`;
-  paint(key); settle(key, 'failed', 5000);
+  let phase = 'failed', words = '';
+  if (r && r.ok && got) {
+    const bad = got.problems || 0, all = got.steps || 0;
+    if (!bad) phase = key.startsWith('job:') ? 'queued' : got.asked ? 'asked' : 'done';
+    else if (all && bad < all) { phase = 'partly'; words = `${name}: partly done. ${bad === 1 ? 'One step was' : `${bad} steps were`} not done. The chat says which.`; }
+    else words = `${name}: nothing was done. The chat says why.`;
+  } else words = `${name}: ${(got && got.message) || (r ? 'Logos could not run it.' : 'Logos did not answer.')}`;
+  state.set(key, phase); sayFor(words); paint(key); settle(key, phase, phase === 'failed' || phase === 'partly' ? 5000 : 2500);
 }
 
-// The buttons, or (when asked) the choosing. Drawn once from the widget's data; renamed or deleted routines show on its
-// next refresh (Home asks every 30 s).
+// Where the focus was inside `root`, found again after it is drawn anew (the key and which control of it).
+const focusMark = (root) => { const a = document.activeElement; return a && root.contains(a) && a.dataset ? a.dataset.focus || '' : ''; };
+function refocus(root, mark) {
+  if (!mark) return;
+  const el = [...root.querySelectorAll('[data-focus]')].find((e) => e.dataset.focus === mark && !e.disabled)
+    || [...root.querySelectorAll('[data-focus]')].find((e) => e.dataset.focus.split('|')[0] === mark.split('|')[0] && !e.disabled);
+  if (el) el.focus();
+}
+
+// The buttons, or (when asked) the choosing.
 export function routinesButtons(d, compact) {
-  const list = (d && d.routines) || [];
-  const byKey = new Map(list.map((r) => [r.key, r]));
+  let data = d || {};
+  const index = () => new Map(((data && data.routines) || []).map((r) => [r.key, r]));
+  let byKey = index();
   const root = h('div', { class: `w-routines-in${compact ? ' compact' : ''}` });
-  let choosing = false;
+  let choosing = false, note = '';
+  const total = () => ((data && data.routines) || []).length;
 
   const labelOf = (r, group) => (group.filter((x) => x.name === r.name).length > 1 ? `${r.name} (${r.agent})` : r.name);
 
   function buttons() {
     const picks = chosen().filter((k) => byKey.has(k)).map((k) => byKey.get(k));
-    if (!list.length) {
+    if (!total()) {
       return [h('div', { class: 'w-card' }, h('p', {}, 'No routines yet'), h('a', { class: 'btn quiet small', href: '#/agents' }, 'Open Routines'))];
     }
     if (!picks.length) {
-      return [h('button', { type: 'button', class: 'btn quiet w-routines-pick', onclick: () => { choosing = true; view(); } }, 'Choose routines')];
+      return [h('button', { type: 'button', class: 'btn quiet w-routines-pick', 'data-focus': 'pick', onclick: () => open() }, 'Choose routines')];
     }
     return [h('div', { class: 'w-routine-grid', role: 'group', 'aria-label': 'Routines' }, ...picks.map((r) => {
       const name = labelOf(r, picks);
-      const b = h('button', { type: 'button', class: 'btn quiet w-routine-btn', 'data-key': r.key, onclick: () => press(r.key, name) },
-        h('span', { class: 'w-routine-name' }, name), h('span', { class: 'w-routine-state' }));
-      return b;
-    })), h('p', { class: 'when w-routines-said', role: 'status' }, said)];
+      const off = r.on === false;                                // turned off: greyed out, a press does nothing
+      return h('button', { type: 'button', class: `btn quiet w-routine-btn${off ? ' is-off' : ''}`, 'data-key': r.key, 'data-focus': r.key,
+        ...(off ? { 'aria-disabled': 'true' } : {}), onclick: () => { if (!off) press(r.key, name); } },
+        h('span', { class: 'w-routine-name' }, name), off ? h('span', { class: 'w-routine-offtag' }, 'Off') : null,
+        h('span', { class: 'w-routine-state', 'aria-hidden': 'true' }));
+    })), sayEl];
   }
 
+  // Gone for certain: its agent's list was read in full and it is not in it. Anything else is kept.
+  const gone = (k) => {
+    const known = k.startsWith('job:') ? data.jobs_known : data.known;
+    return Array.isArray(known) && known.includes(agentOf(k)) && !byKey.has(k);
+  };
+
   function chooser() {
-    const keep = chosen().filter((k) => byKey.has(k));
-    const rest = list.filter((r) => !keep.includes(r.key));
-    const save = (next) => { setPref(PREF, next); view(); };
-    const move = (i, by) => { const l = [...keep]; const [x] = l.splice(i, 1); l.splice(i + by, 0, x); save(l); };
-    const named = (r) => labelOf(r, list);
-    const row = (r, i) => {
-      const on = i !== null;
+    const all = chosen().filter((k) => !gone(k));
+    const shown = all.filter((k) => byKey.has(k));
+    const rest = ((data && data.routines) || []).filter((r) => !all.includes(r.key));
+    const save = async (next) => {
+      const prev = chosen();
+      note = ''; view();
+      const ok = await setPref(PREF, next);
+      if (!ok) { await setPref(PREF, prev); note = 'That could not be saved just now.'; }
+      view();
+    };
+    const move = (k, by) => {
+      const at = shown.indexOf(k), other = shown[at + by];
+      if (other === undefined) return;
+      const l = [...all]; const i = l.indexOf(k), j = l.indexOf(other);
+      l[i] = other; l[j] = k; save(l);
+    };
+    const full = all.length >= MAX;
+    const row = (r, on) => {
       const id = `w-routines-${r.key.replace(/[^a-z0-9]/gi, '-')}`;
+      const at = shown.indexOf(r.key);
       return h('li', { class: 'w-routines-row' },
-        h('input', { id, type: 'checkbox', checked: on, onchange: (e) => save(e.target.checked ? [...keep, r.key] : keep.filter((k) => k !== r.key)) }),
-        h('label', { for: id }, named(r)),
-        on ? h('button', { type: 'button', class: 'place-btn', 'aria-label': `Move ${r.name} up`, title: 'Up', disabled: i === 0, onclick: () => move(i, -1) }, '↑') : null,
-        on ? h('button', { type: 'button', class: 'place-btn', 'aria-label': `Move ${r.name} down`, title: 'Down', disabled: i === keep.length - 1, onclick: () => move(i, 1) }, '↓') : null);
+        h('input', { id, type: 'checkbox', checked: on, disabled: !on && full, 'data-focus': `${r.key}|box`,
+          onchange: (e) => save(e.target.checked ? [...all, r.key] : all.filter((k) => k !== r.key)) }),
+        h('label', { for: id }, labelOf(r, (data.routines || [])) + (r.on === false ? ' (off)' : '')),
+        on ? h('button', { type: 'button', class: 'place-btn', 'data-focus': `${r.key}|up`, 'aria-label': `Move ${r.name} up`, title: 'Up', disabled: at === 0, onclick: () => move(r.key, -1) }, '↑') : null,
+        on ? h('button', { type: 'button', class: 'place-btn', 'data-focus': `${r.key}|down`, 'aria-label': `Move ${r.name} down`, title: 'Down', disabled: at === shown.length - 1, onclick: () => move(r.key, 1) }, '↓') : null);
     };
     return [h('div', { class: 'w-routines-choose', 'aria-label': 'Choose routines' },
-      h('ul', { class: 'w-routines-list' }, ...keep.map((k, i) => row(byKey.get(k), i)), ...rest.map((r) => row(r, null))),
-      h('button', { type: 'button', class: 'btn small w-routines-done', onclick: () => { choosing = false; view(); } }, 'Done'))];
+      h('ul', { class: 'w-routines-list' }, ...shown.map((k) => row(byKey.get(k), true)), ...rest.map((r) => row(r, false))),
+      full ? h('p', { class: 'when' }, `Up to ${MAX} routines.`) : null,
+      note ? h('p', { class: 'notice', role: 'alert' }, note) : null,
+      h('button', { type: 'button', class: 'btn small w-routines-done', 'data-focus': 'done', onclick: () => { choosing = false; note = ''; view(); } }, 'Done'))];
   }
 
   function view() {
-    root.replaceChildren(...(choosing && list.length ? chooser() : buttons()));
+    const mark = focusMark(root);
+    root.replaceChildren(...(choosing && total() ? chooser() : buttons()));
     for (const k of state.keys()) paint(k);
+    paintSaid();
+    refocus(root, mark);
   }
-  root._choose = () => { if (list.length) { choosing = true; view(); } };
+  // The choosing starts from a fresh list that includes the timed routines (the widget's own list leaves them out until
+  // one is chosen: each is a call into its agent).
+  async function open() {
+    choosing = true; view();
+    const fresh = await getJSON('/api/v2/widgets/routines?jobs=1').catch(() => null);
+    if (fresh && Array.isArray(fresh.routines)) { data = fresh; byKey = index(); view(); }
+  }
+  root._choose = () => { if (total()) open(); };
   view();
   return [root];
 }

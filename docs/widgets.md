@@ -64,22 +64,27 @@ another's alongside its own (`extra={"with": "servers"}`: Backups), or need none
 
 A button for each routine you choose, in the order you choose, showing the routine's name. Pressing it runs it now, by
 hand, as saying its phrase would: the same steps, the same permissions of the agent, and a record in the routine's History
-marked **by hand** (also in the audit log as `routine_pressed`, with the person). A line a routine says is posted in the
-agent's chat, never on a speaker; a last step for the agent is handed to it as a test run's is, and its answer is posted in
-the chat. While it runs the button says **Running…** and cannot be pressed again; then **Done** (or **Queued**, for a timed
-routine), or **Failed** with a line under the buttons saying what happened ("Good night: That routine is off. Turn it on
+marked **by hand** (also in the audit log as `routine_pressed`, with the person and the routine's id). A press posts nothing in the chat and
+speaks nowhere: what a routine would say is dropped, and the button's state is the only feedback (a step that could not be
+done still gets the routine system's usual note in the chat, as for a spoken trigger); a last step for the agent is handed to it as a test run's is, and the agent's answer is posted in the chat
+as the routine's last-step line. While it runs the button says **Running…** (laid over its name, so nothing moves) and cannot be pressed again; then **Done**,
+**Asked** (its last step was handed to the agent, which is still at it), **Queued** (a timed routine), **Partly done** or
+**Failed**, with a line under the buttons saying what happened ("Good night: That routine is off. Turn it on
 in Routines."; "one step was not done. The chat says which."). Nothing asks to confirm: a routine runs when its phrase is said.
 
-**What can be chosen**: every enabled **When I say** routine of an agent you may use, including the household agent's
-(its other people may press what only its household admin may change), and the **At a time** routines you asked an
-agent for, where you may change that agent's routines (their **Run now**: it starts at the scheduler's next tick). A routine's phrase has
-no variable part, so every one can run as it is. Ready-made wordings are not routines and have no button.
+**What can be chosen**: every **When I say** routine of an agent you may use, including the household agent's (its other
+people may press what only its household admin may change), and the timed jobs of an agent whose routines you may change,
+other than the ones Logos installs for itself (their **Run now**: it starts at the scheduler's next tick). A routine's
+phrase has no variable part, so every one can run as it is. Ready-made wordings are not routines and have no button. A
+routine that is turned off keeps its button, greyed out with "Off" beside its name: a press does nothing. Timed jobs cost a call into each agent, so they are listed
+only while choosing, or once you have chosen one; each agent's are kept for 90 s. Pressing the same routine from two
+devices within 3 s runs it once.
 
 **Choosing**: with nothing chosen the widget has one button, **Choose routines** (Home › Edit › **Set up…** on the
 widget does the same): a tick for each routine, ↑ and ↓ for the order, **Done**. The choice is kept with the login as
-`routines_home` (`["<agent>/<id>", "job:<agent>/<job>", …]`, at most 24). A routine that is deleted or off has no button;
+`routines_home` (`["<agent>/<id>", "job:<agent>/<job>", …]`, at most 24). A routine that is deleted has no button;
 one renamed shows its new name (Home asks every 30 s). With no routine at all the widget says so and links to Routines.
-Compact shows the buttons as a wrapping row of short chips. Minimum: 160 px wide (one button) by 64 (Compact) or 80 (Full)
+Compact shows the buttons as a wrapping row of short chips. Minimum: 160 px wide (one button) by 72 (Compact) or 76 (Full)
 px, as measured by `widget_minimums.mjs`.
 
     GET  /api/v2/widgets/routines                          what may be chosen: [{key, name, agent, kind}]

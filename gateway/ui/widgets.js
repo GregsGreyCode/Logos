@@ -437,9 +437,16 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
         : h('p', { class: 'when' }, 'Whoever manages Logos can set it up.')));
   }
 
-  let last = null;
+  let last = null, lastSig = '';
   function draw(d) {
     last = d;
+    // Routines: asked every 30 s, drawn again only when what it says changed (so the focus and a spoken alert are left alone).
+    if (kind.id === 'routines' && d) {
+      const sig = JSON.stringify({ ...d, at: 0 });
+      if (sig === lastSig && body.querySelector('.w-routines-in')) return;
+      lastSig = sig;
+    }
+    const focused = kind.id === 'routines' && document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset.focus : '';
     if (body.querySelector('.w-timer-custom, .w-routines-choose')) return;   // 7 Dec review: not while a timer is being typed in
     if (!d || d.state === 'setup') { setupCard(); return; }
     el.classList.toggle('needs', d.state === 'needs');
@@ -455,6 +462,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
     const drawn = (DRAW[kind.id] || (() => []))(d, () => {}, !!compact(), () => draw(d));
     body.replaceChildren(...drawn,
       d.stale ? h('p', { class: 'when w-stale' }, `${d.error} · trying again`) : '');
+    if (focused) [...body.querySelectorAll('[data-focus]')].find((e) => e.dataset.focus === focused)?.focus();
   }
 
   // The last copy at once, then fresh numbers (kept as long as the kind refreshes).
@@ -474,7 +482,7 @@ export function widget(kind, { onChange, compact = () => false } = {}) {
       show();
     }, kind.refresh * SECOND);
   }
-  const redraw = () => { if (last) draw(last); };       // its size changed: drawn again from what is here
+  const redraw = () => { lastSig = ''; if (last) draw(last); };       // its size changed: drawn again from what is here
   return { el, show, redraw };
 }
 

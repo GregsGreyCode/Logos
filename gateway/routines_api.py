@@ -533,7 +533,7 @@ async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[
     ran = await _run(app, list(a["steps"]), ctx, agent=agent, household=household, who=who, where=where,
                      lang=lang if lang in ("en", "fr") else "en", first=True, definition=definition, heard=heard)
     logger.info("routines: one of %s's started (%d step%s, %s%s)", agent, len(a["steps"]),
-                "" if len(a["steps"]) == 1 else "s", "speaker" if where else "chat",
+                "" if len(a["steps"]) == 1 else "s", "hand" if hand else "speaker" if where else "chat",
                 f", {ran.problems} not done" if ran.problems else "")
     said = " ".join(p for p in ran.said if p)
     short = " ".join(heard.split())[:200]
@@ -835,10 +835,10 @@ async def _json(request: Any) -> Any:
         return None
 
 
-def _audit(user: Mapping[str, str], action: str, agent: str, request: Any) -> None:
+def _audit(user: Mapping[str, str], action: str, agent: str, request: Any, routine: str = "") -> None:
     try:
         import gateway.auth.db as auth_db
-        auth_db.write_audit_log(user.get("id") or None, action, target_type="agent", target_id=agent,
+        auth_db.write_audit_log(user.get("id") or None, action, target_type="agent", target_id=f"{agent}/{routine}" if routine else agent,
                                 ip_address=request.remote)
     except Exception:
         pass
@@ -1022,6 +1022,10 @@ async def _test_ask(app: Any, agent: str, row: Mapping[str, Any]) -> None:
         await asyncio.to_thread(store(app, agent).run_step, row["routine"], row["run"], int(row["step"]), "failed", "it did not work")
 
 
+_pressed: Dict[Tuple[str, str], float] = {}
+PRESS_GAP = 3.0                                   # seconds: a second press of the same routine at once (two devices) is the same press
+
+
 async def _run_now(request: Any, name: str, user: Mapping[str, str], definition: Mapping[str, Any], a: Mapping[str, Any],
                    *, hand: bool) -> Any:
     """Run ``a`` now as if its first phrase was said in this person's chat (the same ``start`` as a spoken one), kept in
@@ -1029,10 +1033,17 @@ async def _run_now(request: Any, name: str, user: Mapping[str, str], definition:
     answer posted in the chat (routine_waits.run_one). What a step says is posted in the chat, never on a speaker."""
     from aiohttp import web
     import secrets
-    who = str(user.get("display_name") or user.get("username") or "")
+    who = str(user.get("username") or "")                 # as the speaker and the chat pass it: a timer's owner
+    if hand:
+        now = time.monotonic()
+        for k in [k for k, t0 in _pressed.items() if now - t0 > PRESS_GAP]:
+            _pressed.pop(k, None)
+        if (name, a["id"]) in _pressed:
+            return web.json_response({"reply": "", "run": "", "asked": False, "problems": 0, "steps": 0, "again": True})
+        _pressed[(name, a["id"])] = now
     heard = ((a.get("trigger") or {}).get("phrases") or [a["name"]])[0]
     out = await start(request.app, name, definition, a, heard, who=who, test=not hand, hand=hand)
-    _audit(user, "routine_pressed" if hand else "routine_tested", name, request)
+    _audit(user, "routine_pressed" if hand else "routine_tested", name, request, a["id"])
     if out.ask_agent:
         row = {"id": "t" + secrets.token_hex(4), "agent": name, "routine": a["id"], "run": out.run, "step": len(a["steps"]) - 1,
                "name": a["name"], "ask": out.ask_agent, "handover": out.handover, "chat": "", "where": "chat", "who": who,
@@ -1040,13 +1051,14 @@ async def _run_now(request: Any, name: str, user: Mapping[str, str], definition:
         task = asyncio.ensure_future(_test_ask(request.app, name, row))
         _tests.add(task)
         task.add_done_callback(_tests.discard)
-    elif out.reply and out.reply != "Done.":
-        await asyncio.to_thread(_post, request.app, name,
-                                f"{'Routine' if hand else 'Test of'} “{a['name']}”{', started by hand' if hand else ''}: {out.reply}", "")
+    if not hand and out.reply and out.reply != "Done." and not out.ask_agent:     # Test says what the routine said, in the chat
+        await asyncio.to_thread(_post, request.app, name, f"Test of “{a['name']}”: {out.reply}", "")
     runs = await asyncio.to_thread(lambda: store(request.app, name).runs(a["id"]))
     mine = next((r for r in runs if r["id"] == out.run), None)
-    problems = sum(1 for s in (mine or {}).get("steps", []) if s.get("outcome") in ("failed", "skipped"))
-    return web.json_response({"reply": out.reply, "run": out.run, "asked": bool(out.ask_agent), "problems": problems})
+    steps = (mine or {}).get("steps", [])
+    problems = sum(1 for s in steps if s.get("outcome") in ("failed", "skipped"))
+    return web.json_response({"reply": out.reply, "run": out.run, "asked": bool(out.ask_agent), "problems": problems,
+                              "steps": len(steps)})
 
 
 async def handle_run(request: Any) -> Any:
@@ -1081,33 +1093,73 @@ async def handle_press(request: Any) -> Any:
 WIDGET_JOBS_MAX = 40
 
 
+JOBS_KEPT = 90.0                                  # seconds an agent's timed jobs are kept (each read is a call into its sandbox)
+JOBS_WAIT = 8.0                                   # seconds one agent's jobs may take
+_jobs_kept: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+
+
+async def _jobs_of(runtime: Any, name: str) -> Optional[List[Dict[str, Any]]]:
+    got = _jobs_kept.get(name)
+    if got and time.monotonic() - got[0] < JOBS_KEPT:
+        return got[1]
+    try:
+        jobs = await asyncio.wait_for(asyncio.to_thread(_jobs, runtime, name), JOBS_WAIT)
+    except Exception:
+        return None
+    if jobs is not None:
+        _jobs_kept[name] = (time.monotonic(), jobs)
+    return jobs
+
+
 async def widget_listing(request: Any) -> Dict[str, Any]:
-    """What Home's Routines widget may offer this person: the enabled "When you say" routines of every agent they may
-    use (pressing one is saying its phrase), and the "At a time" jobs people asked an agent for, where they may change
-    that agent's routines (their Run now). ``key`` is what the person's choice keeps: ``<agent>/<id>`` or
-    ``job:<agent>/<job>``. Read only."""
-    from gateway import dashboard_api as da
+    """What Home's Routines widget may offer this person, as ``routines``: every "When you say" routine of every agent
+    they may use (``on`` says whether it is enabled; pressing one is saying its phrase), and the timed jobs of an agent
+    whose routines they may change (their Run now). ``key`` is what a choice keeps: ``<agent>/<id>`` or
+    ``job:<agent>/<job>``. Timed jobs cost a call into each agent, so they are listed only when asked for
+    (``?jobs=1``, as the chooser does) or when this person has chosen one. ``known``: the agents whose routines were read
+    in full, ``jobs_known``: those whose jobs were; a chosen key is gone only when its agent is in the right list and the
+    key is not. Read only."""
+    from gateway import agent_chat, dashboard_api as da
     user = da._user(request)
+    if agent_chat.runtime_of(request.app.get("sandbox_backend")) is None:
+        return {"state": "unreachable", "error": "Logos cannot reach its agents just now.", "at": time.time()}
+    runtime = agent_chat.runtime_of(request.app.get("sandbox_backend"))
     visible = await da._visible_agents(request, user["username"])
-    out: List[Dict[str, Any]] = []
-    runtime = None
-    for name, info in sorted(visible.items()):
+    mine = await asyncio.to_thread(da.prefs_of, user["id"]) if user.get("id") else {}
+    chose = [k for k in (mine.get("routines_home") or []) if isinstance(k, str)]
+    want_jobs = bool(request.query.get("jobs")) or any(k.startswith("job:") for k in chose)
+
+    async def one(name: str, info: Mapping[str, Any]) -> Dict[str, Any]:
         definition = info.get("definition") or {}
         shown = agent_name(name, definition)
-        if uses(definition):
-            rows = await asyncio.to_thread(lambda: [x for x in store(request.app, name).all() if x.get("enabled", True)])
-            out += [{"key": f"{name}/{x['id']}", "name": x["name"], "agent": shown, "kind": "say"} for x in rows]
+        rows: List[Dict[str, Any]] = []
+        got: Dict[str, Any] = {"rows": rows, "known": False, "jobs_known": False}
         try:
-            if not await da.may_change_routines(request, name, info, user):
-                continue
-            from gateway import agent_chat
-            runtime = runtime or agent_chat.runtime_of(request.app.get("sandbox_backend"))
-            jobs = await asyncio.to_thread(_jobs, runtime, name) if runtime is not None else None
-        except Exception:
-            jobs = None
-        out += [{"key": f"job:{name}/{j['id']}", "name": j.get("label") or j["name"], "agent": shown, "kind": "job"}
-                for j in (jobs or []) if not j.get("managed") and j.get("name") and j.get("active", True)][:WIDGET_JOBS_MAX]
-    return {"state": "ok", "summary": "", "at": time.time(), "routines": out}
+            if uses(definition):
+                for x in await asyncio.to_thread(lambda: store(request.app, name).all()):
+                    rows.append({"key": f"{name}/{x['id']}", "name": x["name"], "agent": shown, "kind": "say",
+                                 "on": bool(x.get("enabled", True))})
+            got["known"] = True
+        except Exception as e:                                   # one agent's file must not take the widget down
+            logger.info("routines: %s's could not be listed for Home (%s)", name, type(e).__name__)
+        if want_jobs:
+            try:
+                if await da.may_change_routines(request, name, info, user):
+                    jobs = await _jobs_of(runtime, name)
+                    if jobs is not None:
+                        got["jobs_known"] = True
+                        rows += [{"key": f"job:{name}/{j['id']}", "name": j.get("label") or j["name"], "agent": shown, "kind": "job",
+                                  "on": bool(j.get("active", True))}
+                                 for j in jobs if not j.get("managed") and j.get("name")][:WIDGET_JOBS_MAX]
+                else:
+                    got["jobs_known"] = True                     # nothing to list: none offered, so none chosen can be kept
+            except Exception:
+                pass
+        return {"name": name, **got}
+
+    got = await asyncio.gather(*(one(n, i) for n, i in sorted(visible.items())))
+    return {"state": "ok", "summary": "", "at": time.time(), "routines": [r for g in got for r in g["rows"]],
+            "known": [g["name"] for g in got if g["known"]], "jobs_known": [g["name"] for g in got if g["jobs_known"]] if want_jobs else []}
 
 
 def register(app: Any) -> None:

@@ -124,7 +124,7 @@ export function chipText(step, agent = 'the agent') {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 const KIND = { timer: 'Timer', wait: 'Wait', say: 'Say', scene: 'Scene', lights: 'Lights', list_add: 'List', ask_agent: 'Ask' };
-const RUN_WHERE = { speaker: 'at the speaker', chat: 'in the chat', test: 'test from this page' };
+const RUN_WHERE = { speaker: 'at the speaker', chat: 'in the chat', test: 'test from this page', hand: 'by hand' };
 const PENDING = ['not reached', 'handed', 'started', 'waiting', 'parked'];
 // One step of a run, as a line: [glyph, words]. `step` is the routine's step when it is known, else just its kind.
 function runLine(step, run, who) {

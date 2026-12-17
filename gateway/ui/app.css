@@ -2176,6 +2176,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 /* While editing, each widget keeps what it shows, not tappable, so the spacing you arrange is the spacing you get (23 Nov:
    it used to fold to its name). In full colour, as after Done (2 Dec: Edit is a true preview, on a phone too). */
 .home-widgets.editing > .home-widget > :not(.widget-bar):not(.home-place):not(.widget-grip):not(.widget-tag) { pointer-events: none; }
+.home-widgets.editing .w-routines-choose, .home-widgets.editing .w-routines-choose * { pointer-events: auto; }   /* choosing routines in Edit */
 .home-widget.dragging { z-index: 20; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); outline: 2px solid var(--accent); outline-offset: 6px; background: var(--ground); opacity: .97; }
 .widget-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .widget-handle { touch-action: none; cursor: grab; min-width: 40px; min-height: 40px; font-size: 22px; line-height: 1; border: 0; border-radius: var(--r-ctl);
@@ -3194,15 +3195,20 @@ html.dialog-open { overflow: hidden; }
 /* Routines (17 Dec): a button for each routine chosen; a press runs it now. */
 .w-routines-in { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .w-routine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
-.w-routine-btn { margin: 0; min-height: 52px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; }
+.w-routine-btn { position: relative; margin: 0; min-height: 48px; min-width: 0; display: flex; align-items: center; justify-content: center; text-align: center; }
 .w-routine-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-.w-routine-state { font-size: var(--t-sm); color: var(--muted); min-height: 1.2em; }
+/* The state is laid over the name inside the same box: nothing changes size or moves. */
+.w-routine-state { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 600; pointer-events: none; }
+.w-routine-btn[class*="is-"] .w-routine-name { opacity: 0; }
+.w-routine-btn[aria-busy="true"]::before { position: absolute; left: 10px; top: 50%; margin: -0.45em 0 0; }   /* the spinner is laid over too */
 .w-routine-btn.is-done .w-routine-state, .w-routine-btn.is-queued .w-routine-state { color: var(--ok, var(--accent)); }
 .w-routine-btn.is-failed { border-color: var(--bad, #d44); }
 .w-routine-btn.is-failed .w-routine-state { color: var(--bad, #d44); }
+.w-routine-btn.is-off { opacity: .55; cursor: not-allowed; }
+.w-routine-offtag { margin-left: 8px; font-size: var(--t-sm); color: var(--muted); }
 .w-routines-in.compact .w-routine-grid { display: flex; flex-wrap: wrap; }
-.w-routines-in.compact .w-routine-btn { min-height: 36px; flex-direction: row; align-items: center; gap: 6px; }
-.w-routines-in.compact .w-routine-state { min-height: 0; }
+.w-routines-in.compact .w-routine-btn { min-height: 44px; padding-inline: 14px; }
+.w-routines-said { margin: 0; }
 .w-routines-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .w-routines-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .w-routines-row label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

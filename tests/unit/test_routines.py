@@ -743,14 +743,16 @@ def test_the_press_button_runs_a_routine_by_hand_for_whoever_may_use_the_agent(t
     import gateway.dashboard_api as dash
     from gateway import routine_waits
     app0, t, f, clock, said = _app(tmp_path, monkeypatch)
-    who = {"u": {"id": "u1", "username": "Gary", "display_name": "Gary", "role": "admin"}}
+    who = {"u": {"id": "u1", "username": "gary", "display_name": "Gary B.", "role": "admin"}}
     monkeypatch.setattr(dash, "_user", lambda r: who["u"])
 
     async def visible(request, username):
         return {"household": {"owners": ["gary"], "definition": HOUSEHOLD}} if username.lower() == "gary" else {}
     monkeypatch.setattr(dash, "_visible_agents", visible)
     monkeypatch.setattr(dash, "may_change_routines", lambda *a, **k: _false())
-    handed = []
+    handed, posted = [], []
+    monkeypatch.setattr(api, "PRESS_GAP", 0.0)
+    monkeypatch.setattr(api, "_post", lambda app, agent, text, chat: posted.append(text) or True)
 
     async def run_one(app, row):
         handed.append(dict(row))
@@ -795,6 +797,8 @@ def test_the_press_button_runs_a_routine_by_hand_for_whoever_may_use_the_agent(t
     runs = api.store(app0, "household").runs(hello["id"])
     assert [r["where"] for r in runs] == ["hand", "hand"] and runs[-1]["steps"][0]["outcome"] == "done"
     assert asked["asked"] is True and len(handed) == 1 and handed[0]["ask"] == "what is on tonight"
+    assert handed[0]["who"] == "gary"                     # the username, as the speaker and the chat pass it (a timer's owner)
+    assert body["steps"] == 1 and posted == []            # a press says nothing in the chat: the button's state is the feedback
     assert api.store(app0, "household").runs(off["id"]) == []         # an off routine left no run
 
 
@@ -814,9 +818,46 @@ def test_the_widget_lists_only_enabled_routines_of_agents_the_person_may_use(tmp
     st = api.store(app0, "household")
     on = st.create({"name": "Hello", "trigger": {"kind": "phrase", "phrases": ["say hello please"]},
                     "steps": [{"kind": "say", "text": "Hi"}]}, GARY)
-    st.create({"name": "Off", "enabled": False, "trigger": {"kind": "phrase", "phrases": ["off one"]}, "steps": [{"kind": "say", "text": "x"}]}, GARY)
-    got = asyncio.run(api.widget_listing(SimpleNamespace(app=app0)))
-    assert [(r["key"], r["name"], r["kind"]) for r in got["routines"]] == [(f"household/{on['id']}", "Hello", "say")]
+    off = st.create({"name": "Off", "enabled": False, "trigger": {"kind": "phrase", "phrases": ["off one"]}, "steps": [{"kind": "say", "text": "x"}]}, GARY)
+    app0["sandbox_backend"] = object()
+    monkeypatch.setattr("gateway.agent_chat.runtime_of", lambda b: object())
+    monkeypatch.setattr(dash, "prefs_of", lambda uid: {})
+    req = SimpleNamespace(app=app0, query={})
+    got = asyncio.run(api.widget_listing(req))
+    assert [(r["key"], r["name"], r["kind"], r["on"]) for r in got["routines"]] == [
+        (f"household/{on['id']}", "Hello", "say", True), (f"household/{off['id']}", "Off", "say", False)]
+    assert got["known"] == ["household"] and got["jobs_known"] == []          # no timed jobs unless asked for
+    monkeypatch.setattr(api.ro.Store, "all", lambda self: (_ for _ in ()).throw(OSError("x")))
+    broke = asyncio.run(api.widget_listing(req))                              # one agent's file does not take the widget down
+    assert broke["state"] == "ok" and broke["routines"] == [] and broke["known"] == []
+    monkeypatch.setattr("gateway.agent_chat.runtime_of", lambda b: None)
+    assert asyncio.run(api.widget_listing(req))["state"] == "unreachable"
+
+
+def test_a_second_press_of_the_same_routine_at_once_does_not_run_it_again(tmp_path, monkeypatch):
+    import gateway.dashboard_api as dash
+    app0, t, f, clock, said = _app(tmp_path, monkeypatch)
+    monkeypatch.setattr(dash, "_user", lambda r: {"id": "u1", "username": "gary", "display_name": "Gary", "role": "user"})
+
+    async def visible(request, username):
+        return {"household": {"owners": ["gary"], "definition": HOUSEHOLD}}
+    monkeypatch.setattr(dash, "_visible_agents", visible)
+    api._pressed.clear()
+
+    async def go():
+        app = web.Application()
+        app["fast_home"], app["timers"] = f, t
+        api.register(app)
+        a = api.store(app, "household").create({"name": "Hello", "trigger": {"kind": "phrase", "phrases": ["say hello please"]},
+                                                "steps": [{"kind": "say", "text": "Hi"}]}, GARY)
+        async with TestClient(TestServer(app)) as c:
+            c.session.cookie_jar.update_cookies({"csrf_token": "t"})
+            hd = {"X-CSRF-Token": "t"}
+            u = f"{api.PATH.format(name='household')}/{a['id']}/press"
+            return a, await (await c.post(u, headers=hd)).json(), await (await c.post(u, headers=hd)).json()
+    a, one, two = asyncio.run(go())
+    assert one["run"] and not one.get("again") and two["again"] is True and two["run"] == ""
+    assert len(api.store(app0, "household").runs(a["id"])) == 1
 
 
 def test_the_routines_home_choice_is_a_short_list_of_unique_keys():
@@ -825,3 +866,4 @@ def test_the_routines_home_choice_is_a_short_list_of_unique_keys():
     assert ok("routines_home", []) and ok("routines_home", ["gary/a1b2", "job:gary/0123abcd"])
     assert not ok("routines_home", ["gary/a1", "gary/a1"]) and not ok("routines_home", ["../x/y"]) and not ok("routines_home", "gary/a1")
     assert not ok("routines_home", [f"gary/a{i}" for i in range(dash.MAX_ROUTINES_HOME + 1)])
+    assert not ok("routines_home", ["gary/a1\n"])                               # `$` would let a newline through

@@ -63,12 +63,29 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   ok((await names()).join() === 'Movie time,Tea time,Good night', `${n}: Done: a button for each, in order (${(await names()).join()})`);
   ok(await fits(page), `${n}: nothing wider than the screen`);
   await shot('three-buttons');
+  const rest = await wdg.getByRole('button', { name: 'Movie time' }).boundingBox();
+  ok(rest.height >= 44, `${n}: a button at rest is at least 44 px high (${Math.round(rest.height)})`);
+  ok(await wdg.locator('.w-routine-btn').first().evaluate((b) => b.querySelector('.w-routine-state').textContent === ''), `${n}: at rest a button is its name alone`);
+
+  // Home › Edit › Set up… opens the same choosing.
+  await page.getByRole('button', { name: /^Edit( Home)?$/ }).first().click();
+  if (mob) await page.getByRole('button', { name: 'Routines: its controls' }).focus();     // picked, the keyboard's way
+  await page.getByRole('button', { name: 'Set up…' }).click();
+  ok(await until(async () => await wdg.getByRole('checkbox').count() === 3 && await wdg.getByRole('checkbox', { name: 'Movie time' }).isChecked()), `${n}: Edit › Set up… opens the choosing`);
+  await wdg.getByRole('checkbox', { name: 'Good night' }).uncheck();
+  ok(await until(async () => JSON.stringify(st.prefs.routines_home) === JSON.stringify(['gary/a1', 'gary/a3'])), `${n}: unticking from Edit › Set up… is kept`);
+  await wdg.getByRole('checkbox', { name: 'Good night' }).check();
+  await wdg.getByRole('button', { name: 'Done' }).click();
+  ok((await names()).join() === 'Movie time,Tea time,Good night', `${n}: Done in Edit: the buttons again (${(await names()).join()})`);
+  await open();
 
   // A press: busy while it runs, once for a double tap, then done in words.
   fake.delay = 800; fake.presses.length = 0;
   const movie = wdg.getByRole('button', { name: 'Movie time' });
   if (mob) { await movie.tap(); await movie.tap({ timeout: 300 }).catch(() => {}); } else await movie.dblclick();
   ok(await until(async () => /Running/.test(await movie.textContent()) && await movie.isDisabled()), `${n}: busy: it says Running… and cannot be pressed again`);
+  const busyBox = await movie.boundingBox();
+  ok(Math.abs(busyBox.width - rest.width) < 1 && Math.abs(busyBox.height - rest.height) < 1, `${n}: busy: the button keeps its size`);
   await shot('one-busy');
   ok(await until(async () => /Done/.test(await movie.textContent())), `${n}: then Done`);
   ok(fake.presses.length === 1 && fake.presses[0] === '/api/v2/agents/gary/routines/spoken/a1/press', `${n}: a double tap runs it once (${fake.presses.join(' ')})`);
@@ -87,17 +104,40 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   await page.getByRole('button', { name: 'Good night' }).click();
   ok(await until(async () => /Failed/.test(await page.getByRole('button', { name: 'Good night' }).textContent())
     && /Good night: That routine is off/.test(await wdg.locator('.w-routines-said').textContent())), `${n}: refused: Failed, and what happened is said`);
+  ok(await wdg.locator('.w-routines-said.notice').getAttribute('role') === 'alert', `${n}: the failure is in the app's notice style, as an alert`);
   await shot('one-failed');
   // The server cannot be reached.
   fake.reply = { status: 500, json: {} };
   await page.getByRole('button', { name: 'Tea time' }).click();
   ok(await until(async () => /Tea time: Logos could not run it/.test(await wdg.locator('.w-routines-said').textContent())), `${n}: a server error is said in words`);
   // It ran, but a step was not done.
-  fake.reply = { status: 200, json: { reply: 'One step could not be done', run: 'r2', asked: false, problems: 1 } };
+  fake.reply = { status: 200, json: { reply: 'One step could not be done', run: 'r2', asked: false, problems: 1, steps: 2 } };
   await page.getByRole('button', { name: 'Movie time' }).click();
-  ok(await until(async () => /Movie time: one step was not done/.test(await wdg.locator('.w-routines-said').textContent())
-    && /Failed/.test(await page.getByRole('button', { name: 'Movie time' }).textContent())), `${n}: a step not done is Failed, said in words`);
+  ok(await until(async () => /Movie time: partly done. One step was not done/.test(await wdg.locator('.w-routines-said').textContent())
+    && /Partly done/.test(await page.getByRole('button', { name: 'Movie time' }).textContent())), `${n}: a step not done is Partly done, said in words`);
+  await page.waitForTimeout(5200);
+  fake.reply = { status: 200, json: { reply: 'Done.', run: 'r3', asked: true, problems: 0, steps: 2 } };
+  await page.getByRole('button', { name: 'Tea time' }).click();
+  ok(await until(async () => /Asked/.test(await page.getByRole('button', { name: 'Tea time' }).textContent())), `${n}: a last step handed to the agent says Asked, not Done`);
+  await page.waitForTimeout(2800);
   fake.reply = { status: 200, json: { reply: 'Done.', run: 'r1', asked: false, problems: 0 } };
+  await page.waitForTimeout(5200);
+  await page.getByRole('button', { name: 'Tea time' }).click();
+  ok(await until(async () => await wdg.locator('.w-routines-said').isHidden()), `${n}: the next good press clears the failure line`);
+
+  // Turned off: kept, greyed out, a press does nothing; the choosing still lists it.
+  await page.waitForTimeout(5200);
+  fake.avail = ROUTINES().map((r) => (r.key === 'gary/a3' ? { ...r, on: false } : r)); await open();
+  const tea = wdg.getByRole('button', { name: 'Tea time' });
+  ok(await tea.count() === 1 && /Off/.test(await tea.textContent()) && await tea.getAttribute('aria-disabled') === 'true', `${n}: a routine turned off keeps a greyed-out button that says Off`);
+  fake.presses.length = 0; await tea.click({ force: true }); await page.waitForTimeout(400);
+  ok(fake.presses.length === 0, `${n}: pressing a greyed-out button does nothing`);
+  await shot('one-off');
+  await page.getByRole('button', { name: /^Edit( Home)?$/ }).first().click();
+  if (mob) await page.getByRole('button', { name: 'Routines: its controls' }).focus();
+  await page.getByRole('button', { name: 'Set up…' }).click();
+  ok(await until(async () => await wdg.getByRole('checkbox', { name: 'Tea time (off)' }).isChecked()), `${n}: the choosing lists it, still ticked, marked off`);
+  await open();
 
   // Renamed: the new name. Deleted: no button, no error. All deleted: points to the Routines page.
   await page.waitForTimeout(5200);

@@ -1074,7 +1074,7 @@ export async function homeView(root, rest, state) {
   // box (the resize corner is in a layer of its own). A mouse picks it up once it moves a few pixels (a plain click moves
   // nothing); a finger after a short press without moving, so a swipe over Home still scrolls the page. While one is held,
   // the page does not scroll under the finger, and the click that ends a drag is swallowed: a drag never presses anything.
-  const CONTROLS = 'button, a, input, select, textarea, label, [contenteditable], .widget-size, .home-place';
+  const CONTROLS = 'button, a, input, select, textarea, label, [contenteditable], .widget-size, .home-place, .w-routines-choose';
   const LIFT_MS = 380, TOUCH_SLOP = 10, MOUSE_SLOP = 4;
   let lifted = false;
   board.addEventListener('touchmove', (e) => { if (lifted && e.cancelable) e.preventDefault(); }, { passive: false });

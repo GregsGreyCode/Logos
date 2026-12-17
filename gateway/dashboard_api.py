@@ -297,7 +297,7 @@ def _pref_ok(key: str, value: Any) -> bool:
     if key == "routines_home":
         # Home's Routines widget: the routines chosen, in order: "<agent>/<id>" or "job:<agent>/<job>"
         return (isinstance(value, list) and len(value) <= MAX_ROUTINES_HOME and len(value) == len(set(map(str, value)))
-                and all(isinstance(k, str) and bool(_ROUTINE_KEY.match(k)) for k in value))
+                and all(isinstance(k, str) and bool(_ROUTINE_KEY.fullmatch(k)) for k in value))
     if key == "widget_sizes":
         from gateway.widgets import KINDS
         return (isinstance(value, dict) and len(value) <= 40
