@@ -252,7 +252,14 @@ a key if it wants one (sent as `Authorization: Bearer`). `gateway/mcp_connectors
 
 ## Household › Home connectors
 
-For whoever manages Logos (`homelab_approve`). **Each household has its own set-up and its own page**, opened from
+Setting a connector up is for whoever manages Logos (`homelab_approve`): its address, key or login, the Docmost
+spaces on offer, its test, removing it, and adding an MCP server. They choose what on the home network the agents can
+reach. The household's own admin (`home_connectors`, a household capability: an admin of another household is refused)
+opens the same page without those rows and without any address: they see what is set up, choose which of the
+household's agents use each MCP server, and take a Docmost space away from one of its agents. A household admin, who
+sees no household card, has a Home connectors row of their own on the Household page. Changing a connector's address
+needs its key or password typed again: a new address never gets the one saved for the old.
+**Each household has its own set-up and its own page**, opened from
 the household's card on the Household page (`#/people/_connectors/<household>`; an old `#/settings/connectors` link
 opens the first household's). A household's agents (its household agent and its people's own agents) use only their
 household's connectors. The first household's files are the ones in `~/.config/logos` (`jellyseerr`, `docmost`);

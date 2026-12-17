@@ -138,13 +138,19 @@ _CAPS = (
                ("GET /api/v2/voice/timings",)),
     # 4 Dec: whoever manages Logos only, as the approvers are (homelab_gate.approvers_of: Logos admins); a household
     # admin never answers a homelab request.
-    Capability("homelab_approve", LOGOS, "Answer the household agents' homelab requests (as one of their approvers) "
-               "and see the week's answers. See the home connectors (Jellyseerr, Docmost spaces) in Settings and take "
-               "a Docmost space away from an agent.",
-               ("GET /api/v2/homelab/connectors", "PUT /api/v2/homelab/connectors/{name}",
-                "POST /api/v2/homelab/connectors/{name}/test", "DELETE /api/v2/homelab/connectors/{name}", "DELETE /api/v2/homelab/spaces/{agent}/{space}",
-                "POST /api/v2/homelab/more", "PUT /api/v2/homelab/more/{id}", "POST /api/v2/homelab/more/{id}/test",
-                "DELETE /api/v2/homelab/more/{id}")),
+    Capability("homelab_approve", LOGOS, "Answer the household agents' homelab requests and what its agents ask to "
+               "do through a home connector (as one of their approvers), and see the week's answers. Set up, test and "
+               "remove a household's home connectors (Jellyseerr, Docmost, MCP servers on the home network): their "
+               "addresses, keys and the Docmost spaces on offer.",
+               ("PUT /api/v2/homelab/connectors/{name}", "POST /api/v2/homelab/connectors/{name}/test",
+                "DELETE /api/v2/homelab/connectors/{name}", "POST /api/v2/homelab/more",
+                "POST /api/v2/homelab/more/{id}/test", "DELETE /api/v2/homelab/more/{id}")),
+    # A household's own connectors, for its admin too: see which are set up (never where, nor as whom), choose which
+    # of its agents use an MCP server, and take a Docmost space away. Setting one up stays homelab_approve.
+    Capability("home_connectors", HOUSEHOLD, "See which home connectors a household has, choose which of its agents use "
+               "each MCP server, and take a Docmost space away from one of its agents.",
+               ("GET /api/v2/homelab/connectors", "PUT /api/v2/homelab/more/{id}",
+                "DELETE /api/v2/homelab/spaces/{agent}/{space}")),
     Capability("health", LOGOS, "See Logos's health checks (backups, model server, disk, agents) in Settings › Health "
                "and run them again, and the nightly backup in Settings › Backups (start it; set its folder, its time and the "
                "nights kept), with what of each agent it has.",

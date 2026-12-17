@@ -219,7 +219,7 @@ page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on('pageerror', (e) => errs.push(e.message));
 await page.route('**/api/v2/me', (r) => r.fulfill({ json: { username: 'ann', display_name: 'Ann', role: 'user', admins: ['Gary'],
   admin_capabilities: [], logos_admin: false, household_admin: [{ id: 'household', name: 'Household' }],
-  household_capabilities: { household: ['permissions_edit', 'people_view'] }, prefs: {}, version: {} } }));
+  household_capabilities: { household: ['permissions_edit', 'people_view', 'home_connectors'] }, prefs: {}, version: {} } }));
 await page.route('**/api/v2/people', (r) => r.fulfill({ json: { is_admin: false, agents: [{ name: 'ann', display_name: "Ann's agent" }],
   people: [{ username: 'ann', display_name: 'Ann', is_you: true, is_admin: false, household_admin: ['Household'], agents: { ann: true } },
            { username: 'bob', display_name: 'Bob', is_you: false, is_admin: false, household_admin: [], agents: { ann: false } }] } }));
@@ -229,6 +229,17 @@ ok(await page.locator('section[aria-label="People"] .st-row a[href="#/people/bob
 ok(await page.locator('.people-add-btn').isHidden() && await page.locator('section[aria-label="Invited"]').isHidden() && await page.locator('.people-history-row').isHidden(), 'household admin: no inviting, no history');
 ok(await page.locator('.hh-card').count() === 0 && await page.locator('.hh-new-row').count() === 0, 'household admin: nothing of the household itself to change');
 ok(await page.locator('nav a[href="#/people"]:visible, .side-nav a[href="#/people"]:visible').count() >= 1, 'household admin: People is in the menu');
+// Their own household's Home connectors: a row of its own (they see no household card), opening that household's page.
+// What the server gives a household's own admin: what is set up, never where (can_setup false).
+await page.route('**/api/v2/homelab/connectors**', async (r) => { if (r.request().method() !== 'GET') return r.continue(); const res = await r.fetch(); const j = await res.json(); r.fulfill({ json: { ...j, can_setup: false } }); });
+const hcRow = page.locator('.hh-mine .hh-connectors');
+ok(await hcRow.count() === 1 && await hcRow.locator('.st-open').getAttribute('href') === '#/people/_connectors/household', 'household admin: a Home connectors row for their household');
+await hcRow.locator('.st-open').click(); await page.waitForSelector('.hc-host .st-row', { timeout: 8000 }).catch(() => {});
+ok(await page.locator('.hc-host .empty-state').count() === 0 && await page.locator('.hc-host .st-row').count() > 0, 'household admin: it opens their household\'s connectors, not a refusal');
+ok(await page.locator('.hc-host :is(.hc-open, .hc-add-btn, .hc-test, .hc-remove, .hc-more-remove)').count() === 0, 'household admin: no address, test, remove or add: setting up is whoever manages Logos\'s');
+ok(await page.locator('.hc-host .hc-status').count() === 2 && await page.locator('.hc-host .hc-access').count() >= 1, 'household admin: what is set up, and each agent\'s access to choose');
+await page.goto(`${BASE}/#/people/_connectors/rivers`); await page.waitForTimeout(1200);
+ok(/Only an admin of this household/.test(await page.locator('.hc-host').innerText()), 'household admin: another household\'s connectors are refused');
 await page.close();
 
 // The password reset page (4 Dec).

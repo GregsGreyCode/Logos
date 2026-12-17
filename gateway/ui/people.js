@@ -4,7 +4,7 @@
 // them: people_view); a plain member is refused here and by the server. Each person opens their own page (what was
 // set up, who can see what, their role and household, removing and restoring). The list of admin actions is one row
 // away (History). The server checks every one of these again.
-import { h, api, getJSON, loading, subpage, can, emptyState, formSheet } from './util.js';
+import { h, api, getJSON, loading, subpage, can, householdAdminOf, emptyState, formSheet } from './util.js';
 import { group, openRow, actionRow, blocks, choice } from './setting.js';
 import { householdsPart } from './households.js';
 import { auditCard } from './people-audit.js';
@@ -121,8 +121,12 @@ export async function peopleView(root, [who, ...rest], state) {
     return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
   const part = can('households') ? householdsPart({ peopleRows: rowsOf, agentRows: agentRowsOf,
     musicRow: (x, say) => householdMusicRow(x.id, { say, alive: () => alive }),
-    connectorsRow: can('homelab_approve') ? (x) => connectorsRow(x.id) : () => null, onData: (x) => { homes = x; draw(); } }) : null;
+    connectorsRow: (x) => (can('home_connectors', x.id) ? connectorsRow(x.id) : null), onData: (x) => { homes = x; draw(); } }) : null;
   if (part) manage.list.append(part.add);
+  // A household admin sees no household card (those are whoever manages Logos's): their own household's Home
+  // connectors row stands alone.
+  const mineIds = part ? [] : householdAdminOf().filter((x) => can('home_connectors', x));
+  const mineBox = mineIds.length ? group('Household', { cls: 'hh-mine', label: 'Household' }, ...mineIds.map(connectorsRow)) : null;
 
   function draw() {
     if (!alive || !d) return;
@@ -207,7 +211,7 @@ export async function peopleView(root, [who, ...rest], state) {
 
   root.replaceChildren(h('div', { class: 'page people-page' }, h('header', {}, title),
     blocks({ cls: 'people-blocks', attrs: { 'aria-label': 'Household' } },
-      made, everyone, allAgents, ...(part ? part.nodes : []), invitedBox, removedBox, manage, ...(part ? [part.msg] : []))));
+      made, everyone, allAgents, mineBox, ...(part ? part.nodes : []), invitedBox, removedBox, manage, ...(part ? [part.msg] : []))));
   await load();
   return () => { alive = false; if (part) part.stop(); if (closeForm) closeForm(); };
 }
@@ -225,7 +229,7 @@ async function connectorsView(root, hid) {
   const head = subpage({ title: all.length > 1 && home ? `Home connectors: ${home.name}` : 'Home connectors', back: '#/people', backLabel: 'Household' });
   const body = h('div', { class: 'st-scope hc-host' });
   root.replaceChildren(h('div', { class: 'page people-page people-connectors' }, head, body));
-  if (!can('homelab_approve')) { body.append(emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })); return null; }
+  if (!can('home_connectors', hid || 'household')) { body.append(emptyState({ icon: 'lock', heading: 'Only an admin of this household can see this', action: { admin: true } })); return null; }
   return homeConnectorsPage(body, { household: hid || '' });
 }
 function historyView(root) {

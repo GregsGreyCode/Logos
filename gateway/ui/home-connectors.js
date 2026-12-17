@@ -35,11 +35,14 @@ export function homeConnectorsPage(body_, { household = '' } = {}) {
   const msg = h('p', { class: 'when hc-msg', role: 'status' });
   const list = slot(loading('rows', 4));
 
-  let last = null;
+  let last = null, full = true;
   function draw(d) {
     if (!alive) return;
     last = d;
     const j = d.jellyseerr || {}, dm = d.docmost || {}, agents = d.agents || [];
+    // A household's own admin sees what is set up and chooses which agents use it; setting one up (its address, key,
+    // test, removing it, adding a server) is whoever manages Logos's, so those rows are not drawn for anyone else.
+    full = d.can_setup !== false;
     const recent = (j.recent || []).map((r) => setRow({ title: r.title, cls: 'hc-request',
       // Who it was for: a person's own agent has one person (known); the household agent can only say who asked.
       short: `${r.who}${r.asked_by ? (r.known ? `, for ${r.asked_by}` : `, for ${r.asked_by} (as it says)`) : ''} · ${when(r.ts)}` }));
@@ -67,18 +70,18 @@ export function homeConnectorsPage(body_, { household = '' } = {}) {
           short: state(j, 'Agents can search, and request films and series.'),
           more: [SAFE, 'An agent can look up a film or series and request one; every request is listed here and in Notifications.'],
           keep: j.set_up ? [`Requests need no approval. At most ${j.per_day} a day for each agent.`] : [] }),
-        ...setup('jellyseerr', j), remove('jellyseerr', j, (j.setup || []).some((f) => (f.kind === 'secret' ? f.saved : f.kind !== 'number' && f.value)))),
+        ...(full ? [...setup('jellyseerr', j), remove('jellyseerr', j, (j.setup || []).some((f) => (f.kind === 'secret' ? f.saved : f.kind !== 'number' && f.value)))] : [])),
       j.set_up || recent.length ? group('Latest requests', { label: 'Latest requests', cls: 'hc-recent' },
         ...(recent.length ? recent : [setRow({ title: 'None yet', short: 'What the agents request shows here.', cls: 'hc-none' })])) : null,
       group('Docmost spaces', { label: 'Docmost spaces', cls: 'hc-docmost' },
         setRow({ title: dm.set_up ? 'Set up' : dm.problem ? 'Not working' : 'Not set up', cls: `hc-status${dm.problem && !dm.set_up ? ' hc-bad' : ''}`, attrs: { 'data-set-up': String(!!dm.set_up) },
           short: state(dm, `On offer: ${(dm.offered || []).join(', ')}.`),
-          more: [SAFE, 'A space is approved for an agent in Notifications, by you, or for a person’s own agent by that person. You can take it away here.'],
-          keep: dm.set_up ? ['Agents see these names only, until you approve a space for one. Read only.'] : [] }),
-        ...setup('docmost', dm), remove('docmost', dm, (dm.offered || []).length > 0)),
+          more: [SAFE, 'A space is approved for an agent in Notifications, by whoever manages Logos, or for a person’s own agent by that person. It is taken away here.'],
+          keep: dm.set_up ? ['Agents see these names only, until a space is approved for one. Read only.'] : [] }),
+        ...(full ? [...setup('docmost', dm), remove('docmost', dm, (dm.offered || []).length > 0)] : [])),
       ...(j.set_up || dm.set_up || agents.some((a) => a.spaces.length) ? spaces : []),
       ...(d.more || []).map(server),
-      group('', { label: 'Add a connector', cls: 'hc-add' },
+      !full ? null : group('', { label: 'Add a connector', cls: 'hc-add' },
         actionRow({ title: 'Add a connector', short: 'An MCP server on the home network', label: 'Add', cls: 'hc-add-row', btnCls: 'hc-add-btn',
           more: [SAFE, 'An MCP server offers a list of tools for one service. Every agent starts with no access to a new one.',
             'Which tools are read only is the server’s own word, which Logos cannot check: add only servers you trust.'],
@@ -120,10 +123,11 @@ export function homeConnectorsPage(body_, { household = '' } = {}) {
   function server(s) {
     const t = tested[`more:${s.id}`];
     return group(s.name, { label: `${s.name}: connector`, cls: 'hc-more', attrs: { 'data-server': s.id } },
-      setRow({ title: 'Address', short: s.url, cls: 'hc-setup', keep: ['A tool that can change things waits for your OK in Notifications.'],
+      setRow({ title: full ? 'Address' : 'Set up', short: full ? s.url : 'By whoever manages Logos.', cls: 'hc-setup',
+        keep: [full ? 'A tool that can change things waits for your OK in Notifications.' : 'A tool that can change things waits for an OK from whoever manages Logos.'],
         more: [SAFE, 'Which tools are read only is the server’s own word, which Logos cannot check.'],
-        control: valueButton({ value: 'Change', label: `${s.name} connection`, cls: 'hc-open hc-open-more', onOpen: () => serverSheet(s) }) }),
-      actionRow({ title: 'Connection test', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
+        control: full ? valueButton({ value: 'Change', label: `${s.name} connection`, cls: 'hc-open hc-open-more', onOpen: () => serverSheet(s) }) : null }),
+      !full ? null : actionRow({ title: 'Connection test', short: t ? t.words : 'Not tested', label: 'Test', cls: `hc-test${t ? (t.ok ? ' hc-ok' : ' hc-bad') : ''}`,
         btnAttrs: { 'aria-label': `Test ${s.name}` },
         onClick: async () => {
           const r = await api(`${MORE}/${s.id}/test${Q}`, { method: 'POST' }).catch(() => null);
@@ -137,7 +141,7 @@ export function homeConnectorsPage(body_, { household = '' } = {}) {
             msg.textContent = got.error || '';
             if (got.out) holdPlace(body_, () => draw(got.out)); else load();
           } }) })),
-      actionRow({ title: 'Remove', short: 'Its address and key are deleted.', label: 'Remove', danger: true, cls: 'hc-more-remove', btnAttrs: { 'aria-label': `Remove ${s.name}` },
+      !full ? null : actionRow({ title: 'Remove', short: 'Its address and key are deleted.', label: 'Remove', danger: true, cls: 'hc-more-remove', btnAttrs: { 'aria-label': `Remove ${s.name}` },
         onClick: async () => {
           if (!await ask({ title: `Remove ${s.name}?`, text: 'The agents can no longer use it, at once. Its address and key are deleted from Logos.', yes: 'Remove', danger: true })) return;
           const got = await sendMore(`/${s.id}`, 'DELETE');
@@ -216,7 +220,7 @@ export function homeConnectorsPage(body_, { household = '' } = {}) {
   }
   function load() {
     return getJSON(PATH + Q).then(draw, () => {
-      if (alive) list.fill(group('', { label: 'Home connectors' }, emptyState({ icon: 'lock', heading: 'Only whoever manages Logos can see this', action: { admin: true } })));
+      if (alive) list.fill(group('', { label: 'Home connectors' }, emptyState({ icon: 'lock', heading: 'Only an admin of this household can see this', action: { admin: true } })));
     });
   }
   body.replaceChildren(blocks({ cls: 'hc-page' },
