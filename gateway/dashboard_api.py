@@ -23,7 +23,7 @@ import secrets
 import subprocess
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from aiohttp import web
 
@@ -650,11 +650,54 @@ async def handle_set_look(request: web.Request) -> web.Response:
 
 
 MODEL_CHECK_SECONDS = 20
+# 17 Dec ("opening the app took 11 s with the AI computer off"): a look at a model server that is off waits for its
+# connection to time out (3 s, local_models.reachable), and every page's first question (Home, Agents, the logo's
+# activity) asked it again whenever the last look was over 20 s old, each in its own thread. Now nothing a page asks
+# waits for that look: it is answered with the last one seen, and a fresh look is taken in the background, one per
+# server at a time. Only the very first look (none taken yet: the minute's background check below takes one as the
+# dashboard starts) is waited for, and then at most FIRST_LOOK_S; unknown until then.
+FIRST_LOOK_S = 0.5
 
 
-async def model_server_up(request: Any, definition: Mapping[str, Any]) -> Optional[bool]:
+async def _look_once(app: Any, key: str, base: str, look) -> None:
+    """Take one look (``look()``: blocking, its answer kept in ``app[key][base]`` with the time), one per server at a
+    time: a look already under way is waited for, not started again."""
+    tasks = app.setdefault(f"{key}_looking", {})
+    task = tasks.get(base)
+    if task is None or task.done():
+        async def run() -> None:
+            try:
+                value = await asyncio.to_thread(look)
+            except Exception:                              # what a look that fails means is the caller's (look) to say
+                value = None
+            app.setdefault(key, {})[base] = (asyncio.get_running_loop().time(), value)
+        task = tasks[base] = asyncio.ensure_future(run())
+    await asyncio.shield(task)
+
+
+async def _kept_or_look(app: Any, key: str, base: str, look, ages: float, wait: bool) -> Tuple[bool, Any]:
+    """``(known, value)``: the last look at ``base`` (taken within ``ages`` s, else a fresh one started in the
+    background and the last one answered meanwhile). ``wait``: wait for the fresh look (the background check)."""
+    cache = app.setdefault(key, {})
+    now = asyncio.get_running_loop().time()
+    kept = cache.get(base)
+    if kept is not None and now - kept[0] <= ages:
+        return True, kept[1]
+    fresh = asyncio.ensure_future(_look_once(app, key, base, look))
+    if kept is not None and not wait:
+        return True, kept[1]
+    try:
+        await (fresh if wait else asyncio.wait_for(asyncio.shield(fresh), FIRST_LOOK_S))
+    except asyncio.TimeoutError:
+        return False, None
+    kept = cache.get(base)
+    return (kept is not None), (kept[1] if kept else None)
+
+
+async def model_server_up(request: Any, definition: Mapping[str, Any], wait: bool = False) -> Optional[bool]:
     """Whether this agent's local model server is answering: True, False, or None when the
-    agent has no local model. Checked at most every 20 seconds per server. ``request`` may be the
+    agent has no local model (or nothing is known yet). Looked at again when the last look is over 20 seconds old,
+    in the background: the last look answers meanwhile (``wait``: wait for the fresh one). ``request`` may be the
     app itself (the background watch below)."""
     from gateway import local_models
     app = getattr(request, "app", request)
@@ -662,24 +705,28 @@ async def model_server_up(request: Any, definition: Mapping[str, Any]) -> Option
     runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
     if not base or runtime is None:
         return None
-    cache = app.setdefault("model_server_up", {})
+    http = runtime.runner.http
+    known, up = await _kept_or_look(app, "model_server_up", base, lambda: bool(local_models.reachable(http, base)),
+                                    MODEL_CHECK_SECONDS, wait)
+    if not known:
+        return None
     since = app.setdefault("model_server_off_since", {})
-    now = asyncio.get_running_loop().time()
-    if base not in cache or now - cache[base][0] > MODEL_CHECK_SECONDS:
-        up = await asyncio.to_thread(local_models.reachable, runtime.runner.http, base)
-        cache[base] = (now, up)
+    seen = app.setdefault("model_server_seen", {})
+    if seen.get(base) != up or base not in seen:
+        seen[base] = up
         note_ai(app, bool(up))
-        if up:
-            since.pop(base, None)
-        else:
-            since.setdefault(base, time.time())         # first seen off (story D2: "offline since 19:40")
-    return cache[base][1]
+    if up:
+        since.pop(base, None)
+    else:
+        since.setdefault(base, time.time())         # first seen off (story D2: "offline since 19:40")
+    return up
 
 
 async def model_loaded(request: web.Request, definition: Mapping[str, Any]) -> Optional[bool]:
     """Whether this agent's model is loaded on the model server right now: True, False, or None when that
     cannot be told (no local model, or the server is off). Drives the floating agents' moods: asleep
-    (on, nothing loaded) or awake (loaded). Checked at most every 20 seconds per server."""
+    (on, nothing loaded) or awake (loaded). Looked at again when over 20 seconds old, in the background, as
+    :func:`model_server_up`."""
     from gateway import local_models
     base = local_models.server(definition.get("model") or {})
     model_id = str((definition.get("model") or {}).get("default") or "")
@@ -688,15 +735,14 @@ async def model_loaded(request: web.Request, definition: Mapping[str, Any]) -> O
         return None
     if await model_server_up(request, definition) is not True:
         return None
-    cache = request.app.setdefault("model_loaded_ids", {})
-    now = asyncio.get_running_loop().time()
-    if base not in cache or now - cache[base][0] > MODEL_CHECK_SECONDS:
+    http = runtime.runner.http
+
+    def look():
         try:
-            ids = set(await asyncio.to_thread(local_models.loaded, runtime.runner.http, base))
+            return set(local_models.loaded(http, base))
         except Exception:                                   # answered a moment ago, not now: unknown
-            ids = None
-        cache[base] = (now, ids)
-    ids = cache[base][1]
+            return None
+    _known, ids = await _kept_or_look(request.app, "model_loaded_ids", base, look, MODEL_CHECK_SECONDS, False)
     return None if ids is None else model_id in ids
 
 
@@ -3438,7 +3484,7 @@ async def _watch_ai(app: web.Application) -> None:
                     seen = None
                     for name in await asyncio.to_thread(runtime.defined):
                         definition = await asyncio.to_thread(runtime.load, name)
-                        seen = await model_server_up(app, definition)
+                        seen = await model_server_up(app, definition, wait=True)
                         if seen is not None:
                             break                        # one server is enough: there is one AI computer
                     if seen is not None:

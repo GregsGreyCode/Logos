@@ -42,6 +42,7 @@ def load_env(home: Path = LOGOS_HOME) -> None:
 
 
 logger = logging.getLogger(__name__)
+THREADS = 48                 # the default executor's threads (start_gateway)
 
 
 class Gateway:
@@ -123,6 +124,12 @@ async def start_gateway(replace: bool = False, **_: Any) -> bool:
 
     gateway = Gateway()
     loop = asyncio.get_running_loop()
+    # The threads every blocking read runs in (asyncio.to_thread). Python's default is the CPU count + 4: 8 on a
+    # 4-core home server, and a page's first questions (calendars, the house, the brain, a look at the AI computer
+    # that is off: seconds each) took them all, so a light switched meanwhile waited its turn (17 Dec). They mostly
+    # wait on the network or a sandbox, not the CPU.
+    from concurrent.futures import ThreadPoolExecutor
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=THREADS, thread_name_prefix="logos"))
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, gateway.stop)
