@@ -257,8 +257,8 @@ spaces on offer, its test, removing it, and adding an MCP server. They choose wh
 reach. The household's own admin (`home_connectors`, a household capability: an admin of another household is refused)
 opens the same page without those rows and without any address: they see what is set up, choose which of the
 household's agents use each MCP server, and take a Docmost space away from one of its agents. A household admin, who
-sees no household card, has a Home connectors row of their own on the Household page. Changing a connector's address
-needs its key or password typed again: a new address never gets the one saved for the old.
+sees no household card, has a Home connectors row of their own on the Household page. A new address never gets the key or password saved for the old one: for Jellyseerr and Docmost the
+change is refused until it is typed again with the address; an MCP server's saved key is dropped.
 **Each household has its own set-up and its own page**, opened from
 the household's card on the Household page (`#/people/_connectors/<household>`; an old `#/settings/connectors` link
 opens the first household's). A household's agents (its household agent and its people's own agents) use only their
