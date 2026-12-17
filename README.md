@@ -106,11 +106,11 @@ Household agent and walls between them. Setup is manual today; see [What you nee
 ### The household
 
 <p align="center">
-  <img src="docs/images/readme/people-desktop.png" alt="The Household screen: the people, with who is a household admin and the agents each uses; the household's agent, name and add-ons; an invitation; removed people; and Add a person, History and New household" width="60%">
+  <img src="docs/images/readme/people-desktop.png" alt="The Household screen: the people and the agents each uses; the household's name, agent, music speaker and Home connectors; an invitation; removed people; and Add a person, History and New household" width="60%">
 </p>
 
 - **People.** On the Household screen, whoever manages Logos invites someone with a one-time link, which sets up their
-  account, agent, chat and calendar. Roles and a password reset link are on the same screen.
+  account, agent, chat and calendar. Roles and a password reset link are on each person's own page there.
   Someone removed can be restored for 30 days.
 - **Households.** Several households can share one install (New household, on the same screen). Each has its own Household agent,
   shared calendars and lists, its own add-ons and its own household admins; nobody sees across.
