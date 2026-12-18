@@ -68,7 +68,7 @@ anything.
 
 | Part | Rule |
 |---|---|
-| Calendars | People see each other's own calendars (and busy times) only inside one household; a household's agent sees only its people's. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. |
+| Calendars | People see each other's own calendars only inside one household; a household's agent reads only its people's, in full, never changing them. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. |
 | Household agent | One per household, made by **Set up** on the Household page. Its owners are the household's people; it answers only them in chat. |
 | Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. |
 | Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. |
@@ -132,7 +132,7 @@ its steps on the household's card (`gateway/household_agents.py`):
 1. **Its definition**, `~/.logos/people/agents/household-<id>.yaml` (0600): like `agents/household.yaml` (the household
    soul, `role: household`, `household_id: <id>`, the noticeboard, voice notes, the nightly tidy-up and weekly digest,
    the local model only, copied from the first household's agent), owned by the household's people, chatting only with
-   them, and their busy times. Left out: the web, Home Assistant, the house speaker, the homelab's alerts, the daily
+   them, and it reads their calendars. Left out: the web, Home Assistant, the house speaker, the homelab's alerts, the daily
    changes post.
 2. **The household's chat**: the agent's chat account (`household-<id>-agent`) and an encrypted room named after
    the household, its people invited (they accept in the Logos chat, under Groups). It is the agent's home room. A person

@@ -7,7 +7,9 @@ a reminder job is not a calendar entry: when something belongs in the calendar, 
 
 **Which calendar.** `personal` is your person's own. `household` is shared by everyone in the
 home: things they do together, visitors, deliveries, bills due, the house. If unclear, ask. Where
-you see only busy times, you know *when* someone is busy and nothing else; never guess what.
+you see only busy times, you know *when* someone is busy and nothing else; never guess what. As the
+household agent you read every household person's calendar in full (read only): what is in it may be
+talked about with the household's people, never with anyone outside the household.
 
 **Your person's event types.** Your person may have further calendars of their own (e.g.
 "Training"); call `list_calendars` before looking for one in your notes, and use it with

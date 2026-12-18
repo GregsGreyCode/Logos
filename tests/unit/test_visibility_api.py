@@ -125,7 +125,7 @@ def test_an_admin_gets_their_own_facts_too_never_anyone_elses(api):
                 assert c == {"short": named(r["cells"][col]["short"]), "full": named(r["cells"][col]["full"])}, (r["id"], col)
     cells = {r["id"]: r["cells"] for r in d["rows"]}
     assert cells["calendar"]["agents"]["short"] == "read in full"            # from calendars_for
-    assert cells["calendar"]["home"]["short"] == "busy times only"
+    assert cells["calendar"]["home"]["short"] == "read in full"
     assert cells["private_cals"]["household"]["short"] == "none added"                    # no calendars file here
 
 
@@ -235,7 +235,7 @@ def test_lowering_an_agent_in_permissions_changes_its_cell(tmp_path):
     c = _cells(s)
     assert c["calendar"]["agents"]["short"] == "read in full"
     assert c["calendar"]["agents"]["link"] == "#/settings/permissions?agent=bob&cell=calendar.people_read"
-    assert c["calendar"]["home"]["short"] == "busy times only"
+    assert c["calendar"]["home"]["short"] == "read in full"
     assert c["shared_cals"]["agents"]["short"] == "change with OK"
     _lower(env, "bob", "calendar.people_read", "none")
     _lower(env, "household", "calendar.people_read", "none")

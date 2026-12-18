@@ -168,7 +168,7 @@ def test_a_birthday_lists_its_year_of_birth_when_known(bsvc):
     assert got == {"Jo": 1990, "Sam": None}
 
 
-def test_household_agent_sees_only_busy_times(svc):
+def test_an_agent_given_busy_times_only_sees_no_titles(svc):
     svc.add_event("gary", "personal", "Doctor about my knee", "2026-11-21 10:00", "2026-11-21 11:00",
                   location="Surgery", notes="private")
     out = svc.list_events("household", "2026-11-21")

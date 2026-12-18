@@ -193,9 +193,10 @@ ROWS: List[Dict[str, Any]] = [
                        "calendar_host.py:464 _calendars_for, the loop at 490-493, may_see 318-326; calendar_service.py:"
                        "1188-1199 (titles, places, notes), 1108-1113 (never changed: they ask your agent through the "
                        "noticeboard)"),
-        "home": cell("busy times only", "{home} sees only when you are busy on your own calendar: no titles, and all-day and free "
-                                        "events are left out.",
-                     "calendar_service.py:1224-1226, 1236-1244 (all-day and free events dropped)"),
+        "home": cell("read in full", "{home} reads your own calendar in full (titles, places and notes, to tell when you’re "
+                                     "free); to change it, it asks your agent.",
+                     "calendar_host.py _calendars_for (the household agent's free_busy people go in read), may_see "
+                     "(the same household only); calendar_service.py _full (never changed)"),
         "hh_admin": _OWN_CAL_AS_MEMBER, "logos": _OWN_CAL_LOGOS}},
     {"id": "private_cals", "title": "Calendars you add", "cells": {
         "household": cell("only if shared", "A calendar you add on the Calendar screen is yours alone until you share it, and "

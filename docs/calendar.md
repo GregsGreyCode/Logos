@@ -45,15 +45,22 @@ Each agent definition says what that agent sees:
 ```yaml
 calendar: {enabled: true, person: alex}                  # Alex's own calendar + Household, in full;
                                                          # Robin's calendar read only (seen, never changed)
-calendar: {enabled: true, free_busy: {alex: Alex, robin: Robin}}   # Household in full; each person's busy times only
+calendar: {enabled: true, free_busy: {alex: Alex, robin: Robin}}   # Household in full; each person's calendar read only (the household agent)
 ```
 
 A person's agent sees the other household people's own calendars in full but read only,
 so it can tell when someone is free. Any change to them is refused ("someone else's
 calendar"), even when its own person asks: the change needs that person's OK every time,
 so it sends their agent a `question` through the noticeboard with the whole change, and their
-agent makes it only on a yes. The household agent sees only busy times. Outside the
-household nothing is seen either way, whatever `free_busy` says (`may_see` in `calendar_host.py`).
+agent makes it only on a yes. The household agent reads the own calendar of every person in its
+household named in `free_busy` in full (titles, places, notes), read only, exactly as a person's agent does, and
+Household and Other in full. The map is the list of people, not a grant to be raised: `calendars_for` puts a
+household agent's `free_busy` people in `read`, so an existing definition needs no change. Any other agent's
+`free_busy` stays busy times only. Outside the household nothing is seen either way, whatever `free_busy` says
+(`may_see` in `calendar_host.py`); a person without a calendar account is left out, and a person's further
+calendars (event types) are never given to it. Settings › Permissions › People's own calendars set to No access
+gives the agent none of them, not even busy times. Its `list_events` is private at the speaker
+(`gateway/speaker_privacy.py`): a guest listening hears no titles.
 
 **Other** is a second shared calendar, yellow, beside Household, for anything that is
 not one person's and not Household. Like Household, it is the household's alone: it lives at `/household/other/`
@@ -104,7 +111,7 @@ permissions table over `calendars_for` when it writes the service's config:
 - **Suggest**: it stays in `full`, marked `suggest`. Only `propose_event` may use it. The agent's own
   `accept_draft`, `undo_draft` and every change are refused. A trusted sender's event waits as a draft too.
   The person adds or discards it on the Calendar screen, with their own key.
-- The other people's calendars (`read`) and busy times (`busy`) can only be switched off.
+- The other people's calendars (`read`, the household agent's people too) and busy times (`busy`) can only be switched off.
 
 With no table (or an empty one) the service's config is what the definitions alone give. A change rewrites the
 config and restarts `logos-calendar-service` only.
@@ -122,7 +129,7 @@ Household, Other and the other household people's own calendars. Both keys are k
 | Tool | What it does |
 | --- | --- |
 | `list_calendars` | What the agent can use, and how |
-| `list_events` | Events in a date range, repeats expanded. Busy-only calendars give times, never titles |
+| `list_events` | Events in a date range, repeats expanded. A busy-times-only calendar (a non-household agent's `free_busy`) gives times, never titles |
 | `add_event` | Add to `personal`, `household`, `other` or one of the person's own event types, with `repeat`, `alert` and `reminder` if wanted |
 | `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change |
 | `cancel_event` | Delete one event |

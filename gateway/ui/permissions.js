@@ -106,7 +106,7 @@ function levelWords(d, ab, id) {
   if (REST[ab.id]) return REST[ab.id][id] || '';
   if (/_write$/.test(ab.id)) return pick({ none: 'Look only: it cannot change anything, nor suggest.', suggest: 'Drafts only: its person adds or discards each one.', tell: 'Changes it, then says what it did.' })
     || (d.scale.find((x) => x.id === id) || {}).short || '';
-  return pick({ none: 'Not given to it at all.', read: ab.id === 'calendar.people_read' ? 'Sees them (or when they are busy).' : 'Sees everything in it.' })
+  return pick({ none: 'Not given to it at all.', read: ab.id === 'calendar.people_read' ? 'Sees them.' : 'Sees everything in it.' })
     || (d.scale.find((x) => x.id === id) || {}).short || '';
 }
 

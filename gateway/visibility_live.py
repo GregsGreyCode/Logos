@@ -235,12 +235,11 @@ def own_calendar(s: Setup) -> Dict[str, Cell]:
     if home:
         r, base = access(s.agent_cals(home), s.me), access(s.agent_cals(home, False), s.me)
         hw = {**aw, "none": NO}
-        hs = {**asent, "busy": "{home} sees only when you are busy on your own calendar: no titles, and all-day and free "
-                               "events are left out.",
+        hs = {**asent,
               "none": "{home} gets nothing of your own calendar, not even busy times" + (
-                  ": lowered in Settings › Permissions." if base != r else ": you are not among its people’s busy times "
+                  ": lowered in Settings › Permissions." if base != r else ": you are not among its people "
                                                                             "(its definition’s calendar.free_busy).")}
-        out["home"] = _cell(hw[r], hs[r] if r == "busy" or r == "none" else f"{{home}}: {asent[r]}",
+        out["home"] = _cell(hw[r], hs[r] if r == "none" else f"{{home}}: {asent[r]}",
                             _perm_link([home], "calendar.people_read"), CAL_CODE)
     return out
 

@@ -2812,7 +2812,7 @@ class Service:
         it plans for has a budget switched on. A person's agent plans for its person; the household agent for each of
         its household's people (counts only)."""
         me = self._me(agent)
-        plan_for = [me] if me in self.people else [p for p in self._seen_people(agent) if p in (self.agents[agent].get("busy") or {})]
+        plan_for = [me] if me in self.people else [p for p in self._seen_people(agent) if p in (self.agents[agent].get("busy") or {}) or p in (self.agents[agent].get("read") or {})]
         ready = []
         for p in plan_for:
             st = self._settings(p)
@@ -2891,7 +2891,7 @@ REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yea
 
 TOOLS = [
     {"name": "list_calendars",
-     "description": ("Which calendars you can use, and whether you may change them or only see busy times. Your "
+     "description": ("Which calendars you can use, and whether you may change them, only read them or see only busy times. Your "
                      "person's own event types (further calendars of theirs, e.g. 'Training') are here too: call it "
                      "before looking for a calendar anywhere else."),
      "inputSchema": {"type": "object", "properties": {}}},

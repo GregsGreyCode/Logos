@@ -896,7 +896,7 @@ with their [own chat](#private-requests-go-to-your-own-chat)) or "That's private
 | Private | Not private |
 |---|---|
 | Mail: every mail tool (`mcp_mail_*`), any agent | Lists, lights, timers, weather, the web, the noticeboard |
-| A person's agent's calendar tools | The household agent's calendar (shared calendars and busy times only) |
+| A person's agent's calendar tools; the household agent's `list_events` (it reads its people's calendars) | The household agent's other calendar tools (free times, shared calendars) |
 | A person's agent's past chats (`session_search`), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | Birthdays and anniversaries; the household agent's own chats, files and brain |
 | `list_calendars` whose result names a private calendar, any agent | `list_calendars` listing only the shared calendars and people's own |
 

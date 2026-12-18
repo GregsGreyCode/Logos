@@ -139,7 +139,7 @@ household agent can differ; both are given where they do.
 | Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
 | Calendar: Household / Other, read | Checked (own household only). |
 | Calendar: Household / Other, change | Told: adding is Checked; changing or cancelling another person's event waits for their OK, Checked by the calendar service from who added it (an event with no stamp, such as one added on a phone, is not covered); "says what it did afterwards" is Told. |
-| Calendar: People's own calendars | Checked (one household; busy times only for the household agent). |
+| Calendar: People's own calendars | Checked (one household; the household agent reads its people's calendars too, read only). |
 | Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
 | Calendar: Calendar events from email | Told: drafts, trusted senders and changes to events already there (only with the person's "Update events when a later email changes them") are Checked, but using drafts rather than adding directly is the job's instruction. Turned off in Settings › Permissions: Checked (the mail service gives the job no email). |
 | Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |
@@ -729,7 +729,7 @@ takes a few seconds, and no agent is restarted.
 - **Ceilings per agent.** A person's agent: up to Act and tell for its own calendar, Household and Other;
   up to Read for the people's calendars. The household agent never has a person's own calendar
   (nothing to lower there). It gets no Suggest, because drafts belong to a person and it has none, so its
-  Household and Other are No access or Act and tell. Its people's calendars (busy times only) are No
+  Household and Other are No access or Act and tell. Its people's calendars (read only) are No
   access or Read. An agent without the calendar has nothing to lower.
 - **Pairs.** A calendar that may not be read is not changed either. Lowering a read to No access lowers
   its change too. Raising a change raises its read back to Read. Both go in one change, with one Undo.

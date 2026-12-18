@@ -13,8 +13,9 @@ Private (hermes names an MCP server's tools ``mcp_<server>_<tool>``):
 - **Mail**: every tool of the mail service (``mcp_mail_*``), for any agent.
 - **Calendar** (``mcp_calendar_*``), for a person's agent (not the household one): it sees its person's own
   calendar and the other people's, and a tool's call does not show which calendar it touched. Except the
-  shared ones only: ``list_calendars`` and the Birthdays and Anniversaries tools. The household agent sees only
-  the shared calendars (household, other, birthdays, anniversaries) and busy times, so its calendar is not private.
+  shared ones only: ``list_calendars`` and the Birthdays and Anniversaries tools. The household agent reads its
+  people's own calendars in full too, but only ``list_events`` shows them (``find_free_time`` gives free times, no
+  titles), so for it only ``list_events`` is private.
 - **Private calendars' names** (approved 4 Dec), for any agent: since 3 Dec a person has private event-type
   calendars (their own, and others' shared with them "and their agent"), and ``list_calendars`` names them. Its
   result is watched too (hermes's ``tool.completed`` preview): it counts its private calendars first
@@ -24,7 +25,7 @@ Private (hermes names an MCP server's tools ``mcp_<server>_<tool>``):
   (``vault_search``), and its brain read as files (``read_file`` / ``search_files`` on a path under ``brain``).
   The household agent's are household things.
 
-Not private: lists, lights, timers, weather, the web, the household calendar, birthdays, the noticeboard.
+Not private: lists, lights, timers, weather, the web, birthdays, the noticeboard.
 
 What this cannot catch: a private fact the model already has without calling a tool this turn (its memory and
 brain index in its instructions, an earlier turn of the same speaker session). The instruction is all there is
@@ -90,6 +91,8 @@ HELD = {
 }
 
 
+#: The household agent's one calendar tool that lists the household's people's own events (titles, places).
+HOUSEHOLD_PRIVATE_TOOL = CALENDAR_PREFIX + "list_events"
 LIST_CALENDARS = CALENDAR_PREFIX + "list_calendars"
 #: list_calendars' count of private calendars in its result (gateway/calendar_service.py ``calendars``), its first
 #: key; the result reaches the gateway as hermes's preview JSON of ``{"result": "<the text>"}``, so quotes may be
@@ -117,7 +120,7 @@ def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") ->
     if name.startswith(MAIL_PREFIX):
         return True
     if household(definition):
-        return False
+        return name == HOUSEHOLD_PRIVATE_TOOL
     if name.startswith(CALENDAR_PREFIX):
         return name[len(CALENDAR_PREFIX):] not in SHARED_CALENDAR_TOOLS
     if name in PERSONAL_MEMORY_TOOLS or name in EVENT_TYPE_TOOLS or name in SETUP_TOOLS:
@@ -131,9 +134,9 @@ def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") ->
 def personal_tool(name: str, definition: Mapping[str, Any], preview: str = "") -> bool:
     """Whether a call of tool ``name`` by this agent is about the one person asking, not the household: a
     :func:`private_tool`, or for the household agent one of :data:`PERSONAL_CALENDAR_TOOLS` / :data:`REMINDER_TOOLS`."""
-    if private_tool(name, definition, preview):
-        return True
     name = one_form(name)
+    if private_tool(name, definition, preview) and not (household(definition) and name == HOUSEHOLD_PRIVATE_TOOL):
+        return True             # the household agent's list_events is held, but is not one person's own request
     if not household(definition):
         return False
     if name.startswith(CALENDAR_PREFIX):

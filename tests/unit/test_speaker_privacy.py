@@ -41,7 +41,7 @@ def test_a_persons_calendar_is_private_the_shared_ones_are_not():
     for name in ("list_events", "add_event", "update_event", "cancel_event", "find_free_time", "untagged_events",
                  "energy_load", "list_drafts", "accept_draft", "propose_event"):
         assert sp.private_tool(f"mcp_calendar_{name}", PERSONAL), name
-        assert not sp.private_tool(f"mcp_calendar_{name}", HOUSEHOLD), name   # shared calendars and busy times only
+        assert sp.private_tool(f"mcp_calendar_{name}", HOUSEHOLD) == (name == "list_events"), name   # it reads its people's calendars
     for name in ("list_calendars", "add_birthday", "remove_birthday", "add_anniversary", "change_anniversary"):
         assert not sp.private_tool(f"mcp_calendar_{name}", PERSONAL), name
 
@@ -359,6 +359,6 @@ def test_a_private_tool_is_private_under_either_form_of_its_name():
     """9 Dec: hermes also writes ``mcp__<server>__<tool>``; mail and a person's calendar are private under both."""
     assert sp.private_tool("mcp__mail__mail_read", PERSONAL) and sp.private_tool("mcp__mail__mail_read", HOUSEHOLD)
     assert sp.private_tool("mcp__calendar__list_events", PERSONAL)
-    assert not sp.private_tool("mcp__calendar__list_events", HOUSEHOLD)
+    assert sp.private_tool("mcp__calendar__list_events", HOUSEHOLD) and not sp.private_tool("mcp__calendar__find_free_time", HOUSEHOLD)
     assert not sp.private_tool("mcp__logos_web__weather", PERSONAL)
     assert sp.private_result("mcp__calendar__list_calendars", "no count here")

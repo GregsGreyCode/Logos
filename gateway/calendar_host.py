@@ -32,7 +32,7 @@ per agent, and its own Radicale account (``logos-service``). It shares a private
 with Radicale, so Radicale itself is never on the bridge. An agent definition says what it sees::
 
     calendar: {enabled: true, person: alex}                  # Alex's own calendar + Household
-    calendar: {enabled: true, free_busy: {alex: Alex, sam: Sam}}   # Household + busy times only
+    calendar: {enabled: true, free_busy: {alex: Alex, sam: Sam}}   # busy times only; a household agent: Household + these people's calendars, read only
 
 Passwords for people are written to ``~/.config/logos/calendar-<name>-password`` (mode 0600)
 so they can be typed into a CalDAV app; delete the file once that is done.
@@ -456,7 +456,8 @@ def calendars_for(agent: Mapping[str, Any], people: List[str],
                   household: Any = None, extras: Extras = None,
                   levels: Optional[Mapping[str, str]] = None) -> Dict[str, dict]:
     """What one agent may see: ``full`` calendars (details, changes), ``read`` ones (the other people's,
-    in full but never changed: so it can tell when they are free) and ``busy`` ones (times only).
+    in full but never changed: so it can tell when they are free; the household agent's ``free_busy`` people too) and
+    ``busy`` ones (times only: any other agent's ``free_busy``).
     ``levels``: the household's permissions table for this agent (Settings › Permissions, stage 2), laid over it by
     :func:`apply_levels`; None or empty: exactly what the definition gives."""
     return apply_levels(_calendars_for(agent, people, agents, household, extras), levels)
@@ -498,7 +499,10 @@ def _calendars_for(agent: Mapping[str, Any], people: List[str],
                 continue
             raise CalendarError(f"agent {agent.get('name')}: free_busy {who!r} has no calendar account")
         if who != person and who not in read and may_see(viewer, who, household, viewer_home):
-            busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}
+            if agent.get("role") == "household":      # the household agent reads its people's calendars in full, never changes them
+                read[who] = {"path": f"/{who}/personal/", "label": person_label(who, agents or {})}
+            else:
+                busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}
     out = {"full": full, "read": read, "busy": busy}
     if person:
         out["person"] = person                   # whose drafts it proposes (C6)
@@ -514,7 +518,7 @@ def _calendars_for(agent: Mapping[str, Any], people: List[str],
 #               (``propose_event``), which the person adds or discards on the Calendar screen with their own key;
 #   Act and tell  as the definition gives it (``full``).
 # "Own" is the person's own calendar and their further private ones; "people" the other people's own calendars
-# (``read``) and busy times (``busy``), which can only be switched off.
+# (``read``; the household agent's people too) and busy times (``busy``), which can only be switched off.
 LEVEL_GROUPS = ("own", "household", "other")
 
 

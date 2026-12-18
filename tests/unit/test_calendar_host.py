@@ -83,8 +83,10 @@ def test_what_each_agent_sees():
                                                                 "free_busy": {"gary": "Gary", "bela": "Béla"}}}, people)
     assert list(house["full"]) == ["household", "other", "birthdays", "anniversaries"]   # no one's personal calendar in full
     assert gary["full"]["other"]["path"] == "/household/other/"      # Other: shared, like Household
-    assert house["read"] == {}                                       # the household agent: busy times only
-    assert house["busy"]["bela"] == {"paths": ["/bela/personal/"], "label": "Béla"}
+    assert house["read"] == {} and house["busy"]["bela"] == {"paths": ["/bela/personal/"], "label": "Béla"}   # no role: busy
+    house = ch.calendars_for({"name": "household", "role": "household", "calendar": {"enabled": True,
+                                                                                    "free_busy": {"gary": "Gary", "bela": "Béla"}}}, people)
+    assert set(house["read"]) == {"gary", "bela"} and house["busy"] == {}
     with pytest.raises(ch.CalendarError):
         ch.calendars_for({"name": "x", "calendar": {"enabled": True, "person": "nobody"}}, people)
 
@@ -179,7 +181,7 @@ def test_no_one_outside_the_household_sees_any_of_its_calendars_nor_is_seen():
     for key in ("gary", "bela", "household", "person:gary", "edit:bela"):
         assert "/sam/personal/" not in paths(a[key]), key
     assert set(a["gary"]["read"]) == {"bela"} and set(a["person:bela"]["full"]) >= {"gary"}
-    assert set(a["household"]["busy"]) == {"gary"}
+    assert set(a["household"]["read"]) == {"gary"} and a["household"]["busy"] == {}
 
 
 def test_energy_budget_people_follow_the_household_walls():

@@ -74,7 +74,7 @@ def test_moving_someone_moves_their_calendar_wall(env):
     # Alex and the first household's agent see neither of them any more.
     for key in ("alex", "household", "person:alex", "edit:alex"):
         assert not {"/sam/personal/", "/kim/personal/"} & paths(a[key]), key
-    assert set(a["household"]["busy"]) == {"alex"}
+    assert set(a["household"]["read"]) == {"alex"} and a["household"]["busy"] == {}
     # Moved back: as at the start.
     hh.move(data, "sam", "household")
     hh.move(data, "kim", "")
@@ -370,7 +370,7 @@ def test_another_household_gets_its_own_agent(api):
     assert homes == {"gary": "household", "bela": "household", "kim": "rivers"}
     cal_agents = {n: a for n, a in agents.items() if (a.get("calendar") or {}).get("enabled")}
     cfg = ch.service_config(cal_agents, {n: "t" for n in cal_agents}, ["bela", "gary", "kim"], "pw", None, homes)["agents"]
-    assert set(cfg["household-rivers"]["busy"]) == {"kim"} and "kim" not in cfg["household"]["busy"]
+    assert set(cfg["household-rivers"]["read"]) == {"kim"} and "kim" not in cfg["household"]["read"]
     # Its own Household, Other, Birthdays and Anniversaries (phase 3), never the first household's; Kim's the same.
     for key in ("household-rivers", "kim"):
         assert {c["path"] for c in cfg[key]["full"].values()} >= {
