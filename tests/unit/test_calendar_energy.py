@@ -34,9 +34,8 @@ def agents():
                  "full": {"personal": mine("alex"), **shared}, "read": {"sam": mine("sam")}, "busy": {}},
         "sam": {"token": "ts", "timezone": "Europe/London", "person": "sam",
                 "full": {"personal": mine("sam"), **shared}, "read": {"alex": mine("alex")}, "busy": {}},
-        "household": {"token": "th", "timezone": "Europe/London", "full": dict(shared),
-                      "busy": {"alex": {"paths": ["/alex/personal/"], "label": "Alex"},
-                               "sam": {"paths": ["/sam/personal/"], "label": "Sam"}}},
+        "household": {"token": "th", "timezone": "Europe/London", "full": dict(shared), "household_agent": True,
+                      "read": {"alex": mine("alex"), "sam": mine("sam")}, "busy": {}},   # as calendars_for gives it
         "edit:alex": {"token": "ea", "timezone": "Europe/London", "person": "alex", "editor": True,
                       "full": {"personal": mine("alex"), **shared, "sam": mine("sam")}, "read": {}, "busy": {}},
         "edit:sam": {"token": "es", "timezone": "Europe/London", "person": "sam", "editor": True,

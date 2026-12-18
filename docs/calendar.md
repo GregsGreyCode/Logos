@@ -52,15 +52,28 @@ A person's agent sees the other household people's own calendars in full but rea
 so it can tell when someone is free. Any change to them is refused ("someone else's
 calendar"), even when its own person asks: the change needs that person's OK every time,
 so it sends their agent a `question` through the noticeboard with the whole change, and their
-agent makes it only on a yes. The household agent reads the own calendar of every person in its
-household named in `free_busy` in full (titles, places, notes), read only, exactly as a person's agent does, and
-Household and Other in full. The map is the list of people, not a grant to be raised: `calendars_for` puts a
-household agent's `free_busy` people in `read`, so an existing definition needs no change. Any other agent's
-`free_busy` stays busy times only. Outside the household nothing is seen either way, whatever `free_busy` says
-(`may_see` in `calendar_host.py`); a person without a calendar account is left out, and a person's further
-calendars (event types) are never given to it. Settings › Permissions › People's own calendars set to No access
-gives the agent none of them, not even busy times. Its `list_events` is private at the speaker
-(`gateway/speaker_privacy.py`): a guest listening hears no titles.
+agent makes it only on a yes.
+
+**The household agent** reads the own calendar of every person in its household named in its definition's `free_busy`
+(a list of people: `calendars_for` in `calendar_host.py` puts each in `read`) in full, titles, places and notes, and
+Household and Other in full. It never changes one, and never asks for a change in one: the service refuses with "you can
+read this calendar, not change it: its person changes it, or asks their own agent" (the config marks it `household_agent`),
+so a move into a person's calendar and the draft tools are refused too. Any other agent's `free_busy` is busy times only.
+Outside the household nothing is seen either way, whatever `free_busy` says (`may_see`); a person without a calendar
+account is left out, and a person's further calendars (event types) and the change history of their calendars are
+never given to it. Settings › Permissions › People's own calendars at No access gives it none of them, not even busy times.
+
+It reads them in full only for a call its origin ticket vouches for. The service holds the ticket key (`origin_key` in
+its config, derived from the alert key, renewed by `logos-rotate alert-key`); the household agent's `list_events` carries
+the turn's ticket. The ticket must be valid for that agent, from a person or the speaker, and not `mixed`: the gateway
+marks a household agent's chat turn `mixed` when its room has a member, joined or invited, who is not one of the
+household's people or the agent itself (or when the chat server cannot say). Anything else gets the people's calendars as
+busy times only, in the old shape, with a note: a scheduled job, a noticeboard request, an unknown start, no ticket, a
+room with an outsider. Home reads with a person's own key; for someone with no calendar account it reads with their
+agent's token, which carries no ticket, so for someone whose agent is the household agent it shows busy times only.
+`list_events` also takes `people: "busy"`, which gives the same on request, and leads its result with `people_events`,
+how many events it returned in full from people's own calendars (the speaker's privacy filter reads it:
+[speaker.md](speaker.md#privacy)).
 
 **Other** is a second shared calendar, yellow, beside Household, for anything that is
 not one person's and not Household. Like Household, it is the household's alone: it lives at `/household/other/`
@@ -332,7 +345,7 @@ It is in the side menu on a desktop and a tab on a phone (the bar is each person
   skips the calendars you hid.
 - **An event:** tap it to see all of it (when, calendar, where, notes, whether it repeats).
 - **Whose it is** is said the same way everywhere (a day's card, the list, an event, Home): "Your calendar", "Household", "Robin's calendar". You can change and cancel events in the other household people's calendars too, and the Add form offers them. The key keeps the plain names.
-- **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy".
+- **Who sees what:** exactly what Home shows. It reads with your own read-only key, so you see your calendar, Household and the other household people's (outside the household: only your own). Someone without a calendar account sees what their agent sees: busy times show as "Busy" (for someone whose agent is the household agent, the household's people's calendars too).
 - **Adding, changing, cancelling:** these use your own editor key: your calendar, Household, Other and the other household people's own calendars. Your agent cannot do the last of these without the owner's OK; you can.
   - a repeating event as a whole series, and a birthday or anniversary through their own tools
   - Repeat offers every week, month or year, and Custom: every so many days, weeks, months or years ("every 3 months"; sent as `repeat` with `every`)

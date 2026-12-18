@@ -12,6 +12,8 @@ A ticket is ``urlsafe base64(compact JSON {agent, origin, turn, may, exp}) + "."
   ``job:<id>``, ``agent`` or ``unknown``.
 - ``turn``: hermes's turn id, so a log line and a ticket can be matched.
 - ``may``: for a routine, the families of action it may do (:data:`FAMILIES`); empty for the rest.
+- ``mixed`` (only when true): the room has a member who is not of the agent's household (household agents only).
+  The calendar service gives the household agent its people's calendars in full only on a ticket without it.
 - ``exp``: seconds since the epoch. :data:`TTL_S` after issue; a turn that outlasts it asks for a new one.
 
 The key is derived from the alert key as ``gateway/fast_home_api.token_for`` derives its token (:func:`key_for`), so
@@ -49,12 +51,15 @@ def _mac(key: bytes, body: str) -> str:
 
 
 def sign(key: bytes, agent: str, origin: str, turn: str = "", may: Iterable[str] = (), now: Optional[float] = None,
-         ttl: float = TTL_S) -> str:
-    """A ticket for ``agent``'s ``turn``. ``origin`` that is not one of the known shapes is ``unknown``."""
+         ttl: float = TTL_S, mixed: bool = False) -> str:
+    """A ticket for ``agent``'s ``turn``. ``origin`` that is not one of the known shapes is ``unknown``. ``mixed``: the
+    chat room the turn came from has a member (joined or invited) who is not of the agent's household."""
     now = time.time() if now is None else now
     origin = origin if ORIGIN.fullmatch(str(origin or "")) else "unknown"
     payload = {"agent": str(agent), "origin": origin, "turn": str(turn or "")[:64],
                "may": sorted({f for f in may if f in FAMILIES}), "exp": int(now + ttl)}
+    if mixed:
+        payload["mixed"] = True
     body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()).decode().rstrip("=")
     return f"{body}.{_mac(key, body)}"
 

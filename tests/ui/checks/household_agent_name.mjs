@@ -36,7 +36,7 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     ok(stray(grid) === 0, `${tag}: Who can see what: no "Home" or "Household agent" for it in the table`);
     await page.locator('.wsw-grid tr[data-row="calendar"] .wsw-rowbtn').click(); await page.waitForTimeout(300);
     const opened = await page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail').innerText().catch(() => '');
-    ok(opened.includes(`${NAME} sees only when you are busy`) && stray(opened) === 0, `${tag}: and its sentences name it (${opened.slice(0, 80)}…)`);
+    ok(opened.includes(`${NAME} reads your own calendar in full`) && stray(opened) === 0, `${tag}: and its sentences name it (${opened.slice(0, 80)}…)`);
   } else {
     const picks = await page.$$eval('.wsw-pick', (bs) => bs.map((b) => b.textContent));
     ok(picks.includes(NAME) && !picks.includes('Home'), `${tag}: Who can see what: the picker says ${NAME} (${picks.join(' · ')})`);

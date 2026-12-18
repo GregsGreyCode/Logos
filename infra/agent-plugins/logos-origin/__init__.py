@@ -14,7 +14,8 @@ Three hooks, none of which raises. They wait for Logos's answer, up to :data:`TI
   is running (:func:`fingerprint` of the job as hermes holds it, ``cron.jobs.get_job``: the stored prompt and script
   names, not the turn's message, which has more around it), where the run came from (``source``) and the occurrence it
   was started for (``scheduled_instant``). Logos compares them with its own record of the job.
-- ``pre_tool_call``: on the calls that change things (:data:`MCP_GATED`, :data:`PLUGIN_GATED`) puts the ticket in the
+- ``pre_tool_call``: on the calls that change things (:data:`MCP_GATED`, :data:`PLUGIN_GATED`; and the one read in
+  :data:`MCP_TICKETED`, the calendar's ``list_events``) puts the ticket in the
   call's ``_origin`` argument, **replacing whatever the model wrote there**; with no ticket it sets ``_origin`` to "" so a
   model cannot supply one. A turn that outlasts its ticket asks for a new one (the same session and turn); a turn whose
   ticket was ``unknown``, or has none, asks again after :data:`RETRY_UNKNOWN_S`, at the next gated call.
@@ -58,6 +59,9 @@ MCP_GATED = {
     "calendar": ("add_event", "update_event", "cancel_event", "protect_rest", "accept_draft", "undo_draft"),
     "noticeboard": ("send_message",),          # an answer is send_message with kind "answer"; the services decide on the kind
 }
+#: Reads that carry the ticket too: the calendar service gives the household agent its people's calendars in full only on a
+#: call whose ticket says a person (or the speaker) asked in a chat of the household's own people (docs/calendar.md).
+MCP_TICKETED = {"calendar": ("list_events",)}
 #: Logos's own tools in logos-fast-home: timers and routines, served by the gateway; the ticket goes to it in the body.
 PLUGIN_GATED = ("set_timer", "cancel_timer", "create_routine", "change_routine", "delete_routine")
 
@@ -111,7 +115,7 @@ def gated(tool_name) -> bool:
     name = str(tool_name or "")
     if name in PLUGIN_GATED:
         return True
-    for server, tools in MCP_GATED.items():
+    for server, tools in (*MCP_GATED.items(), *MCP_TICKETED.items()):
         prefix = f"mcp__{server}__"
         if name.startswith(prefix) and name[len(prefix):] in tools:
             return True

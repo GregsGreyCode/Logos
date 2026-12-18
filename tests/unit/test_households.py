@@ -364,7 +364,7 @@ def test_another_household_gets_its_own_agent(api):
     assert agent["calendar"]["free_busy"] == {"kim": "Kim"} and agent["providers"] == []
     assert "household-rivers" in rt.ups and cal.ups == 1
     assert hh.read(env)["households"][1]["agent"] == "household-rivers"
-    # The agents' calendars: each household's agent sees its own people's busy times only.
+    # The agents' calendars: each household's agent reads its own people's calendars (read only).
     agents = {n: rt.load(n) for n in rt.defined()}
     homes = hh.homes(env, agents)
     assert homes == {"gary": "household", "bela": "household", "kim": "rivers"}

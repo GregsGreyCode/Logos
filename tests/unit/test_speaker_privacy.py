@@ -41,7 +41,7 @@ def test_a_persons_calendar_is_private_the_shared_ones_are_not():
     for name in ("list_events", "add_event", "update_event", "cancel_event", "find_free_time", "untagged_events",
                  "energy_load", "list_drafts", "accept_draft", "propose_event"):
         assert sp.private_tool(f"mcp_calendar_{name}", PERSONAL), name
-        assert sp.private_tool(f"mcp_calendar_{name}", HOUSEHOLD) == (name == "list_events"), name   # it reads its people's calendars
+        assert not sp.private_tool(f"mcp_calendar_{name}", HOUSEHOLD), name   # as called; list_events by its result (below)
     for name in ("list_calendars", "add_birthday", "remove_birthday", "add_anniversary", "change_anniversary"):
         assert not sp.private_tool(f"mcp_calendar_{name}", PERSONAL), name
 
@@ -51,8 +51,8 @@ def test_a_persons_agents_memory_of_them_is_private():
     assert sp.private_tool("read_file", PERSONAL, "/opt/data/brain/people/alex.md")
     assert sp.private_tool("search_files", PERSONAL, "brain/notes")
     assert not sp.private_tool("read_file", PERSONAL, "/opt/data/skills/cooking/SKILL.md")
-    for name in ("session_search", "vault_search"):
-        assert not sp.private_tool(name, HOUSEHOLD)
+    assert sp.private_tool("session_search", HOUSEHOLD)        # what it read of a person's calendar may be in it
+    assert not sp.private_tool("vault_search", HOUSEHOLD)
     assert not sp.private_tool("read_file", HOUSEHOLD, "/opt/data/brain/house.md")
 
 
@@ -359,6 +359,53 @@ def test_a_private_tool_is_private_under_either_form_of_its_name():
     """9 Dec: hermes also writes ``mcp__<server>__<tool>``; mail and a person's calendar are private under both."""
     assert sp.private_tool("mcp__mail__mail_read", PERSONAL) and sp.private_tool("mcp__mail__mail_read", HOUSEHOLD)
     assert sp.private_tool("mcp__calendar__list_events", PERSONAL)
-    assert sp.private_tool("mcp__calendar__list_events", HOUSEHOLD) and not sp.private_tool("mcp__calendar__find_free_time", HOUSEHOLD)
+    assert not sp.private_tool("mcp__calendar__list_events", HOUSEHOLD) and not sp.private_tool("mcp__calendar__find_free_time", HOUSEHOLD)
     assert not sp.private_tool("mcp__logos_web__weather", PERSONAL)
     assert sp.private_result("mcp__calendar__list_calendars", "no count here")
+
+
+# ── the household agent's list_events: private by its result, not as called ──────────────────────────────────────────
+
+EVENTS = "mcp_calendar_list_events"
+
+
+def _events_preview(n, **more):
+    return preview_of({"people_events": n, "from": "2026-11-21 00:00", "until": "2026-11-22 00:00", "events": [], **more})
+
+
+def test_the_household_agents_list_events_is_private_only_when_it_returned_a_persons_events():
+    assert not sp.private_result(EVENTS, _events_preview(0), HOUSEHOLD)           # a day with no personal event, or people: "busy"
+    assert sp.private_result(EVENTS, _events_preview(2), HOUSEHOLD)
+    assert sp.private_result(EVENTS, preview_of({"events": []}), HOUSEHOLD)       # no count: held
+    assert sp.private_result(EVENTS, "", HOUSEHOLD)                               # cannot tell: held
+    assert not sp.private_result(EVENTS, _events_preview(0), PERSONAL)            # a person's agent: the tool itself is private
+    assert not sp.private_result(EVENTS, _events_preview(5), PERSONAL)
+
+
+def test_the_four_everyday_speaker_cases_for_the_household_agent():
+    from tests.unit import test_calendar_service as tcs
+    cs = tcs.cs
+    cfg = {"agents": {"household": {"token": "t", "timezone": "Europe/London", "household_agent": True,
+                                    "full": {"household": {"path": "/household/calendar/", "label": "Household"}},
+                                    "read": {"gary": {"path": "/gary/personal/", "label": "Gary"}}, "busy": {}}}}
+    svc = cs.Service(tcs.FakeDAV(), cfg["agents"], log=lambda m: None, clock=lambda: tcs.NOW)
+    svc.dav.cals["/gary/personal/"] = {}
+    watch = lambda ok: sp.Watch(HOUSEHOLD, private_ok=ok)
+
+    def asked(day, ok, **kw):
+        w = watch(ok)
+        w.see(EVENTS)
+        out = svc.list_events("household", day, **kw)
+        w.result(EVENTS, preview_of(out))
+        return w
+
+    svc.add_event("household", "household", "Bins", "2026-11-21 08:00")
+    for ok in (True, False):                                                      # nobody's personal event that day: spoken as ever
+        assert not asked("2026-11-21", ok).held
+    svc.dav.put("/gary/personal/t.ics", cs.build_event("t@l", "Trip to Lisbon", tcs.dt.datetime(2026, 11, 21, 10, tzinfo=tcs.LONDON),
+                                                       tcs.dt.datetime(2026, 11, 21, 12, tzinfo=tcs.LONDON), False, "", "", tcs.NOW))
+    w = asked("2026-11-21", True)                                                 # one, a recognised voice with the phone home: spoken
+    assert not w.held and w.personal
+    assert asked("2026-11-21", False).held                                        # unrecognised voice, or the phone away: held
+    assert not asked("2026-11-21", False, people="busy").held                     # read as busy times: spoken as ever
+    assert not asked("2026-11-22", False).held

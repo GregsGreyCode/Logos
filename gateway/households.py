@@ -553,7 +553,7 @@ def fit_owners(agent: dict, env: Mapping[str, str],
                matrix_id: Optional[Callable[[str], Optional[str]]] = None) -> None:
     """A household agent belongs to its household's people (F50): someone an admin moved to another household
     (or out of all) stops being one of its owners, and someone moved into it becomes one, with their chat id
-    and busy times where known. With no households file nothing changes.
+    and calendar where known. With no households file nothing changes.
 
     Their chat id (7 Dec): the one their agent's definition says, else ``@username:server``, so someone set up by
     hand is taken out of ``allowed_users`` too (before, only people added from the dashboard were: the others kept

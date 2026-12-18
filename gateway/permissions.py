@@ -602,7 +602,8 @@ def _cal_people(g: Agent, f: Facts) -> dict:
         n = len(people)
         return cell("read", "Sees the own calendars of the other people in its household, to tell when they are free; "
                     "never anyone outside the household.", CAL_SERVICE + " (`may_see`: one household only)",
-                    g.src("calendar.person") + "; the household's people", note=f"{n} {'person' if n == 1 else 'people'}",
+                    (g.src("calendar.free_busy") if g.a.get("role") == "household" else g.src("calendar.person"))
+                    + "; the household's people", note=f"{n} {'person' if n == 1 else 'people'}",
                     parts=[part("Only the people in its own household, and never a change.", "checked",
                                 CAL_SERVICE + " (`may_see`, `_full`)")])
     return cell("read", "Sees when the household's people are busy, never what they are doing.",
@@ -621,6 +622,9 @@ def _cal_people_write(g: Agent, f: Facts) -> dict:
     src = g.src("calendar.person", "noticeboard")
     refused = part("It can never make the change itself.", "checked", CAL_SERVICE + " (`_full` refuses it)")
     people = [k for k, v in (c or {}).get("read", {}).items() if k not in OWN_KEYS and not v.get("extra")]
+    if c and people and g.a.get("role") == "household":      # it reads their calendars; it never asks for a change in one
+        return cell("none", "Cannot change anyone else's own calendar, nor ask for it to be changed: its person changes it, "
+                    "or asks their own agent.", CAL_SERVICE + " (`_full`)", src, locked=True, why=PEOPLE_WHY, parts=[refused])
     if not c or not people or not g.a.get("noticeboard"):
         return cell("none", "Cannot change anyone else's own calendar.", CAL_SERVICE + " (`_full`)", src,
                     locked=True, why=PEOPLE_WHY, parts=[refused])

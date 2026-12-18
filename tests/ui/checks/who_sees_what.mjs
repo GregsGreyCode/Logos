@@ -48,8 +48,8 @@ for (const mob of [true, false]) {
       `${size}: the columns by name (${heads.map((x) => x[1]).join(' | ')})`);
     ok(await page.locator('.wsw-grid thead th[data-col="home"] .wsw-col-title').textContent() === 'Household agent', `${size}: the household agent's column is titled by its name`);
     const cell = (r, c) => text(`.wsw-grid tr[data-row="${r}"] td[data-col="${c}"] .wsw-short`);
-    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'busy times only' && await cell('calendar', 'agents') === 'read in full',
-      `${size}: your own calendar: your household see and change it, Home busy times only, their agents read it in full`);
+    ok(await cell('calendar', 'household') === 'see and change' && await cell('calendar', 'home') === 'read in full' && await cell('calendar', 'agents') === 'read in full',
+      `${size}: your own calendar: your household see and change it, Home and their agents read it in full`);
     ok(await cell('email', 'hh_admin') === 'mailbox count only' && await cell('chats', 'logos') === '✗' && await cell('chats', 'agents') === '✗',
       `${size}: short answers: a few words or ✗`);
     ok(await page.locator('.wsw-grid .wsw-unknown').count() === 0, `${size}: no "—" left`);
@@ -81,7 +81,7 @@ for (const mob of [true, false]) {
     const c = page.locator('.wsw-grid tr[data-row="calendar"] td[data-col="home"] .wsw-cell');
     await c.click();
     const det = page.locator('.wsw-grid tr[data-row="calendar"] + tr .wsw-detail');
-    ok(await c.getAttribute('aria-expanded') === 'true' && await det.isVisible() && /only when you are busy/.test(await det.innerText()), `${size}: a cell opens its full sentence (aria-expanded)`);
+    ok(await c.getAttribute('aria-expanded') === 'true' && await det.isVisible() && /reads your own calendar in full/.test(await det.innerText()), `${size}: a cell opens its full sentence (aria-expanded)`);
     await page.screenshot({ path: `${OUT}/who-grid-open-desktop.png` });
     await c.click();
     ok(await c.getAttribute('aria-expanded') === 'false' && !(await det.isVisible()), `${size}: and closes it again`);
@@ -122,10 +122,10 @@ for (const mob of [true, false]) {
     ok(/Football: Béla · Gym: only you/.test(await text('.wsw-list .wsw-item[data-row="private_cals"]')), `${size}: your own calendars and with whom`);
     await page.screenshot({ path: `${OUT}/who-phone-household.png` });
     await pick('Household agent');
-    ok(await what('calendar') === 'busy times only' && /Your household’s agent/.test(await text('.wsw-pick-who')), `${size}: the household agent picked, by its name: busy times only`);
+    ok(await what('calendar') === 'read in full' && /Your household’s agent/.test(await text('.wsw-pick-who')), `${size}: the household agent picked, by its name: read in full`);
     const item = page.locator('.wsw-list .wsw-item[data-row="calendar"]');
     await tap(item);
-    ok(await item.getAttribute('aria-expanded') === 'true' && /only when you are busy/.test(await text('.wsw-list .wsw-li:has(.wsw-item[data-row="calendar"]) .wsw-detail')),
+    ok(await item.getAttribute('aria-expanded') === 'true' && /reads your own calendar in full/.test(await text('.wsw-list .wsw-li:has(.wsw-item[data-row="calendar"]) .wsw-detail')),
       `${size}: tapping one opens its sentence`);
     await page.screenshot({ path: `${OUT}/who-phone-home-open.png` });
     await pick('Admin');

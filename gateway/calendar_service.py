@@ -7,8 +7,9 @@ decided here, from the agent definitions, not left to the agent:
   * ``full`` calendars: the agent sees event details and may add, move and cancel events.
     A person's agent has its person's own calendar, Household, Other, Birthdays and Anniversaries,
     and its person's event types; the other household people's own calendars are ``read``.
-  * ``busy`` calendars: the agent sees only when someone is busy, never what or where.
-    The household agent has this for each person, so it can plan without reading their diaries.
+  * ``busy`` calendars: the agent sees only when someone is busy, never what or where. (The household agent's people
+    are ``read``; it is given them as busy times only for a call its origin ticket does not vouch for, or when it
+    asks for ``people: "busy"``.)
 
 Repeating events can be read but not changed here (the person changes them on the Calendar screen), so an agent
 can never move or cancel a whole series by mistake. An agent may make one (an agent's request, 1 Dec):
@@ -1241,8 +1242,10 @@ class Service:
 
     def __init__(self, dav: CalDAV, agents: Dict[str, Dict[str, Any]], log: Callable[[str], None] = print,
                  clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.timezone.utc),
-                 drafts: Optional[Drafts] = None, people: Optional[Dict[str, Dict[str, Any]]] = None):
+                 drafts: Optional[Drafts] = None, people: Optional[Dict[str, Dict[str, Any]]] = None,
+                 origin_key: bytes = b""):
         self.dav, self.agents, self.log, self.clock = dav, agents, log, clock
+        self.origin_key = origin_key
         self.people = people or {}
         self.drafts = drafts or Drafts()
         self.cache = EventCache()
@@ -1331,7 +1334,7 @@ class Service:
         newest first: never a calendar it knows only the busy times of. ``calendar``: that one only; ``before``: an
         entry's id, for the ones before it."""
         a = self.agents[agent]
-        seen = {**(a.get("read") or {}), **(a.get("full") or {})}
+        seen = {**({} if a.get("household_agent") else (a.get("read") or {})), **(a.get("full") or {})}   # never its people's history
         if calendar:
             if calendar not in seen:
                 raise Refused(f"'{calendar}' is not a calendar you can see. Yours: {', '.join(seen) or 'none'}.")
@@ -1375,6 +1378,26 @@ class Service:
                 return name
         return None
 
+    def origin_allows_people(self, agent: str, ticket: Any) -> bool:
+        """Whether the household agent may be given its people's calendars in full for this call: only when the
+        gateway's origin ticket (gateway/origin_ticket.py, its key in the config) is valid for this agent and says a
+        person or the speaker asked, in a chat with no one outside the household. No ticket, a bad one, an expired
+        one, a job's, an agent's, an unknown start or no key: no. Other agents: always (nothing to decide)."""
+        if not self.agents[agent].get("household_agent"):
+            return True
+        try:
+            body, mac = str(ticket).split(".")
+            good = hmac.new(self.origin_key, body.encode("ascii"), hashlib.sha256).hexdigest()
+            if not self.origin_key or not hmac.compare_digest(good, mac):
+                return False
+            got = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+            origin, exp = str(got.get("origin") or ""), got.get("exp")
+            return (got.get("agent") == agent and isinstance(exp, (int, float)) and not isinstance(exp, bool)
+                    and exp > self.clock().timestamp() and origin.partition(":")[0] in ("person", "speaker")
+                    and bool(origin.partition(":")[2]) and got.get("mixed") is not True)
+        except (ValueError, TypeError, UnicodeError, AttributeError):
+            return False
+
     def tz(self, agent: str) -> ZoneInfo:
         return ZoneInfo(self.agents[agent].get("timezone") or "UTC")
 
@@ -1388,6 +1411,9 @@ class Service:
         read = self.agents[agent].get("read") or {}
         if key in read:
             mine = key in LOWERED_KEYS or (read[key].get("extra") and read[key].get("owner") == self._me(agent))
+            if self.agents[agent].get("household_agent") and not mine:
+                raise Refused(f"You can read '{key}', not change it: its person changes it, or asks their own agent. "
+                              "Tell whoever asked.")
             if not mine:
                 raise Refused(f"'{key}' is someone else's calendar: you can see it but never change it. "
                               "It needs their OK first: send their agent a question through the noticeboard with "
@@ -1463,14 +1489,24 @@ class Service:
         return {"private_calendars": sum(1 for c in listed if c.get("private")), "calendars": listed,
                 "timezone": a.get("timezone") or "UTC"}
 
-    def list_events(self, agent: str, start: str, end: str = "") -> Dict[str, Any]:
+    def list_events(self, agent: str, start: str, end: str = "", people: str = "", people_ok: bool = True) -> Dict[str, Any]:
+        """``people``: "busy" (the household agent only) gives its people's calendars as busy times, the old shape.
+        ``people_ok`` False (the gateway's ticket does not vouch for a chat of the household's people alone: see
+        :meth:`origin_allows_people`) gives the same. The household agent's result leads with ``people_events``: how many
+        events it returns in full from people's own calendars (the speaker's privacy filter reads it)."""
         tz = self.tz(agent)
         a, b = window(start, end, tz)
         events, busy = [], []
         me = self.agents[agent]
-        seen = [(read_only, key, cal) for read_only, cals in ((False, me.get("full") or {}), (True, me.get("read") or {}))
+        house = bool(me.get("household_agent"))
+        reads = dict(me.get("read") or {})
+        busy_only = dict(me.get("busy") or {})
+        demoted = house and bool(reads) and (str(people or "").lower() == "busy" or not people_ok)
+        if demoted:                                  # its people's calendars as busy times only
+            busy_only.update({k: {"paths": [v["path"]], "label": v["label"]} for k, v in reads.items()})
+            reads = {}
+        seen = [(read_only, key, cal) for read_only, cals in ((False, me.get("full") or {}), (True, reads))
                 for key, cal in cals.items()]
-        busy_only = me.get("busy") or {}
         got = self._read([cal["path"] for _, _, cal in seen] + [p for cal in busy_only.values() for p in cal["paths"]], a, b)
         for read_only, key, cal in seen:
             for ev in got[cal["path"]]:
@@ -1513,8 +1549,13 @@ class Service:
         busy.sort(key=lambda x: (x["busy_from"], x["who"]))
         self.log(f"{agent} list_events {a:%Y-%m-%d}..{b:%Y-%m-%d}: {len(events)} events, {len(busy)} busy")
         out: Dict[str, Any] = {"from": show(a, tz), "until": show(b, tz), "events": events}
-        if self.agents[agent].get("busy"):
+        if busy_only:
             out["busy"] = busy
+        if house:
+            n = sum(1 for e in events if e["calendar"] in reads)
+            out = {"people_events": n, **out}
+            if demoted and not people_ok and str(people or "").lower() != "busy":
+                out["note"] = "Other people's calendars are busy times only in this chat."
         return out
 
     @staticmethod
@@ -2376,7 +2417,7 @@ class Service:
 
     def _seen_people(self, agent: str) -> List[str]:
         """Whose energy this agent may know: its own person, and the people whose calendars it sees (in full, or busy
-        times only: the household agent). Never anyone outside its household (F50: the calendars it has say so)."""
+        times only). Never anyone outside its household (F50: the calendars it has say so)."""
         a = self.agents[agent]
         seen = {self._me(agent)} | set(a.get("read") or {}) | set(a.get("busy") or {}) | set(a.get("full") or {})
         return [p for p in self.people if p in seen]
@@ -2901,7 +2942,11 @@ TOOLS = [
                      "event's added_by says who added it: one another person added needs their OK to change."),
      "inputSchema": {"type": "object", "properties": {
          "start": {"type": "string", "description": "First day or time, e.g. '2026-11-21'."},
-         "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."}},
+         "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."},
+         "people": {"type": "string", "enum": ["busy"],
+                    "description": ("The household agent only: 'busy' gives the household people's own calendars as busy "
+                                    "times only (when, never what or where). Leave it out to read them in full. The "
+                                    "result may say it gave busy times anyway.")}},
          "required": ["start"]}},
     {"name": "add_event",
      "description": ("Add an event to a calendar you may change ('personal', 'household', 'other', or one of your "
@@ -3100,10 +3145,12 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
         # The origin ticket the agent's logos-origin plugin puts on a gated call (gateway/origin_ticket.py): not an argument of
         # any tool, so taken off here, at the one entry, before anything reads the arguments. Nothing checks it.
         args = {k: v for k, v in (params.get("arguments") or {}).items() if k != "_origin"}
+        ticket = (params.get("arguments") or {}).get("_origin")       # only the household agent's list_events reads it
         name = params.get("name")
         calls = {
             "list_calendars": lambda: svc.calendars(agent),
-            "list_events": lambda: svc.list_events(agent, args.get("start"), args.get("end") or ""),
+            "list_events": lambda: svc.list_events(agent, args.get("start"), args.get("end") or "", str(args.get("people") or ""),
+                                                   svc.origin_allows_people(agent, ticket)),
             "add_event": lambda: svc.add_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
                                                args.get("end") or "", args.get("location") or "", args.get("notes") or "",
                                                args.get("energy") or "", args.get("who"), args.get("repeat") or "",
@@ -3230,7 +3277,7 @@ def main() -> None:
     state = os.environ.get("CALENDAR_STATE", "")
     drafts = Drafts(os.path.join(state, "drafts.db")) if state else Drafts()
     svc = Service(dav, config["agents"], log=lambda m: print(m, flush=True), drafts=drafts,
-                  people=config.get("people") or {})
+                  people=config.get("people") or {}, origin_key=bytes.fromhex(config.get("origin_key") or ""))
     port = int(os.environ.get("CALENDAR_PORT", "8095"))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(svc))
     print(f"calendar service: {len(config['agents'])} agents, MCP on :{port}", flush=True)

@@ -630,7 +630,7 @@ class People:
         try:
             code = self.rt.up(agent, load_model=False)
             step(steps, "household", "ok" if code == 0 else "failed",
-                 "Joined: it answers them and sees their busy times" if code == 0 else "It did not come back; see Agents")
+                 "Joined: it answers them and reads their calendar" if code == 0 else "It did not come back; see Agents")
         except Exception as e:
             step(steps, "household", "failed", _plain(e))
 

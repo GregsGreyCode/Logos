@@ -14,7 +14,9 @@ written there (the speaker's exchange is copied into the agent's chat: logos-spe
 - **Home** means the tracker's state is ``home`` (the Companion app's location or Wi-Fi report).
   Anything else, an unknown person, no mapping, or Home Assistant not answering counts as away:
   the cautious answer.
-- **Shared household things** (the lists, the lights, the household calendar) are not private.
+- **Shared household things** (the lists, the lights, the household calendar) are not private; a person's own
+  calendar entries are, whichever agent reads them (the household agent's ``list_events`` is judged by its result:
+  gateway/speaker_privacy.py).
 - **Enforced, not only asked** (3 Dec): :func:`rule` is an instruction to the model; gateway/speaker_privacy.py
   also holds back, in Logos, any speaker answer that used a private tool while this says away.
 - Checked through Logos's own non-admin Home Assistant account (``~/.config/logos/home-assistant``,

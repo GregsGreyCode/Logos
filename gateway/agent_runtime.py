@@ -520,7 +520,7 @@ def household_members(env: Mapping[str, str]) -> list:
 
 def join_household(agent: dict, members: Sequence[Mapping[str, Any]]) -> None:
     """Lay the dashboard-added members over the household agent's definition, as is done by hand for the
-    first people: they become owners, may chat with it, and it sees their busy times."""
+    first people: they become owners, may chat with it, and it reads their calendar."""
     for m in members:
         owners = agent.get("owners")
         if isinstance(owners, list) and m["username"] not in [str(o).lower() for o in owners]:

@@ -35,8 +35,8 @@ Code: `gateway/people.py` (the work), `gateway/people_api.py` (the endpoints), `
      model gateway (Bifrost, the `logos-models` container), which reads its keys only when it starts, so the model
      gateway restarts once: a reply being written at that moment, for anyone, is cut off and has to be asked again.
      Add people when the agents are quiet;
-   - if they joined the household agent and it runs on this machine, it is restarted so it answers them and sees their busy
-     times. If it does not run here, it knows them from its next start.
+   - if they joined the household agent and it runs on this machine, it is restarted so it answers them and reads their calendar.
+     If it does not run here, it knows them from its next start.
 
 Their page (People › their name: a header card with their role, household and last sign-in, then a table per section: set up, their agents, what their agent can reach, who can see what is theirs, the admin actions about them, and at the bottom their role, password and removing) shows each step. A failed step can be run again with **Run the setup again**; what is done
 is kept. A restart of Logos in the middle marks the step as interrupted.
@@ -151,7 +151,7 @@ out of it (docs/matrix-chat.md, "The household's chat") and a removed person los
 
 Each person's page lists the agents they use (and who shares them), what their own agent can reach, and who can see what is
 theirs: their agent's chats and brain (only them; admins get no exception), their calendar (their agent, the other people's
-agents and phones read only, the household agent busy times only), their email (their agent only, read only).
+agents and phones read only, the household agent read only, in its household's own chats), their email (their agent only, read only).
 Whoever manages Logos opens the Household screen and every page; a household admin opens it for their own households
 (`people_view`: those households' people and agents, and those people's pages; never the sign-in email, the setup
 steps, invitations or removals). A plain member does not open it at all, not even their own page

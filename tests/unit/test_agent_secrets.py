@@ -299,7 +299,7 @@ class TestRotate:
         # the rename, the skills library and so on (HMACs of the same key, in .env) answered 403 until a restart.
         r, runner, restarted = self._ready(repo, monkeypatch)
         rot, at = art._sibling("secret_rotation"), art._sibling("alert_text")
-        for mod, cls in (("house_host", "HouseHost"), ("mail_host", "MailHost")):
+        for mod, cls in (("house_host", "HouseHost"), ("mail_host", "MailHost"), ("calendar_host", "CalendarHost")):
             monkeypatch.setattr(getattr(art._sibling(mod), cls), "up", lambda self, m=mod: restarted.append(m) or True)
         monkeypatch.setattr(r, "phases", lambda: {"alpha": "Ready"})
         assert not (r.load("alpha").get("matrix") or {}).get("enabled")           # no Matrix: it was passed over
@@ -315,14 +315,14 @@ class TestRotate:
         assert len(runner.matching("openshell", "sandbox", "create")) == creates + 1
         after = _env(_written(runner, ".env"))
         assert all(after[k] != v for k, v in signed.items()), [k for k, v in signed.items() if after[k] == v]
-        assert {"house_host", "mail_host"} <= set(restarted)
-        assert out[-1] == "recreated: alpha; brought up to date: the house service, the mail service"
+        assert {"house_host", "mail_host", "calendar_host"} <= set(restarted)      # the calendar service holds the origin-ticket key
+        assert out[-1] == "recreated: alpha; brought up to date: the house service, the mail service, the calendar service"
         assert not any(v in line for line in out for v in list(signed.values()) + [after[k] for k in signed])
 
     def test_an_agent_that_does_not_come_back_is_named_and_the_others_are_still_done(self, repo, monkeypatch):
         r, runner, restarted = self._ready(repo, monkeypatch)
         rot = art._sibling("secret_rotation")
-        for mod, cls in (("house_host", "HouseHost"), ("mail_host", "MailHost")):
+        for mod, cls in (("house_host", "HouseHost"), ("mail_host", "MailHost"), ("calendar_host", "CalendarHost")):
             monkeypatch.setattr(getattr(art._sibling(mod), cls), "up", lambda self, m=mod: restarted.append(m) or False)
         monkeypatch.setattr(r, "up", lambda name, load_model=True: 1)
         out = []

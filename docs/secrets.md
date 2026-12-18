@@ -203,7 +203,8 @@ This writes a new key (0600). The phone-alert and speaker tokens of each running
 live where they are placeholders, so phone alerts say "New message" only for the few seconds in between. Then
 every running agent is recreated (with or without Matrix), because the tokens for quick commands and timers,
 its morning settings, its rename, the skills library and the homelab gate are made from the same key and sit in its
-`.env`; and the house and mail services are brought up to date, for the tokens of Logos's own screens. It ends by
+`.env`; and the house, mail and calendar services are brought up to date (the tokens of Logos's own screens; the calendar
+service's key for origin tickets). It ends by
 saying what was recreated; an agent that did not come back is named, and the command exits with an error. Agents
 that were stopped get their new tokens when they are next started.
 

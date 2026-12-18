@@ -316,7 +316,8 @@ class Rotator:
                 failed.append(name)
                 self.say(f"{name}: not recreated ({str(e).splitlines()[0][:200] if str(e) else type(e).__name__})")
         services = []
-        for module, cls, word in (("house_host", "HouseHost", "house"), ("mail_host", "MailHost", "mail")):
+        for module, cls, word in (("house_host", "HouseHost", "house"), ("mail_host", "MailHost", "mail"),
+                                    ("calendar_host", "CalendarHost", "calendar")):
             try:
                 self._restart_service(module, cls)
                 services.append(word)

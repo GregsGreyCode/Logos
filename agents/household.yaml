@@ -18,7 +18,7 @@ voice: true                     # voice notes are turned into text by the voice 
 speaker_voice: en_GB-northern_english_male-medium   # its voice on the house speaker; Settings can change it
 speaker_name: Home               # the house speaker wakes to "Hey Home" (docs/speaker.md)
 speaker_wake: [Hey Home]         # not the bare name: "home" is too common a word
-calendar:                       # Household calendar in full; each person's busy times only (docs/calendar.md)
+calendar:                       # Household calendar in full; each person's calendar read only (docs/calendar.md)
   enabled: true
   free_busy: {}                 # username: display name, set in agents/household.local.yaml (as owners above)
 house:                          # the lights and their scenes, through the house service (docs/house.md)

@@ -664,7 +664,7 @@ The household agent's exchanges go to the shared room. A request that was **priv
   `Watch.personal`): any tool the [privacy rule](#privacy) treats as private, and the tools that act for the one person
   asking: their energy budget and calendar suggestions (`energy_load`, `energy_check`, `protect_rest`,
   `suggest_energy_rules`, `untagged_events`, `set_kind`, `propose_event`, the drafts) and reminders (hermes's
-  `cronjob_manage`, or `cronjob`). The lights, the shared lists, the household calendar, birthdays, timers, the time and the weather stay in
+  `cronjob_manage`, or `cronjob`), and a household agent's `list_events` that returned events from people's own calendars. The lights, the shared lists, the household calendar, birthdays, timers, the time and the weather stay in
   the shared room.
 - **Their switch is on**: Settings › Speaker › Private requests › "Private requests go to my chat with Home" (the
   `speaker_private` option; on unless they switch it off).
@@ -896,18 +896,28 @@ with their [own chat](#private-requests-go-to-your-own-chat)) or "That's private
 | Private | Not private |
 |---|---|
 | Mail: every mail tool (`mcp_mail_*`), any agent | Lists, lights, timers, weather, the web, the noticeboard |
-| A person's agent's calendar tools; the household agent's `list_events` (it reads its people's calendars) | The household agent's other calendar tools (free times, shared calendars) |
-| A person's agent's past chats (`session_search`), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | Birthdays and anniversaries; the household agent's own chats, files and brain |
+| A person's agent's calendar tools | The household agent's calendar tools, except by their result: its `list_events` leads with `people_events`, how many events it returned in full from people's own calendars, and is private when that is above 0 or missing |
+| A person's agent's past chats (`session_search`; the household agent's too), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | Birthdays and anniversaries; the household agent's own files and brain |
 | `list_calendars` whose result names a private calendar, any agent | `list_calendars` listing only the shared calendars and people's own |
 
 A calendar's name can itself be private, so Logos also reads each tool's result as it completes (`tool.completed`, the
 first 500 characters): `list_calendars` starts its result with `"private_calendars": n`; when n is above 0 (or the count
-is missing) the answer is held.
+is missing) the answer is held. The household agent's `list_events` is judged the same way: its result starts with
+`"people_events": n`, how many events it returns in full from people's own calendars (not Household, Other, Birthdays,
+Anniversaries, nor busy times). At the speaker it reads with `people: "busy"` unless asked about a named person's plans,
+so "what's on today?" is spoken as ever, and so is a day on which nobody has a personal event; any answer that could hold
+a person's event is held. Where a held household-agent answer goes: a recognised voice whose phone is away has it in their
+own chat with the household agent (a room of that person and the agent alone) when they have that chat and the switch is
+on; every other case, the household's shared room, which holds the household's people and the agent alone (Logos keeps
+its members to the household's people). An unrecognised voice hears only "That's private: it's in the chat.", whichever
+room it goes to.
 
 A held answer is posted as a normal message that alerts the phone, starting "🔒 From the speaker (private, so not said
 aloud):", with `held: true` in `org.logos.speaker`. What it cannot catch: a private fact the model already has without a
 tool call in that turn (its memory, or an earlier answer in the same speaker conversation); for those the instruction is
-all there is.
+all there is. A later speaker turn that calls no tool can repeat what an earlier one read (the same session); the
+instruction not to is all there is for that, and a person's calendar entries are never written to the brain or said
+through `say_on_speaker`.
 
 Also: the words said are never logged by any of the services; someone claiming to be another person is checked against
 that person's voice ([voice-prints.md](voice-prints.md#someone-saying-they-are-you)); and nothing of the voice is kept

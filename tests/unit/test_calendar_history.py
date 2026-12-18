@@ -23,7 +23,8 @@ def svc():
                  "full": {"personal": {"path": "/bela/personal/", "label": "Béla"}, "household": HOUSE},
                  "read": {"gary": OWN}, "busy": {}},
         "household": {"token": "th", "timezone": "Europe/London", "full": {"household": HOUSE},
-                      "busy": {"gary": {"paths": ["/gary/personal/"], "label": "Gary"}}},
+                      "household_agent": True,
+                      "read": {"gary": OWN}, "busy": {}},       # as calendars_for gives the household agent
     }
     people = {"gary": {"label": "Gary", "timezone": "Europe/London"}, "bela": {"label": "Béla", "timezone": "Europe/London"}}
     now = [NOW]
@@ -76,7 +77,7 @@ def test_each_sees_only_the_calendars_they_see_in_full(svc):
     svc.add_event("bela", "personal", "Surprise for Gary", "2026-11-23 10:00")
     assert [h["title"] for h in svc.history("gary")["history"]] == ["Bins", "Doctor"]          # not Béla's own calendar
     assert [h["title"] for h in svc.history("bela")["history"]] == ["Surprise for Gary", "Bins", "Doctor"]   # she reads Gary's
-    assert [h["title"] for h in svc.history("household")["history"]] == ["Bins"]               # busy times only: no history
+    assert [h["title"] for h in svc.history("household")["history"]] == ["Bins"]               # it reads Gary's calendar, never its history
     assert "Doctor" not in json.dumps(svc.history("household"))
     for who, cal in (("household", "gary"), ("gary", "bela"), ("gary", "nope")):
         with pytest.raises(cs.Refused):

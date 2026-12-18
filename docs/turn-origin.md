@@ -3,8 +3,8 @@
 Agents switch lights, change calendars, set timers. A person asking, a timed job and a line of text inside an email all
 start a turn that looks the same to the services. Logos gives each turn a signed **origin ticket** that says which kind of
 start it was, and the calls that change things carry it. Logos issues and logs tickets; the services take the ticket off
-and ignore it. No service refuses or holds anything for a ticket. The only reader is the routines door, which reads and
-verifies one to record `asked` (see "Who made a routine").
+and ignore it. One service reads a ticket: the calendar service, for the household agent's `list_events` (below). The routines door
+reads and verifies one to record `asked` (see "Who made a routine"); nothing else refuses or holds anything for a ticket.
 
 ## The ticket
 
@@ -20,7 +20,14 @@ verifies one to record `asked` (see "Who made a routine").
   when less than two minutes are left, so a slow local model does not lose its ticket in the middle of a turn.
 
 The key is made from the alert key the way each agent's fast-home token is, with its own label (`origin-ticket`). It is
-derived in the gateway (`Origins.signing_key` in `gateway/turn_origin.py`); no service holds it.
+derived in the gateway (`Origins.signing_key` in `gateway/turn_origin.py`); only the calendar service also holds it, to
+check the household agent's `list_events` (`origin_key` in its config; `logos-rotate alert-key` brings it up to date).
+
+**A room with an outsider.** For a household agent's chat turn the gateway asks the chat server who is in the room
+(joined or invited). A member who is not one of the household's people nor the agent itself, or an answer it cannot get,
+puts `mixed` in the ticket. The calendar service then gives that agent its people's calendars as busy times only
+([calendar.md](calendar.md)). A scheduled job, a noticeboard request, an unknown start and a missing ticket
+get the same; a person or the speaker, in a room without outsiders, gets them in full.
 
 ## The origins
 

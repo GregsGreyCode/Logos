@@ -159,7 +159,7 @@ _SIGNIN_NOT = cell(NO, "Your sign-in email stays hidden, and nobody but whoever 
 _NAME_ONLY = cell("your name", "Your name, to label your calendar and to know who is speaking; never your sign-in email or when "
                                "you last signed in.",
                   "calendar_host.py:593-596 person_label (your calendar's label); household_agents.py:45, 63 (Home's "
-                  "owners and busy-time labels); agent_runtime.py (no email enters a sandbox)")
+                  "owners and calendar labels); agent_runtime.py (no email enters a sandbox)")
 
 ROWS: List[Dict[str, Any]] = [
     {"id": "chats", "title": "Chats with your agent", "cells": {
@@ -193,8 +193,8 @@ ROWS: List[Dict[str, Any]] = [
                        "calendar_host.py:464 _calendars_for, the loop at 490-493, may_see 318-326; calendar_service.py:"
                        "1188-1199 (titles, places, notes), 1108-1113 (never changed: they ask your agent through the "
                        "noticeboard)"),
-        "home": cell("read in full", "{home} reads your own calendar in full (titles, places and notes, to tell when you’re "
-                                     "free); to change it, it asks your agent.",
+        "home": cell("read in full", "{home} reads your own calendar in full (titles, places and notes), in a chat of your "
+                                     "household’s people alone; it never changes it.",
                      "calendar_host.py _calendars_for (the household agent's free_busy people go in read), may_see "
                      "(the same household only); calendar_service.py _full (never changed)"),
         "hh_admin": _OWN_CAL_AS_MEMBER, "logos": _OWN_CAL_LOGOS}},
@@ -207,7 +207,7 @@ ROWS: List[Dict[str, Any]] = [
         "agents": cell("only if shared", "Only if you shared that calendar with the person “and their agent”.",
                        "calendar_host.py:479-486, 437-442"),
         "home": cell(NO, "{home} never sees the calendars you add, not even busy times.",
-                     "calendar_service.py:1224-1226 (busy times of your own calendar only)"),
+                     "calendar_host.py _calendars_for (a household agent is given no event type)"),
         "hh_admin": _CALS_IF_SHARED, "logos": _CALS_IF_SHARED}},
     {"id": "shared_cals", "title": "Household and Other calendars", "cells": {
         "household": cell("see and change", "Everyone in your household sees and changes the Household and Other calendars.",

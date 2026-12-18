@@ -14,8 +14,12 @@ Private (hermes names an MCP server's tools ``mcp_<server>_<tool>``):
 - **Calendar** (``mcp_calendar_*``), for a person's agent (not the household one): it sees its person's own
   calendar and the other people's, and a tool's call does not show which calendar it touched. Except the
   shared ones only: ``list_calendars`` and the Birthdays and Anniversaries tools. The household agent reads its
-  people's own calendars in full too, but only ``list_events`` shows them (``find_free_time`` gives free times, no
-  titles), so for it only ``list_events`` is private.
+  people's own calendars in full too (``list_events``; ``find_free_time`` gives free times, no titles), so for it the
+  tool is not private as called but by its result (see below): its ``list_events`` result leads with
+  ``"people_events": n``, how many events it returns in full from people's own calendars (not Household, Other,
+  Birthdays or Anniversaries, not busy times; with ``people: "busy"`` it is 0), and a turn is held when n is above 0
+  or missing. At the speaker the household agent reads with ``people: "busy"`` unless asked about a named person's
+  plans, so "what's on today?" is spoken as ever; a day with no one's own event in it is spoken too.
 - **Private calendars' names** (approved 4 Dec), for any agent: since 3 Dec a person has private event-type
   calendars (their own, and others' shared with them "and their agent"), and ``list_calendars`` names them. Its
   result is watched too (hermes's ``tool.completed`` preview): it counts its private calendars first
@@ -44,8 +48,8 @@ person's own chat with Home instead (gateway/speaker_private.py finds or makes i
 
 - the speaker recognised the voice for certain (voice prints: ``Who.known``), so it is known whose request it was;
 - the turn was **personal** (:meth:`Watch.personal`): a tool :func:`private_tool` treats as someone's private things,
-  a ``list_calendars`` result naming a private calendar, a turn held as private, or, for the household agent (whose
-  calendar is the household's), one of the tools that act for the one person asking (:func:`personal_tool`: their
+  a ``list_calendars`` result naming a private calendar, a household agent's ``list_events`` result with events from
+  people's own calendars, a turn held as private, or, for the household agent (whose calendar is the household's), one of the tools that act for the one person asking (:func:`personal_tool`: their
   energy budget and calendar drafts, their reminders: hermes's ``cronjob_manage``, or ``cronjob``);
 - the person's switch, Settings › Speaker › "Private requests go to my chat with Home", is on (the default);
 - they have joined that chat (until then, the shared room as before; Settings › Speaker offers to join it).
@@ -91,8 +95,13 @@ HELD = {
 }
 
 
-#: The household agent's one calendar tool that lists the household's people's own events (titles, places).
-HOUSEHOLD_PRIVATE_TOOL = CALENDAR_PREFIX + "list_events"
+#: The household agent's one calendar tool that lists the household's people's own events (titles, places): private by
+#: its result, not as called (:func:`private_result`).
+LIST_EVENTS = CALENDAR_PREFIX + "list_events"
+#: What the household agent remembers of a past turn, which may hold what it read of a person's calendar.
+HOUSEHOLD_PRIVATE_TOOLS = frozenset({"session_search"})
+#: list_events' count of events in full from people's own calendars, the first key of its result (household agent only).
+_PEOPLE_EVENTS = re.compile(r'\\*"people_events\\*"\s*:\s*(\d+)')
 LIST_CALENDARS = CALENDAR_PREFIX + "list_calendars"
 #: list_calendars' count of private calendars in its result (gateway/calendar_service.py ``calendars``), its first
 #: key; the result reaches the gateway as hermes's preview JSON of ``{"result": "<the text>"}``, so quotes may be
@@ -120,7 +129,7 @@ def private_tool(name: str, definition: Mapping[str, Any], preview: str = "") ->
     if name.startswith(MAIL_PREFIX):
         return True
     if household(definition):
-        return name == HOUSEHOLD_PRIVATE_TOOL
+        return name in HOUSEHOLD_PRIVATE_TOOLS          # its past chats may hold what it read of a person's calendar
     if name.startswith(CALENDAR_PREFIX):
         return name[len(CALENDAR_PREFIX):] not in SHARED_CALENDAR_TOOLS
     if name in PERSONAL_MEMORY_TOOLS or name in EVENT_TYPE_TOOLS or name in SETUP_TOOLS:
@@ -135,8 +144,8 @@ def personal_tool(name: str, definition: Mapping[str, Any], preview: str = "") -
     """Whether a call of tool ``name`` by this agent is about the one person asking, not the household: a
     :func:`private_tool`, or for the household agent one of :data:`PERSONAL_CALENDAR_TOOLS` / :data:`REMINDER_TOOLS`."""
     name = one_form(name)
-    if private_tool(name, definition, preview) and not (household(definition) and name == HOUSEHOLD_PRIVATE_TOOL):
-        return True             # the household agent's list_events is held, but is not one person's own request
+    if private_tool(name, definition, preview):
+        return True
     if not household(definition):
         return False
     if name.startswith(CALENDAR_PREFIX):
@@ -144,11 +153,15 @@ def personal_tool(name: str, definition: Mapping[str, Any], preview: str = "") -
     return name in REMINDER_TOOLS
 
 
-def private_result(name: str, preview: str = "") -> bool:
+def private_result(name: str, preview: str = "", definition: Optional[Mapping[str, Any]] = None) -> bool:
     """Whether a tool's result (``preview``: hermes's first 500 characters of it, ``tool.completed``) names a private
     thing. Only list_calendars: it names the calendars the agent may use, and a person's event types among them are
     private (their names can say something private). It counts them first in its result; a result without the count
-    (not this calendar service's, or cut) is taken as private."""
+    (not this calendar service's, or cut) is taken as private. The household agent's ``list_events`` too: private when
+    it returned events in full from people's own calendars (``people_events``), or does not say how many."""
+    if household(definition or {}) and one_form(name) == LIST_EVENTS:
+        m = _PEOPLE_EVENTS.search(str(preview or ""))
+        return m is None or int(m.group(1)) > 0
     if one_form(name) != LIST_CALENDARS:
         return False
     m = _PRIVATE_COUNT.search(str(preview or ""))
@@ -181,7 +194,7 @@ class Watch:
 
     def result(self, tool: Any, preview: Any = "") -> bool:
         """Told each tool's result as it completes: held too when it names a private thing (:func:`private_result`)."""
-        named = private_result(str(tool or ""), str(preview or ""))
+        named = private_result(str(tool or ""), str(preview or ""), self.definition)
         if named:
             self.mine = True
         if not self.private_ok and not self.held and named:

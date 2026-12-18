@@ -65,6 +65,7 @@ CLAIMS_KEEP_S = 24 * 3600         # what is kept to refuse a replay: longer than
 REGISTER_S = 12 * 3600            # a registered session id (a speaker's lasts all day: follow-ups reuse it)
 MATRIX_WAIT_S = 8.0               # the plugin waits only a little longer for its ticket
 MAX_REGISTERED = 2000
+ROOM_S = 30.0                     # a room's members, asked of the chat server at most this often
 MAX_CANDIDATES = 5                # events the plugin offers for one turn, and so the most chat-server fetches for it
 
 KINDS = ("person", "speaker", "accepted", "routine", "job", "agent", "unknown")
@@ -96,6 +97,7 @@ class Claim(NamedTuple):
     verified: bool = False          # a job whose name and fingerprint match Logos's record (and whose time fits, when checked)
     timed: bool = False             # ... and the time was checked against the schedule
     how: str = ""                   # a person's chat turn: how the plugin found the event that settled it (:data:`HOW`)
+    mixed: bool = False             # a household agent's chat turn in a room with a member who is not of its household
 
 
 class Candidate(NamedTuple):
@@ -261,8 +263,11 @@ class Origins:
     def __init__(self, env: Mapping[str, str], folder: Path, people: Callable[[str], Dict[str, str]],
                  fetch: Callable[[str, str, str], Dict[str, Any]], key: Optional[Callable[[], bytes]] = None,
                  registry: Optional[Registry] = None, clock: Callable[[], float] = time.time,
-                 observed: Optional[Observed] = None, jobs: Optional[job_records.JobRecords] = None) -> None:
+                 observed: Optional[Observed] = None, jobs: Optional[job_records.JobRecords] = None,
+                 mixed: Optional[Callable[[str, str], bool]] = None) -> None:
         self.env, self.people, self.fetch, self.clock = env, people, fetch, clock
+        self.mixed = mixed                  # (agent, room) -> whether a household agent's room has a member of no household of its own
+        self._rooms: Dict[Tuple[str, str], Tuple[float, bool]] = {}
         self.registry = registry or TURNS
         self._key = key
         self._derived: Optional[bytes] = None
@@ -358,7 +363,7 @@ class Origins:
                 break
             got = self._verify(agent, session_id, c)
             if got.origin.startswith("person:"):
-                return got._replace(event=c.event, how=c.how if c.how in HOW else "")
+                return got._replace(event=c.event, how=c.how if c.how in HOW else "", mixed=self._mixed(agent, c.room))
             if got.origin == "agent" and other is None:
                 other = got
             first = first or got
@@ -406,6 +411,24 @@ class Origins:
             self._save()
         return Claim(origin)
 
+    def _mixed(self, agent: str, room: str) -> bool:
+        """Whether a household agent's room holds someone outside its household (kept for :data:`ROOM_S`). Anything that
+        cannot be told is yes."""
+        if self.mixed is None:
+            return False
+        now = self.clock()
+        with self._lock:
+            hit = self._rooms.get((agent, room))
+        if hit and now - hit[0] < ROOM_S:
+            return hit[1]
+        try:
+            got = bool(self.mixed(agent, room))
+        except Exception:
+            got = True
+        with self._lock:
+            self._rooms[(agent, room)] = (now, got)
+        return got
+
     def _prior(self, prior: Optional[Mapping[str, Any]], session_key: str, now: float) -> Optional[Claim]:
         """What an earlier claim of the same event settles: None when there was none."""
         if prior is None:
@@ -434,7 +457,7 @@ class Origins:
                     for k in sorted(self._issued, key=lambda k: self._issued[k][2])[:200]:
                         self._issued.pop(k, None)
                 self._issued[(agent, str(session_id)[:200])] = (got.origin, got.may, now)
-        ticket = ot.sign(self.signing_key(), agent, got.origin, turn, got.may, now=now)
+        ticket = ot.sign(self.signing_key(), agent, got.origin, turn, got.may, now=now, mixed=got.mixed)
         kind = ot.kind_of(got.origin)
         self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
                            "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else "",
@@ -457,17 +480,31 @@ def of(app: Any) -> Origins:
     folder = Path(records.path).parent if records is not None and getattr(records, "path", None) else voice_timing.home(fast.env)
     matrix: Dict[str, Any] = {}
 
+    def client() -> Any:
+        if "m" not in matrix:
+            matrix["m"] = speaker_private.Matrix(fast.runtime_of())
+        return matrix["m"]
+
     def people(agent: str) -> Dict[str, str]:
         owners = agent_chat.owners_of(fast.definition(agent) or {})
         return {mxid: user for user, mxid in hh.person_matrix_ids(fast.env).items() if owners is None or user in owners}
 
     def fetch(agent: str, room: str, event_id: str) -> Dict[str, Any]:
-        if "m" not in matrix:
-            matrix["m"] = speaker_private.Matrix(fast.runtime_of())
         q = lambda s: urllib.parse.quote(s, safe="")                  # noqa: E731
-        return matrix["m"].call(agent, f"/_matrix/client/v3/rooms/{q(room)}/event/{q(event_id)}")
+        return client().call(agent, f"/_matrix/client/v3/rooms/{q(room)}/event/{q(event_id)}")
 
-    app[KEY] = Origins(fast.env, folder, people, fetch)
+    def mixed(agent: str, room: str) -> bool:
+        """A household agent's room has a member (joined or invited) who is not one of its household's people nor the agent
+        itself. Not told (the chat server did not say): yes."""
+        if (fast.definition(agent) or {}).get("role") != "household":
+            return False
+        got = client().members(agent, room)
+        if got is None:
+            return True
+        ok = set(people(agent)) | {client().login(agent)[0]}
+        return any(u not in ok for u, state in got.items() if state in ("join", "invite", "knock"))
+
+    app[KEY] = Origins(fast.env, folder, people, fetch, mixed=mixed)
     return app[KEY]
 
 

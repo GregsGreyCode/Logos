@@ -39,8 +39,9 @@ def test_personal_tools_for_home():
               "mcp_mail_mail_new"):
         assert sp.personal_tool(t, HOME), t
     for t in ("mcp_calendar_list_events", "mcp_calendar_add_event", "mcp_calendar_add_birthday", "mcp_house_lights",
-              "mcp_house_todo_add", "session_search", "vault_search", "read_file", "set_timer", "web_search"):
+              "mcp_house_todo_add", "vault_search", "read_file", "set_timer", "web_search"):
         assert not sp.personal_tool(t, HOME), t          # the household's own things: its calendar, lists, memory
+    assert sp.personal_tool("session_search", HOME)      # what it remembers of a past turn may hold a person's events
     assert sp.personal_tool("mcp_calendar_list_events", PERSONAL) and not sp.personal_tool("cronjob", PERSONAL) \
         and not sp.personal_tool("cronjob_manage", PERSONAL)
 
@@ -167,6 +168,21 @@ def app(tmp_path, monkeypatch):
 
 def test_a_personal_request_of_a_recognised_voice_goes_to_their_own_chat(app):
     assert _route(app, "household", _watch()) == "!dm:example.org"
+
+
+def test_a_household_agents_answer_with_a_persons_events_goes_to_their_own_chat_when_held_or_not(app):
+    for ok in (True, False):                              # the phone home, or away: either way theirs alone, never the shared room
+        w = sp.Watch(HOME, private_ok=ok)
+        w.who = "alex"
+        w.see("mcp_calendar_list_events")
+        w.result("mcp_calendar_list_events", '{"result": "{\\"people_events\\": 2, \\"events\\": []}"}')
+        sp.TURNS.start("household", "voice-household-pe1-ev", w)
+        assert w.held == (not ok) and w.personal
+        assert _route(app, "household", "voice-household-pe1-ev") == "!dm:example.org"
+    w = sp.Watch(HOME, private_ok=False)                  # an unrecognised voice: nothing of it spoken, the shared room
+    w.result("mcp_calendar_list_events", '{"result": "{\\"people_events\\": 1}"}')
+    sp.TURNS.start("household", "voice-household-pe1-un", w)
+    assert w.held and _route(app, "household", "voice-household-pe1-un") == ""
 
 
 def test_household_wide_or_unrecognised_or_switched_off_stays_in_the_shared_room(app, monkeypatch):

@@ -635,13 +635,13 @@ def test_a_chat_turn_asks_for_the_event_it_answers_and_its_calls_carry_the_ticke
                                   "mcp__house__remove_items", "mcp__house__delete_list", "mcp__calendar__add_event",
                                   "mcp__calendar__update_event", "mcp__calendar__cancel_event", "mcp__calendar__protect_rest",
                                   "mcp__noticeboard__send_message", "set_timer", "cancel_timer", "create_routine",
-                                  "change_routine", "delete_routine"])
+                                  "change_routine", "delete_routine", "mcp__calendar__list_events"])   # the one read: the household agent's
 def test_these_calls_carry_the_ticket(op, name):
     op.turn_starts(session_id="s1", turn_id="t1", user_message="x", platform="api_server")
     assert tool(op, name)["args"]["_origin"] == "ticket-1"
 
 
-@pytest.mark.parametrize("name", ["mcp__house__list_lights", "mcp__house__vacuum_status", "mcp__calendar__list_events",
+@pytest.mark.parametrize("name", ["mcp__house__list_lights", "mcp__house__vacuum_status",
                                   "mcp__calendar__propose_event", "mcp__noticeboard__read_messages", "mcp__other__set_lights",
                                   "mcp__calendar__set_lights", "set_lights", "list_timers", "terminal", "send_message", "", None])
 def test_other_calls_are_left_alone(op, name):

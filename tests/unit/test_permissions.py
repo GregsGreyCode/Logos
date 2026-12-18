@@ -164,7 +164,7 @@ def test_calendar_own_household_other_and_other_peoples(env):
     assert all(level(g, ab, "sam") == "none" for ab in g if ab.startswith("calendar."))
     # Other people's own calendars: never changed by an agent; a person's agent asks theirs through the noticeboard.
     assert level(g, "calendar.people_write", "alex") == "suggest" and g["calendar.people_write"]["alex"]["locked"]
-    assert level(g, "calendar.people_write", "household") == "suggest" and g["calendar.people_write"]["household"]["locked"]
+    assert level(g, "calendar.people_write", "household") == "none" and g["calendar.people_write"]["household"]["locked"]
     assert level(g, "calendar.people_read", "household") == "read" and "busy" not in g["calendar.people_read"]["household"]["note"]
     assert level(g, "calendar.from_email", "alex") == "suggest"
     no_drafts = {**AGENTS, "alex": {**ALEX, "mail": {**ALEX["mail"], "calendar": False}}}
@@ -235,7 +235,7 @@ def test_pinned_calendar_service_config(env):
         assert ("personal" in full) == (level(g, "calendar.own_write", n) == "tell")
         assert ("household" in full) == (level(g, "calendar.household_write", n) == "tell")
         assert ("other" in full) == (level(g, "calendar.other_write", n) == "tell")
-        assert bool(read) == (level(g, "calendar.people_write", n) == "suggest")
+        assert bool(read and AGENTS[n].get("role") != "household") == (level(g, "calendar.people_write", n) == "suggest")   # it reads, never asks
 
 
 def test_pinned_house_service_tools(env):

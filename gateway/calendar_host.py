@@ -504,6 +504,8 @@ def _calendars_for(agent: Mapping[str, Any], people: List[str],
             else:
                 busy[who] = {"paths": [f"/{who}/personal/"], "label": str(label)}
     out = {"full": full, "read": read, "busy": busy}
+    if agent.get("role") == "household":
+        out["household_agent"] = True            # the service refuses its changes in a person's calendar plainly (never "ask their agent")
     if person:
         out["person"] = person                   # whose drafts it proposes (C6)
     return out
@@ -652,11 +654,14 @@ def editor_calendars(name: str, people: List[str], agents: Mapping[str, Mapping[
 def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str, str], people: List[str],
                    password: str, readers: Optional[Mapping[str, str]] = None,
                    household: Any = None, editors: Optional[Mapping[str, str]] = None, extras: Extras = None,
-                   levels: Optional[Mapping[str, Mapping[str, str]]] = None) -> dict:
-    """``levels``: the permissions tables, ``{agent: {cell: level}}`` (gateway/permission_table.py)."""
+                   levels: Optional[Mapping[str, Mapping[str, str]]] = None, origin_key: str = "") -> dict:
+    """``levels``: the permissions tables, ``{agent: {cell: level}}`` (gateway/permission_table.py). ``origin_key``: the
+    key (hex) the service checks origin tickets with (gateway/origin_ticket.py); the household agent is given its
+    people's calendars in full only on a call whose ticket it vouches for."""
     if household is None:
         household = household_people(agents)
     out = {"radicale": f"http://{CONTAINER}:{PORT}", "user": SERVICE_USER, "password": password,
+           **({"origin_key": origin_key} if origin_key else {}),
            "agents": {n: {"token": tokens[n], "timezone": str(a.get("timezone") or "UTC"),
                           **calendars_for(a, people, agents, household, extras, (levels or {}).get(n))}
                       for n, a in sorted(agents.items())}}
@@ -843,7 +848,7 @@ class CalendarHost:
         config = json.dumps(service_config(agents, tokens, people, self._service_password,
                                            self.reader_tokens(people), household,
                                            self.reader_tokens(people, EDITOR), load_extras(self.rt.env, people),
-                                           table_levels(self.rt.env)), indent=1,
+                                           table_levels(self.rt.env), self.origin_key()), indent=1,
                             sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self._service_running() and self._service_label() == stamp:
@@ -870,6 +875,15 @@ class CalendarHost:
             except Exception:
                 self.rt.runner.sleep(1)
         raise TimeoutError("the calendar service did not start; see: docker logs " + SERVICE)
+
+    def origin_key(self) -> str:
+        """The key (hex) origin tickets are checked with, derived from the alert key; "" when it cannot be made (the
+        service then gives the household agent busy times only)."""
+        try:
+            from gateway import alert_text, origin_ticket
+            return origin_ticket.key_for(alert_text.key(self.rt.env)).hex()
+        except Exception:
+            return ""
 
     def reader_tokens(self, people: List[str], kind: str = "") -> Dict[str, str]:
         """Each person's read-only key (made on first use), kept in a 0600 file on this machine; with

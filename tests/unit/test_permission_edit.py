@@ -81,7 +81,7 @@ def test_ceilings_offer_only_levels_up_to_what_the_definition_gives(env):
     # The household agent: no person, so no drafts: no Suggest; never a person's own calendar.
     assert ed("calendar.household_write", "household")["options"] == ["none", "tell"]
     assert "options" not in ed("calendar.own_read", "household") and ed("calendar.own_read", "household")["reason"]
-    assert ed("calendar.people_read", "household")["options"] == ["none", "read"]          # busy times only
+    assert ed("calendar.people_read", "household")["options"] == ["none", "read"]          # read only
     # No calendar at all: nothing to lower. Not yet editable: said why.
     # (Timers and the other cells every sandboxed agent has are in tests/unit/test_permission_rest.py.)
     assert all("options" not in ed(c, "sam") for c in p.EDITABLE
