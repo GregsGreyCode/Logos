@@ -1,5 +1,6 @@
 // Chat screen: pick an agent, talk to it, see what it did, reopen earlier conversations.
 import * as rail from './rail.js';
+import { wouldLose } from './util.js';
 import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none, emptyState as notice, isAdmin, focusIfKeyboard, messageKey, enterSends, aiNow, testingWords, clockTime, listWhen } from './util.js';
 import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
@@ -99,11 +100,12 @@ export function replyArrived(messages, text) {
 const AGENTS = '/api/v2/agents';
 const keptList = () => { const k = peek(AGENTS); return k && k.v && Array.isArray(k.v.agents) && k.v.agents.length ? k.v : null; };
 let agentsKept = (keptList() || {}).agents || null, othersKept = (keptList() || {}).others || [];
-const askAgents = () => getJSON(AGENTS).then((d) => { agentsKept = d.agents; othersKept = d.others || []; keep(AGENTS, d); return d.agents; });
+let agentsFresh = false;                     // asked for in this page (not only the device's copy)
+const askAgents = () => getJSON(AGENTS).then((d) => { agentsFresh = true; agentsKept = d.agents; othersKept = d.others || []; keep(AGENTS, d); return d.agents; });
 // Home warms these in the background (21 Nov), so the swipe to Agents draws at once: the agent list,
 // and this browser's Matrix connection when it has one.
 export function warmAgents() {
-  if (!agentsKept || !peek(AGENTS)) askAgents().catch(() => {});
+  if (!agentsFresh) askAgents().catch(() => {});
   if (mx.saved()) mx.get().catch(() => {});
 }
 
@@ -112,9 +114,18 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   if (!agentArg || agentArg === 'room') setChatMine(generalChatMine());       // no agent's chat yet: the general look
   // The agent list is kept from the last visit, so switching between chats draws at once; a fresh
   // copy is fetched in the background for next time (21 Nov: switching lagged on a phone).
+  const fromDevice = !agentsFresh;
   let agents = agentsKept || (keptList() || {}).agents || null;
   if (!othersKept.length) othersKept = (keptList() || {}).others || [];
   const fresh = askAgents().catch(() => null);
+  // Drawn from the device's copy: if the fresh list differs in what the chat is built from (an agent added, renamed,
+  // a household's agent), the screen is drawn again from it, unless something typed would be lost.
+  if (fromDevice && agents) {
+    const VOLATILE = ['running', 'state', 'stopped', 'model_up', 'model_loaded', 'has_backup', 'can_power'];
+    const sig = (list) => JSON.stringify((list || []).map((a) => Object.fromEntries(Object.entries(a).filter(([k]) => !VOLATILE.includes(k)).sort())));
+    const here = location.hash, was = sig(agents);
+    fresh.then((list) => { if (list && sig(list) !== was && location.hash === here && !wouldLose()) window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  }
   if (!agents) agents = (await fresh) || [];
   if (!agents.length) {
     root.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'No agents yet'),

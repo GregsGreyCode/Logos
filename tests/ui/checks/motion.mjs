@@ -8,16 +8,21 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push((e.stack || e.message).split('\n').slice(0, 2).join(' < ')));
 fs.writeFileSync(out + '/slow', '1');
+// The page asks for Home's data itself as it opens (17 Dec, docs/opening.md), so Home is slower still here, to be seen loading.
+const slowHome = async (r) => { await new Promise((x) => setTimeout(x, 2500)); return r.continue(); };
+await page.route('**/api/v2/home', slowHome);
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`);
 await page.waitForTimeout(1500);   // app.js waits for /api/v2/me (slow) then Home starts loading
 await page.waitForTimeout(500);
 ok(await page.locator('.loading .sk').count() > 4, `placeholders while Home loads (${await page.locator('.loading .sk').count()})`);
 ok(await page.locator('.top-progress.on').count() === 1, 'the progress line runs');
 await page.screenshot({ path: out + '/m-skeleton.png' });
-await page.waitForTimeout(3500);
+for (let i = 0; i < 80 && await page.locator('.home-widgets .loading').count() > 1; i++) await page.waitForTimeout(100);
+await page.waitForTimeout(600);
 ok(await page.locator('.home-widgets .loading').count() <= 1, 'placeholders replaced by content');
 ok(await page.locator('.top-progress.on:not(.done)').count() === 0, 'the progress line finished');
 fs.unlinkSync(out + '/slow');
+await page.unroute('**/api/v2/home', slowHome);
 const glowX = () => page.evaluate(() => { const g = document.querySelector('.tab-glow'), a = document.querySelector('.tabbar a[aria-current="page"]'); return [Math.round(new DOMMatrix(getComputedStyle(g).transform).m41), a.offsetLeft]; });
 await page.waitForTimeout(500);
 const [gx, ax] = await glowX(); ok(Math.abs(gx - ax) < 2, `tab highlight under Home (${gx} vs ${ax})`);
