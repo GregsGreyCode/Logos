@@ -234,6 +234,43 @@ def test_a_phone_event_without_a_tag_is_a_guess_to_confirm(svc):
     assert (week["outings"], week["guessed"]) == (1, 1)
 
 
+def test_a_parcel_delivery_from_an_email_is_not_an_outing():
+    """18 Dec: a delivery slot added from an email, with no kind, counted as a guessed outing and broke the week's
+    budget. One from an email titled as a delivery or collection counts for nothing; a tag still wins."""
+    ev = lambda title, **kw: {**out_ev(D(2026, 12, 8), "14:47", "15:47", tag=""), "title": title, **kw}
+    assert cs.classify(ev("Parcel delivery", from_email=True)) == ("", False)
+    assert cs.classify(ev("Collection: returned package", from_email=True)) == ("", False)
+    assert cs.classify(ev("Parcel delivery")) == ("normal", True)            # on a phone: still asked about
+    assert cs.classify(ev("Dentist check-up", from_email=True)) == ("normal", True)
+    assert cs.classify(ev("Parcel delivery", from_email=True, energy="friends_out")) == ("friends_out", False)
+
+
+def test_an_emailed_delivery_slot_takes_nothing_from_the_week(svc):
+    turn_on(svc)
+    got = svc.propose_event("alex", "personal", "Parcel delivery", "2026-12-08 14:47", "2026-12-08 15:47",
+                            source="email from a shop", sender="orders@shop.example", sure=True)
+    assert got["automatic"]
+    svc.add_event("alex", "personal", "Book club", "2026-12-09 19:00")
+    ev = [e for e in svc.list_events("alex", "2026-12-08")["events"] if e["title"] == "Parcel delivery"][0]
+    assert "energy" not in ev
+    week = svc.energy_load("alex", "2026-12-08")["people"][0]["weeks"][0]
+    assert (week["outings"], week["guessed"]) == (1, 1)                   # the book club only
+    assert [e["title"] for e in svc.untagged_events("alex")["events"]] == ["Book club"]
+    # The same title added by hand is not from an email: still a guess to confirm.
+    svc.add_event("alex", "personal", "Parcel delivery", "2026-12-10 10:00")
+    assert svc.energy_load("alex", "2026-12-08")["people"][0]["weeks"][0]["outings"] == 2
+
+
+def test_the_mail_job_tags_a_delivery_as_an_errand(svc):
+    turn_on(svc)
+    got = svc.propose_event("alex", "personal", "Bin collection", "2026-12-08 07:00", source="email from the council",
+                            sender="bins@council.example", energy="errand", sure=True)
+    assert got["added"]["energy"] == "errand"
+    ev = svc.list_events("alex", "2026-12-08")["events"][0]
+    assert ev["energy"] == "errand" and not ev.get("energy_guessed")
+    assert svc.energy_load("alex", "2026-12-08")["people"][0]["weeks"][0]["outings"] == 0
+
+
 def test_household_counts_for_everyone_in_it_and_other_for_no_one(svc):
     # 2 Dec: no "who goes". Household is both of you; your own calendar is you; Other is no one.
     turn_on(svc, "alex")
@@ -563,3 +600,12 @@ def test_find_free_time_never_shows_someones_own_calendar_to_another_agent(svc):
     assert "Alex's own" not in json.dumps(got)
     mine = svc.find_free_time("alex", "2026-12-10", "2026-12-10", 60, "18:00", "22:00")
     assert mine["free"] == [] and mine["also_possible"][0]["over"].startswith("3 this week")
+
+
+def test_the_agent_changes_a_kind_itself_when_told():
+    """18 Dec: told "that's a delivery", the agent said it was worth noting for whoever maintains the job."""
+    from pathlib import Path
+    rules = " ".join((Path(__file__).resolve().parents[2] / "souls" / "_shared" / "calendar.md").read_text().split())
+    assert "When your person says an event is not an outing" in rules
+    assert "change its kind yourself: `update_event` with `energy`" in rules
+    assert "Never tell them to report it" in rules

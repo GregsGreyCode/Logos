@@ -59,3 +59,9 @@ def test_restaurant_bookings_get_an_alert_and_a_cancellation_is_only_asked_about
     assert "<Restaurant> cancelled your table, <day as the email gives it>. Take it out of your calendar?" in FLAT
     assert "Do not call send_message, update_event or cancel_event" in FLAT
     assert FLAT.index("Restaurant bookings") < FLAT.index("counts only when the email shows")
+
+
+def test_a_delivery_slot_bill_or_deadline_is_an_errand():
+    """18 Dec: a delivery slot proposed with no kind counted as an outing in the energy budget."""
+    assert 'energy: "errand" for a delivery slot, a collection, a bill or payment due, or a deadline' in FLAT
+    assert "leave it out for anything else (an appointment" in FLAT

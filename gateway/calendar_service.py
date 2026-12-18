@@ -79,6 +79,11 @@ parcel package delivery delivered delivering deliver arriving arrives arrival du
 order ordered update updated reminder confirmation confirmed booking booked""".split())
 
 
+#: Words in the title of an event added from an email that say a parcel is coming or going (a delivery slot, a
+#: collection), which is not an outing (18 Dec: "Parcel delivery 14:47-15:47" counted towards the week's budget).
+DROP_OFF = set("parcel parcels package packages delivery deliveries collection courier shipment".split())
+
+
 def thing_words(title: str) -> set:
     return {w for w in title_words(title) if w not in FILLER and len(w) > 1}
 
@@ -967,6 +972,10 @@ def classify(ev: Dict[str, Any]) -> Tuple[str, bool]:
     # Google came in as timed events (02:00 to 16:00) and counted as guessed outings. Only a tag makes one count.
     if ev.get("all_day") or ev.get("transparent") or ev.get("yearly"):
         return "", False
+    # Added from an email and titled as a parcel delivery or collection (``from_email``, see Service._read): not an
+    # outing, even when the job gave it no kind. Only a tag makes one count.
+    if ev.get("from_email") and DROP_OFF & set(title_words(ev.get("title") or "")):
+        return "", False
     return "normal", True
 
 
@@ -1232,8 +1241,21 @@ class Service:
         the calendars read at the same time."""
         paths = list(dict.fromkeys(paths))
         if len(paths) <= 1:
-            return {p: self._read_one(p, a, b) for p in paths}
-        return dict(zip(paths, self.pool.map(lambda p: self._read_one(p, a, b), paths)))
+            got = {p: self._read_one(p, a, b) for p in paths}
+        else:
+            got = dict(zip(paths, self.pool.map(lambda p: self._read_one(p, a, b), paths)))
+        return self._mark_mailed(got)
+
+    def _mark_mailed(self, got: Dict[str, List[Dict[str, Any]]]) -> Dict[str, List[Dict[str, Any]]]:
+        """Mark ``from_email`` on a parcel delivery or collection added from an email (a draft with a sender that
+        became this event), so ``classify`` does not count it as an outing. The drafts are asked only when a
+        title has one of the DROP_OFF words; the cached events are copied, never changed."""
+        if not any(DROP_OFF & set(title_words(ev.get("title") or "")) for evs in got.values() for ev in evs):
+            return got
+        mailed = {str(r["event_id"]).partition("/")[2] for r in self.drafts.run(
+            "SELECT event_id FROM drafts WHERE status = 'added' AND sender != '' AND event_id IS NOT NULL")}
+        return {p: [{**ev, "from_email": True} if ev.get("name") in mailed else ev for ev in evs]
+                for p, evs in got.items()}
 
     def _read_one(self, path: str, a: dt.datetime, b: dt.datetime) -> List[Dict[str, Any]]:
         want = months(a - DAY, b + DAY)            # a day each side: all-day events in any time zone

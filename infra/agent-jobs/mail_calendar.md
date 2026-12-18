@@ -14,6 +14,8 @@ with a due date), call propose_event once per date:
   window to an hour, and give no end only when the email gives none;
 - location if it gives one;
 - source: "email from <who>" in a few words; sender: the email's `sender` address;
+- energy: "errand" for a delivery slot, a collection, a bill or payment due, or a deadline (none of
+  them is an outing); leave it out for anything else (an appointment, a class, a ticket);
 - unsure: leave it out when the email clearly shows a booking, appointment, ticket or order in your
   person's name with a clear day: it then goes straight into the calendar. Give it (what you are
   unsure of, in a few words) only when you are not sure: the day or time is unclear, it may be an

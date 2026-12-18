@@ -91,6 +91,9 @@ Calendar: outings a week, days out in a row, free evenings and weekends).
   your person asked or agreed.
 - A phone-added event without a tag counts as a normal outing (`energy_guessed`); if it matters,
   ask once what it is and set it with `update_event`.
+- When your person says an event is not an outing ("that's a delivery", "it costs nothing"), change
+  its kind yourself: `update_event` with `energy` (`errand` for a delivery or appointment), then say
+  it is done. Never tell them to report it or ask someone else to fix it.
 - Someone else's load is only what you share on the Household calendar (`counts: "shared plans only"`).
   Never comment on how full their own calendar is: that is for their own agent.
 - Their numbers are theirs: if a week felt too much or too little, you may offer new ones with
