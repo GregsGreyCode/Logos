@@ -1217,6 +1217,14 @@ dialog.appearance .label { margin: 16px 0 8px; }
   animation: logo-cycle 6s linear infinite; }
 [data-motion="still"] .mx-thinking-mark { animation: none; }
 .mx-note:empty { display: none; }
+/* Messages sent before the chat was connected (chat-mx.js queue): waiting, in order, under the messages. */
+.mx-queue { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0 24px 8px; }
+.mx-queue[hidden] { display: none; }
+.mx-queued { opacity: .75; }
+.mx-queued-text { white-space: pre-wrap; }
+.mx-queued-state { margin-top: 4px; font-size: var(--t-xs); opacity: .9; }
+.mx-queued.failed { opacity: 1; box-shadow: 0 0 0 2px var(--bad); }
+.mx-queued .linkish { color: inherit; text-decoration: underline; min-height: 24px; }
 .mx-note { padding: 0 24px; }
 .conv-link { display: flex; align-items: baseline; gap: 10px; min-height: 40px; padding: 10px 0; border-bottom: 1px solid var(--line);
   color: var(--ink); text-decoration: none; }

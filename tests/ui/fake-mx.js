@@ -273,6 +273,7 @@ export const setUp = async (password) => { (window.__mx.setUps ||= []).push(pass
 export const saved = () => fresh.saved;
 export const get = async () => client;
 export const warm = () => {};
+export const fromCopy = () => false; export const caughtUp = async () => true;      // mx-store.js: never from a kept copy here
 export const bind = () => {}; export const isVerified = async () => fresh.verified;
 export const connect = async (u, pw) => { (window.__mx.connects ||= []).push(pw); fresh.saved = true; }; export const unlock = async () => { fresh.verified = true; return { verified: true }; }; const DAY = 86400000;
 export const devices = async () => [

@@ -7,12 +7,16 @@
 // is signed in to the dashboard (owner, from /api/v2/me), never one a previous person left behind.
 import * as reach from './reach.js';
 import { forgetWhere } from './cache.js';
+import * as kept from './mx-store.js';
 import { reloadWhenSafe, reloadFor, wouldLose, held, refreshSession } from './util.js';
 
 const LEGACY = 'logos-mx-session';
 let owner = null;
 const key = () => `logos-mx-session:${owner}`;
 let sdkP = null, client = null, secretKey = null, startP = null;
+let storeNow = null;                        // the sealed store the running client keeps its sync in (mx-store.js), if any
+let resumedFrom = null;                     // the sync token it went on from, kept from the last opening; null: a full sync
+let caughtUpP = null, caughtUpDone = null;  // the first sync answered by the server (not the device's copy)
 
 // Called once the dashboard knows who is signed in (app.js), before any screen uses Matrix.
 export function bind(matrixId) {
@@ -67,7 +71,7 @@ const inflight = new Set();
 const SYNC_URL = /\/_matrix\/client\/v3\/sync\?/;
 export const SYNC_GRACE_MS = 20000;
 export const fetchFn = (url, opts = {}) => {
-  let o = opts, timer = null, ctl = null;
+  let o = opts, timer = null, ctl = null, fromKept = false;
   if (SYNC_URL.test(String(url))) {
     ctl = new AbortController();
     if (opts.signal) { if (opts.signal.aborted) ctl.abort(); else opts.signal.addEventListener('abort', () => ctl.abort(), { once: true }); }
@@ -77,16 +81,18 @@ export const fetchFn = (url, opts = {}) => {
     if (f && /[?&]since=/.test(String(url))) { try { lastFilter = decodeURIComponent(f[1]); } catch (e) { /* as it was */ } }
     const since = String(url).match(/[?&]since=([^&]+)/);
     if (since) { try { lastSince = decodeURIComponent(since[1]); } catch (e) { /* as it was */ } }
+    fromKept = !!(since && resumedFrom && lastSince === resumedFrom);      // a poll going on from the copy kept on the device
     // Only a poll that goes on from an earlier sync (has `since`): the very first one on a new device
     // can be large and slow, and must not be cut.
     ctl.first = !since;
     if (since) {
       const wait = Number((String(url).match(/[?&]timeout=(\d+)/) || [])[1] || 0);
-      timer = setTimeout(() => ctl.abort(), wait + SYNC_GRACE_MS);
+      // The first poll from the device's copy brings all that came while the app was closed: given as long as a first sync.
+      timer = setTimeout(() => ctl.abort(), wait + (fromKept ? 120000 : SYNC_GRACE_MS));
     }
   }
   return fetch(url, { ...o, credentials: 'same-origin' }).then(
-    (r) => { reach.ok(); return renewed(r, url, o); },
+    (r) => { reach.ok(); if (fromKept && (r.status === 400 || r.status === 404)) staleToken(r.status); return renewed(r, url, o); },
     (e) => { if (!(o.signal && o.signal.aborted)) reach.lost(); throw e; })     // reach.js
     .finally(() => { if (ctl) { clearTimeout(timer); inflight.delete(ctl); } });
 };
@@ -121,11 +127,43 @@ async function make(s) {
   const m = await sdk();
   // Threads (conversations, M3) are grouped by the page from each message's thread mark, so they do
   // not depend on the library's thread mode or the server's thread API.
-  const c = m.createClient({ baseUrl: base(), fetchFn, userId: s.userId, accessToken: s.accessToken, deviceId: s.deviceId,
-    cryptoCallbacks: { getSecretStorageKey: async ({ keys }) => (secretKey ? [Object.keys(keys)[0], secretKey] : null) } });
-  await c.initRustCrypto({ useIndexedDB: true, cryptoDatabasePrefix: `logos-${s.userId}` });
+  const opts = { baseUrl: base(), fetchFn, userId: s.userId, accessToken: s.accessToken, deviceId: s.deviceId,
+    cryptoCallbacks: { getSecretStorageKey: async ({ keys }) => (secretKey ? [Object.keys(keys)[0], secretKey] : null) } };
+  // The sync kept from the last opening (18 Dec, mx-store.js), read while the encryption starts. Any failure: memory,
+  // as before (the store's backend keeps nothing and hands back nothing once it has failed).
+  const store = kept.makeStore(m, s.userId);
+  const c = m.createClient(store ? { ...opts, store: store.store } : opts);
+  const opened = store ? store.store.startup().then(() => {
+    storeNow = store; resumedFrom = store.backend.resumed;
+  }, () => { store.backend.dropped = true; store.backend.acc = new m.SyncAccumulator(); storeNow = null; resumedFrom = null; }) : null;
+  await Promise.all([c.initRustCrypto({ useIndexedDB: true, cryptoDatabasePrefix: `logos-${s.userId}` }), opened]);
   return c;
 }
+// The chat drawn from the device's copy of its sync is not yet what the server says: a room made elsewhere since may not
+// be in it. caughtUp() is the first sync the server answered (at most `ms`); fromCopy() whether the client began from a copy.
+export const fromCopy = () => !!resumedFrom;
+export function caughtUp(ms = 8000) {
+  if (!resumedFrom) return Promise.resolve(true);
+  return Promise.race([caughtUpP || Promise.resolve(true), new Promise((ok) => setTimeout(() => ok(false), ms))]);
+}
+// The server no longer takes the sync token kept from the last opening (it answers the first poll from it with an error,
+// 18 Dec): the copy is dropped and the chat starts over, once nothing would be lost, with a full sync.
+let staleSeen = false;
+function staleToken(status) {
+  if (staleSeen) return;
+  staleSeen = true;
+  note(`store-stale-${status}`);
+  kept.drop(storeNow && storeNow.backend);
+  reloadWhenSafe('chat-store-stale', () => true);
+}
+// The app going to the background: what the chat has is kept now, so the next opening goes on from here (the library
+// keeps it by itself only every 5 minutes). At most every 30 s.
+let savedAt = 0;
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden' || !client || !storeNow || Date.now() - savedAt < 30000) return;
+  savedAt = Date.now();
+  kept.saveNow(client.store);
+});
 
 // One window runs the chat (1 Dec). The installed app and a browser tab on one computer share this browser's
 // encryption store; each running its own copy sent messages under the same key index, and the agent's library refused
@@ -287,6 +325,11 @@ export async function get() {
     const c = await make(s);
     if (!lockHeld) return new Promise(() => {});                 // taken by another window meanwhile: not started
     starting = c;
+    caughtUpP = new Promise((ok) => { caughtUpDone = ok; });
+    const onFirst = (state, prev, data) => {
+      if (['PREPARED', 'SYNCING'].includes(String(state)) && !(data && data.fromCache)) { c.off(m.ClientEvent.Sync, onFirst); caughtUpDone(true); }
+    };
+    c.on(m.ClientEvent.Sync, onFirst);
     await new Promise((ok) => { c.once(m.ClientEvent.Sync, () => ok()); c.startClient({ initialSyncLimit: 20 }); });
     if (starting !== c) return new Promise(() => {});            // taken meanwhile: stopped (holdLock), not kept
     starting = null;
@@ -446,7 +489,8 @@ export function watch(c, m) {
     if (!nudged) { nudged = Date.now(); asked = 1; lastKick = 0; kick('stall'); return; }
     const since = Date.now() - nudged;
     // Put off while something is typed or a box has the cursor (util.js), and dropped if the sync recovers meanwhile.
-    if (since >= STALL_RELOAD_AFTER * SYNC_STALL_MS) { reloadWhenSafe('chat-stall', () => Date.now() - lastSync >= SYNC_STALL_MS); return; }
+    // (The device's copy of the sync is dropped first: an opening that went on from it and stalled starts clean.)
+    if (since >= STALL_RELOAD_AFTER * SYNC_STALL_MS) { if (storeNow) kept.drop(storeNow.backend); reloadWhenSafe('chat-stall', () => Date.now() - lastSync >= SYNC_STALL_MS); return; }
     if (since >= asked * SYNC_STALL_MS) { asked += 1; if (asked === 2) restartSync('stall'); else { lastKick = 0; kick('stall'); } }
   }, 15000);
 }
@@ -689,6 +733,8 @@ export async function disconnect() {
 async function wipe(s) {
   client = null; startP = null;
   forgetWhere('chatlog');                   // the chats' copies kept for a quick opening (chat-mx.js) go with the chat
+  await kept.drop(storeNow && storeNow.backend, { key: true });     // and the sync kept between openings (mx-store.js)
+  storeNow = null; resumedFrom = null;
 
   try { localStorage.removeItem(key()); } catch (e) { /* private window */ }
   if (s && window.indexedDB && indexedDB.databases) {

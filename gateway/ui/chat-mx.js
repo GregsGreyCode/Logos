@@ -493,6 +493,53 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const send = h('button', { type: 'submit', class: 'btn send-btn idle', 'aria-label': 'Send', title: 'Send', disabled: true },
     h('span', { class: 'btn-words' }, 'Send'), h('span', { class: 'send-ico' }, icon(ICONS.send)), h('span', { class: 'stop-ico' }, icon(ICONS.stop)));
   const note = h('p', { class: 'when mx-note', role: 'status' });
+  // Sent before the chat is connected (18 Dec: while the chat drew from the device's copy and its library started, Send
+  // did nothing useful). Each message waits here, in order, shown as waiting; it goes as soon as the chat is connected,
+  // one after the other. Handed to the chat library it is its own from then on (its "sending…", its ! and retry), and it
+  // leaves this list at that moment, so it is never sent twice. Kept with this person's copies (cache.js, sealed) until
+  // then, so a page that starts over sends it after; never lost: if it cannot go, it says so and keeps the words.
+  const queueKey = `chatqueue:${agent.name}:${group ? `g:${group}` : threadId ? `t:${threadId}` : 'main'}`;
+  let queue = (peek(queueKey)?.v || []).filter((q) => q && typeof q.text === 'string' && q.text.trim()).map((q) => ({ text: q.text, spoken: q.spoken || null, at: q.at || Date.now(), failed: '' }));
+  let live = false, flushing = false;
+  const queueBox = h('div', { class: 'mx-queue', 'aria-label': 'Waiting to send', hidden: !queue.length });
+  const saveQueue = () => { if (queue.length) keep(queueKey, queue.map(({ text, spoken, at }) => ({ text, spoken, at }))); else forget(queueKey); };
+  function drawQueue() {
+    queueBox.hidden = !queue.length;
+    queueBox.replaceChildren(...queue.map((q) => h('div', { class: `msg user mx-queued${q.failed ? ' failed' : ''}` },
+      h('div', { class: 'mx-queued-text' }, q.files ? `${q.files.length} ${q.files.length === 1 ? 'file' : 'files'}${q.text ? ` · ${q.text}` : ''}` : q.text),
+      h('div', { class: 'mx-queued-state' }, q.failed
+        ? [`Not sent: ${q.failed} `, h('button', { type: 'button', class: 'linkish mx-queued-again', onclick: () => { for (const x of queue) x.failed = ''; drawQueue(); flushQueue(); } }, 'Send again'),
+          ' · ', h('button', { type: 'button', class: 'linkish mx-queued-back', onclick: () => toBox(q) }, 'Back to the box')]
+        : 'Waiting to send…'))));
+  }
+  // A message that cannot go: its words back in the box (after anything typed there), out of the list.
+  function toBox(q) {
+    queue = queue.filter((x) => x !== q); saveQueue(); drawQueue();
+    if (q.files) { files = [...q.files, ...files].slice(0, MAX_FILES); drawPending(); }
+    if (q.text) { input.value = input.value.trim() ? `${q.text}\n\n${input.value}` : q.text; grow(); }
+    syncSend(); draft.save(); input.focus();
+  }
+  function enqueue(item) {
+    queue.push({ ...item, at: Date.now(), failed: '' });
+    saveQueue(); drawQueue();
+  }
+  function failQueue(why) { for (const q of queue) q.failed = why; drawQueue(); }
+  // In order, one at a time. Stops at the first that could not be handed over (it waits, with Send again).
+  async function flushQueue() {
+    if (flushing || !live) return;
+    flushing = true;
+    try {
+      while (alive && queue.length && !queue[0].failed) {
+        const q = queue[0];
+        if (!room) { failQueue(`no chat with ${agent.display_name} yet.`); break; }
+        queue.shift(); saveQueue(); drawQueue();             // handed over: from here the library's, never sent again from here
+        if (q.files) await sendFiles(q.text, q.files);
+        else await sendText(q.text, q.spoken, true);
+      }
+    } finally { flushing = false; }
+  }
+  off.push(holdReload(() => queue.length > 0));
+  drawQueue();
   // E3 step 2 (4 Dec): a reply this agent saved in your Drafts, waiting for you: "Open draft" (mail-outbox.js).
   const draftsLine = group ? null : chatDrafts(agent.name);
   const thinkingMore = h('span', { class: 'mx-thinking-more' });
@@ -686,9 +733,13 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     drawPending(); idle(); input.focus();
   }
   // Every file uploaded first, then the messages back to back: the photos, then the text.
-  async function sendFiles(text) {
-    const list = files.slice();
-    files = []; drawPending();
+  async function sendFiles(text, given = null) {
+    const list = given || files.slice();
+    if (!given) { files = []; drawPending(); }
+    if (!live) {                              // not connected yet: they wait, in order (the files only while this page lives)
+      if (!given && text === input.value) { input.value = ''; grow(); draft.clear(); }
+      enqueue({ text: String(text || '').trim(), files: list }); syncSend(); return;
+    }
     note.textContent = list.length === 1 ? `Sending ${list[0].name}…` : `Sending ${list.length} files…`;
     try {
       const extra = group ? (() => { const g = groupMessage(text || ''); return { 'm.mentions': g['m.mentions'] || {} }; })() : askThis();
@@ -856,7 +907,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
         ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           threadPill])),
-      group ? null : chipsRow, log, thinkingRow, note, setupLine, idLine, draftsLine, replyBar, pending, form),
+      group ? null : chipsRow, log, queueBox, thinkingRow, note, setupLine, idLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
 
   // Phone (21 Nov): in a conversation the chat's own header replaces the Logos bar, and you go
@@ -903,7 +954,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   } catch (e) {
     log.replaceChildren(h('div', { class: 'notice' }, `This device could not connect to your chats (${e.message}). `,
       h('a', { href: '#/settings/matrix' }, 'Check Settings › Chats & devices'), '.'));
-    return () => {};
+    failQueue('this device could not connect to your chats.');
+    return () => { alive = false; for (const f of off) f(); };
   }
   if (!alive) return () => {};
   const me = c.getUserId();
@@ -942,6 +994,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   };
 
   room = group ? c.getRoom(group) : pickRoom(c, agent.matrix_id);
+  // Begun from the device's copy of the sync (mx-store.js): a chat made elsewhere since is not in it yet. Not "no chat"
+  // (and never a second one started) before the server has answered.
+  const findRoom = () => (group ? c.getRoom(group) : pickRoom(c, agent.matrix_id));
+  if ((!room || (group && room.getMyMembership() !== 'join')) && mx.fromCopy()) { await mx.caughtUp(); if (!alive) return () => {}; room = findRoom(); }
   // A message still on its way (not yet sent, not yet failed) is not thrown away by a reload the page makes by itself;
   // two minutes at most, so a send that hangs does not stop a stuck chat from starting over for good.
   off.push(holdReload(() => !!room && [...pendingOf(room), ...room.getLiveTimeline().getEvents().slice(-20)]
@@ -995,6 +1051,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   if (group && (!room || room.getMyMembership() !== 'join')) {
     log.replaceChildren(h('div', { class: 'empty' }, h('h1', {}, 'Not in this group'),
       h('p', {}, 'You are not in this group any more, or it has not reached this browser yet.')));
+    failQueue('you are not in this group.');
     return () => { alive = false; for (const f of off) f(); };
   }
   // An agent in this chat whose security identity changed without Logos making the change (agent-identity.js): one
@@ -2288,12 +2345,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const askThis = () => (!group && room && agent.matrix_id && room.getJoinedMemberCount() > 2
     ? { 'm.mentions': { user_ids: [agent.matrix_id] } } : {});
 
-  async function sendText(text, spoken) {
+  async function sendText(text, spoken, fromQueue = false) {
     text = String(text || '').trim();
-    letGo();                                   // writing: back to the newest, as usual
     // Only words that came from the box empty it (a voice message, or a question from Home, leaves what is typed there).
-    const fromBox = !!text && text === input.value.trim();
+    const fromBox = !fromQueue && !!text && text === input.value.trim();
     if (!text) return;
+    if (!live || (!fromQueue && queue.length)) {      // not connected yet, or others still waiting: after them, in order
+      if (fromBox) { input.value = ''; grow(); draft.clear(); }
+      enqueue({ text, spoken: spoken && spoken.seconds > 0 ? { seconds: spoken.seconds, wave: spoken.wave || [] } : null });
+      syncSend(); flushQueue();
+      return;
+    }
+    letGo();                                   // writing: back to the newest, as usual
     if (!room) { note.textContent = `No chat with ${agent.display_name} yet: press Start the conversation first.`; return; }
     // A voice message carries its length and shape beside the words (agents ignore it; Element X shows plain text).
     const extra = spoken && spoken.seconds > 0 ? { 'org.logos.voice': { seconds: spoken.seconds, wave: spoken.wave || [] } } : {};
@@ -2512,6 +2575,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   }).catch(() => {});
 
   askThreads(); askReplies();                // the list and an opened conversation's messages: from the server, drawn when they come
+  live = true; flushQueue();                 // what was sent while the chat connected goes now, in order
   // Enough history for 30 days of conversations (a few pages back at most).
   if (room) {
     for (let i = 0; i < 4; i++) {

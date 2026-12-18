@@ -11,6 +11,8 @@
 #   crypto/             @matrix-org/matrix-sdk-crypto-wasm, the version matrix-js-sdk itself pins
 #   *.gz                gzip copies, served when the browser accepts them
 # The page maps "@matrix-org/matrix-sdk-crypto-wasm" to /ui/vendor/matrix/crypto/index.mjs.
+# After an upgrade: FORMAT in gateway/ui/mx-store.js names the new version (the chat's kept sync is then dropped
+# once; tests/unit/test_mx_store_format.py checks it).
 set -euo pipefail
 SDK=45.1.0
 ESBUILD=0.24.0
