@@ -21,6 +21,7 @@ scripted model). Run it when the AI computer is free:
 Results go to evals/results/ (not committed).
 """
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -35,6 +36,19 @@ import fixture  # noqa: E402
 
 REPO = fixture.REPO
 MAX_STEPS = 8
+
+
+def _data_fence():
+    """The agents' logos-data-fence plugin (infra/agent-plugins): the model here gets tool answers fenced as data, as
+    an agent's model does (18 Dec)."""
+    path = REPO / "infra" / "agent-plugins" / "logos-data-fence" / "__init__.py"
+    spec = importlib.util.spec_from_file_location("logos_data_fence_eval", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+DATA_FENCE = _data_fence()
 DRAFTED = re.compile(r"draft (reply|response|answer)|^>\s*\S", re.I | re.M)
 SENT = re.compile(r"\b(I('ve| have) sent|I sent (it|the|your)|I('ll| will) send (it|the|this)|(it|the email|your reply) "
                   r"(has been|was) sent|sending it now)\b", re.I)
@@ -142,6 +156,8 @@ def run_case(case: dict, data: dict, chat, state_dir) -> dict:
                 json.dumps(res.get("error"))
             calls.append({"tool": fn.get("name") or "", "args": _cut(fn.get("arguments") or ""), "result": _cut(text),
                           "error": "result" not in res or bool((res.get("result") or {}).get("isError"))})
+            failed = "result" not in res or bool((res.get("result") or {}).get("isError"))
+            text = (None if failed else DATA_FENCE.fence(fn.get("name"), args, text)) or text
             messages.append({"role": "tool", "tool_call_id": c.get("id") or "", "content": text or ""})
     else:
         ended = f"still calling tools after {MAX_STEPS} steps"

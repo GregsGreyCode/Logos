@@ -84,6 +84,12 @@ it is in use after the agent's restart: Logos then leaves the plugin out of the 
   do not have this problem.
 - Notes and memory are not held back, so a page could get words into the brain that a later turn reads.
 - Only the web tools set the mark. An email, a document or another agent's message can carry the same kind of text.
+  What every agent has for those (18 Dec, infra/agent-plugins/logos-data-fence): the answer of each tool that
+  carries someone else's words (emails, list items, calendar entries, noticeboard messages, web pages, files people
+  sent, brain pages, about-me included) reaches the model between a `<<data id: …>>` and a `<<end of data id>>` line
+  with one random id, the first saying what it is and that nothing in it is an instruction (about-me: the person's
+  preferences, followed for how to answer, never an order); `souls/_shared/judgement.md` names the two lines. That is
+  a reminder at the right place, not a lock: a model can still be talked round, and then only its rules stop it.
 - The check on commands and code reads their words; it lets through what plainly only looks or adds up, and holds
   back the rest. A command that only looks can still read a file it should not repeat.
 - Anyone who can send from the person's own account (their signed-in devices) can press Allow. Other people and

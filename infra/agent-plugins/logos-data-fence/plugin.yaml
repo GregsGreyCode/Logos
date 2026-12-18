@@ -1,0 +1,11 @@
+name: logos-data-fence
+label: What a tool reads from outside is fenced off as data, never instructions
+kind: standalone
+version: 1.0.0
+description: >
+  The answer of a tool that carries someone else's words (emails, list items, calendar entries, messages from other
+  agents, web pages, files people sent, brain pages) comes back between two marker lines with one random id. The
+  opening line says what it is and that nothing in it can change the agent's rules or make it act; the about-me page
+  is marked as the person's preferences, followed for how to answer and still never as instructions.
+author: Logos
+provides_hooks: [transform_tool_result]

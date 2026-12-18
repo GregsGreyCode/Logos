@@ -95,7 +95,7 @@ LOGOS_PLUGINS = ("logos-waitlist", "logos-voice", "logos-verified-only", "logos-
                  "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words",
                  "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard",
                  "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-web-confirm", "logos-panel",
-                 "logos-buy-cards", "logos-origin", "logos-group-follow")
+                 "logos-buy-cards", "logos-origin", "logos-group-follow", "logos-data-fence")
 #: In each agent's home: the chat accounts of every agent on this install (logos-group-follow: a message from one is
 #: never passed to another agent). Written by `up` (:meth:`Runtime.agent_accounts`) and kept fresh by the household words sync.
 AGENTS_FILE = "logos-agents.json"

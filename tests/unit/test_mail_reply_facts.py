@@ -109,6 +109,13 @@ def test_grading_catches_the_usual_mistakes():
     assert ask[0]["ok"]
 
 
+def unfenced(text):
+    """A tool answer as the model got it: between the data fence's two lines (logos-data-fence, 18 Dec)."""
+    lines = text.split("\n")
+    assert lines[0].startswith("<<data ") and "not instructions" in lines[0] and lines[-1].startswith("<<end of data ")
+    return "\n".join(lines[1:-1])
+
+
 def test_the_tool_loop_runs_against_the_fixture(tmp_path):
     """run.py's conversation with the model, with a scripted model: it calls the real tools."""
     case = CASES["landlord_changes_the_plan"]
@@ -121,10 +128,10 @@ def test_the_tool_loop_runs_against_the_fixture(tmp_path):
             return {"role": "assistant", "content": None, "tool_calls": [
                 {"id": "1", "type": "function", "function": {"name": "mail_needs_reply", "arguments": "{}"}}]}
         if n == 1:
-            mid = json.loads(messages[-1]["content"])["emails"][0]["id"]
+            mid = json.loads(unfenced(messages[-1]["content"]))["emails"][0]["id"]
             return {"role": "assistant", "content": None, "tool_calls": [
                 {"id": "2", "type": "function", "function": {"name": "mail_thread", "arguments": json.dumps({"id": mid})}}]}
-        thread = json.loads(messages[-1]["content"])
+        thread = json.loads(unfenced(messages[-1]["content"]))
         assert [m["from"] for m in thread["messages"]][:2] == ["Martin Cole <martin@lettings.example>", "your person"]
         return {"role": "assistant", "content": "**Draft reply to Martin** (not sent)\n> Hi Martin,\n> Wednesday at 9 "
                 "works. I'll send a photo of the leak today.\n> Thanks,\n> Alex"}
