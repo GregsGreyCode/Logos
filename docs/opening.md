@@ -163,7 +163,7 @@ logo's busy colour cycle. Settings › Animations
 A device's own reduce-motion setting (battery saver, Remove animations) changes none of this: with Calm or Full the circles move,
 with Animations on the screens slide. The defaults are Calm and Animations on.
 
-A bounce the person made also has a soft sound and a short buzz, growing with the impact (`gateway/ui/bounce-feel.js`): a bounce of a circle that was thrown or knocked and is still flying at more than twice its drift speed, or one involving a circle held in the hand. The idle drift bounces make neither. Settings › Appearance › Agents screen has a switch for each (Bounce sound, Bounce vibration, saved as `bounce_sound` and `bounce_buzz`, on unless off; the vibration row is drawn only where the browser can vibrate). Both are silent with Still movement and while the page is hidden; at most 12 a second. Only the sign-in page and the first splash, shown
+A bounce the person made also has a soft sound and a short buzz, growing with the impact (`gateway/ui/bounce-feel.js`; the audio is made ready when a circle is taken in the hand): a bounce of a circle that was thrown or knocked and is still flying at more than twice its drift speed, or one involving a circle held in the hand. The idle drift bounces make neither. Settings › Appearance › Agents screen has a switch for each (Bounce sound, Bounce vibration, saved as `bounce_sound` and `bounce_buzz`, on unless off; the vibration row is drawn only where the browser can vibrate). Both are silent with Still movement and while the page is hidden; at most 12 a second. Only the sign-in page and the first splash, shown
 before any setting is known, follow the device.
 
 ## Measuring

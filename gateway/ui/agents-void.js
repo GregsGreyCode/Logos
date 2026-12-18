@@ -6,7 +6,7 @@
 // its name and state are its aria-label and tooltip, and the state is in the agent's row of the chats list. Motion follows
 // Settings: Full, Calm or Still.
 import { createRecorder } from './voice.js';
-import { bounceFeel } from './bounce-feel.js';
+import { bounceFeel, bounceReady } from './bounce-feel.js';
 import { roomsList } from './rooms-list.js';
 import * as rail from './rail.js';
 import { handOver } from './home.js';
@@ -581,6 +581,7 @@ export async function voidView(root, agents, others = []) {
     c.gx = c.x; c.gy = c.y;
     g.grab = true; g.c = c;
     c.el.classList.add('grabbed');
+    bounceReady();
     try { c.el.setPointerCapture(g.id); } catch (err) { /* the window's listeners still hear it */ }
   }
   // Follows the pointer: the circle's goal is the pointer's place plus its offset; the step puts it there, inside the stage.
