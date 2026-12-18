@@ -711,6 +711,22 @@ _COMMON_WORDS = {"with", "from", "your", "event", "meeting", "appointment", "cal
                  "delivery", "parcel", "order", "booking", "reminder", "the", "and", "for"}
 
 
+
+def id_list(value: Any) -> List[str]:
+    """The ids of a batch call, always as text: a list, a JSON list (or one JSON string) in a string, or one bare id.
+    A bare id is never read as JSON, so one like "2580e86890" (digits, e, digits) stays an id, not a number."""
+    if isinstance(value, str):
+        text = value.strip()
+        if text[:1] in ('[', '"'):
+            try:
+                value = json.loads(text)
+            except ValueError:
+                pass
+    if not isinstance(value, list):
+        value = [value]
+    return [str(i if i is not None else "").strip() for i in value]
+
+
 class Drafts:
     """Draft events and the senders each person trusts, in SQLite in the service's own state volume: no agent can
     reach it except through the tools below. Only a person's own Add (their editor key, the Calendar screen) counts
@@ -2241,14 +2257,7 @@ class Service:
             self.log(f"{agent} discard_draft {draft_id}")
             return {"discarded": draft_id, "say": f"Discarded 1 draft event: {say_title(r['title'])}. Nothing was added "
                                                   "to the calendar and no email changed."}
-        if isinstance(ids, str):
-            try:
-                ids = json.loads(ids)
-            except ValueError:
-                pass
-        if not isinstance(ids, list):
-            ids = [ids]
-        wanted = list(dict.fromkeys(str(i if i is not None else "").strip() for i in ids))
+        wanted = list(dict.fromkeys(id_list(ids)))
         if len(wanted) > MAX_DISCARD:
             raise Refused(f"At most {MAX_DISCARD} drafts at once: send fewer ids.")
         gone: List[str] = []

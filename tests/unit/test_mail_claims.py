@@ -116,6 +116,34 @@ def test_a_dedupe_and_odd_ids(dsvc):
     assert dsvc.discard_draft("gary", ids=ids[2])["discarded"] == [ids[2]]            # a bare string is one id
 
 
+def _fixed_ids(monkeypatch, wanted):
+    """Draft ids made from these hex strings, in order, so a test does not hang on random ids."""
+    import types
+    real, left = cs.uuid.uuid4, list(wanted)
+    monkeypatch.setattr(cs.uuid, "uuid4", lambda: types.SimpleNamespace(hex=left.pop(0)) if left else real())
+
+
+def test_ids_that_look_like_numbers_stay_ids(dsvc, monkeypatch):
+    odd = ["2580e86890", "1e99999999", "1234567890"]               # a float, an overflow to inf, an int, as JSON
+    _fixed_ids(monkeypatch, [i + "ffffffffffffffffffffff" for i in odd])
+    ids = _drafts(dsvc, n=3)
+    assert ids == odd
+    assert dsvc.discard_draft("gary", ids=ids[0])["discarded"] == [ids[0]]            # a bare string is one id
+    assert dsvc.discard_draft("gary", ids=f" {ids[1]} ")["discarded"] == [ids[1]]
+    assert dsvc.discard_draft("gary", ids=f'"{ids[2]}"')["discarded"] == [ids[2]]     # one JSON string
+    assert cs.id_list("2580e86890") == ["2580e86890"] and cs.id_list('["1e5", 7]') == ["1e5", "7"]
+
+
+def test_the_plugin_reads_number_like_ids_as_ids():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("wc_ids_n", REPO / "infra/agent-plugins/logos-web-confirm/__init__.py")
+    wc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wc)
+    for value in ("2580e86890", " 1e99999999 ", '"2580e86890"', '["2580e86890"]', ["2580e86890"], None, 7):
+        assert wc._id_list(value) == cs.id_list(value), value
+    assert wc._id_list("2580e86890") == ["2580e86890"]
+
+
 def test_ids_as_a_json_list_in_a_string(dsvc):
     import json
     ids = _drafts(dsvc, n=2)

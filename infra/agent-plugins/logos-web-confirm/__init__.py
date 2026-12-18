@@ -204,13 +204,18 @@ def _args(args) -> dict:
 
 
 def _id_list(value) -> list:
-    """The ids of a batch call: a list, or a JSON list in a string (as the calendar service reads it)."""
+    """The ids of a batch call, always as text, read as the calendar service's id_list reads them: a list, a JSON list
+    (or one JSON string) in a string, or one bare id, never read as JSON (an id like "2580e86890" is not a number)."""
     if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            value = [value]
-    return [str(i if i is not None else "").strip() for i in value] if isinstance(value, list) else [str(value).strip()]
+        text = value.strip()
+        if text[:1] in ('[', '"'):
+            try:
+                value = json.loads(text)
+            except ValueError:
+                pass
+    if not isinstance(value, list):
+        value = [value]
+    return [str(i if i is not None else "").strip() for i in value]
 
 
 def _short(value, most: int = 60) -> str:
