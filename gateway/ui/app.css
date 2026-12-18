@@ -1,9 +1,9 @@
 /* Logos dashboard. Dark is the default; [data-theme="light"] on <html> switches.
    Motion: Logos's own settings decide, never the device's reduce-motion hint (battery saver, Remove animations).
    [data-motion="still"] (Settings > Agent movement) holds the agents' circles and their own marks still (the sleeping
-   mark, the reply mark) and, as it always did, also quiets the Agents page's own slides (the Agents/Groups panes, the
-   stage's height, the recording guide); [data-anim="off"] (Settings > Animations) stops every other animation and
-   transition (slides, fades, spinners, placeholders) and the header logo's busy colour cycle. The defaults are Calm and animations on. Only pages shown before any setting is known (the sign-in page
+   mark, the reply mark) and also quiets the Agents page's own slides (the Agents/Groups panes, the stage's height, the
+   recording guide) and the header logo's busy colour cycle; [data-anim="off"] (Settings > Animations) stops the
+   screens' other animations (slides, fades, spinners, placeholders) and the header logo's busy colour cycle too. The defaults are Calm and animations on. Only pages shown before any setting is known (the sign-in page
    and the splash in app.html) follow the device. */
 :root {
   --ground: #0f1115; --surface: #171a21; --raised: #1e222b; --line: #2a2f3a;
@@ -56,7 +56,7 @@ button:disabled { cursor: default; opacity: 0.55; }
 .brand { font-weight: 600; font-size: 20px; letter-spacing: -0.01em; }
 .brand-row { display: flex; align-items: center; gap: 10px; padding: 0 10px; }
 /* The Logos mark: grey at rest; while an agent works on a reply it cycles through colours,
-   like the login page's logo. With Reduce motion it just shows its colour, without cycling. */
+   like the login page's logo. With Agent movement Still or Animations off it just shows its colour, without cycling. */
 .logo { width: var(--logo-s, 28px); height: var(--logo-s, 28px); object-fit: contain; flex: none; filter: grayscale(1) brightness(1.5);
   transition: filter 0.6s ease; }
 :root[data-theme="light"] .logo { filter: grayscale(1) brightness(0.55); }

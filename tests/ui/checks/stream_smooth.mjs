@@ -2,7 +2,7 @@
 // edits its message about every 1.5 s, and a fast model adds a hundred words or more per edit. The page shows those
 // words a few at a time, paced to be all there when the next edit is expected, and quickly once the agent has stopped.
 // Marks of bold, links and tables never show as text on the way; the chat follows at the end and stays put when
-// scrolled up; with reduced motion, Animations off or the tab not on screen each edit shows at once; an answer that
+// scrolled up; with Animations off or the tab not on screen each edit shows at once; an answer that
 // arrives whole is never animated; a tap, a selection and Copy on the message being written act on what is shown.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);

@@ -53,7 +53,7 @@ for (const [label, size] of [['phone', { width: 412, height: 915 }], ['desktop',
   { const { ctx, page, errs } = await open(size, { motion: 'still' });
     const t = await travel(page, 2500);
     ok(t.n >= 2 && t.far < 1.5, `${label}: Still: nothing moves (${t.far.toFixed(1)} px)`);
-    ok(await slide(page) <= 2, `${label}: Still: the panes switch at once (Still also ties the slide off, as before)`);
+    ok(await slide(page) <= 2, `${label}: Still: the panes switch at once (Still also ties the slide off)`);
     ok(errs.length === 0, `${label}: Still: no page errors`); await ctx.close(); }
   // Animations off: panes switch at once, circles still drift under Calm
   { const { ctx, page, errs } = await open(size, { animations: 'off' });

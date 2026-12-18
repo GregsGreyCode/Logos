@@ -87,7 +87,8 @@ lit, went dark, and lit again only when the house had answered. What changed:
 
 Two settings decide what moves, and nothing else does. Settings › Agent movement (Full, Calm, Still) governs the agents' circles
 (drifting, bouncing, throwing, shaking, gliding, the waking words) and their own marks (the sleeping and reply marks). Still also
-quiets the Agents page's own slides: the Agents and Groups panes, the stage's height and the recording guide. Settings › Animations
+quiets the Agents page's own slides (the Agents and Groups panes, the stage's height and the recording guide) and the header
+logo's busy colour cycle. Settings › Animations
 (on or off) governs everything else: slides, swipes, fades, spinners, loading placeholders, and the header logo's busy colour cycle.
 A device's own reduce-motion setting (battery saver, Remove animations) changes none of this: with Calm or Full the circles move,
 with Animations on the screens slide. The defaults are Calm and Animations on. Only the sign-in page and the first splash, shown
