@@ -15,7 +15,7 @@ import { keepDraft } from './drafts.js';
 
 const DAY = { weekday: 'long', day: 'numeric', month: 'long' };
 const ASK_KEY = 'logos-ask';           // Chat picks the question up from here and sends it
-const SEEN_KEY = 'logos-home-last';    // the last Home seen on this device, drawn at once while the new one loads
+const SEEN_KEY = 'home-last';          // the last Home seen on this device (cache.js), drawn at once while the new one loads
 
 // An event on Home opens the Calendar at its day, with it open (27 Nov).
 const calHref = (e) => `#/calendar/day/${String(e.start || '').slice(0, 10)}${e.id ? `/${encodeURIComponent(e.id)}` : ''}`;
@@ -1201,7 +1201,7 @@ export async function homeView(root, rest, state) {
       return;
     }
     if (!alive) return;
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify({ day: new Date().toDateString(), data, nb })); } catch (e) { /* full or private */ }
+    keepCopy(SEEN_KEY, { day: new Date().toDateString(), data, nb });
     const first = !painted;
     paint(nb);
     painted = true;
@@ -1213,7 +1213,7 @@ export async function homeView(root, rest, state) {
   // The last Home seen today on this device, drawn at once; load() replaces it a moment later.
   function fromLast() {
     try {
-      const last = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null');
+      const last = peek(SEEN_KEY)?.v;
       if (!last || last.day !== new Date().toDateString() || !last.data || !last.data.agent) return;
       data = last.data;
       paint(last.nb || { waiting: [], log: [] });

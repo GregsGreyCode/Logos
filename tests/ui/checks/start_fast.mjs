@@ -10,6 +10,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 import { until } from '../until.mjs';
+import { stored, plainIn } from '../device-store.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const BASE = `http://127.0.0.1:${process.env.PORT || 8779}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -72,8 +73,10 @@ ok(await lit() === true && await page.locator('.home-lights-sec', { hasText: 'Th
 refuse = false; slowHome = 0; slowLights = 0;
 
 // A chat opened again draws from this device's copy; sign out takes the copies away.
-const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('logos.cache.chatlog') || k === 'logos.cache./api/v2/agents'));
-ok(kept.some((k) => k.includes('chatlog:gary:main')) && kept.includes('logos.cache./api/v2/agents'), `the chat and the agent list are kept on this device (${kept})`);
+const kept = (await stored(page)).copies;
+ok(kept.some((k) => k.includes('chatlog:gary:main')) && kept.includes('/api/v2/agents'), `the chat and the agent list are kept on this device (${kept.filter((k) => /chatlog|agents/.test(k))})`);
+const readable = await plainIn(page, ['Your dentist moved to Thursday', 'Gary agent']);
+ok(readable.length === 0, `sealed: no message or agent name can be read in them, nor in localStorage (${readable})`);
 const p2 = await ctx.newPage();
 await p2.route('**/api/v2/agents', async (route) => { await new Promise((r) => setTimeout(r, 9000)); return route.continue(); });
 const s0 = Date.now();
@@ -85,7 +88,7 @@ await p2.close();
 await page.evaluate(() => document.querySelector('.logout-btn').click()); await page.waitForTimeout(400);
 await page.locator('.ask-layer button[type=submit], dialog[open] button[type=submit]').first().click().catch(() => {}); await page.waitForTimeout(800);
 const chk = await ctx.newPage(); await chk.goto(`${BASE}/static/logo.svg`);
-const left = await chk.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('logos.cache.chatlog') || k === 'logos.cache./api/v2/agents'));
-ok(left.length === 0, `sign out clears them (${left})`);
+const left = await stored(chk);
+ok(left.copies.length === 0 && left.keys.length === 0, `sign out deletes them and their key (${left.copies} / ${left.keys})`);
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

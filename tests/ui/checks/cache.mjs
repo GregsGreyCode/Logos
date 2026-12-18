@@ -1,6 +1,8 @@
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
+import { stored, plainIn } from '../device-store.mjs';
+import { until } from '../until.mjs';
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
@@ -25,17 +27,35 @@ await page.evaluate(() => { location.hash = '#/noticeboard'; }); await page.wait
 ok(await page.locator('.feed-days .feed-item').count() > 0, 'Notifications: the list shows at once while the fresh one loads');
 await page.screenshot({ path: process.argv[2] + '/cache-nb.png' });
 slow = false; await page.waitForTimeout(1800);
-ok(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('logos.cache.'))), 'copies are kept on the device');
+const words = await page.evaluate(() => [...document.querySelectorAll('.feed-days .feed-item')].map((el) => el.textContent.trim().split(/\s+/).slice(0, 4).join(' ')).filter((t) => t.length > 8).slice(0, 3));
+const s1 = await until(async () => { const s = await stored(page); return s.copies.includes('feed') && s; });
+ok(s1 && s1.keys.includes('cache') && s1.copies.length > 3, `copies are kept on the device, sealed (${s1 && s1.copies.length} copies)`);
+ok(await page.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith('logos.cache.') || k === 'logos-home-last')), 'none of them in localStorage');
+const plain = await plainIn(page, [...words, 'Living Room', 'Kitchen']);
+ok(words.length > 0 && plain.length === 0, `nothing in them can be read as it is (${words.length} lines looked for; readable: ${plain})`);
 await page.evaluate(() => document.querySelector('.logout-btn').click()); await page.waitForTimeout(400);
 await page.locator('.ask-layer button[type=submit], dialog[open] button[type=submit]').first().click(); await page.waitForTimeout(800);   // "Sign out of Logos?" (4 Dec)
 const chk = await ctx.newPage(); await chk.goto(`http://127.0.0.1:${process.env.PORT || 8779}/static/logo.svg`);
-const left = await chk.evaluate(() => Object.keys(localStorage).filter((k) => (k.startsWith('logos.cache.') && k !== 'logos.cache.owner') || k === 'logos-home-last'));
-ok(left.length === 0, `Sign out clears them (${left})`);
+const after = await stored(chk);
+ok(after.keys.length === 0 && after.copies.length === 0, `Sign out deletes the copies and their key (${after.keys} / ${after.copies})`);
 await chk.close();
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
-// someone else on this browser
+// Someone else on this browser: their copy, sealed with their key, is never shown, and it and their key are deleted. A
+// plain copy from before 18 Dec is deleted, not used.
 const p2 = await ctx.newPage();
-await p2.addInitScript(() => { try { localStorage.setItem('logos.cache.feed', JSON.stringify({ t: Date.now(), v: { items: [{ id: 'x', kind: 'brain', type: 'update', ts: Date.now() / 1000, title: 'SOMEONE ELSES' }], waiting: [] } })); localStorage.setItem('logos.cache.owner', 'bela'); } catch (e) {} });
+await p2.goto(`http://127.0.0.1:${process.env.PORT || 8779}/static/logo.svg`);
+await p2.evaluate(async () => {
+  const s = await import('/ui/seal.js');
+  const rec = await s.makeKey('cache', await s.ownerTag('bela'));
+  const feed = { t: Date.now(), v: { items: [{ id: 'x', kind: 'brain', type: 'update', ts: Date.now() / 1000, title: 'SOMEONE ELSES' }], waiting: [] } };
+  await s.put('copies', 'feed', await s.seal(rec.key, 'feed', JSON.stringify(feed)));
+  localStorage.setItem('logos.cache.nb-log', JSON.stringify({ t: Date.now(), v: [{ id: 'y', title: 'AN OLD PLAIN COPY' }] }));
+});
 await p2.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/noticeboard`); await p2.waitForTimeout(300);
 ok(!(await p2.content()).includes('SOMEONE ELSES'), 'another person\'s kept copy is never shown');
+await p2.waitForTimeout(1500);
+const s2 = await stored(p2);
+ok(!s2.text.includes('SOMEONE ELSES') && await p2.evaluate(() => !localStorage.getItem('logos.cache.nb-log')), 'their copy and the old plain one are gone');
+const bela = await p2.evaluate(async () => { const s = await import('/ui/seal.js'); return !!(await s.keyFor('cache', await s.ownerTag('bela'))); });
+ok(!bela, 'and their key with it');
 await browser.close();

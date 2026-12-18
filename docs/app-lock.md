@@ -63,7 +63,10 @@ locked is not drawn while locked.
 It is not encryption of the phone: what the browser already keeps on the device for the chat (its keys and its copy
 of recent messages) stays there, as it does when you are signed out, and the chat server's own connection for that
 device is separate from the dashboard session. Someone with the skill to take a phone's browser storage apart is
-stopped by the phone's own lock, not by this one.
+stopped by the phone's own lock, not by this one. The copies Logos keeps on the device for a quick opening (Home, Notifications, the
+chats' last rows, the chat's sync) are kept encrypted, and opened only once the server has said the session is not
+locked: a locked app draws nothing from them ([opening.md](opening.md), "What is kept on the device, and against
+what").
 
 And it is not a second factor: someone who knows your password signs in and is past it.
 

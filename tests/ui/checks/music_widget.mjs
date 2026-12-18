@@ -3,6 +3,7 @@
 // paused says so; nothing playing, nobody connected and Spotify not set up each say so; compact is one line with play or
 // pause. The stand-in is tests/ui/serve.py's SPOTIFY['state']['music'] (POST /__spotify to change it).
 import { createRequire } from 'module';
+import { editCopies } from '../device-store.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 import { until } from '../until.mjs';
@@ -22,7 +23,7 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   const put = (music) => page.evaluate((m) => fetch('/__spotify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set: { music: m, control_error: false } }) }), music);
   const sent = async () => (await page.evaluate(() => fetch('/__spotify').then((r) => r.json()))).sent.filter((s) => s.path === '/api/v2/spotify/control').map((s) => s.action);
   const open = async () => {      // the copy kept for 15 s is dropped, so the page asks again
-    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/api/v2/widgets/music')) localStorage.removeItem(k); });
+    await editCopies(page, '/api/v2/widgets/music', () => null);
     await page.goto('about:blank'); await page.goto(`${base}/#/home`); await until(async () => await page.locator('.w-music-in').count() === 1);
   };
   await page.route('**/api/v2/me', async (r) => { const res = await r.fetch(); const me = await res.json();
@@ -99,7 +100,7 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   page.on('request', (q) => { if (q.url().endsWith('/api/v2/widgets/music')) asked++; });
   const put = (music) => page.evaluate((m) => fetch('/__spotify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set: { music: m, control_error: false } }) }), music);
   await page.goto(`${base}/#/settings`); await page.waitForTimeout(500);
-  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/api/v2/widgets/music')) localStorage.removeItem(k); });
+  await editCopies(page, '/api/v2/widgets/music', () => null);
   await put(PLAYS);
   await page.goto('about:blank'); await page.goto(`${base}/#/home`);
   const wdg = page.locator('.w-music-in');

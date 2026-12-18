@@ -2,40 +2,87 @@
 // Each answer is kept on this device with the time it came; a screen draws the kept one straight away
 // and asks again only when it is older than that screen's own limit (lights: always). Sign out clears
 // all of it, so nothing stays behind on a shared computer.
+//
+// Kept encrypted (18 Dec, seal.js): in IndexedDB, each copy sealed with a key made in this browser that cannot be read
+// out of it; the page holds them in memory, read once as it opens. Screens read the memory (peek), so reading stays
+// instant; writing seals in the background. Whose they are is checked (owner) before any screen draws: another
+// person's copies, and their key, are deleted first. Signing out deletes the key and every copy (wipe).
+// The copies kept in plain localStorage until 18 Dec are deleted, not carried over.
 import { getJSON } from './util.js';
+import * as seal from './seal.js';
 
-const PREFIX = 'logos.cache.';
+const LEGACY = 'logos.cache.';
+const KEY = 'cache';
 const mem = new Map();
+const gen = new Map();                  // per copy: the latest write wins, a forget beats a write still sealing
+let era = 0;                            // clearAll: writes begun before it are not stored
+let keyReady;
+let keyP = new Promise((ok) => { keyReady = ok; });
+keyP.catch(() => {});
+
+function dropLegacy() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(LEGACY)) localStorage.removeItem(k);
+    localStorage.removeItem('logos-home-last');
+  } catch (e) { /* no storage */ }
+}
+// Read as the page starts (alongside the page's first questions): the key and the sealed copies, not yet opened.
+const found = (async () => {
+  dropLegacy();
+  if (!seal.can()) return null;
+  try { const [rec, entries] = await Promise.all([seal.get('keys', KEY), seal.all('copies')]); return { rec, entries }; }
+  catch (e) { return null; }
+})();
 
 export function peek(key) {
-  if (mem.has(key)) return mem.get(key);
-  try {
-    const v = JSON.parse(localStorage.getItem(PREFIX + key) || 'null');
-    if (v && typeof v.t === 'number') { mem.set(key, v); return v; }
-  } catch (e) { /* nothing kept */ }
-  return null;
+  return mem.get(key) || null;
+}
+
+function write(key, v) {
+  const g = (gen.get(key) || 0) + 1, e = era;
+  gen.set(key, g);
+  keyP.then(async (k) => {
+    if (!k || gen.get(key) !== g || era !== e) return;
+    const box = await seal.seal(k, key, JSON.stringify(v));
+    if (gen.get(key) !== g || era !== e) return;
+    await seal.put('copies', key, box);
+  }).catch(() => { /* full, or no storage: memory only */ });
+}
+function unstore(keys) {
+  for (const k of keys) gen.set(k, (gen.get(k) || 0) + 1);
+  keyP.then(async (k) => { if (!k) return; for (const name of keys) await seal.drop('copies', name); }).catch(() => {});
 }
 
 export function keep(key, value) {
   const v = { t: Date.now(), v: value };
   mem.set(key, v);
-  try { localStorage.setItem(PREFIX + key, JSON.stringify(v)); } catch (e) { /* full or private: memory only */ }
+  write(key, v);
 }
 
 export function forget(key) {
   mem.delete(key);
-  try { localStorage.removeItem(PREFIX + key); } catch (e) { /* fine */ }
+  unstore([key]);
 }
 
 // Every kept answer whose address starts with prefix (the Calendar after a change: each month and week it kept).
 export function forgetWhere(prefix) {
-  for (const k of [...mem.keys()]) if (k.startsWith(prefix)) mem.delete(k);
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX + prefix)) localStorage.removeItem(k); } catch (e) { /* fine */ }
+  const here = [...mem.keys()].filter((k) => k.startsWith(prefix));
+  for (const k of here) mem.delete(k);
+  unstore(here);
+  keyP.then(async (k) => { if (!k) return; const gone = (await seal.names('copies')).filter((n) => String(n).startsWith(prefix)); for (const n of gone) await seal.drop('copies', n); }).catch(() => {});
 }
 
 export function clearAll() {
-  mem.clear();
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX) && k !== PREFIX + 'owner') localStorage.removeItem(k); } catch (e) { /* fine */ }
+  mem.clear(); era += 1;
+  keyP.then((k) => (k ? seal.clear('copies') : null)).catch(() => {});
+}
+
+// Signing out: the key and every copy (this browser's chat sync copy too, mx-store.js). Waited for before the page goes.
+export async function wipe() {
+  mem.clear(); era += 1;
+  keyP = Promise.resolve(null);
+  dropLegacy();
+  await seal.wipe();
 }
 
 // draw(value, stale) with the kept copy (stale: true) if there is one, then with a fresh one when the kept
@@ -51,15 +98,35 @@ export async function swr(url, maxAge, draw, fallback = { error: 'unavailable' }
   draw(fresh, false);
 }
 
-// Whose copies these are: someone else signing in on this browser (a session that ran out, say) starts
-// with none of the last person's.
+// Whose copies these are, said once the server has said who is signed in, before any screen draws (app.js awaits it).
+// Someone else signing in on this browser (a session that ran out, say) starts with none of the last person's: their
+// copies and their key are deleted, and a new key is made. Waits at most OWNER_WAIT_MS for the browser's storage (a
+// stuck IndexedDB must not hold the app up): past that the screens start without the copies.
+const OWNER_WAIT_MS = 1500;
+let ownerP = null;
 export function owner(username) {
-  try {
-    const was = localStorage.getItem(PREFIX + 'owner');
-    if (was !== username) {
-      clearAll();
-      localStorage.removeItem('logos-home-last');
-      localStorage.setItem(PREFIX + 'owner', username);
-    }
-  } catch (e) { /* no storage: memory only */ }
+  ownerP ||= (async () => {
+    const got = await found;
+    if (!got) { keyReady(null); return; }
+    try {
+      const tag = await seal.ownerTag(username);
+      let rec = got.rec && got.rec.owner === tag && got.rec.key ? got.rec : null;
+      if (rec) await readAll(rec.key, got.entries);
+      else {
+        mem.clear();
+        await seal.clear('copies', 'sync');                    // another person's (or a lost key's): unreadable, deleted
+        rec = await seal.makeKey(KEY, tag);
+      }
+      keyReady(rec.key);
+    } catch (e) { keyReady(null); }
+  })();
+  return Promise.race([ownerP, new Promise((ok) => setTimeout(ok, OWNER_WAIT_MS))]);
+}
+async function readAll(key, entries) {
+  await Promise.all(entries.map(async ([name, box]) => {
+    try {
+      const v = JSON.parse(await seal.unseal(key, name, box));
+      if (v && typeof v.t === 'number' && !mem.has(name)) mem.set(name, v);
+    } catch (e) { seal.drop('copies', name).catch(() => {}); }
+  }));
 }

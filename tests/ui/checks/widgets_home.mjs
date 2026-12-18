@@ -1,5 +1,6 @@
 // Homelab widgets on Home (F42): the same states for every kind, and setting one up from Home.
 import { createRequire } from 'module';
+import { editCopies } from '../device-store.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -75,7 +76,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
 
   // The source out of reach: the last copy, dimmed, with its age.
   stale = true;
-  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/api/v2/widgets/')) localStorage.removeItem(k); });
+  await editCopies(page, '/api/v2/widgets/', () => null);
   await page.reload(); await page.waitForTimeout(2500);
   ok(/^as of /.test(await page.locator('section.w-services .w-summary').textContent())
     && /Nothing answered/.test(await page.locator('section.w-services .w-stale').textContent()), `${n}: out of reach: "as of …", why, and trying again`);

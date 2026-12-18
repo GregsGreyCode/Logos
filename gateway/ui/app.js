@@ -14,7 +14,7 @@ import { phoneTabs, rememberTabs, DEFAULT_TABS, TAB_SCREENS, hasAgents, setHasAg
 import { drawSide, rememberSide } from './side-nav.js';
 import * as tips from './tips.js';
 import * as setupTour from './setup-tour.js';
-import { clearAll as clearCache, owner as cacheOwner } from './cache.js';
+import { wipe as wipeCache, owner as cacheOwner } from './cache.js';
 import { noticeboardView, setBadge, setDots } from './noticeboard.js';
 import * as whatsNew from './whats-new.js';
 import { h, api, getJSON, ask, loginPath, working, aiState, labelTables, icon, ICONS, wouldLose, setViewer, isAdmin, can, roleWord, leaveSubpage, reloadFor, reloadWhenSafe, reloadedBecause, calendarApp } from './util.js';
@@ -440,8 +440,8 @@ for (const b of document.querySelectorAll('.logout-btn')) b.addEventListener('cl
     if (!a) return;
     dropChat = !!a.checked;
   }
-  clearCache();                                   // nothing of yours stays on a shared computer (23 Nov)
-  try { localStorage.removeItem('logos-home-last'); localStorage.removeItem('logos-phone-tabs'); localStorage.removeItem(OPENS_COPY); localStorage.removeItem(AGENTS_COPY); } catch (e) { /* fine */ }
+  await wipeCache().catch(() => {});              // nothing of yours stays on a shared computer (23 Nov): the copies and their key
+  try { localStorage.removeItem('logos-phone-tabs'); localStorage.removeItem(OPENS_COPY); localStorage.removeItem(AGENTS_COPY); } catch (e) { /* fine */ }
   if (dropChat) await mx.forget().catch(() => {}); else mx.rest();
   // The sign-in page asks for the fingerprint by itself on a device that has one; not straight after signing out.
   appLock.skipAuto();
@@ -469,7 +469,7 @@ state.me = await getJSON('/api/v2/me').catch((e) => {
 // and redrawing it would lose what is being typed).
 // Nor is a screen with something typed in it drawn again (its words would be put back, but not the cursor).
 reach.onBack(() => { badge(); if (!location.hash.startsWith('#/chat') && !wouldLose()) route(); });
-cacheOwner(state.me.username);
+await cacheOwner(state.me.username);             // this person's copies (cache.js), read before any screen draws
 setViewer(state.me);
 // After a password sign-in on a phone that can: "Use your fingerprint next time?", once (signin.js). Only when
 // Logos has passkeys set up; loaded only then.

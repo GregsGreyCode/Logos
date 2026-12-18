@@ -3,6 +3,7 @@
 // day's events, an event in full, adding and changing through the person's own agent, one call per range; Home's
 // Month widget, and Home's calendar widgets opening it.
 import { createRequire } from 'module';
+import { editCopies } from '../device-store.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
@@ -293,7 +294,7 @@ for (const w of [320, 360, 412]) {
     listed: [{ key: 'household', name: 'Household' }, { key: 'x-sport-1', name: 'Sport', extra: true, colour: '#ff0000', mine: true }, { key: 'x-new-2', name: 'Made later', extra: true, colour: '#00aa00', mine: true }],
     from: tomorrow,
     events: [{ start: `${today} 20:00`, end: `${tomorrow} 02:00`, title: 'Night shift', calendar: 'household' }, { start: `${tomorrow} 10:00`, title: 'Run', calendar: 'x-sport-1' }, { start: `${tomorrow} 11:00`, title: 'New kind', calendar: 'x-new-2' }, { start: `${tomorrow} 12:00`, title: 'Bins', calendar: 'household' }] } }));
-  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/home/coming')) localStorage.removeItem(k); });   // not the answer kept from before
+  await editCopies(page, '/home/coming', () => null);   // not the answer kept from before
   await page.goto(BASE + '#/home'); await page.reload(); await page.waitForTimeout(1800);
   const dotOf = (t) => page.locator('.home-coming .home-row', { hasText: t }).locator('.dot').evaluate((el) => getComputedStyle(el).backgroundColor).catch(() => '');
   const grey = await page.evaluate(() => { const el = document.body.appendChild(Object.assign(document.createElement('span'), { className: 'dot' })); const c = getComputedStyle(el).backgroundColor; el.remove(); return c; });

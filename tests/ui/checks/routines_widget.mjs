@@ -4,6 +4,7 @@
 // the button goes or follows. No routines at all: it points to the Routines page. Phone and desktop, Full and Compact.
 // Everything the page asks is answered here (page.route), the stand-in server is only the page's shell.
 import { createRequire } from 'module';
+import { editCopies } from '../device-store.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
 import { until } from '../until.mjs';
@@ -30,7 +31,7 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
     await r.fulfill(fake.reply);
   });
   const open = async () => {
-    await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.includes('/api/v2/widgets/routines')) localStorage.removeItem(k); });
+    await editCopies(page, '/api/v2/widgets/routines', () => null);
     await page.goto('about:blank'); await page.goto(`${base}/#/home`); await until(async () => await page.locator('.w-routines-in').count() === 1);
   };
   await page.goto(`${base}/#/settings`); await page.waitForTimeout(500);

@@ -4,6 +4,7 @@
 // months either side are fetched ahead, so Later is instant. The key (Yours / Household / Béla) is under the
 // month grid (and the list) on a phone, over the grid on a desktop.
 import { createRequire } from 'module';
+import { editCopies } from '../device-store.mjs';
 import fs from 'fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -63,14 +64,10 @@ const box = (page, sel) => page.locator(sel).first().boundingBox();
 
     // An old kept copy: drawn at once, then the fresh one in place, the picked day and the open event kept.
     await page.goto(BASE + '#/home'); await page.waitForTimeout(1800);
-    await page.evaluate(() => {
-      for (const k of Object.keys(localStorage)) {
-        if (!k.includes('/api/v2/calendar')) continue;
-        const v = JSON.parse(localStorage.getItem(k));
-        v.t -= 10 * 60000;                                // ten minutes old
-        if (v.v && v.v.events) v.v.events = v.v.events.filter((e) => !e.id.includes('dentist'));   // and missing one event
-        localStorage.setItem(k, JSON.stringify(v));
-      }
+    await editCopies(page, '/api/v2/calendar', (v) => {
+      v.t -= 10 * 60000;                                  // ten minutes old
+      if (v.v && v.v.events) v.v.events = v.v.events.filter((e) => !e.id.includes('dentist'));   // and missing one event
+      return v;
     });
     await page.reload(); await page.locator('.home-widgets').waitFor({ timeout: 15000 });   // a new page: no memory copy, the device's kept one
     const before = calls.length;
