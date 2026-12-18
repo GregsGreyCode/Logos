@@ -697,7 +697,9 @@ def short_head(definition: Mapping[str, Any], agent: str, now: Optional[datetime
         "(\"Done.\" or the room is enough) unless they ask which, or one failed. Music is the music tool, never a "
         "scene. No list named: shopping goes on the shopping list, jobs on the to-do list. "
         "Locks, heating, alarms and blinds are not set up. "
-        f"If the request needs anything you have no tool for here (mail, messages, reminders, notes, changing the "
+        + ('For what a named person is doing, call list_events with people "full". '
+           if str(d.get("role") or "") == "household" and "reading the calendar" in short_tools(d) else "")
+        + f"If the request needs anything you have no tool for here (mail, messages, reminders, notes, changing the "
         f"calendar, the web, what you remember about the household), reply with exactly {NEED_MORE} and nothing "
         "else: it is then passed to you again with all your tools.")
 

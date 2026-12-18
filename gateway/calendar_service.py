@@ -306,6 +306,24 @@ BY_MARK = "x-logos-by"
 HOUSEHOLD_BY = "household"
 OWNED_SHARED = ("household", "other")
 # Calendars of an agent's own that Settings › Permissions may have made look-only (in ``read``, beside other people's).
+DEMOTED_NOTES = {
+    "outside": "This chat has someone from outside the household: other people's calendars are busy times only here. "
+               "Tell the person that, and do not guess what they are doing.",
+    "not_person": "This was not asked by a household person: other people's calendars are busy times only here.",
+    "unchecked": "Logos could not check who asked: other people's calendars are busy times only here. Tell the person "
+                 "that, and do not guess what they are doing.",
+}
+
+
+def demoted_class(why: str) -> str:
+    """The cause class of a demoted read, in the words the agent is told (a fixed set)."""
+    if why == "mixed":
+        return "outside"
+    if why in ("origin_job", "origin_agent", "origin_routine", "origin_accepted"):
+        return "not_person"
+    return "unchecked"
+
+
 LOWERED_KEYS = ("personal", "household", "other")   # the shared calendars where whose an event is matters
 
 
@@ -1378,25 +1396,46 @@ class Service:
                 return name
         return None
 
-    def origin_allows_people(self, agent: str, ticket: Any) -> bool:
-        """Whether the household agent may be given its people's calendars in full for this call: only when the
-        gateway's origin ticket (gateway/origin_ticket.py, its key in the config) is valid for this agent and says a
-        person or the speaker asked, in a chat with no one outside the household. No ticket, a bad one, an expired
-        one, a job's, an agent's, an unknown start or no key: no. Other agents: always (nothing to decide)."""
+    def origin_facts(self) -> Dict[str, Any]:
+        """For the health answer (``logos doctor`` compares it with the gateway's): a short fingerprint of the origin-ticket
+        key ("" with none), and for each household agent how many people's calendars it reads in full."""
+        return {"origin_key": hashlib.sha256(self.origin_key).hexdigest()[:8] if self.origin_key else "",
+                "household_people": {n: sum(1 for k in (a.get("read") or {}) if k not in LOWERED_KEYS)
+                                     for n, a in self.agents.items() if a.get("household_agent")}}
+
+    def origin_of(self, agent: str, ticket: Any) -> Tuple[str, str]:
+        """What the gateway's origin ticket (gateway/origin_ticket.py, its key in the config) vouches for on a call of the
+        household agent: ``("person", "")`` (a household person asked, in a chat with no one outside the household) or
+        ``("speaker", "")``; else ``("", reason)`` with one fixed word: no_key, no_ticket, bad_ticket, other_agent,
+        expired, origin_<kind> (a job, an agent, a routine, an accepted request, an unknown start) or mixed. Other agents:
+        always ``("person", "")`` (nothing to decide)."""
         if not self.agents[agent].get("household_agent"):
-            return True
+            return "person", ""
+        if not self.origin_key:
+            return "", "no_key"
+        if not ticket:
+            return "", "no_ticket"
         try:
             body, mac = str(ticket).split(".")
             good = hmac.new(self.origin_key, body.encode("ascii"), hashlib.sha256).hexdigest()
-            if not self.origin_key or not hmac.compare_digest(good, mac):
-                return False
+            if not hmac.compare_digest(good, mac):
+                return "", "bad_ticket"
             got = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
             origin, exp = str(got.get("origin") or ""), got.get("exp")
-            return (got.get("agent") == agent and isinstance(exp, (int, float)) and not isinstance(exp, bool)
-                    and exp > self.clock().timestamp() and origin.partition(":")[0] in ("person", "speaker")
-                    and bool(origin.partition(":")[2]) and got.get("mixed") is not True)
+            if got.get("agent") != agent:
+                return "", "other_agent"
+            if not isinstance(exp, (int, float)) or isinstance(exp, bool):
+                return "", "bad_ticket"
+            if exp <= self.clock().timestamp():
+                return "", "expired"
         except (ValueError, TypeError, UnicodeError, AttributeError):
-            return False
+            return "", "bad_ticket"
+        kind, _, who = origin.partition(":")
+        if kind not in ("person", "speaker") or not who:
+            return "", "origin_" + (re.sub(r"[^a-z]", "", kind.lower())[:12] or "unknown")
+        if got.get("mixed") is True:
+            return "", "mixed"
+        return kind, ""
 
     def tz(self, agent: str) -> ZoneInfo:
         return ZoneInfo(self.agents[agent].get("timezone") or "UTC")
@@ -1489,11 +1528,14 @@ class Service:
         return {"private_calendars": sum(1 for c in listed if c.get("private")), "calendars": listed,
                 "timezone": a.get("timezone") or "UTC"}
 
-    def list_events(self, agent: str, start: str, end: str = "", people: str = "", people_ok: bool = True) -> Dict[str, Any]:
-        """``people``: "busy" (the household agent only) gives its people's calendars as busy times, the old shape.
-        ``people_ok`` False (the gateway's ticket does not vouch for a chat of the household's people alone: see
-        :meth:`origin_allows_people`) gives the same. The household agent's result leads with ``people_events``: how many
-        events it returns in full from people's own calendars (the speaker's privacy filter reads it)."""
+    def list_events(self, agent: str, start: str, end: str = "", people: str = "", origin: str = "person",
+                    why: str = "") -> Dict[str, Any]:
+        """The household agent's people's calendars are in full or as busy times. ``origin`` and ``why`` are what
+        :meth:`origin_of` says of the call: "person" (a chat of household people: in full unless ``people`` is "busy"),
+        "speaker" (busy times unless ``people`` is "full") or "" (not vouched for, ``why`` the reason: busy times,
+        whatever ``people`` says). Household and Other lowered to read stay in full. The household agent's result leads
+        with ``people_events``: how many events it returns in full from people's own calendars (the speaker's privacy
+        filter reads it). Other agents ignore ``people``."""
         tz = self.tz(agent)
         a, b = window(start, end, tz)
         events, busy = [], []
@@ -1501,10 +1543,14 @@ class Service:
         house = bool(me.get("household_agent"))
         reads = dict(me.get("read") or {})
         busy_only = dict(me.get("busy") or {})
-        demoted = house and bool(reads) and (str(people or "").lower() == "busy" or not people_ok)
+        ask = str(people or "").lower()
+        persons = {k: v for k, v in reads.items() if k not in LOWERED_KEYS} if house else {}
+        demoted = bool(persons) and (not origin or ask == "busy" or (origin == "speaker" and ask != "full"))
         if demoted:                                  # its people's calendars as busy times only
-            busy_only.update({k: {"paths": [v["path"]], "label": v["label"]} for k, v in reads.items()})
-            reads = {}
+            busy_only.update({k: {"paths": [v["path"]], "label": v["label"]} for k, v in persons.items()})
+            reads = {k: v for k, v in reads.items() if k not in persons}
+            if not origin:
+                self.log(f"{agent} list_events people demoted: {why or 'no_ticket'}")
         seen = [(read_only, key, cal) for read_only, cals in ((False, me.get("full") or {}), (True, reads))
                 for key, cal in cals.items()]
         got = self._read([cal["path"] for _, _, cal in seen] + [p for cal in busy_only.values() for p in cal["paths"]], a, b)
@@ -1552,10 +1598,13 @@ class Service:
         if busy_only:
             out["busy"] = busy
         if house:
-            n = sum(1 for e in events if e["calendar"] in reads)
+            n = sum(1 for e in events if e["calendar"] in persons)
             out = {"people_events": n, **out}
-            if demoted and not people_ok and str(people or "").lower() != "busy":
-                out["note"] = "Other people's calendars are busy times only in this chat."
+            if demoted and not origin:
+                out["note"] = DEMOTED_NOTES[demoted_class(why)]
+            elif demoted and ask != "busy":
+                out["note"] = ('Busy times only for the household\'s people here. For what a named person is doing, call '
+                               'list_events again with people "full".')
         return out
 
     @staticmethod
@@ -2943,10 +2992,11 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "start": {"type": "string", "description": "First day or time, e.g. '2026-11-21'."},
          "end": {"type": "string", "description": "Last day (included) or end time. Default: the start day."},
-         "people": {"type": "string", "enum": ["busy"],
-                    "description": ("The household agent only: 'busy' gives the household people's own calendars as busy "
-                                    "times only (when, never what or where). Leave it out to read them in full. The "
-                                    "result may say it gave busy times anyway.")}},
+         "people": {"type": "string", "enum": ["busy", "full"],
+                    "description": ("Household agent only, ignored by others: how its household people's own calendars "
+                                    "come. In a chat: in full unless 'busy'. At the house speaker: busy times unless "
+                                    "'full' (use it to say what a named person is doing). The result may say it gave "
+                                    "busy times anyway.")}},
          "required": ["start"]}},
     {"name": "add_event",
      "description": ("Add an event to a calendar you may change ('personal', 'household', 'other', or one of your "
@@ -3150,7 +3200,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
         calls = {
             "list_calendars": lambda: svc.calendars(agent),
             "list_events": lambda: svc.list_events(agent, args.get("start"), args.get("end") or "", str(args.get("people") or ""),
-                                                   svc.origin_allows_people(agent, ticket)),
+                                                   *svc.origin_of(agent, ticket)),
             "add_event": lambda: svc.add_event(agent, args.get("calendar"), args.get("title"), args.get("start"),
                                                args.get("end") or "", args.get("location") or "", args.get("notes") or "",
                                                args.get("energy") or "", args.get("who"), args.get("repeat") or "",
@@ -3243,7 +3293,7 @@ def make_handler(svc: Service):
 
         def do_GET(self):
             if self.path == "/health":
-                return self._send(200, {"status": "ok", "agents": sorted(svc.agents)})
+                return self._send(200, {"status": "ok", "agents": sorted(svc.agents), **svc.origin_facts()})
             self._send(405, {"error": "use POST"}, (("Allow", "POST"),))
 
         def do_DELETE(self):

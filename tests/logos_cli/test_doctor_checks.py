@@ -577,6 +577,26 @@ def test_embedder(world):
     assert dc.check_embedder(world.ctx(up, {"http://172.17.0.1:8108/health": b"{}"}))[0] == dc.OK
 
 
+def test_calendar_origin_key_and_household_people(world):
+    import hashlib
+    ch = world.ctx(answers()).sibling("calendar_host")
+    assert dc.check_calendar_origin(world.ctx(answers()))[0][0] == dc.SKIP
+    up = answers(containers="logos-calendar-service\n")
+    assert dc.check_calendar_origin(world.ctx(up))[0][0] == dc.FAIL                               # does not answer
+    url = f"http://172.17.0.1:{ch.SERVICE_PORT}/health"
+    key = ch.CalendarHost(world.ctx(up).rt).origin_key()
+    fp = hashlib.sha256(bytes.fromhex(key)).hexdigest()[:8]
+    ok = json.dumps({"status": "ok", "origin_key": fp, "household_people": {"household": 2}}).encode()
+    assert statuses(dc.check_calendar_origin(world.ctx(up, {url: ok}))) == [dc.OK, dc.OK]
+    stale = json.dumps({"status": "ok", "origin_key": "00000000", "household_people": {"household": 2}}).encode()
+    got = dc.check_calendar_origin(world.ctx(up, {url: stale}))
+    assert statuses(got) == [dc.FAIL, dc.OK] and "busy times only" in got[0][2]
+    none = json.dumps({"status": "ok", "origin_key": fp, "household_people": {"household": 0}}).encode()
+    assert statuses(dc.check_calendar_origin(world.ctx(up, {url: none}))) == [dc.OK, dc.WARN]
+    nohouse = json.dumps({"status": "ok", "origin_key": fp, "household_people": {}}).encode()
+    assert statuses(dc.check_calendar_origin(world.ctx(up, {url: nohouse}))) == [dc.SKIP]
+
+
 def test_voice_off_is_skipped(world):
     results = dc.check_voice(world.ctx(answers()))
     assert statuses(results) == [dc.SKIP] * 3

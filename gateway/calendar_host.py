@@ -45,6 +45,7 @@ import json
 import os
 import re
 import secrets
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -882,7 +883,11 @@ class CalendarHost:
         try:
             from gateway import alert_text, origin_ticket
             return origin_ticket.key_for(alert_text.key(self.rt.env)).hex()
-        except Exception:
+        except Exception as err:
+            if not getattr(self, "_key_said", False):
+                self._key_said = True
+                print(f"calendar: the origin-ticket key could not be made ({type(err).__name__}): the household agent "
+                      "reads its people's calendars as busy times only until it can", file=sys.stderr)
             return ""
 
     def reader_tokens(self, people: List[str], kind: str = "") -> Dict[str, str]:

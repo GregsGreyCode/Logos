@@ -33,7 +33,7 @@ in plain words, a row per area, each ok, needs a look, failing or not used here:
 | Disk | Disk / , LOGOS_HOME, docker | "62% used" (the fullest), "91% used: getting full" |
 | Agents | Sandbox *, openshell-prover | "3 running, each within its limits", "household: not running or not within its limits" |
 | Daily fresh start | Fresh start * | "Each chat starts fresh every morning" |
-| Keys and passwords | Secrets *, Host secret files, Network approvals | "Kept where they should be", "Something to tidy for household" |
+| Keys and passwords | Secrets *, Host secret files, Network approvals, Calendar service (the household agent's ticket key matches the gateway's, and it has people under read) | "Kept where they should be", "Something to tidy for household" |
 | Last update | Last deploy | "Finished", "None yet", "Failed" |
 | File search | Embedder | "Answering" |
 | Voice notes | Voice notes (logos-voice) | "Answering", "Not used on this machine" |

@@ -263,3 +263,21 @@ def test_the_guard_keeps_the_speakers_tools_under_the_names_hermes_sends():
     short turn went out without the weather, the calendar and the house tools."""
     kept = [n for n in DOUBLE if mg.speaker_tool({"type": "function", "function": {"name": n}})]
     assert kept == ["mcp__house__set_lights", "mcp__calendar__list_events", "mcp__logos_web__weather", "set_timer"]
+
+
+def test_the_short_prompt_tells_the_household_agent_how_to_read_a_named_persons_plans():
+    cal = {"enabled": True}
+    head = vc.short_head({"name": "household", "role": "household", "calendar": cal}, "household")
+    assert 'list_events with people "full"' in head
+    assert "list_events" not in vc.short_head({"name": "juno", "role": "person", "calendar": cal}, "juno")
+    assert "list_events" not in vc.short_head({"name": "household", "role": "household"}, "household")      # no calendar tool
+    assert len(vc.short_head({"name": "household", "role": "household", "calendar": cal}, "household")) < 2000
+
+
+def test_a_speaker_turn_at_the_service_gets_busy_times_unless_it_asks_full():
+    """The short prompt leaves out the soul, so the default is the service's: busy times for a speaker ticket."""
+    from tests.unit import test_household_agent_origin as o
+    cfg, svc = o.service()
+    plain = o.call(svc, o.ticket("speaker:pe1"))
+    assert plain["people_events"] == 0 and plain["events"] == []
+    assert o.call(svc, o.ticket("speaker:pe1"), people="full")["people_events"] == 2

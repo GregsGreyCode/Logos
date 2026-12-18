@@ -108,6 +108,8 @@ def _row_of(label: str) -> Optional[str]:
         return "deploy"
     if label.startswith("Embedder"):
         return "search"
+    if label.startswith("Calendar service"):
+        return "secrets"
     if label.startswith("Voice notes"):
         return "voicenotes"
     if label.startswith(("Speaker voices", "Speech to text", "Wake words")):

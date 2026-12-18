@@ -709,6 +709,35 @@ def check_embedder(ctx: Context) -> Result:
     return OK, label, "up", ""
 
 
+def check_calendar_origin(ctx: Context) -> List[Result]:
+    """The household agent reads its people's calendars in full only on an origin ticket the calendar service can
+    check (docs/calendar.md): its key must be the gateway's, and a household agent must have people under ``read``."""
+    import hashlib
+    ch = ctx.sibling("calendar_host")
+    label = "Calendar service: household agent"
+    if ch.SERVICE not in ctx.containers():
+        return [(SKIP, label, "not set up on this machine", "")]
+    host = ch.CalendarHost(ctx.rt)
+    up, data = _get_json(ctx, f"http://{host.bind_address()}:{ch.SERVICE_PORT}/health")
+    if not up or not isinstance(data, dict):
+        return [(FAIL, label, "the calendar service does not answer", f"docker logs {ch.SERVICE}")]
+    homes = data.get("household_people") or {}
+    if not homes:
+        return [(SKIP, label, "no household agent here", "")]
+    want = host.origin_key()
+    want = hashlib.sha256(bytes.fromhex(want)).hexdigest()[:8] if want else ""
+    out: List[Result] = []
+    if not want or data.get("origin_key") != want:
+        out.append((FAIL, label + ": key", "the service's ticket key is not the gateway's: it reads its people's calendars "
+                    "as busy times only", "scripts/logos-calendar up (or scripts/logos-deploy)"))
+    else:
+        out.append((OK, label + ": key", "the service checks origin tickets with the gateway's key", ""))
+    empty = sorted(n for n, k in homes.items() if not k)
+    out.append((WARN, label + ": people", f"{', '.join(empty)} has no one's calendar under read", "check its calendar.free_busy and "
+                "Settings › Permissions › People's own calendars") if empty else (OK, label + ": people", "reads its people's calendars", ""))
+    return out
+
+
 def check_voice_notes(ctx: Context) -> Result:
     """Voice notes in chats (logos-voice, gateway/voice_host.py): not the house speaker, which check_voice covers."""
     vh = ctx.sibling("voice_host")
@@ -864,6 +893,7 @@ SECTIONS: List[Tuple[str, Callable[[Context], Any]]] = [
     ("Fresh start (F16)", check_fresh_start),
     ("Services", check_model_guard),
     ("Services", check_embedder),
+    ("Services", check_calendar_origin),
     ("Services", check_voice_notes),
     ("Services", check_voice),
     ("Deploy and backups", check_deploy),

@@ -25,7 +25,9 @@ check the household agent's `list_events` (`origin_key` in its config; `logos-ro
 
 **A room with an outsider.** For a household agent's chat turn the gateway asks the chat server who is in the room
 (joined or invited). A member who is not one of the household's people nor the agent itself, or an answer it cannot get,
-puts `mixed` in the ticket. The calendar service then gives that agent its people's calendars as busy times only
+puts `mixed` in the ticket (and in the turn's row of the observe log, never the room). Who is outside is in
+[calendar.md](calendar.md); a helper turn carries its parent's `mixed`. The key is read again whenever the alert key's
+file is replaced. The calendar service then gives that agent its people's calendars as busy times only
 ([calendar.md](calendar.md)). A scheduled job, a noticeboard request, an unknown start and a missing ticket
 get the same; a person or the speaker, in a room without outsiders, gets them in full.
 

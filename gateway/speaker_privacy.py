@@ -17,9 +17,10 @@ Private (hermes names an MCP server's tools ``mcp_<server>_<tool>``):
   people's own calendars in full too (``list_events``; ``find_free_time`` gives free times, no titles), so for it the
   tool is not private as called but by its result (see below): its ``list_events`` result leads with
   ``"people_events": n``, how many events it returns in full from people's own calendars (not Household, Other,
-  Birthdays or Anniversaries, not busy times; with ``people: "busy"`` it is 0), and a turn is held when n is above 0
-  or missing. At the speaker the household agent reads with ``people: "busy"`` unless asked about a named person's
-  plans, so "what's on today?" is spoken as ever; a day with no one's own event in it is spoken too.
+  Birthdays or Anniversaries, not busy times), and a turn is held when n is above 0 or missing. At the speaker the
+  calendar service gives the household agent its people's calendars as busy times (n is 0) unless the call says
+  ``people: "full"``, which the model uses when asked what a named person is doing (the short prompt says so). So
+  "what's on today?" is spoken, and so is a day with no one's own event in it.
 - **Private calendars' names** (approved 4 Dec), for any agent: since 3 Dec a person has private event-type
   calendars (their own, and others' shared with them "and their agent"), and ``list_calendars`` names them. Its
   result is watched too (hermes's ``tool.completed`` preview): it counts its private calendars first

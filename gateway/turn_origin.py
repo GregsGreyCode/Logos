@@ -200,6 +200,8 @@ def clean(row: Mapping[str, Any]) -> Dict[str, Any]:
         out["background"] = bg
     if row.get("renewal") is True:
         out["renewal"] = True
+    if row.get("mixed") is True:
+        out["mixed"] = True             # a household agent's chat room had someone outside its household
     return out
 
 
@@ -271,21 +273,29 @@ class Origins:
         self.registry = registry or TURNS
         self._key = key
         self._derived: Optional[bytes] = None
+        self._seen: Optional[Tuple[int, int, int]] = None      # the alert key file's identity when the key was derived
         self.path = Path(folder) / CLAIMS_FILE
         self.observed = observed if observed is not None else Observed(Path(folder) / FILE)
         self._lock = threading.Lock()
         self.jobs = jobs if jobs is not None else job_records.JobRecords(folder, clock)
-        self._issued: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...], float]] = {}     # (agent, session) -> its last turn's origin
+        self._issued: Dict[Tuple[str, str], Tuple[str, Tuple[str, ...], float, bool]] = {}     # (agent, session) -> its last turn's origin
         self._claims: Dict[str, Dict[str, Any]] = self._load()
 
     # the key
     def signing_key(self) -> bytes:
-        if self._derived is None:
-            if self._key is not None:
-                self._derived = ot.key_for(self._key())
-            else:
-                from gateway import alert_text
-                self._derived = ot.key_for(alert_text.key(self.env))
+        """The ticket key, made again when the alert key's file is replaced (``logos-rotate alert-key``): checked by its
+        inode and modification time, so a running gateway signs with the new key from then on."""
+        if self._key is not None:
+            return ot.key_for(self._key())
+        from gateway import alert_text
+        try:
+            st = alert_text.key_path(self.env).stat()
+            seen = (st.st_ino, st.st_mtime_ns, st.st_size)
+        except OSError:
+            seen = None
+        if self._derived is None or seen != self._seen:
+            self._derived = ot.key_for(alert_text.key(self.env))
+            self._seen = seen
         return self._derived
 
     # the claimed event ids: hashed, so the file holds no chat id and no session id
@@ -326,7 +336,7 @@ class Origins:
         if parent:
             up = self._issued.get((agent, str(parent)[:200]))
             if up is not None and now - up[2] <= RECLAIM_S and up[0] != "unknown":
-                return Claim(up[0], up[1])
+                return Claim(up[0], up[1], mixed=up[3])
             return Claim("unknown", (), "parent_unknown")
         if platform == "cron":                              # never more than a job, whatever it says of itself
             return self._job(agent, str(job or "")[:64], evidence or {}, now)
@@ -456,13 +466,14 @@ class Origins:
                 if len(self._issued) > 1000:
                     for k in sorted(self._issued, key=lambda k: self._issued[k][2])[:200]:
                         self._issued.pop(k, None)
-                self._issued[(agent, str(session_id)[:200])] = (got.origin, got.may, now)
+                self._issued[(agent, str(session_id)[:200])] = (got.origin, got.may, now, got.mixed)
         ticket = ot.sign(self.signing_key(), agent, got.origin, turn, got.may, now=now, mixed=got.mixed)
         kind = ot.kind_of(got.origin)
         self.observed.add({"at": now, "agent": agent, "origin": kind, "platform": platform, "turn": turn,
                            "why": got.why, "renewal": renewal, "job": got.origin.partition(":")[2] if kind == "job" else "",
                            "verified": got.verified, "timed": got.timed, "named": got.job if got.why else "",
-                           "whom": got.origin.partition(":")[2], "session": session_id, "how": got.how, "background": background})
+                           "whom": got.origin.partition(":")[2], "session": session_id, "how": got.how, "background": background,
+                           "mixed": got.mixed})
         return {"ticket": ticket, "exp": int(now + ot.TTL_S), "kind": kind, **({"event": got.event} if got.event else {})}
 
 
@@ -486,22 +497,36 @@ def of(app: Any) -> Origins:
         return matrix["m"]
 
     def people(agent: str) -> Dict[str, str]:
+        """``{chat id: username}`` of the agent's people: the id their agent's definition says, else the one their username
+        makes (a person set up by hand has no ``person:`` block)."""
         owners = agent_chat.owners_of(fast.definition(agent) or {})
-        return {mxid: user for user, mxid in hh.person_matrix_ids(fast.env).items() if owners is None or user in owners}
+        ids = hh.chat_ids(fast.env)
+        users = list(hh.person_matrix_ids(fast.env)) if owners is None else list(owners)
+        return {i: u for u in users for i in ids(u)}
 
     def fetch(agent: str, room: str, event_id: str) -> Dict[str, Any]:
         q = lambda s: urllib.parse.quote(s, safe="")                  # noqa: E731
         return client().call(agent, f"/_matrix/client/v3/rooms/{q(room)}/event/{q(event_id)}")
 
     def mixed(agent: str, room: str) -> bool:
-        """A household agent's room has a member (joined or invited) who is not one of its household's people nor the agent
-        itself. Not told (the chat server did not say): yes."""
-        if (fast.definition(agent) or {}).get("role") != "household":
+        """A household agent's room has a member (joined, invited or knocking) who is not of its household: not one of its
+        people, not the agent, not the own agent of a person of the household (an agent all of whose owners are household
+        people: that person reads the room anyway). A bot, another household's person or agent, a person no longer an
+        owner: outside. Not told (the chat server did not say): yes."""
+        d = fast.definition(agent) or {}
+        if d.get("role") != "household":
             return False
         got = client().members(agent, room)
         if got is None:
             return True
-        ok = set(people(agent)) | {client().login(agent)[0]}
+        uid = client().login(agent)[0]
+        home = set(agent_chat.owners_of(d) or [])
+        ok = set(people(agent)) | {uid}
+        rt = fast.runtime_of()
+        for name in (rt.defined() if rt is not None else []):
+            mine = agent_chat.owners_of(fast.definition(name) or {})
+            if mine and home and set(mine) <= home:
+                ok.add(f"@{name}-agent:{uid.partition(':')[2]}")
         return any(u not in ok for u, state in got.items() if state in ("join", "invite", "knock"))
 
     app[KEY] = Origins(fast.env, folder, people, fetch, mixed=mixed)
