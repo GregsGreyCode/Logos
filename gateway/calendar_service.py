@@ -401,6 +401,21 @@ def parse_repeat(repeat: Any, start: Any, all_day: bool, tz: ZoneInfo, every: An
     return ";".join(parts), " ".join(words)
 
 
+MAX_DISCARD = 50          # drafts discarded in one call
+
+
+def say_title(title: Any) -> str:
+    """A draft's title inside words for the person: whitespace collapsed, cut at 80, in quotes."""
+    t = " ".join(str(title or "").split())
+    return "“" + (t if len(t) <= 80 else t[:79] + "…") + "”"
+
+
+def say_titles(titles: List[str], most: int = 8) -> str:
+    """Up to ``most`` titles, then "and N more"."""
+    out = "; ".join(say_title(t) for t in titles[:most])
+    return out + (f"; and {len(titles) - most} more" if len(titles) > most else "")
+
+
 def birthday_name(text: str, ask: str = "Say whose birthday it is.") -> str:
     """A person's name for a birthday (or what an anniversary is of): one line, plain (it is also the marker's
     value), at most 80 characters."""
@@ -726,6 +741,13 @@ class Drafts:
             rows = self.db.execute(sql, args).fetchall()
             self.db.commit()
             return rows
+
+    def run_count(self, sql: str, args: tuple = ()) -> int:
+        """Run a write and say how many rows it changed (0: someone else got there first)."""
+        with self.lock:
+            n = self.db.execute(sql, args).rowcount
+            self.db.commit()
+            return n
 
     def get(self, person: str, did: str) -> sqlite3.Row:
         rows = self.run("SELECT * FROM drafts WHERE id = ? AND person = ?", (str(did or ""), person))
@@ -2150,8 +2172,8 @@ class Service:
         added = self._add_draft(agent, draft_id, calendar)
         out: Dict[str, Any] = {"added": added}
         r = self.drafts.get(person, draft_id)
-        out["say"] = (f"Changed in the calendar: {r['title']}." if r["replaces"]
-                      else f"Added to the calendar: {r['title']}. It is no longer a draft.")
+        out["say"] = (f"Changed in the calendar: {say_title(r['title'])}." if r["replaces"]
+                      else f"Added to the calendar: {say_title(r['title'])}. It is no longer a draft.")
         if r["replaces"]:
             out["note"] = f"“{r['title']}” is changed to the new time."
             self.log(f"{agent} accept_draft {draft_id} (a change)")
@@ -2165,52 +2187,76 @@ class Service:
         self.log(f"{agent} accept_draft {draft_id}")
         return out
 
-    def _discard_one(self, agent: str, person: str, r: Any) -> None:
-        self.drafts.run("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ?", (self.clock().timestamp(), r["id"]))
+    def _discard_one(self, agent: str, person: str, r: Any) -> bool:
+        """Discard one open draft; False when it was no longer open (a press on Add came first)."""
+        if not self.drafts.run_count("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ? AND person = ? "
+                                     "AND status = 'open'", (self.clock().timestamp(), r["id"], person)):
+            return False
         if self.agents[agent].get("editor") and r["sender"] and not r["replaces"]:
             self.drafts.forget(person, r["sender"])          # a No starts that sender's count again
+        return True
 
     def discard_draft(self, agent: str, draft_id: Any = "", ids: Any = None) -> Dict[str, Any]:
-        """Throw away draft events: one (``draft_id``) or several (``ids``). Only the person's own; the same effect as
-        Discard on the Calendar screen. With ``ids`` it never refuses for one id: a draft already dealt with, and an
-        id that is no draft of theirs, are listed and the rest are discarded."""
+        """Throw away draft events: one (``draft_id``) or several (``ids``, at most MAX_DISCARD), never both. Only the
+        person's own; the same effect as Discard on the Calendar screen. With ``ids`` a draft already dealt with, and an
+        id that is no draft of theirs, are listed and the rest are discarded; one ``draft_id`` still refuses."""
         person = self._owner(agent)
-        if not ids:
+        has_ids = ids not in (None, "", [])
+        if has_ids and draft_id:
+            raise Refused("Give either id (one draft) or ids (several), not both.")
+        if not has_ids:
+            if not draft_id:
+                raise Refused("Give id (one draft) or ids (several drafts): list_drafts gives them.")
             r = self.drafts.get(person, draft_id)
-            if r["status"] != "open":
-                raise Refused(f"That draft is {r['status']} already.")
-            self._discard_one(agent, person, r)
+            if r["status"] != "open" or not self._discard_one(agent, person, r):
+                raise Refused(f"That draft is {self.drafts.get(person, draft_id)['status']} already.")
             self.log(f"{agent} discard_draft {draft_id}")
-            return {"discarded": draft_id, "say": f"Discarded 1 draft event: {r['title']}. Nothing was added to the "
-                                                  "calendar and no email changed."}
+            return {"discarded": draft_id, "say": f"Discarded 1 draft event: {say_title(r['title'])}. Nothing was added "
+                                                  "to the calendar and no email changed."}
+        if isinstance(ids, str):
+            try:
+                ids = json.loads(ids)
+            except ValueError:
+                pass
         if not isinstance(ids, list):
             ids = [ids]
+        wanted = list(dict.fromkeys(str(i if i is not None else "").strip() for i in ids))
+        if len(wanted) > MAX_DISCARD:
+            raise Refused(f"At most {MAX_DISCARD} drafts at once: send fewer ids.")
         gone: List[str] = []
         titles: List[str] = []
         not_found: List[str] = []
         not_open: List[Dict[str, str]] = []
-        for raw in dict.fromkeys(str(i or "").strip() for i in ids):
-            rows = self.drafts.run("SELECT * FROM drafts WHERE id = ? AND person = ?", (raw, person)) if raw else []
-            if not rows:
-                not_found.append(raw)
-            elif rows[0]["status"] != "open":
-                not_open.append({"id": raw, "status": rows[0]["status"]})
-            else:
-                self._discard_one(agent, person, rows[0])
-                gone.append(raw)
-                titles.append(rows[0]["title"])
-        self.log(f"{agent} discard_draft {len(gone)} of {len(gone) + len(not_found) + len(not_open)}")
+        failed = ""
+        try:
+            for raw in wanted:
+                rows = self.drafts.run("SELECT * FROM drafts WHERE id = ? AND person = ?", (raw, person)) if raw else []
+                if not rows:
+                    not_found.append(raw)
+                elif rows[0]["status"] != "open" or not self._discard_one(agent, person, rows[0]):
+                    not_open.append({"id": raw, "status": self.drafts.get(person, raw)["status"]})
+                else:
+                    gone.append(raw)
+                    titles.append(rows[0]["title"])
+        except Exception as exc:                              # report what was done before it
+            failed = str(exc) or type(exc).__name__
+        self.log(f"{agent} discard_draft {' '.join(gone) or 'none'} (of {len(wanted)})" + (f", stopped: {failed}" if failed else ""))
         say = (f"Discarded {len(gone)} draft event{'' if len(gone) == 1 else 's'}"
-               + (": " + "; ".join(titles) if titles else "") + ". Nothing was added to the calendar and no email changed.")
+               + (": " + say_titles(titles) if titles else "") + ". Nothing was added to the calendar and no email changed.")
         if not_open:
             say += f" {len(not_open)} had been dealt with already."
         if not_found:
-            say += f" {len(not_found)} not found (use the ids list_drafts gives)."
+            say += f" {len(not_found)} not found."
+        if failed:
+            say += " It stopped on an error; the rest were left as they were."
         out: Dict[str, Any] = {"discarded": gone, "count": len(gone), "titles": titles, "say": say}
         if not_open:
             out["already_dealt_with"] = not_open
         if not_found:
             out["not_found"] = not_found
+            out["note"] = "An id that was not found is no draft of your person's: use the ids list_drafts gives."
+        if failed:
+            out["error"] = failed
         return out
 
     def undo_draft(self, agent: str, draft_id: str) -> Dict[str, Any]:
@@ -2224,12 +2270,15 @@ class Service:
         key = str(r["event_id"] or "").partition("/")[0]
         if not self.agents[agent].get("editor") and (self._suggest_only(agent, key) or key in (self.agents[agent].get("read") or {})):
             raise Refused(f"You may not change '{key}' (Settings › Permissions): your person undoes it on the Calendar screen.")
+        cancelled = True
         try:
             self.cancel_event(agent, r["event_id"])
         except Refused:
-            pass                                            # already changed or gone in the calendar: nothing to take out
+            cancelled = False                               # already changed or gone in the calendar: nothing to take out
         self.drafts.run("UPDATE drafts SET status = 'undone', decided = ? WHERE id = ?", (self.clock().timestamp(), draft_id))
-        out: Dict[str, Any] = {"undone": draft_id, "say": f"Taken out of the calendar again: {r['title']}."}
+        out: Dict[str, Any] = {"undone": draft_id, "say": (f"Taken out of the calendar again: {say_title(r['title'])}." if cancelled else
+                                                           f"{say_title(r['title'])} was no longer in the calendar as it was added: "
+                                                           "nothing was taken out.")}
         if r["sender"] and (r["automatic"] or self.drafts.trusted(person, r["sender"])):
             self.drafts.forget(person, r["sender"])
             out["untrusted"] = r["sender"]

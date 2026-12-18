@@ -144,6 +144,8 @@ GATED_CALLS = [
     ("mcp__calendar__remove_birthday", {"name": "Juniper"}),
     ("mcp__calendar__change_anniversary", {"name": "x"}),
     ("mcp__calendar__discard_draft", {"id": "d1"}),
+    ("mcp__calendar__discard_draft", {"ids": ["d1", "d2"]}),
+    ("mcp__calendar__discard_draft", {"ids": '["d1", "d2"]'}),
     ("mcp__house__remove_items", {"list": "shopping", "items": ["milk"]}),
     ("mcp__house__delete_list", {"list": "shopping"}),
     ("mcp__house__set_lights", {"lights": ["kitchen"], "on": False}),
@@ -566,3 +568,24 @@ def test_on_for_agents_with_the_web_tools_unless_switched_off(tmp_path):
     assert not ar.web_confirm({**web, "role": "household"})                         # never has the web tools
     assert ar.WEB_CONFIRM_PLUGIN in ar.LOGOS_PLUGINS                               # its files are always installed
     assert (ROOT / "infra" / "agent-plugins" / ar.WEB_CONFIRM_PLUGIN / "plugin.yaml").is_file()
+
+
+def test_a_batch_discard_is_held_by_its_whole_list(wc):
+    """18 Dec: ``ids`` was not in the target, so a batch showed a singular card with no target, and a yes for one list
+    could pass another."""
+    what, target = wc.describe("mcp__calendar__discard_draft", {"ids": ["d2", "d1", "d1"]})
+    assert what == "discard 2 suggested events" and target == {"ids": ["d1", "d2"]}
+    assert wc.describe("mcp__calendar__discard_draft", {"ids": '["d2", "d1"]'}) == (what, target)
+    assert wc.describe("mcp__calendar__discard_draft", {"ids": ["d1"]})[0] == "discard 1 suggested event"
+    assert wc.describe("mcp__calendar__discard_draft", {"id": "d1"}) == ("discard a suggested event", {"id": "d1"})
+    both = wc.describe("mcp__calendar__discard_draft", {"id": "d1", "ids": ["d2", "d3"]})
+    assert both[1] == {"ids": ["d2", "d3"], "id": "d1"}                       # the id is no longer all that is shown
+
+
+def test_a_yes_for_one_list_does_not_pass_another(wc):
+    id = held(wc, tool="mcp__calendar__discard_draft", args={"ids": ["d1", "d2"]})
+    says(wc, "Allowed", field={"id": id, "allow": True})
+    wc.turn_starts(session_id="chat", turn_id="t2", platform="matrix", user_message="Allowed", sender_id=ROBIN)
+    read_web(wc, "t2")
+    assert blocked(wc.check(tool_name="mcp__calendar__discard_draft", args={"ids": ["d1", "d2", "d3"]}, session_id="chat", turn_id="t2"))
+    assert wc.check(tool_name="mcp__calendar__discard_draft", args={"ids": ["d2", "d1"]}, session_id="chat", turn_id="t2") is None

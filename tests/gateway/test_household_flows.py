@@ -578,7 +578,7 @@ def test_a_second_persons_new_email_becomes_their_draft_and_only_theirs(tmp_path
     assert e["subject"] == "Your appointment" and e["sender"] == "desk@dentist.example"
     assert mail.mail_for_calendar("alex", peek=True)["waiting"] == 0        # Alex's was switched on later: nothing
 
-    # Sam's agent proposes the draft (as its model would), marks the email done.
+    # Sam's agent proposes the draft (as its model would), records the email as read.
     d = cal.propose_event("sam", "personal", "Dentist", "2026-12-09 10:30", source="email from the dentist",
                           sender=e["sender"])["draft"]
     assert mail.mail_calendar_done("sam", [e["id"]])["done"] == 1

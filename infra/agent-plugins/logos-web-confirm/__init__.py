@@ -203,6 +203,16 @@ def _args(args) -> dict:
     return args if isinstance(args, dict) else {}
 
 
+def _id_list(value) -> list:
+    """The ids of a batch call: a list, or a JSON list in a string (as the calendar service reads it)."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            value = [value]
+    return [str(i) for i in value] if isinstance(value, list) else [str(value)]
+
+
 def _short(value, most: int = 60) -> str:
     text = " ".join(str(value or "").split())
     return text if len(text) <= most else text[:most - 1] + "…"
@@ -283,6 +293,13 @@ def describe(tool_name, args):
     after their yes (who it goes to, which event, which job, which file, the command itself)."""
     a = _args(args)
     tool = _named(tool_name, GATED)
+    if tool == "discard_draft" and a.get("ids") not in (None, "", []):      # several at once: the card and the target say which
+        ids = _id_list(a.get("ids"))
+        target = {"ids": sorted(set(ids))}
+        if a.get("id") is not None:
+            target["id"] = a.get("id")
+        n = len(target["ids"])
+        return f"discard {n} suggested event{'' if n == 1 else 's'}", target
     if tool:
         to = _short(a.get("to"))
         what = GATED[tool].format(to=to or "someone", to_=f" to {to}" if to else "")

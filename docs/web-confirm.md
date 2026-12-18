@@ -47,7 +47,7 @@ turn, an action taken in that turn could be the page's doing and not the person'
 | What | Tools | Why |
 | --- | --- | --- |
 | Other people and agents hear from it | `send_message` (noticeboard), `say_on_speaker`, `file_request`, `skills_store_request`, `mail_save_draft` | Words leave for someone else, or land in the real mailbox ready to send. No tool sends email at all. |
-| Calendar: changing, cancelling, shared calendars | `update_event`, `cancel_event`, `add_event` to `household` or `other`, changing or removing birthdays and anniversaries, `discard_draft`, `undo_draft` | Others see it, or something is lost. |
+| Calendar: changing, cancelling, shared calendars | `update_event`, `cancel_event`, `add_event` to `household` or `other`, changing or removing birthdays and anniversaries, `discard_draft` (one `id`, or `ids`: the card says how many and the yes covers exactly that list), `undo_draft` | Others see it, or something is lost. |
 | Lists: removing | `remove_items`, `delete_list`, `move_list` | Something is lost. |
 | The house | `set_lights`, `activate_scene`, `set_switches`, `clean_rooms`, `vacuum_control` | Real things move. |
 | What runs later | `cronjob_manage` (all but `list`), `create_routine`, `change_routine`, `delete_routine` | A job runs with nobody watching, and starts turns of its own. |

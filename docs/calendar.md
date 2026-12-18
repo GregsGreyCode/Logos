@@ -254,11 +254,15 @@ screenshot with "put this in") is added straight away.
 - **`alert`:** `propose_event` takes an `alert` (minutes before the start, as `add_event` does). It is kept with a
   draft and used when the draft is added. The email job gives 120 to a restaurant booking (docs/tables.md).
 - **Where they wait:** above the calendar on the Calendar screen, each with **Add** and **Discard**; or the person
-  answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits. `discard_draft` takes one `id` or several `ids` at once (the person's own drafts
-  only, the same effect as Discard on the screen); a draft already dealt with or an unknown id is listed, not an error,
-  and the rest are discarded. Its answer, like `accept_draft`'s and `undo_draft`'s, carries a `say` line in fixed
-  words (for example "Discarded 3 draft events: ... Nothing was added to the calendar and no email changed."), and
-  the agent says only that. "These need no reply" about draft events is `discard_draft`, never an email action.
+  answers in the chat and the agent calls `accept_draft` or `discard_draft`. `list_drafts` shows what waits.
+  `discard_draft` takes one `id`, or several `ids` at once (at most 50, as a list or a JSON list in a string; never
+  both `id` and `ids`): the person's own drafts only, the same effect as Discard on the screen. With `ids`, a draft
+  already dealt with or an unknown id is listed, not an error, and the rest are discarded; a single `id` that is
+  not open or not found still refuses. A press on Add that comes first wins. The answers of `discard_draft`,
+  `accept_draft` and `undo_draft` carry a `say` line in fixed words (titles cleaned, cut to 80 characters, at most
+  8 named; for example "Discarded 3 draft events: ... Nothing was added to the calendar and no email changed."),
+  and the agent says only that. `undo_draft` says nothing was taken out when the event was no longer in the
+  calendar as added. "These need no reply" about draft events is `discard_draft`, never an email action.
 - **The same thing, told again:** a second proposal for something already waiting, added or discarded makes
   nothing new: the waiting draft is brought up to date, and the answer names the one it was taken for.
 - **A change to an event already in the calendar**: when a later proposal (a later email) gives an event that
@@ -292,13 +296,13 @@ or the Household Admin, can switch it in **Settings › Email › Calendar event
 dashboard settings (docs/agent-settings.md) and restarts the agent, about a minute; the YAML stays the default): the
 `mail-calendar` job checks every 15 minutes, without the model, whether new emails wait (`mail_for_calendar` with
 `peek`). Only then the model reads them (`mail_for_calendar`, at most 8 at a time), proposes a draft per real date,
-marks them done (`mail_calendar_done`) and almost always stays silent: drafts are not messaged (each waits in
+records them as read (`mail_calendar_done`) and almost always stays silent: drafts are not messaged (each waits in
 Notifications and on the Calendar screen). Only what was added straight away, or an event already in the calendar that
 was changed (only with "Update events when a later email changes them" on), is told in the chat, one short line each, written to the person. The job's last message is delivered as
 written, so its instruction (`infra/agent-jobs/mail_calendar.md`) forbids working notes in it. This
 is also enforced (`infra/agent-plugins/logos-job-limits`): a run in which `propose_event` added, changed or drafted
 nothing ends silent whatever the model wrote. Only mail that arrives
-after it is switched on is ever read for this. A failed run is retried every half hour until the mail is marked done.
+after it is switched on is ever read for this. A failed run is retried every half hour until the mail is recorded as read.
 Whoever manages Logos can turn it off for an agent in Settings › Permissions (Calendar, "Calendar events from email")
 without a restart: the job still checks, the mail service tells it nothing waits, and email that comes
 meanwhile is never looked at later. The lower of that cell and the Settings › Email switch wins.
