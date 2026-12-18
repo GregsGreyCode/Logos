@@ -391,20 +391,50 @@ class MatrixHost:
     #: written to its agent's definition is found again, never made twice.
     HOUSEHOLD_MARK = "org.logos.household_chat"
 
+    #: What a person added to the household's chat later may read of it: only what was said from when they were invited
+    #: (``m.room.history_visibility`` "invited"; "shared", the private_chat preset's, shows everything from the start).
+    HISTORY = "invited"
+
     def household_room(self, token: str, name: str, invitees: List[str], household: str = "") -> str:
-        """An encrypted group chat for a household (F50), made by its household agent (with its own token),
-        with the household's people invited. Returns the room id. ``household``: its id, kept in the room's state
-        (:meth:`find_household_room`)."""
-        initial = [{"type": "m.room.encryption", "state_key": "", "content": {"algorithm": "m.megolm.v1.aes-sha2"}}]
+        """An encrypted group chat for a household (F50), made by its household agent (with its own token). Returns the
+        room id. Made with nobody invited: ``invitees`` are invited by the reconcile that follows (apply_members), once the
+        room's history setting is confirmed (:meth:`secure_history`), so nobody is let into a room where an earlier message
+        could be read. ``household``: its id, kept in the room's state (:meth:`find_household_room`)."""
+        initial = [{"type": "m.room.encryption", "state_key": "", "content": {"algorithm": "m.megolm.v1.aes-sha2"}},
+                   {"type": "m.room.history_visibility", "state_key": "", "content": {"history_visibility": self.HISTORY}}]
         if household:
-            initial.append({"type": self.HOUSEHOLD_MARK, "state_key": "", "content": {"household": household}})
+            initial.append({"type": self.HOUSEHOLD_MARK, "state_key": "",
+                            "content": {"household": household, "history": self.HISTORY}})
         room = self._call("/_matrix/client/v3/createRoom", {
-            "preset": "private_chat", "name": name, "invite": sorted(set(invitees)),
-            "initial_state": initial}, token=token)
+            "preset": "private_chat", "name": name, "invite": [], "initial_state": initial}, token=token)
         rid = room.get("room_id")
         if not rid:
             raise MatrixError(f"could not make the chat: {room.get('error') or room}")
+        self.secure_history(token, str(rid))        # raises when not confirmed: the room is not used, found again by its marker
         return str(rid)
+
+    def secure_history(self, token: str, room: str) -> bool:
+        """For a household's chat made with history visible only from the invitation (its marker says ``history``): read
+        the setting, put it right when the server kept another (the preset's "shared"), read it again, and only then note
+        ``history_ok`` in the marker, so it is not looked at again. A room whose marker lacks ``history`` (made before) is
+        never read for this nor changed. True when something was looked at. Raises MatrixError when not confirmed."""
+        mark = self.room_state(token, room, self.HOUSEHOLD_MARK)
+        if not isinstance(mark, dict) or mark.get("errcode") or mark.get("history") != self.HISTORY or mark.get("history_ok"):
+            return False
+
+        def read() -> str:
+            now = self.room_state(token, room, "m.room.history_visibility")
+            return str(now.get("history_visibility") or "") if isinstance(now, dict) and not now.get("errcode") else ""
+        if read() != self.HISTORY:
+            done = self.set_room_state(token, room, "m.room.history_visibility", {"history_visibility": self.HISTORY})
+            if isinstance(done, dict) and done.get("errcode"):
+                raise MatrixError(f"could not set who reads the household chat's history ({done['errcode']})")
+            if read() != self.HISTORY:
+                raise MatrixError("the chat server did not keep who reads the household chat's history")
+        done = self.set_room_state(token, room, self.HOUSEHOLD_MARK, {**mark, "history_ok": True})
+        if isinstance(done, dict) and done.get("errcode"):
+            raise MatrixError(f"could not note the chat's history ({done['errcode']})")
+        return True
 
     def find_household_room(self, token: str, household: str) -> str:
         """The room this login is in that was made as ``household``'s chat (its marker), or "". Raises MatrixError

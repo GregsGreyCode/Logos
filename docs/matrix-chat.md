@@ -193,7 +193,10 @@ Code: `gateway/household_room_power.py`.
 - **Made by default:** a household agent with chat on, a chat login and no `matrix.home_room` gets the chat made for it
   (the first household's agent included), by the same reconcile as everything below: named after the household, its
   people invited, encrypted, and marked in its room state (`org.logos.household_chat`, the household's id) so a chat made
-  but not yet written down is found again, never made twice. The room id is written to the agent's definition:
+  but not yet written down is found again, never made twice. A person added to the chat later reads it from their
+  invitation on: the room is made with that history setting (`invited`) and nobody is invited until the server reads it
+  back as set (marked `history_ok` in the same room state); a room where it cannot be confirmed is not used, and the next
+  pass tries it again. A chat made by hand, or made before, is not changed. The room id is written to the agent's definition:
   into `agents/<name>.local.yaml` for an agent defined in the repo (the first household's; the old file kept beside it as
   `.bak`), into the agent's own definition file for one added from the dashboard (a household's Set up). Nothing is made when `home_room` is set (a hand-made chat
   stays the household's chat), when the agent cannot log in, or when none of the household's people can be read. The

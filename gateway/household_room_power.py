@@ -204,9 +204,14 @@ ROOM_LOCK = threading.Lock()
 
 def make_room(matrix: Any, token: str, hid: str, name: str, invitees: Iterable[str]) -> str:
     """The household's chat: the one this agent already made for ``hid`` (its marker), else a new one, named ``name``
-    with ``invitees`` invited. Blocking; raises when the server cannot say whether there is one."""
+    with nobody invited yet (``invitees`` are invited by the reconcile that follows, once its history setting is confirmed).
+    Blocking; raises when the server cannot say whether there is one or the setting is not confirmed."""
     with ROOM_LOCK:
-        return matrix.find_household_room(token, hid) or matrix.household_room(token, name, list(invitees), hid)
+        room = matrix.find_household_room(token, hid)
+        if room:                    # made and not yet saved: its history setting is looked at again (only if made with one)
+            matrix.secure_history(token, room)
+            return room
+        return matrix.household_room(token, name, list(invitees), hid)
 
 
 def save_home_room(runtime: Any, name: str, room: str, household_name: str = "") -> None:
