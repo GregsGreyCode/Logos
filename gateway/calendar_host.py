@@ -84,8 +84,13 @@ GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\ncollection-root/b
 # After every change: make the others' copy of the changed person's calendar current (a failure takes the copies away,
 # never shows the real calendar: gateway/calendar_busyview.py), then commit it: the history is the backup and the undo.
 # Radicale holds its write lock while this runs, so nobody reads between the change and its copy.
-BUSYVIEW = (f"{PYTHON} {ROOT}/etc/busyview.py --root {ROOT}/collections/collection-root --key {ROOT}/etc/busyview.key "
-            "--path %(path)s --to=%(to_path)s || "
+# The server holds its storage lock while the hook runs, so the script takes none (``--locked``). It deals with its own
+# failures (exit 10: it removed the copies it could not make current, only those); any other failure to run at all (no
+# Python, a broken file) takes every copy away.
+BUSYVIEW_HANDLED = 10
+BUSYVIEW = (f"{PYTHON} {ROOT}/etc/busyview.py --locked --root {ROOT}/collections/collection-root --key {ROOT}/etc/busyview.key "
+            "--path %(path)s --to=%(to_path)s; "
+            f"rc=$?; [ $rc -eq 0 ] || [ $rc -eq {BUSYVIEW_HANDLED} ] || "
             f"find {ROOT}/collections/collection-root/busyviews -maxdepth 1 -type l -delete; ")
 HOOK = (BUSYVIEW + "git add -A && (git diff --cached --quiet || git -c user.name=Radicale "
         "-c user.email=radicale@logos.invalid commit -q -m \"Changes by \"%(user)s)")
@@ -311,13 +316,16 @@ for name in people:
                 os.symlink(want, view)
         elif os.path.islink(view):
             os.remove(view)
+counts = {}
 if bv is not None:                               # copies of people no longer here go; the others are checked once more
     bv.rebuild_all(top, bvkey)
+    counts = bv.count_private(top)
 git("add", "-A")
 if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=coll).returncode:
     git("-c", "user.name=Logos", "-c", "user.email=logos@logos.invalid", "commit", "-q", "-m", "Logos: calendar setup")
 print(json.dumps({"people": sorted(n for n in people if n != req["service"]),
-                  "service_password": open(secret).read().strip(), "removed": removed_line}))
+                  "service_password": open(secret).read().strip(), "removed": removed_line,
+                  "private": {o: c[0] for o, c in counts.items() if c[0]}, "odd_class": sum(c[1] for c in counts.values())}))
 """
 
 HASH = r"""
@@ -792,7 +800,37 @@ class CalendarHost:
         found = json.loads(out.strip().splitlines()[-1])
         self._service_password = found["service_password"]
         self._removed = found.get("removed") or ""
+        self._tell_private(found.get("private") or {}, int(found.get("odd_class") or 0))
         return found["people"]
+
+    def _tell_private(self, counts: Mapping[str, int], odd: int) -> None:
+        """Events a calendar app already marked Private (or Confidential) are private here, so each person who has some is
+        told once, on their Notifications: how many, and that the others see only Busy. Never again for the same person.
+        A CLASS value that is neither PUBLIC, PRIVATE nor CONFIDENTIAL counts as private too; only how many is logged."""
+        import logging
+        log = logging.getLogger(__name__)
+        if odd:
+            log.info("calendar: %d event(s) have a CLASS value that is not PUBLIC, PRIVATE or CONFIDENTIAL (kept private)", odd)
+        if not counts:
+            return
+        told_file = Path(self.rt.env.get("LOGOS_HOME") or Path(self.rt.env.get("HOME") or Path.home()) / ".logos") / "calendar-private-told.json"
+        try:
+            told = {str(x) for x in json.loads(told_file.read_text())}
+        except (OSError, ValueError, TypeError):
+            told = set()
+        fresh = {p: n for p, n in counts.items() if p not in told and isinstance(n, int) and n > 0}
+        if not fresh:
+            return
+        try:
+            from gateway import account_notices
+            for person, n in sorted(fresh.items()):
+                account_notices.record(person, f"{n} event{' is' if n == 1 else 's are'} marked Private by a calendar app: "
+                                               "others see only Busy", env=self.rt.env, link="#/calendar")
+                told.add(person)
+            told_file.parent.mkdir(parents=True, exist_ok=True)
+            told_file.write_text(json.dumps(sorted(told)))
+        except Exception as err:                         # the calendar is set up either way; the note is tried again next time
+            log.warning("calendar: could not tell about private events: %s", type(err).__name__)
 
     # ── lifecycle ────────────────────────────────────────────────────────
 

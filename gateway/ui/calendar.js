@@ -1701,10 +1701,15 @@ export async function calendarView(root, rest, state) {
         // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
         const al = alertValue();
         if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);
-        // Private: only in your own calendar, and only when it changed (a private event moved to another calendar is made public).
+        // Private: only in your own calendar, and only when it changed. Moving a private event to another calendar makes it
+        // public there, so that is asked first, never done quietly.
         if (!rem) {
           if (f.calendar.value === 'personal') { if (f.private.checked !== private0) payload.private = f.private.checked ? 'true' : 'false'; }
-          else if (private0) payload.private = 'false';
+          else if (private0 && e && f.calendar.value !== e.calendar) {
+            const where = ownerOf(f.calendar.value);
+            if (!(await ask({ title: 'Make it public?', text: `This makes it visible to everyone who sees ${where}.`, yes: 'Move it' }))) return false;
+            payload.private = 'false';
+          }
         }
         if (part && !rem && !noEnergy(f.calendar.value)) {
           const v = part.value();
@@ -1715,12 +1720,14 @@ export async function calendarView(root, rest, state) {
       msg.textContent = e ? 'Saving…' : 'Adding…';
       const r = await send(e ? 'update' : 'add', payload);
       if (!r.ok) { msg.textContent = r.message; return false; }
+      // Private is kept only when the calendar's answer says so (an older service, during an update, saves without it).
+      const kept = payload.private !== 'true' || !!(r.d && ((r.d.added || r.d.updated || {}).private));
       close();
       if (!b) { day = f.date.value; selected = day; }
       const rep = r.d && ((r.d.added || r.d.updated || {}).repeats);
       const heads = (rep ? ` It repeats ${rep}.` : '') + (r.d && r.d.energy_warning ? ` Heads up: ${r.d.energy_warning}.` : '');
       changed((b ? `${y.said(payload.title)} is in ${ownerOf(f.calendar.value)}.`
-        : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads);
+        : e ? (payload.calendar ? `“${payload.title}” is in ${payload.calendar === 'personal' ? 'your calendar' : ownerOf(payload.calendar)} now.` : `“${payload.title}” is changed.`) : `“${payload.title}” is in ${f.calendar.value === 'personal' ? 'your calendar' : ownerOf(f.calendar.value)}.`) + heads + (kept ? '' : ' It is NOT private: the calendar is updating. Open it and tick Private again in a minute.'));
       return true;
     };
     const kind0 = rest ? 'rest' : rem ? 'reminder' : 'event';

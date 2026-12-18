@@ -241,6 +241,8 @@ def calendar_events(runtime: Any, usernames: Sequence[str], post: Optional[Calla
                 logger.info("household words: a calendar could not be read (%s)", type(e).__name__)
                 break
             for ev in got.get("events") or []:
+                if ev.get("private") or ev.get("hidden"):
+                    continue            # a private event is for its person alone: never a word of it in a household-wide list
                 key = (user, str(ev.get("title") or ""), str(ev.get("start") or ""), str(ev.get("location") or ""))
                 if key not in seen:
                     seen.add(key)

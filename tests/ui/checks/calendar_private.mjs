@@ -32,8 +32,10 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
     }
     r.fulfill({ json: d });
   });
-  await page.route('**/api/v2/calendar/add', async (r) => { sent.push(['add', JSON.parse(r.request().postData() || '{}')]); r.fulfill({ json: { added: {} } }); });
-  await page.route('**/api/v2/calendar/update', async (r) => { sent.push(['update', JSON.parse(r.request().postData() || '{}')]); r.fulfill({ json: { updated: {} } }); });
+  // The service says "private" back when it kept it: the stand-in does too, unless this run plays an older service that does not.
+  let older = false;
+  await page.route('**/api/v2/calendar/add', async (r) => { const b = JSON.parse(r.request().postData() || '{}'); sent.push(['add', b]); r.fulfill({ json: { added: b.private === 'true' && !older ? { private: true } : {} } }); });
+  await page.route('**/api/v2/calendar/update', async (r) => { const b = JSON.parse(r.request().postData() || '{}'); sent.push(['update', b]); r.fulfill({ json: { updated: b.private === 'true' && !older ? { private: true } : {} } }); });
   await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
   const tap = async (loc) => { await (touch ? loc.tap() : loc.click()); };
 
@@ -65,7 +67,14 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
     await page.selectOption('#cal-f-cal', 'household'); await page.waitForTimeout(150);
     ok(!(await page.locator('#cal-f-private').isVisible()), `${tag}: no tick once Household is picked`);
     await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
-    ok(sent.length === 1 && sent[0][1].calendar === 'household' && sent[0][1].private === 'false', `${tag}: moving it to Household says it is no longer private (${JSON.stringify(sent[0] || {})})`);
+    const askBox = page.locator('dialog[open], .ask-layer').filter({ hasText: 'Make it public?' });
+    ok(await askBox.count() > 0 && /This makes it visible to everyone who sees/.test(await askBox.first().textContent()), `${tag}: moving it asks first ("This makes it visible to everyone who sees ...")`);
+    ok(sent.length === 0, `${tag}: nothing is sent while it asks`);
+    await askBox.locator('.ask-no').first().click(); await page.waitForTimeout(300);
+    ok(sent.length === 0 && await page.locator('.cal-editor').isVisible(), `${tag}: "Cancel" leaves it as it is and the form open`);
+    await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
+    await page.locator('dialog[open], .ask-layer').filter({ hasText: 'Make it public?' }).locator('button[type=submit]').first().click(); await page.waitForTimeout(400);
+    ok(sent.length === 1 && sent[0][1].calendar === 'household' && sent[0][1].private === 'false', `${tag}: after a yes, moving it to Household says it is no longer private (${JSON.stringify(sent[0] || {})})`);
     sent.length = 0;
 
     // Add: the tick only for your own calendar
@@ -96,6 +105,15 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
     await page.fill('#cal-f-title', 'Dentist');
     await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(400);
     ok(sent.length === 1 && sent[0][1].private === undefined, `${tag}: without the tick nothing about it is sent (${JSON.stringify(sent[0] || {})})`);
+    // an older service saves without Private: the screen says so, and does not pretend
+    older = true;
+    await openDay();
+    await popup.locator('.cal-card-add').click(); await page.waitForTimeout(400);
+    await page.fill('#cal-f-title', 'Therapy 2');
+    await page.locator('label[for="cal-f-private"]').click(); await page.waitForTimeout(150);
+    await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(500);
+    ok(/NOT private/.test(await page.locator('body').innerText()), `${tag}: when the answer does not say private, the screen says it is not`);
+    older = false; sent.length = 0;
     // a reminder has no tick
     await openDay();
     await popup.locator('.cal-card-add').click(); await page.waitForTimeout(400);

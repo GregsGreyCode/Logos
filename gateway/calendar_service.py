@@ -59,13 +59,22 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
 # copy of the calendar, gateway/calendar_busyview.py). Only a person's own ``/<person>/personal/`` calendar has the flag:
 # Household, Other, Birthdays and their event types are for everyone they are shared with.
 PERSONAL_PATH = re.compile(r"^/([^/]+)/personal/$")
-NOT_PRIVATE = ("", "PUBLIC")
 PRIVATE_WORDS = "A private event"
 NO_SUCH_EVENT = "There is no such event (it may have been changed or deleted on a phone)."
+REPEATING_WORDS = ("This is a repeating event. Only your person can change or cancel it, on the Calendar "
+                   "screen; tell them so.")
 
 
 def private_class(value: Any) -> bool:
-    return str(value or "").strip().upper() not in NOT_PRIVATE
+    """A CLASS value that makes an event private: anything but PUBLIC (RFC 5545: an unknown one is private too)."""
+    return str(value or "").strip().upper() != "PUBLIC"
+
+
+def comp_private(comp: Any) -> bool:
+    """Whether a vobject component has a CLASS that is not PUBLIC, whichever of its CLASS lines (a repeated one, one with
+    parameters) or any component inside it."""
+    return (any(private_class(c.value) for c in comp.contents.get("class", []))
+            or any(comp_private(child) for child in comp.components()))
 BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
 ANNIVERSARIES = "anniversaries"         # and anniversaries, kept the same way (30 Nov: a wedding is not a birthday)
 
@@ -529,7 +538,7 @@ def _fields(ev) -> Dict[str, Any]:
             "alert": alert_of(ev),
             "reminder": REMINDER_MARK in ev.contents,
             "by": str(val(BY_MARK, "") or "").strip().lower(),
-            "private": private_class(val("class", "")),
+            "private": comp_private(ev),
             "yearly": "rrule" in ev.contents and "FREQ=YEARLY" in str(val("rrule", "")).upper()}
 
 
@@ -560,6 +569,19 @@ def _recurrence_key(when: Any) -> Any:
     if isinstance(when, dt.datetime):
         return when.astimezone(dt.timezone.utc) if when.tzinfo else when
     return dt.datetime.combine(when, dt.time())
+
+
+HIDDEN_KEEP = ("start", "end", "all_day", "cancelled", "transparent")
+
+
+def hidden_event(ev: Dict[str, Any]) -> Dict[str, Any]:
+    """What anyone but its person gets of a private event: when, and that it is busy time; every other field blank."""
+    out: Dict[str, Any] = {k: ("" if isinstance(v, str) else False if isinstance(v, bool) else None if v is None else
+                               0 if isinstance(v, (int, float)) else type(v)())
+                           for k, v in ev.items() if k not in HIDDEN_KEEP}
+    out.update({k: ev[k] for k in HIDDEN_KEEP if k in ev})
+    out.update({"title": "", "name": "", "private": True, "hidden": True})
+    return out
 
 
 def instances(ics: str, a: dt.datetime, b: dt.datetime) -> List[Dict[str, Any]]:
@@ -1098,7 +1120,7 @@ def outing(ev: Dict[str, Any], tz: Any, rules: Dict[str, Any], title: str = "", 
     weight = {"light": 0.5, "normal": 1.0, "heavy": float(heavy), "rest": 0.0}[level]
     return {"days": days, "evenings": evenings_of(ev, tz, days) if level != "rest" else set(), "weight": weight,
             "heavy": level == "heavy", "level": level, "guessed": guessed, "tag": tag, "title": title or ev.get("title") or "",
-            "id": ref or ev.get("name") or ""}
+            "id": ref or ev.get("name") or "", "private": bool(ev.get("private"))}
 
 
 def monday_of(d: dt.date) -> dt.date:
@@ -1293,15 +1315,19 @@ class Service:
 
     # reading: only ever called with paths taken from the asking agent's own definition
 
-    def _read(self, paths: List[str], a: dt.datetime, b: dt.datetime) -> Dict[str, List[Dict[str, Any]]]:
+    def _read(self, agent: str, paths: List[str], a: dt.datetime, b: dt.datetime) -> Dict[str, List[Dict[str, Any]]]:
         """Each calendar's event instances that may fall in [a, b) (``overlaps`` decides exactly),
-        the calendars read at the same time."""
+        the calendars read at the same time, as ``agent`` may see them: this is the one way into a calendar's events, and
+        another person's private event comes out of it as :func:`hidden_event` (its time and nothing else, ``hidden``
+        true). Full only for the person whose own calendar it is, so a read path added later is hidden by default."""
         paths = list(dict.fromkeys(paths))
         if len(paths) <= 1:
             got = {p: self._read_one(p, a, b) for p in paths}
         else:
             got = dict(zip(paths, self.pool.map(lambda p: self._read_one(p, a, b), paths)))
-        return self._mark_mailed(got)
+        got = self._mark_mailed(got)
+        return {p: ([hidden_event(ev) if ev.get("private") else ev for ev in evs] if self._hides(agent, p) else evs)
+                for p, evs in got.items()}
 
     def _mark_mailed(self, got: Dict[str, List[Dict[str, Any]]]) -> Dict[str, List[Dict[str, Any]]]:
         """Mark ``from_email`` on a parcel delivery or collection added from an email (a draft with a sender that
@@ -1350,6 +1376,15 @@ class Service:
 
     # history (16 Dec): what this service did to each calendar, for the people who see that calendar
 
+    def _hide_history(self, path: str, key: str, old_path: str, event_id: str) -> None:
+        """An event made private: its earlier history lines (its adding, its changes) say no more than "a private event"."""
+        try:
+            self.drafts.run("UPDATE history SET private = 1, title = ?, start = '', was = '', event = '' "
+                            "WHERE path = ? AND (event = ? OR event = ?)",
+                            (PRIVATE_WORDS, path.rsplit("/", 1)[0] + "/", event_id, f"{key}/{urllib.parse.unquote(path.rsplit('/', 1)[1])}"))
+        except Exception as err:
+            self.log(f"history not hidden: {type(err).__name__}")
+
     def _record(self, agent: str, path: str, action: str, title: str, start: str = "", was: Optional[Dict[str, str]] = None,
                 event: str = "", note: str = "", private: bool = False) -> None:
         """One line of a calendar's history: ``action`` (added, changed, moved_in, moved_out, removed) on the calendar
@@ -1390,15 +1425,15 @@ class Service:
         except (TypeError, ValueError):
             before = 0
         marks = ",".join("?" * len(by_path))
+        hidden = [p for p in by_path if self._hides(agent, p)]     # another person's private lines are never read at all
         rows = self.drafts.run(f"SELECT * FROM history WHERE path IN ({marks}) AND at > ? "
+                               + (f"AND NOT (private = 1 AND path IN ({','.join('?' * len(hidden))})) " if hidden else "")
                                + ("AND id < ? " if before > 0 else "") + "ORDER BY id DESC LIMIT ?",
-                               (*by_path, self.clock().timestamp() - HISTORY_DAYS * 86400,
+                               (*by_path, self.clock().timestamp() - HISTORY_DAYS * 86400, *hidden,
                                 *((before,) if before > 0 else ()), HISTORY_PAGE + 1))
         tz = self.tz(agent)
         out = []
         for r in rows[:HISTORY_PAGE]:
-            if r["private"] and self._hides(agent, r["path"]):
-                continue                                        # another person's private event: not for them to read
             key, label = by_path[r["path"]]
             who = self._by_name(r["by"])
             if r["via"] == "agent" and r["by"] != HOUSEHOLD_BY:
@@ -1523,12 +1558,13 @@ class Service:
         owner = self._personal_of(path)
         return owner is not None and owner == self._me(agent)
 
-    def _guard_private(self, agent: str, path: str, cal: Any) -> None:
-        """Nothing of another person's private event may be opened, changed or cancelled: it is refused in the words of an
-        event that is not there, so that nothing is said beyond the busy block."""
-        if self._hides(agent, path.rsplit("/", 1)[0] + "/") and any(
-                private_class(e.contents["class"][0].value) for e in cal.contents.get("vevent", []) if "class" in e.contents):
-            raise Refused(NO_SUCH_EVENT)
+    def _hidden_object(self, agent: str, path: str, events: List[Any]) -> bool:
+        """Whether this object is, for this agent, an event it knows only as busy time: it is in another person's own
+        calendar and its series (or its one event) is private. A public series with one private change is not hidden."""
+        if not self._hides(agent, path.rsplit("/", 1)[0] + "/"):
+            return False
+        masters = [e for e in events if "recurrence-id" not in e.contents] or events
+        return any(comp_private(e) for e in masters)
 
     def _private_ok(self, agent: str, path: str, private: Any) -> Optional[bool]:
         """``private`` as given: True or False, or None when not said. A tick is only for the person's own calendar."""
@@ -1612,7 +1648,7 @@ class Service:
                 self.log(f"{agent} list_events people demoted: {why or 'no_ticket'}")
         seen = [(read_only, key, cal) for read_only, cals in ((False, me.get("full") or {}), (True, reads))
                 for key, cal in cals.items()]
-        got = self._read([cal["path"] for _, _, cal in seen] + [p for cal in busy_only.values() for p in cal["paths"]], a, b)
+        got = self._read(agent, [cal["path"] for _, _, cal in seen] + [p for cal in busy_only.values() for p in cal["paths"]], a, b)
         hidden: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
         for read_only, key, cal in seen:
             hide, owned = self._hides(agent, cal["path"]), self._personal_of(cal["path"]) is not None
@@ -1621,7 +1657,7 @@ class Service:
             for ev in got[cal["path"]]:
                 if ev["cancelled"] or not overlaps(ev, a, b, tz):
                     continue
-                if hide and ev.get("private"):
+                if ev.get("hidden"):
                     hidden[key][1].append(ev)       # another person's private event: a time block only, below
                     continue
                 item = {"id": f"{key}/{ev['name']}", "calendar": key, "title": ev["title"],
@@ -1701,8 +1737,11 @@ class Service:
                   days: Any = None, close_drafts: bool = True, alert: Any = None,
                   reminder: Any = False, private: Any = None) -> Dict[str, Any]:
         cal = self._full(agent, calendar)
-        make_private = bool(self._private_ok(agent, cal["path"], private)) and str(reminder).strip().lower() not in ("1", "true", "yes")
         reminder = str(reminder).strip().lower() in ("1", "true", "yes")
+        make_private = bool(self._private_ok(agent, cal["path"], private))
+        if reminder and make_private:
+            raise Refused("A reminder cannot be private: it is for your person to be told, and nobody else sees it as an "
+                          "event. Add it without private, or add an event with private.")
         alert_min = parse_alert(0 if reminder and alert is None else alert)
         if reminder:
             energy, who = "", None
@@ -1781,13 +1820,17 @@ class Service:
                 closed.append((r["id"], str(r["title"])))
         return closed
 
-    def _load_single(self, path: str, series: bool = False):
+    def _load_single(self, agent: str, path: str, series: bool = False):
         """The calendar object and its one event. A repeating one only with ``series`` (2 Dec: the person
-        changes or deletes a whole series themselves, on the Calendar screen): then its main event, the rule's."""
+        changes or deletes a whole series themselves, on the Calendar screen): then its main event, the rule's.
+        Another person's private event is refused first, before anything else is looked at, in the words of an event
+        that is not there."""
         import vobject
         ics, etag = self.dav.get(path)
         cal = vobject.readOne(ics)
         events = cal.contents.get("vevent", [])
+        if self._hidden_object(agent, path, events):
+            raise Refused(NO_SUCH_EVENT)
         for y in YEARLY.values():
             if any(y.marker in ev.contents for ev in events):
                 raise Refused(f"This is a{'n' if y.kind[0] in 'aeiou' else ''} {y.kind}: use {y.change} or {y.remove}.")
@@ -1795,8 +1838,7 @@ class Service:
         if series and len(masters) == 1:
             return cal, masters[0], etag
         if len(events) != 1 or "rrule" in events[0].contents or "recurrence-id" in events[0].contents:
-            raise Refused("This is a repeating event. Only your person can change or cancel it, on the Calendar "
-                          "screen; tell them so.")
+            raise Refused(REPEATING_WORDS)
         return cal, events[0], etag
 
     def update_event(self, agent: str, event_id: str, title: str = "", start: str = "", end: str = "",
@@ -1808,7 +1850,6 @@ class Service:
         list_events gave it; the new start and end are for it, and the whole series moves the same way.
         ``private`` (own calendar only): True makes it private, False makes it public again, None leaves it."""
         key, path = self._target(agent, event_id)
-        make_private = self._private_ok(agent, path.rsplit("/", 1)[0] + "/", private)
         alert_min = None if alert == "keep" else parse_alert(alert)
         tag = energy_tag(energy) if energy is not None else None
         # Moving it to another calendar (29 Nov: from yours to Household without asking an agent) needs the
@@ -1816,11 +1857,13 @@ class Service:
         dest = self._full(agent, calendar) if calendar and calendar != key else None
         if dest is not None:
             self._not_birthdays(calendar)
-        cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
-        self._guard_private(agent, path, cal)
+        make_private = self._private_ok(agent, dest["path"] if dest is not None else path.rsplit("/", 1)[0] + "/", private)
+        cal, ev, etag = self._load_single(agent, path, series=bool(self.agents[agent].get("editor")))
         self._may_change(agent, key, ev)
-        was_private = self._own_personal(agent, path.rsplit("/", 1)[0] + "/") and any(
-            private_class(x.contents["class"][0].value) for x in cal.contents.get("vevent", []) if "class" in x.contents)
+        had_class = any(comp_private(x) for x in cal.contents.get("vevent", []))     # private as it is now, wherever it is
+        was_private = had_class and self._own_personal(agent, path.rsplit("/", 1)[0] + "/")
+        if had_class and dest is not None and self._hides(agent, path.rsplit("/", 1)[0] + "/"):
+            raise Refused(REPEATING_WORDS)           # a public series with a private date in another person's calendar: it stays
         if dest is not None and key == "personal" and BY_MARK not in ev.contents and self._me(agent):
             ev.add(BY_MARK).value = self._me(agent)   # from its person's own calendar, unstamped (a phone's): theirs
         tz = self.tz(agent)
@@ -1949,15 +1992,15 @@ class Service:
         leaving = dest is not None and not self._own_personal(agent, dest["path"])
         if leaving and make_private:
             raise Refused("Only an event in your own calendar ('personal') can be private.")
-        if leaving and was_private and make_private is None:
+        if leaving and had_class and make_private is None:
             raise Refused("It is a private event: it would show in a calendar others see. Make it not private first "
                           "(private: false), then move it.")
-        if make_private is not None or leaving:
+        if make_private is not None or (leaving and had_class):
             for x in cal.contents.get("vevent", []):
                 x.contents.pop("class", None)
                 if make_private and not leaving:
                     x.add("class").value = "PRIVATE"
-        now_private = bool(make_private) if make_private is not None else (was_private and not leaving)
+        now_private = bool(make_private) if make_private is not None else (had_class and not leaving)
         if alert != "keep":                         # replaced (or removed): one alert per event
             ev.contents.pop(ALERT_MARK, None)
             if alert_min is not None:
@@ -2003,13 +2046,15 @@ class Service:
             if dest is not None:
                 src = self._full(agent, old_key)
                 self._record(agent, old_path, "moved_out", new_title, show(s, tz), {"to": str(dest.get("label") or calendar)},
-                             private=was_private)
+                             private=had_class)
                 self._record(agent, dest["path"], "moved_in", new_title, show(s, tz),
                              {**was, "from": str(src.get("label") or old_key)}, event=event_id,
                              private=now_private)
             else:
                 self._record(agent, path, "changed", new_title, show(s, tz), was, event=event_id,
-                             private=was_private or now_private)
+                             private=had_class or now_private)
+            if now_private and not had_class:                # ticked now: what was written before it is private too
+                self._hide_history(path, old_key, old_path, event_id)
         except Exception as err:                    # the event is saved; only its history line is missing
             self.log(f"{agent} history not written: {type(err).__name__}")
         out: Dict[str, Any] = {"updated": {"id": event_id, "calendar": key,
@@ -2028,12 +2073,13 @@ class Service:
     def cancel_event(self, agent: str, event_id: str) -> Dict[str, Any]:
         """A repeating event goes as a whole series, and only with the person's own key (2 Dec)."""
         key, path = self._target(agent, event_id)
-        cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
-        self._guard_private(agent, path, cal)
+        cal, ev, etag = self._load_single(agent, path, series=bool(self.agents[agent].get("editor")))
         self._may_change(agent, key, ev)
         title = str(ev.summary.value) if "summary" in ev.contents else ""
-        was_private = self._own_personal(agent, path.rsplit("/", 1)[0] + "/") and any(
-            private_class(x.contents["class"][0].value) for x in cal.contents.get("vevent", []) if "class" in x.contents)
+        had_class = any(comp_private(x) for x in cal.contents.get("vevent", []))
+        if had_class and self._hides(agent, path.rsplit("/", 1)[0] + "/"):
+            raise Refused(REPEATING_WORDS)           # a public series with a private date: that date is not theirs to cancel
+        was_private = had_class and self._own_personal(agent, path.rsplit("/", 1)[0] + "/")
         try:
             self.dav.delete(path, etag)
         finally:
@@ -2374,7 +2420,7 @@ class Service:
                          f"one line, giving the day as `day` says it and what you are unsure of; they can also add it on "
                          f"the Calendar screen. If they say yes, accept_draft '{did}' (not add_event).")}
 
-    def _add_draft(self, agent: str, did: str, calendar: str = "", automatic: bool = False) -> Dict[str, Any]:
+    def _add_draft(self, agent: str, did: str, calendar: str = "", automatic: bool = False, private: Any = None) -> Dict[str, Any]:
         person = self._owner(agent)
         r = self.drafts.get(person, did)
         if r["status"] != "open":
@@ -2389,9 +2435,12 @@ class Service:
                                 (r["start"], r["end_"], r["location"], r["of_draft"], person))
             return {**(got.get("updated") or {}), "draft": did, "changed": True}
         cal = calendar or r["calendar"]
+        own = self._own_personal(agent, self._full(agent, cal)["path"])
+        if r["private"] and not own and str(private).strip().lower() not in ("false", "0", "no", "off"):
+            raise Refused("This draft is private: it would show in a calendar others see. Add it to your own calendar, or "
+                          "make it not private first (private: false).")
         got = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"], r["energy"] or "",
-                             close_drafts=False, alert=r["alert"] or None,
-                             private=True if r["private"] and self._own_personal(agent, self._full(agent, cal)["path"]) else None)
+                             close_drafts=False, alert=r["alert"] or None, private=True if r["private"] and own else None)
         added = {**got["added"], **{k: v for k, v in got.items() if k.startswith("energy_")}}
         self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = ?, decided = ?, calendar = ? "
                         "WHERE id = ?", (added["id"], 1 if automatic else 0, self.clock().timestamp(), cal, did))
@@ -2401,9 +2450,9 @@ class Service:
                          ("without asking" if automatic else ""), added["id"]))
         return {**added, "draft": did}
 
-    def accept_draft(self, agent: str, draft_id: str, calendar: str = "") -> Dict[str, Any]:
+    def accept_draft(self, agent: str, draft_id: str, calendar: str = "", private: Any = None) -> Dict[str, Any]:
         person = self._owner(agent)
-        added = self._add_draft(agent, draft_id, calendar)
+        added = self._add_draft(agent, draft_id, calendar, private=private)
         out: Dict[str, Any] = {"added": added}
         r = self.drafts.get(person, draft_id)
         out["say"] = (f"Changed in the calendar: {say_title(r['title'])}." if r["replaces"]
@@ -2608,7 +2657,7 @@ class Service:
                     out[key] = {"path": cal["path"], "label": str(cal.get("label") or key)}
         return out
 
-    def _during(self, person: str, st: Dict[str, Any], lo: dt.date, hi: dt.date) -> List[Dict[str, Any]]:
+    def _during(self, agent: str, person: str, st: Dict[str, Any], lo: dt.date, hi: dt.date) -> List[Dict[str, Any]]:
         """The times an event type with a lower budget is on, between ``lo`` and ``hi``: its days run together,
         [{"key", "label", "n", "days"}]."""
         want = st.get("during") or {}
@@ -2618,7 +2667,7 @@ class Service:
         tz = self._ptz(person)
         a = dt.datetime.combine(lo, dt.time(), tz).astimezone(dt.timezone.utc)
         b = dt.datetime.combine(hi + DAY, dt.time(), tz).astimezone(dt.timezone.utc)
-        got = self._read([t["path"] for t in types.values()], a, b)
+        got = self._read(agent, [t["path"] for t in types.values()], a, b)
         out = []
         for key, t in types.items():
             days = sorted({d for ev in got[t["path"]] if not ev.get("cancelled") and overlaps(ev, a, b, tz)
@@ -2643,7 +2692,7 @@ class Service:
         """Whose energy an event in this calendar counts against (before 'who' narrows it)."""
         return [p for p, c in self.people.items() if path == c.get("own") or path in (c.get("shared") or [])]
 
-    def _outings(self, person: str, lo: dt.date, hi: dt.date, skip: str = "", shared_only: bool = False) -> List[Dict[str, Any]]:
+    def _outings(self, agent: str, person: str, lo: dt.date, hi: dt.date, skip: str = "", shared_only: bool = False) -> List[Dict[str, Any]]:
         """Everything that counts for ``person`` from ``lo`` to ``hi`` (their days): their own calendar's events and
         their household's that they go to. ``skip``: an event's file name to leave out (the one being changed).
         ``shared_only`` (12 Dec): the shared Household calendars alone, never their own: another person's own time
@@ -2654,7 +2703,7 @@ class Service:
         a = dt.datetime.combine(lo, dt.time(), tz).astimezone(dt.timezone.utc)
         b = dt.datetime.combine(hi + DAY, dt.time(), tz).astimezone(dt.timezone.utc)
         paths = ([] if shared_only else [c["own"]]) + list(c.get("shared") or [])
-        got = self._read(paths, a, b)
+        got = self._read(agent, paths, a, b)
         out, seen = [], set()
         for p in dict.fromkeys(paths):
             for ev in got[p]:
@@ -2695,8 +2744,8 @@ class Service:
             lo = dt.date(first.year, first.month, 1) - dt.timedelta(days=8)
             hi = dt.date(last.year + last.month // 12, last.month % 12 + 1, 1) + dt.timedelta(days=7)
             # 12 Dec: for someone else only the shared plans count (and no event type of theirs: it is private)
-            found = assess(st["rules"], self._outings(person, lo, hi, skip, shared_only=not mine_) + [new], lo, hi,
-                           self._during(person, st, lo, hi) if mine_ else [])
+            found = assess(st["rules"], self._outings(agent, person, lo, hi, skip, shared_only=not mine_) + [new], lo, hi,
+                           self._during(agent, person, st, lo, hi) if mine_ else [])
             mine = [b for b in found if b["days"] & set(new["days"])]
             if mine:
                 out.append({"person": person, "label": self.people[person].get("label") or person.capitalize(),
@@ -2792,7 +2841,7 @@ class Service:
             lo = monday_of(m0) - dt.timedelta(days=7)
             hi = dt.date(m1.year + m1.month // 12, m1.month % 12 + 1, 1) + dt.timedelta(days=13)
             # 12 Dec: another person's load is the Household plans alone; their own calendar is for their own agent
-            outs = self._outings(p, lo, hi, shared_only=p != me)
+            outs = self._outings(agent, p, lo, hi, shared_only=p != me)
             weeks, w = [], monday_of(first)
             while w <= last:
                 weeks.append(week_load(st["rules"], outs, w, off_spans(st)))
@@ -2802,7 +2851,7 @@ class Service:
                 months.append(month_quiet(st["rules"], outs, m, today))
                 m = dt.date(m.year + m.month // 12, m.month % 12 + 1, 1)
             wlo, whi = monday_of(first), monday_of(last) + dt.timedelta(days=6)
-            found = assess(st["rules"], outs, lo, hi, self._during(p, st, lo, hi) if p == me else [])
+            found = assess(st["rules"], outs, lo, hi, self._during(agent, p, st, lo, hi) if p == me else [])
             over = [b for b in found if any(wlo <= d <= whi for d in b["days"]) and max(b["days"]) >= today]
             for b in found:                         # a week with too much during an event type is over too
                 if b["rule"] == "during":
@@ -2816,7 +2865,8 @@ class Service:
                 one["counts"] = "shared plans only"
             if p == me:
                 one["counted"] = [{"title": o["title"], "days": [d.isoformat() for d in o["days"] if wlo <= d <= whi],
-                                   "counts": num(o["weight"]), "energy": o["tag"], **({"guessed": True} if o["guessed"] else {})}
+                                   "counts": num(o["weight"]), "energy": o["tag"], **({"guessed": True} if o["guessed"] else {}),
+                                   **({"private": True} if o["private"] else {})}
                                   for o in sorted(outs, key=lambda o: o["days"][0])
                                   if any(wlo <= d <= whi for d in o["days"])]
             out.append(one)
@@ -2917,7 +2967,7 @@ class Service:
         a = self.clock().astimezone(dt.timezone.utc)
         b = a + dt.timedelta(days=self.FILL_DAYS)
         full = self.agents[agent].get("full") or {}
-        got = self._read([full[k]["path"] for k in keys], a, b)
+        got = self._read(agent, [full[k]["path"] for k in keys], a, b)
         out, seen = [], set()
         for k in keys:
             for ev in got[full[k]["path"]]:
@@ -2928,7 +2978,8 @@ class Service:
                     continue
                 seen.add(ev.get("name"))
                 out.append({"id": f"{k}/{ev['name']}", "title": ev["title"], "location": ev["location"],
-                            "start": show(ev["start"], tz), "end": show(ev["end"], tz), "repeats": ev["repeats"]})
+                            "start": show(ev["start"], tz), "end": show(ev["end"], tz), "repeats": ev["repeats"],
+                            **({"private": True} if ev.get("private") else {})})
         out.sort(key=lambda e: e["start"])
         if str(peek).strip().lower() in ("1", "true", "yes"):
             ids = ",".join(sorted(e["id"] for e in out))
@@ -2974,7 +3025,7 @@ class Service:
         me = self.agents[agent]
         paths = ([cal["path"] for cal in list((me.get("full") or {}).values()) + list((me.get("read") or {}).values())]
                  + [p for cal in (me.get("busy") or {}).values() for p in cal["paths"]])
-        got = self._read(paths, a, b)
+        got = self._read(agent, paths, a, b)
         busy = self._busy([ev for p in dict.fromkeys(paths) for ev in got[p]], a, b, tz)
         budget = self._budget_check(agent, a, b, tag) if tag not in ("rest", "home") else None
         slots, also, day = [], [], a.astimezone(tz).date()
@@ -3016,8 +3067,8 @@ class Service:
             lo = dt.date(first.year, first.month, 1) - dt.timedelta(days=8)
             hi = dt.date(last.year + last.month // 12, last.month % 12 + 1, 1) + dt.timedelta(days=7)
             # 12 Dec: anyone but the asking agent's own person counts by the shared Household plans alone
-            ready.append((p, st, tz, lo, hi, self._outings(p, lo, hi, shared_only=p != me),
-                          self._during(p, st, lo, hi) if p == me else []))
+            ready.append((p, st, tz, lo, hi, self._outings(agent, p, lo, hi, shared_only=p != me),
+                          self._during(agent, p, st, lo, hi) if p == me else []))
         if not ready:
             return None
 
@@ -3273,7 +3324,8 @@ TOOLS = [
                      "drafts you proposed, use this with each draft's id (list_drafts gives them), never add_event: "
                      "the draft keeps its own day and time, and leaves their notifications."),
      "inputSchema": {"type": "object", "properties": {
-         "id": {"type": "string"}, "calendar": {"type": "string", "description": "Another calendar than proposed."}},
+         "id": {"type": "string"}, "calendar": {"type": "string", "description": "Another calendar than proposed."},
+         "private": {"type": "boolean", "description": "false: add a private draft to a calendar others see, not private."}},
          "required": ["id"]}},
     {"name": "discard_draft",
      "description": ("Discard draft events (dates found in email, waiting for your person to confirm) when your person "
@@ -3362,7 +3414,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             "list_drafts": lambda: svc.list_drafts(agent),
             # The person's own, from the Calendar screen only (not in TOOLS).
             "calendar_history": lambda: svc.history(agent, str(args.get("calendar") or ""), args.get("before") or 0),
-            "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or ""),
+            "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or "", args.get("private")),
             "discard_draft": lambda: svc.discard_draft(agent, args.get("id") or "", args.get("ids")),
             "undo_draft": lambda: svc.undo_draft(agent, args.get("id")),
             "forget_sender": lambda: svc.forget_sender(agent, args.get("address")),

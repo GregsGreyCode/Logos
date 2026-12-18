@@ -5,6 +5,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -107,6 +108,45 @@ def test_busyviews_is_not_a_name_a_person_can_have():
         host.add_person("busyviews")
 
 
+# ── what set-up tells a person ────────────────────────────────────────────────────────────────────────────
+
+def test_set_up_counts_what_a_phone_already_marked_and_tells_each_person_once(tmp_path):
+    top = lay_out(tmp_path)
+    for i, cls in enumerate(["CLASS:PRIVATE", "CLASS:CONFIDENTIAL", "CLASS:X-ODD", "", "CLASS:PUBLIC"]):
+        (top / "gary" / "personal" / f"{i}.ics").write_text(ics(event(uid=f"u{i}", cls=cls)))
+    out = json.loads(run_setup(tmp_path).stdout.strip().splitlines()[-1])
+    assert out["private"] == {"gary": 3} and out["odd_class"] == 1
+    # the host tells them, once, on their Notifications (account_notices), and keeps that it did
+    from gateway import account_notices
+    home = tmp_path / "home"
+    home.mkdir()
+
+    class RT:
+        env = {"LOGOS_HOME": str(home)}
+    host = ch.CalendarHost(RT())
+    host._tell_private(out["private"], out["odd_class"])
+    host._tell_private(out["private"], out["odd_class"])                      # the next `up` says nothing more
+    got = account_notices.notifications_for("gary", env=RT.env)
+    assert len(got) == 1 and got[0]["title"] == "3 events are marked Private by a calendar app: others see only Busy"
+    assert got[0]["link"] == "#/calendar" and got[0]["text"] == "" and account_notices.notifications_for("bela", env=RT.env) == []
+    host._tell_private({"gary": 5, "bela": 1}, 0)
+    assert len(account_notices.notifications_for("gary", env=RT.env)) == 1     # never again for the same person
+    assert [n["title"] for n in account_notices.notifications_for("bela", env=RT.env)] == ["1 event is marked Private by a calendar app: others see only Busy"]
+    assert "Surprise" not in json.dumps(got)
+
+
+def test_the_hook_text_takes_no_lock_and_removes_every_link_only_for_a_failure_to_run():
+    assert "--locked" in ch.BUSYVIEW and f"-eq {ch.BUSYVIEW_HANDLED}" in ch.BUSYVIEW and "rc=$?" in ch.BUSYVIEW
+    assert ch.BUSYVIEW_HANDLED == bv_handled()
+    placeholders = set(re.findall(r"%\((\w+)\)s", ch.HOOK))
+    assert placeholders == {"path", "to_path", "user"}                         # all three are ones Radicale 3.9 fills in
+
+
+def bv_handled():
+    from tests.unit.test_calendar_busyview import bv
+    return bv.HANDLED
+
+
 # ── a real server ──────────────────────────────────────────────────────────────────────────────────────────
 
 def _docker_ready():
@@ -116,10 +156,31 @@ def _docker_ready():
         return False
 
 
-@pytest.mark.skipif(not _docker_ready(), reason="Docker and the calendar server's image are needed")
-def test_a_second_person_reads_busy_on_a_real_server_and_cannot_write(tmp_path):
-    vol = tmp_path / "vol"
-    vol.mkdir()
+def long_test(seconds=280):
+    """tests/conftest.py ends any test after 30 s; a real server (and a 2 s delay on each refused request) needs longer."""
+    import signal
+    signal.alarm(seconds)
+
+
+NEEDS_DOCKER = pytest.mark.skipif(not _docker_ready(), reason="Docker and the calendar server's image are needed")
+PROPFIND = '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>'
+QUERY = ('<?xml version="1.0"?><C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop>'
+         '<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/></C:comp-filter></C:filter></C:calendar-query>')
+WIRE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20261101T000000Z\r\n"
+        "DTSTART:{start}\r\nDTEND:{end}\r\nSUMMARY:{title}\r\n{more}END:VEVENT\r\n{extra}END:VCALENDAR\r\n")
+
+
+def wire(uid="pub", title="Dentist", start="20261110T100000Z", end="20261110T110000Z", more="", extra=""):
+    return WIRE.format(uid=uid, title=title, start=start, end=end, more=more, extra=extra)
+
+
+@pytest.fixture(scope="module")
+def radicale(tmp_path_factory):
+    """A real Radicale (the pinned image) on a temporary folder and its own port, with the real set-up and hook, debug-logged."""
+    if not _docker_ready():
+        pytest.skip("Docker and the calendar server's image are needed")
+    long_test()
+    vol = tmp_path_factory.mktemp("vol")
     port = int(os.environ.get("PORT", "9531"))
     name = f"logos-test-radicale-{os.getpid()}"
     pw = {"gary": "pw-gary", "bela": "pw-bela"}
@@ -128,7 +189,7 @@ def test_a_second_person_reads_busy_on_a_real_server_and_cannot_write(tmp_path):
         env = {}
 
         def __init__(self):
-            self.runner = self
+            self.runner = type("R", (), {"run": lambda self, cmd: subprocess.CompletedProcess(cmd, 0)})()
 
         def run(self, cmd, input=None, check=True):
             p = subprocess.run(cmd, input=input, capture_output=True, text=True)
@@ -140,58 +201,178 @@ def test_a_second_person_reads_busy_on_a_real_server_and_cannot_write(tmp_path):
     ch.VOLUME = str(vol)                                  # a folder, not the dev machine's calendar volume
     try:
         host = ch.CalendarHost(RT())
-        host.rt.runner = type("R", (), {"run": lambda self, cmd: subprocess.CompletedProcess(cmd, 0)})()
         host.walls_request = lambda: {}
         for person in pw:
             hashed = host._in_image(ch.HASH, pw[person]).strip()
             host._setup(add={"name": person, "hash": hashed, "props": ch.calendar_props(person.title(), "#123456")})
         subprocess.run(["docker", "run", "-d", "--name", name, "-p", f"127.0.0.1:{port}:{ch.PORT}", "-v", f"{vol}:{ch.ROOT}", ch.IMAGE,
-                        "--config", f"{ch.ROOT}/etc/config"], check=True, capture_output=True)
+                        "--config", f"{ch.ROOT}/etc/config", "--logging-level", "debug"], check=True, capture_output=True)
 
-        def call(user, method, path, body=None, **h):
+        def call(user, method, path, body=None, raw=False, **h):
             req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=body.encode() if body else None, method=method,
                                          headers={"Authorization": "Basic " + base64.b64encode(f"{user}:{pw[user]}".encode()).decode(),
                                                   **{k.replace("_", "-"): v for k, v in h.items()}})
             try:
-                with urllib.request.urlopen(req, timeout=10) as r:
+                with urllib.request.urlopen(req, timeout=60) as r:
                     return r.status, r.read().decode()
             except urllib.error.HTTPError as e:
                 return e.code, e.read().decode()
-            except OSError:
-                return 0, ""
-        for _ in range(30):
-            if call("gary", "PROPFIND", "/gary/", '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>', Depth="0")[0] == 207:
+            except OSError as e:
+                return 0, repr(e)
+        for _ in range(40):
+            if call("gary", "PROPFIND", "/gary/", PROPFIND, Depth="0")[0] == 207:
                 break
             time.sleep(1)
-        dentist = lambda cls="": ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VEVENT\r\nUID:pub\r\nDTSTAMP:20261101T000000Z\r\n"
-                                  "DTSTART:20261110T100000Z\r\nDTEND:20261110T110000Z\r\nSUMMARY:Dentist\r\n" + cls + "END:VEVENT\r\nEND:VCALENDAR\r\n")
         put = lambda user, path, text: call(user, "PUT", path, text, Content_Type="text/calendar")[0]
-        assert put("gary", "/gary/personal/dentist.ics", dentist()) == 201
-        assert put("gary", "/gary/personal/party.ics", ics(event())) == 201
-        query = ('<?xml version="1.0"?><C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop>'
-                 '<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/></C:comp-filter></C:filter></C:calendar-query>')
-        status, body = call("bela", "REPORT", "/bela/view-gary/", query, Depth="1", Content_Type="application/xml")
-        assert status == 207 and "Dentist" in body and "SUMMARY:Busy" in body        # the public one as it is, the private one as busy
-        for secret in ("Surprise party", "Hillside Hall", "hide the cake", "secret@example.invalid", "uid-private", "party.ics", "CLASS"):
-            assert secret not in body, secret
-        propfind = '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>'
-        assert call("bela", "PROPFIND", "/bela/view-gary/", propfind, Depth="1")[0] == 207
-        # read only
-        assert put("bela", "/bela/view-gary/x.ics", ics(event(uid="x", cls=""))) == 403
-        assert call("bela", "DELETE", "/bela/view-gary/dentist.ics")[0] == 403
-        assert call("bela", "PROPPATCH", "/bela/view-gary/", '<?xml version="1.0"?><D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><D:displayname>x</D:displayname></D:prop></D:set></D:propertyupdate>')[0] in (403, 404, 405)
-        # the real calendar and the copies are not reachable by their real paths
-        assert call("bela", "GET", "/gary/personal/party.ics")[0] in (403, 404)
-        assert call("bela", "PROPFIND", "/busyviews/gary/", propfind, Depth="0")[0] in (403, 404)
-        # a change made from the owner's phone is in the copy at once: an event made confidential there, then one deleted
-        assert put("gary", "/gary/personal/dentist.ics", dentist("CLASS:CONFIDENTIAL\r\n")) == 204
-        body = call("bela", "REPORT", "/bela/view-gary/", query, Depth="1", Content_Type="application/xml")[1]
-        assert "Dentist" not in body and body.count("SUMMARY:Busy") == 2
-        assert call("gary", "DELETE", "/gary/personal/party.ics")[0] in (200, 204)
-        assert call("bela", "REPORT", "/bela/view-gary/", query, Depth="1", Content_Type="application/xml")[1].count("SUMMARY:Busy") == 1
-        # the history of the volume has the real calendar's changes and none of the copies
-        tracked = subprocess.run(["git", "ls-files"], cwd=vol / "collections", capture_output=True, text=True).stdout
-        assert "busy-" not in tracked and ".gen-" not in tracked
+        yield type("S", (), {"call": staticmethod(call), "put": staticmethod(put), "vol": vol, "name": name,
+                             "logs": staticmethod(lambda: subprocess.run(["docker", "logs", name], capture_output=True, text=True))})
     finally:
         ch.VOLUME = old
+        if os.environ.get("BUSYVIEW_LOGS"):
+            print(subprocess.run(["docker", "logs", "--tail", "60", name], capture_output=True, text=True).stdout[-6000:])
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+
+
+def report(srv, user, owner):
+    return srv.call(user, "REPORT", f"/{user}/view-{owner}/", QUERY, Depth="1", Content_Type="application/xml")
+
+
+@NEEDS_DOCKER
+def test_a_second_person_reads_busy_on_a_real_server_and_cannot_write(radicale):
+    long_test()
+    srv = radicale
+    assert srv.put("gary", "/gary/personal/dentist.ics", wire()) == 201
+    assert srv.put("gary", "/gary/personal/party.ics", ics(event())) == 201
+    status, body = report(srv, "bela", "gary")
+    assert status == 207 and "Dentist" in body and "SUMMARY:Busy" in body        # the public one as it is, the private one as busy
+    for secret in ("Surprise party", "Hillside Hall", "hide the cake", "secret@example.invalid", "uid-private", "party.ics", "CLASS"):
+        assert secret not in body, secret
+    assert srv.call("bela", "PROPFIND", "/bela/view-gary/", PROPFIND, Depth="1")[0] == 207
+    # read only
+    assert srv.put("bela", "/bela/view-gary/x.ics", ics(event(uid="x", cls=""))) == 403
+    assert srv.call("bela", "DELETE", "/bela/view-gary/dentist.ics")[0] == 403
+    assert srv.call("bela", "PROPPATCH", "/bela/view-gary/", '<?xml version="1.0"?><D:propertyupdate xmlns:D="DAV:"><D:set><D:prop><D:displayname>x</D:displayname></D:prop></D:set></D:propertyupdate>')[0] in (403, 404, 405)
+    # a change made from the owner's phone is in the copy at once: an event made confidential there, then one deleted
+    assert srv.put("gary", "/gary/personal/dentist.ics", wire(more="CLASS:CONFIDENTIAL\r\n")) == 204
+    body = report(srv, "bela", "gary")[1]
+    assert "Dentist" not in body and body.count("SUMMARY:Busy") == 2
+    assert srv.call("gary", "DELETE", "/gary/personal/party.ics")[0] in (200, 204)
+    assert report(srv, "bela", "gary")[1].count("SUMMARY:Busy") == 1
+    # the history of the volume has the real calendar's changes and none of the copies
+    tracked = subprocess.run(["git", "ls-files"], cwd=srv.vol / "collections", capture_output=True, text=True).stdout
+    assert "busy-" not in tracked and ".gen" not in tracked and ".state" not in tracked
+
+
+@NEEDS_DOCKER
+def test_a_private_change_to_one_date_of_a_public_series_is_served_as_busy_in_its_place(radicale):
+    long_test()
+    srv = radicale
+    master = wire(uid="choir", title="Choir", start="20261201T180000Z", end="20261201T190000Z", more="RRULE:FREQ=WEEKLY;COUNT=3\r\n",
+                  extra=("BEGIN:VEVENT\r\nUID:choir\r\nDTSTAMP:20261101T000000Z\r\nRECURRENCE-ID:20261208T180000Z\r\nDTSTART:20261208T200000Z\r\n"
+                         "DTEND:20261208T210000Z\r\nSUMMARY:Therapy instead\r\nLOCATION:Hillside Hall\r\nCLASS:PRIVATE\r\nEND:VEVENT\r\n"))
+    assert srv.put("gary", "/gary/personal/choir.ics", master) == 201
+    status, body = report(srv, "bela", "gary")
+    assert status == 207 and "Choir" in body and "Therapy" not in body and "Hillside" not in body
+    item = [x for x in body.split("<response>") if "RECURRENCE-ID" in x]
+    assert len(item) == 1 and item[0].count("UID:choir") == 2                      # one UID in the item: the series'
+    assert "SUMMARY:Busy" in item[0] and "RECURRENCE-ID:20261208T180000Z" in item[0] and "DTSTART:20261208T200000Z" in item[0]
+    # an all-day private event is not served at all; a free one neither
+    assert srv.put("gary", "/gary/personal/allday.ics", wire(uid="ad", start="20261215", end="20261216", more="CLASS:PRIVATE\r\n").replace("DTSTART:20261215", "DTSTART;VALUE=DATE:20261215").replace("DTEND:20261216", "DTEND;VALUE=DATE:20261216")) == 201
+    assert srv.put("gary", "/gary/personal/free.ics", wire(uid="fr", more="CLASS:PRIVATE\r\nTRANSP:TRANSPARENT\r\n")) == 201
+    body = report(srv, "bela", "gary")[1]
+    assert "20261215" not in body and body.count("busy-") <= body.count("SUMMARY:Busy") + 5
+    assert "UID:ad" not in body and "UID:fr" not in body and "SUMMARY:Busy" in body
+
+
+@NEEDS_DOCKER
+def test_the_server_runs_the_hook_with_the_paths_the_script_expects(radicale):
+    long_test()
+    srv = radicale
+    from tests.unit.test_calendar_busyview import bv
+    assert srv.put("gary", "/gary/personal/hookprobe.ics", wire(uid="hp")) == 201
+    assert srv.call("gary", "DELETE", "/gary/personal/hookprobe.ics")[0] in (200, 204)
+    logs = srv.logs()
+    text = logs.stdout + logs.stderr
+    assert "not supported placeholder" not in text and "Execution of storage hook not successful" not in text
+    ran = [l for l in text.splitlines() if "Executing storage hook" in l and "busyview.py" in l]
+    assert len(ran) >= 2                                                         # the hook ran for the put and for the delete
+    paths = [re.search(r"--path (\S+) --to=(\S*);", l) for l in ran]
+    assert all(paths)
+    top = f"{ch.ROOT}/collections/collection-root"
+    seen = [m.group(1).strip("'") for m in paths]
+    assert f"{top}/gary/personal/hookprobe.ics" in seen
+    probe = [x for x in seen if x.endswith("hookprobe.ics")][0]
+    assert bv.owner_in(top, probe) == "gary"                                       # what the script makes of it: that owner, no other
+    assert bv.owner_in(top, f"{top}/household/calendar/x.ics") is None             # so a full rebuild, never nothing
+    assert re.search(r"--root \S+/collection-root --key \S+ --path", ran[0]) and "--locked" in ran[0]
+
+
+@NEEDS_DOCKER
+def test_what_another_user_can_and_cannot_reach_on_a_live_server(radicale):
+    long_test()
+    srv = radicale
+    assert srv.put("gary", "/gary/personal/live.ics", ics(event(uid="lv"))) in (201, 204)
+    listing = srv.call("bela", "PROPFIND", "/", PROPFIND, Depth="1")
+    print("busyview live: PROPFIND / depth 1 as another user:", listing[0], len(listing[1]), "bytes")
+    assert listing[0] in (207, 403, 404) and "busyviews" not in listing[1]            # not on anyone's list of calendars
+    assert "busyviews" not in srv.call("bela", "PROPFIND", "/bela/", PROPFIND, Depth="1")[1]
+    assert "Surprise" not in srv.call("bela", "PROPFIND", "/bela/", PROPFIND, Depth="1")[1]
+    paths = ("/busyviews/gary/", "/busyviews/", "/busyviews/.state.gary.json", "/gary/personal/", "/gary/personal/live.ics",
+             "/gary/", "/bela/view-gary/../../gary/personal/", "/bela/view-gary/..%2F..%2Fgary%2Fpersonal%2Flive.ics",
+             "/bela/view-gary/%2e%2e/%2e%2e/gary/personal/live.ics", "/bela%2Fview-gary/../../gary/personal/",
+             "/bela/view-gary/../../busyviews/gary/", "/%62usyviews/gary/", "/bela/../gary/personal/live.ics")
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = [(m, p, b) for p in paths for m, b in (("GET", None), ("PROPFIND", PROPFIND), ("REPORT", QUERY))]
+    with ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(lambda j: (j, srv.call("bela", j[0], j[1], j[2], Depth="1")), jobs))
+    table = {}
+    for (method, path, _), (status, text) in results:
+        table.setdefault(path, []).append(f"{method} {status}")
+        assert status in (400, 403, 404, 405, 207) and "Surprise" not in text and "uid-private" not in text, (method, path, status, text[:300])
+        if status == 207:
+            assert "Surprise" not in text and "live.ics" not in text and "calendar-data>BEGIN" not in text, (method, path)
+    print("busyview live paths:", json.dumps(table))
+    assert srv.call("gary", "GET", "/busyviews/gary/")[0] in (403, 404)                # not even the owner reads the copy by its path
+
+
+SYNC = ('<?xml version="1.0"?><D:sync-collection xmlns:D="DAV:"><D:sync-token>{token}</D:sync-token><D:sync-level>1</D:sync-level>'
+        '<D:prop><D:getetag/></D:prop></D:sync-collection>')
+
+
+@NEEDS_DOCKER
+@pytest.mark.skipif(not os.environ.get("BUSYVIEW_BIG"), reason="BUSYVIEW_BIG=1 runs the 3000-event measurement (about 100 s)")
+def test_a_viewer_reads_a_large_calendar_after_one_change_and_syncs_only_the_change(radicale):
+    long_test()
+    srv = radicale
+    base = srv.vol / "collections" / "collection-root" / "gary" / "personal"
+    for i in range(3000):
+        (base / f"bulk{i}.ics").write_text(ics(event(uid=f"bulk{i}", cls="CLASS:PRIVATE" if i % 4 == 0 else "", start=f"DTSTART:2027{i % 12 + 1:02d}{i % 27 + 1:02d}T100000Z",
+                                                  end=f"DTEND:2027{i % 12 + 1:02d}{i % 27 + 1:02d}T110000Z"))
+                                           .replace("Surprise party for Bela", "Surprise party for Bela" if i % 4 == 0 else f"Public {i}")
+                                           .replace("Hillside Hall", "Hillside Hall" if i % 4 == 0 else "Town Hall").replace("hide the cake", "hide the cake" if i % 4 == 0 else "bring a plate"))
+    t0 = time.time()
+    assert srv.put("gary", "/gary/personal/trigger.ics", wire(uid="trig")) in (201, 204)     # one change: the hook builds the copy
+    first = time.time() - t0
+    t0 = time.time()
+    status, body = report(srv, "bela", "gary")
+    cold = time.time() - t0
+    assert status == 207 and body.count("SUMMARY:Busy") >= 750 and "Surprise party" not in body and "Hillside" not in body and "Public 1" in body
+    t0 = time.time()
+    assert report(srv, "bela", "gary")[0] == 207
+    warm = time.time() - t0
+    status, text = srv.call("bela", "PROPFIND", "/bela/view-gary/", '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:sync-token/></D:prop></D:propfind>', Depth="0")
+    token = re.search(r"<sync-token[^>]*>([^<]+)<", text.replace("D:", "")).group(1)
+    t0 = time.time()
+    assert srv.put("gary", "/gary/personal/trigger.ics", wire(uid="trig", title="Dentist 2")) == 204
+    change = time.time() - t0
+    t0 = time.time()
+    status, delta = srv.call("bela", "REPORT", "/bela/view-gary/", SYNC.format(token=token), Content_Type="application/xml")
+    sync = time.time() - t0
+    owner_t0 = time.time()
+    srv.call("gary", "REPORT", "/gary/personal/", QUERY, Depth="1", Content_Type="application/xml")
+    owner = time.time() - owner_t0
+    print(f"busyview live: 3000 events: first change (copy built) {first:.2f}s, a viewer's first full REPORT {cold:.2f}s, "
+          f"again {warm:.2f}s, one more change {change:.2f}s, the viewer's sync after it {sync:.2f}s ({delta.count('<response>')} items), "
+          f"the owner's own full REPORT {owner:.2f}s")
+    assert status == 207 and delta.count("<response>") <= 3 and "trigger.ics" in delta, delta[:500]
+    assert change < 8 and sync < 10 and warm < cold

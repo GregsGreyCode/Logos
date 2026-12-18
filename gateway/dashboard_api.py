@@ -3564,6 +3564,7 @@ def _calendar_changed(app: Any) -> None:
     a suggestion discarded on the Calendar stayed in Notifications, and on the bell, until tapped)."""
     app.setdefault("calendar_cache", {}).clear()
     app.setdefault("notify_calendar_cache", {}).clear()
+    app.setdefault("home_cache", {}).clear()           # Home's Coming up and the widgets: a Private tick shows at once
 
 
 async def handle_calendar_change(request: web.Request) -> web.Response:

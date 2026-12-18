@@ -67,13 +67,13 @@ def test_a_private_event_keeps_only_its_times_and_says_busy():
     assert ev.summary.value == "Busy"
 
 
-@pytest.mark.parametrize("cls", ["CLASS:PRIVATE", "CLASS:CONFIDENTIAL", "class:private", "Class:Confidential", "CLASS;X-A=b:PRIVATE", "CLASS:X-TOP-SECRET", "CLASS: private "])
+@pytest.mark.parametrize("cls", ["CLASS:PRIVATE", "CLASS:CONFIDENTIAL", "class:private", "Class:Confidential", "CLASS;X-A=b:PRIVATE", "CLASS:X-TOP-SECRET", "CLASS: private ", "CLASS:"])
 def test_every_way_of_saying_private_is_private(cls):
     out = strip(ics(event(cls=cls)))
     assert_clean(out)
 
 
-@pytest.mark.parametrize("cls", ["", "CLASS:PUBLIC", "class:public", "CLASS:"])
+@pytest.mark.parametrize("cls", ["", "CLASS:PUBLIC", "class:public", "CLASS;X-A=b:PUBLIC"])
 def test_a_public_event_is_copied_as_it_is_alarms_and_all(cls):
     raw = ics(event(cls=cls)).encode()
     assert strip(raw) is raw or strip(raw) == raw
@@ -100,12 +100,106 @@ def test_each_event_in_a_file_is_judged_alone_and_a_timezone_is_kept_clean():
     assert out.count("SUMMARY:Busy") == 1 and out.count("BEGIN:VEVENT") == 2
 
 
-def test_an_all_day_event_stays_all_day_and_transparency_and_cancellation_are_kept():
-    out = strip(ics(event(start="DTSTART;VALUE=DATE:20261110", end="DTEND;VALUE=DATE:20261111", more=("TRANSP:TRANSPARENT", "STATUS:CANCELLED")))).decode()
-    assert "DTSTART;VALUE=DATE:20261110" in out and "DTEND;VALUE=DATE:20261111" in out
-    assert "TRANSP:TRANSPARENT" in out and "STATUS:CANCELLED" in out
-    out = strip(ics(event(more=("STATUS:TENTATIVE",)))).decode()
-    assert "STATUS" not in out and "TRANSP" not in out
+def test_a_private_block_is_only_busy_time_all_day_free_and_cancelled_ones_are_not_copied():
+    # Logos shows no block for an all-day or free event, so a phone does not either
+    assert strip(ics(event(start="DTSTART;VALUE=DATE:20261110", end="DTEND;VALUE=DATE:20261111"))) is None
+    assert strip(ics(event(more=("TRANSP:TRANSPARENT",)))) is None
+    assert strip(ics(event(more=("STATUS:CANCELLED",)))) is None
+    out = strip(ics(event(more=("TRANSP:OPAQUE", "STATUS:TENTATIVE", "SEQUENCE:9", "LAST-MODIFIED:20261105T000000Z", "CREATED:20261101T000000Z")))).decode()
+    for gone in ("STATUS", "TRANSP", "SEQUENCE", "LAST-MODIFIED", "CREATED"):
+        assert gone not in out
+    assert "DTSTAMP:19700101T000000Z" in out and "20261101T000000Z" not in out
+
+
+def test_an_edit_of_the_title_changes_nothing_in_the_busy_file():
+    a = strip(ics(event()))
+    b = strip(ics(event(more=("SEQUENCE:4", "LAST-MODIFIED:20270101T000000Z")).replace("Surprise party for Bela", "Another title").replace("DTSTAMP:20261101", "DTSTAMP:20270101")))
+    assert a == b
+
+
+def test_the_owner_is_in_the_hash_so_two_people_with_one_uid_differ():
+    assert strip_for("gary") != strip_for("bela") and strip_for("gary") == strip_for("gary")
+
+
+def strip_for(owner):
+    return bv.strip_item(ics(event()).encode(), KEY, owner)
+
+
+def test_a_class_anywhere_in_the_event_makes_it_private():
+    nested = event(cls="").replace("BEGIN:VALARM", "BEGIN:VALARM\r\nCLASS:PRIVATE")
+    assert b"SUMMARY:Busy" in strip(ics(nested))
+    twice = event(cls="CLASS:PUBLIC", more=("CLASS:CONFIDENTIAL",))
+    out = strip(ics(twice))
+    assert b"SUMMARY:Busy" in out and b"Surprise" not in out
+    with_params = event(cls="CLASS;X-A=\"b:c\":PRIVATE")
+    assert b"Surprise" not in strip(ics(with_params))
+    assert b"Secret task" not in (strip(ics("BEGIN:VTODO\r\nUID:t\r\nSUMMARY:Secret task\r\nBEGIN:VALARM\r\nCLASS:PRIVATE\r\nEND:VALARM\r\nEND:VTODO", event(uid="p", cls=""))) or b"")
+
+
+def test_values_are_checked_by_their_own_grammar_not_by_their_characters():
+    out = strip(ics(event(start="DTSTART:20261110T100000Z", more=("RRULE:FREQ=WEEKLY;BYDAY=MO,TU;COUNT=3", "EXDATE:20261117T100000Z,20261124T100000Z")))).decode()
+    assert "RRULE:FREQ=WEEKLY;BYDAY=MO,TU;COUNT=3" in out and "EXDATE:20261117T100000Z,20261124T100000Z" in out
+    for bad in ("RRULE:FREQ=WEEKLY;BYDAY=Surprise", "RRULE:FREQ=WEEKLY;X-NOTE=hide the cake", "RRULE:COUNT=3", "RRULE:FREQ=WEEKLY;COUNT=3;COUNT=4",
+                "RRULE:FREQ=Hillside;COUNT=3", "RRULE:FREQ=WEEKLY;UNTIL=Surprise"):
+        out = strip(ics(event(more=(bad,)))).decode()
+        assert "RRULE" not in out and "Surprise" not in out and "Hillside" not in out and "cake" not in out, bad
+    for bad in ("EXDATE:Surprise,party", "EXDATE:20261117T100000Z,hide", "RDATE:2026-11-17", "DURATION:Hillside", "DURATION:PT"):
+        out = strip(ics(event(end="X-NONE:1", more=(bad,)))).decode()
+        assert bad.split(":")[0] not in out.replace("DTSTART", "") or "Hillside" not in out
+        assert "Surprise" not in out and "Hillside" not in out and "hide" not in out
+    out = strip(ics(event(more=("RDATE;VALUE=PERIOD:20261201T100000Z/PT1H", "DURATION:PT2H")))).decode()
+    assert "RDATE;VALUE=PERIOD:20261201T100000Z/PT1H" in out
+
+
+ZONE = ("BEGIN:VTIMEZONE\r\nTZID:{tzid}\r\nX-LIC-LOCATION:Somewhere\r\nBEGIN:DAYLIGHT\r\nTZNAME:Secret Summer\r\nCOMMENT:hide the cake\r\nDTSTART:19700329T020000\r\n"
+        "TZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\nEND:DAYLIGHT\r\nBEGIN:STANDARD\r\nDTSTART:19701101T020000\r\n"
+        "TZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE")
+
+
+@pytest.mark.parametrize("tzid", ["America/New_York", "Etc/GMT+5", "America/Argentina/Buenos_Aires", "W. Europe Standard Time", "Customized Time Zone 1", "Surprise party for Bela"])
+def test_a_time_zone_keeps_its_rule_and_never_a_word_of_free_text(tzid):
+    quoted = f'"{tzid}"' if " " in tzid else tzid
+    ev = event(start=f"DTSTART;TZID={quoted}:20261110T100000", end=f"DTEND;TZID={quoted}:20261110T110000", more=("RRULE:FREQ=WEEKLY;COUNT=40",))
+    out = strip(ics(ev, tz=ZONE.format(tzid=tzid))).decode()
+    assert "Secret Summer" not in out and "hide the cake" not in out and "X-LIC" not in out and "Somewhere" not in out
+    assert "Surprise" not in out
+    assert out.count("BEGIN:VTIMEZONE") == 1 and "TZOFFSETTO:-0400" in out and "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU" in out
+    zone = next(l for l in out.split("\r\n") if l.startswith("DTSTART;TZID="))
+    named = zone.split("TZID=")[1].split(":")[0]
+    assert f"TZID:{named}" in out                                                      # the event and its definition agree
+    if tzid.replace("/", "").replace("_", "").replace("+", "").isalnum() and " " not in tzid:
+        assert named == tzid                                                           # an IANA name stays
+    else:
+        assert named.startswith("tz-") and tzid not in out                             # anything else gets a neutral name
+
+
+def test_a_weekly_event_across_the_clock_change_stays_at_its_local_time():
+    import datetime as dt
+    from gateway import calendar_service as cs
+    ev = event(start="DTSTART;TZID=America/New_York:20261026T090000", end="DTEND;TZID=America/New_York:20261026T100000", more=("RRULE:FREQ=WEEKLY;COUNT=8",))
+    out = strip(ics(ev, tz=ZONE.format(tzid="America/New_York"))).decode()
+    a, b = dt.datetime(2026, 10, 1, tzinfo=dt.timezone.utc), dt.datetime(2026, 12, 31, tzinfo=dt.timezone.utc)
+    real = [e["start"] for e in cs.instances(ics(ev, tz=ZONE.format(tzid="America/New_York")), a, b)]
+    copy = [e["start"] for e in cs.instances(out, a, b)]
+    assert copy == real and len(real) == 8
+    assert {x.hour for x in (e.astimezone(dt.timezone.utc) for e in real)} == {13, 14}   # it did cross the change
+    assert all(e.astimezone().tzinfo is not None for e in copy)
+
+
+def test_a_private_change_to_one_date_of_a_public_series_keeps_the_series_uid_and_one_busy_block():
+    master = event(uid="series-1", cls="", more=("RRULE:FREQ=WEEKLY;COUNT=3",)).replace("Surprise party for Bela", "Choir")
+    over = event(uid="series-1", cls="CLASS:PRIVATE", start="DTSTART:20261117T130000Z", end="DTEND:20261117T140000Z", more=("RECURRENCE-ID:20261117T100000Z",))
+    out = strip(ics(master, over)).decode()
+    assert {l for l in out.split("\r\n") if l.startswith("UID:")} == {"UID:series-1"}
+    assert out.count("SUMMARY:Busy") == 1 and "Choir" in out and "Surprise party" not in out
+    # a series that is private: every change is hashed alike, and none shows the real UID
+    out = strip(ics(event(uid="series-2", cls="CLASS:PRIVATE", more=("RRULE:FREQ=WEEKLY;COUNT=3",)), event(uid="series-2", cls="", more=("RECURRENCE-ID:20261117T100000Z",)))).decode()
+    assert len({l for l in out.split("\r\n") if l.startswith("UID:")}) == 1 and "series-2" not in out
+    # an override with nothing to show (all-day) takes its date out of the public series
+    over = event(uid="series-1", cls="CLASS:PRIVATE", start="DTSTART;VALUE=DATE:20261117", end="DTEND;VALUE=DATE:20261118", more=("RECURRENCE-ID:20261117T100000Z",))
+    out = strip(ics(master, over)).decode()
+    assert "SUMMARY:Busy" not in out and "EXDATE:20261117T100000Z" in out and "Surprise party" not in out
+    assert out.index("EXDATE") < out.index("BEGIN:VALARM")
 
 
 def test_repeats_and_their_changes():
@@ -187,8 +281,8 @@ def put(top, owner, name, text):
 
 
 def served(top, owner):
-    link = top / "busyviews" / owner
-    return {p.name: p.read_bytes() for p in link.iterdir() if not p.name.startswith(".")} if link.is_symlink() or link.exists() else None
+    folder = top / "busyviews" / owner
+    return {p.name: p.read_bytes() for p in folder.iterdir() if not p.name.startswith(".")} if folder.is_dir() else None
 
 
 def test_a_copy_has_the_public_events_as_they_are_and_the_private_ones_stripped(tmp_path):
@@ -205,29 +299,51 @@ def test_a_copy_has_the_public_events_as_they_are_and_the_private_ones_stripped(
     assert_clean(private)
     assert not any("priv" in k or "uid-private" in k for k in got)                            # the file name says nothing
     link = top / "busyviews" / "gary"
-    assert link.is_symlink() and (top / "busyviews" / os.readlink(link)).is_dir()
+    assert link.is_dir() and not link.is_symlink()
     props = json.loads((link / ".Radicale.props").read_text())
     assert props == {"tag": "VCALENDAR", "D:displayname": "Gary", "ICAL:calendar-color": "#123456", "C:supported-calendar-component-set": "VEVENT"}
     assert (top / "gary" / "personal" / "priv.ics").read_text().count("Surprise")           # the real one is untouched
 
 
-def test_a_rebuild_reads_only_what_changed_and_leaves_one_generation(tmp_path, monkeypatch):
+def test_a_rebuild_reads_only_what_changed_and_keeps_the_folder_and_its_other_files(tmp_path, monkeypatch):
     top = make_top(tmp_path)
     for i in range(20):
         put(top, "gary", f"e{i}.ics", ics(event(uid=f"u{i}", cls="CLASS:PRIVATE" if i % 2 else "")))
     bv.rebuild_owner(str(top), "gary", KEY)
+    folder = top / "busyviews" / "gary"
+    (folder / ".Radicale.cache").mkdir()                                                   # what the server keeps in it
+    (folder / ".Radicale.cache" / "warm").write_text("x")
+    inodes = {p.name: p.stat().st_ino for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")}
     seen = []
     real = bv.strip_item
-    monkeypatch.setattr(bv, "strip_item", lambda data, key: (seen.append(1), real(data, key))[1])
+    monkeypatch.setattr(bv, "strip_item", lambda data, key, owner="": (seen.append(1), real(data, key, owner))[1])
     bv.rebuild_owner(str(top), "gary", KEY)
     assert seen == []                                                                       # nothing changed: nothing parsed
-    put(top, "gary", "e3.ics", ics(event(uid="u3", cls="", start="DTSTART:20261112T100000Z", end="DTEND:20261112T110000Z")))
+    put(top, "gary", "e3.ics", ics(event(uid="u3", cls="", start="DTSTART:20261112T100000Z", end="DTEND:20261112T110000Z")))   # private -> public
     (top / "gary" / "personal" / "e4.ics").unlink()
     bv.rebuild_owner(str(top), "gary", KEY)
     assert seen == [1]
     got = served(top, "gary")
     assert len(got) == 19 and b"20261112T100000Z" in got["e3.ics"] and "e4.ics" not in got
-    assert len([d for d in (top / "busyviews").iterdir() if d.name.startswith(".gen-gary-")]) == 1
+    assert (folder / ".Radicale.cache" / "warm").exists()                                   # the server's cache of it is not thrown away
+    after = {p.name: p.stat().st_ino for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")}
+    assert all(after[n] == i for n, i in inodes.items() if n in after and n not in ("e3.ics",) and not n.startswith("busy-" + "x"))  # the rest untouched
+    assert not [p for p in folder.iterdir() if p.name.startswith(".tmp-")]
+    assert sorted(p.name for p in (top / "busyviews").iterdir()) == [".state.gary.json", "gary"]
+
+
+def test_an_event_made_public_or_private_changes_its_file_name_and_leaves_no_other(tmp_path):
+    top = make_top(tmp_path)
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert set(served(top, "gary")) == {"x.ics"}
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="CLASS:PRIVATE")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    only = served(top, "gary")
+    assert len(only) == 1 and next(iter(only)).startswith("busy-")
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert set(served(top, "gary")) == {"x.ics"}
 
 
 def test_a_failed_rebuild_serves_nothing_never_the_real_calendar(tmp_path, monkeypatch):
@@ -236,24 +352,28 @@ def test_a_failed_rebuild_serves_nothing_never_the_real_calendar(tmp_path, monke
     bv.rebuild_owner(str(top), "gary", KEY)
     assert served(top, "gary")
     put(top, "gary", "priv2.ics", ics(event(uid="b")))
-    monkeypatch.setattr(bv, "strip_item", lambda data, key: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(bv, "strip_item", lambda data, key, owner="": (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(RuntimeError):
         bv.rebuild_owner(str(top), "gary", KEY)
     assert not (top / "busyviews" / "gary").exists() and not (top / "busyviews" / "gary").is_symlink()
-    assert not [d for d in (top / "busyviews").iterdir() if d.name.startswith(".gen-gary-")]   # no half-written copy either
+    assert not [d for d in (top / "busyviews").iterdir() if d.name.startswith(".state.gary")]   # no half-written copy either
 
 
-def test_the_link_is_moved_over_in_one_step(tmp_path, monkeypatch):
+def test_a_file_is_written_whole_or_not_at_all(tmp_path, monkeypatch):
     top = make_top(tmp_path)
     put(top, "gary", "a.ics", ics(event(cls="")))
     bv.rebuild_owner(str(top), "gary", KEY)
-    first = os.readlink(top / "busyviews" / "gary")
     seen = []
     real = os.replace
-    monkeypatch.setattr(os, "replace", lambda a, b: (seen.append((os.path.basename(a), os.readlink(top / "busyviews" / "gary"))), real(a, b))[1])
+    folder = top / "busyviews" / "gary"
+
+    def spy(a, b):
+        seen.append((os.path.basename(a), os.path.basename(b), sorted(p.name for p in folder.iterdir() if not p.name.startswith("."))))
+        return real(a, b)
+    monkeypatch.setattr(os, "replace", spy)
     put(top, "gary", "b.ics", ics(event(uid="b", cls="")))
     bv.rebuild_owner(str(top), "gary", KEY)
-    assert seen and seen[-1][1] == first                                                   # until the swap, the old copy was served whole
+    assert any(a.startswith(".tmp-") and b == "b.ics" and names == ["a.ics"] for a, b, names in seen)   # written aside, then renamed over
     assert set(served(top, "gary")) == {"a.ics", "b.ics"}
 
 
@@ -273,7 +393,7 @@ def test_a_person_with_no_calendar_has_no_copy_and_a_leaver_loses_theirs(tmp_pat
     import shutil
     shutil.rmtree(top / "bela")
     assert bv.rebuild_all(str(top), KEY) == {"gary": True}
-    assert sorted(d.name for d in (top / "busyviews").iterdir()) == sorted(["gary", os.readlink(top / "busyviews" / "gary")])
+    assert sorted(d.name for d in (top / "busyviews").iterdir()) == [".state.gary.json", "gary"]
 
 
 # ── the storage hook ─────────────────────────────────────────────────────────────────────────────────────────
@@ -282,32 +402,54 @@ def hook(top, tmp_path, *args):
     return bv.main(["--root", str(top), "--key", str(tmp_path / "key"), *args])
 
 
-def test_the_hook_brings_the_copy_up_to_date_after_a_change_and_ignores_other_calendars(tmp_path):
+def test_the_hook_brings_the_copy_up_to_date_after_a_change_and_does_a_full_rebuild_for_any_other_path(tmp_path):
     top = make_top(tmp_path)
     (top / "household" / "calendar").mkdir(parents=True)
     assert hook(top, tmp_path, "--path", str(top), "--to=") == 0                           # the root: everyone
     assert served(top, "gary") == {} and served(top, "bela") == {}
     put(top, "gary", "priv.ics", ics(event()))
     assert hook(top, tmp_path, "--path", str(top / "gary" / "personal" / "priv.ics"), "--to=") == 0
-    assert len(served(top, "gary")) == 1 and served(top, "bela") == {}
+    assert len(served(top, "gary")) == 1 and served(top, "bela") == {}                     # only gary's was rebuilt
     put(top, "bela", "x.ics", ics(event(uid="x", cls="")))
     put(top, "gary", "late.ics", ics(event(uid="l")))
-    assert hook(top, tmp_path, "--path", str(top / "household" / "calendar" / "a.ics"), "--to=") == 0   # not a person's own: nothing to do
-    assert len(served(top, "gary")) == 1 and served(top, "bela") == {}
-    assert hook(top, tmp_path, "--path", str(top / "bela" / "personal" / "x.ics"), f"--to={top}/gary/personal/late.ics") == 0   # a move: both
-    assert len(served(top, "gary")) == 2 and len(served(top, "bela")) == 1
+    assert hook(top, tmp_path, "--path", str(top / "bela" / "personal" / "x.ics")) == 0   # one person: only theirs
+    assert len(served(top, "gary")) == 1 and len(served(top, "bela")) == 1
+    # a path that is no person's own calendar is never "nothing": everything is looked at
+    assert hook(top, tmp_path, "--path", str(top / "household" / "calendar" / "a.ics"), "--to=") == 0
+    assert len(served(top, "gary")) == 2
+    put(top, "gary", "later.ics", ics(event(uid="m")))
+    assert hook(top, tmp_path, "--path", "/somewhere/else", "--to=") == 0
+    assert len(served(top, "gary")) == 3
+    put(top, "gary", "last.ics", ics(event(uid="n")))
+    assert hook(top, tmp_path) == 0 and len(served(top, "gary")) == 4                      # no path at all: everything
+    # a move between two calendars rebuilds both
+    put(top, "bela", "moved.ics", ics(event(uid="mv")))
+    put(top, "gary", "late2.ics", ics(event(uid="l2")))
+    assert hook(top, tmp_path, "--path", str(top / "bela" / "personal" / "moved.ics"), f"--to={top}/gary/personal/late2.ics") == 0
+    assert len(served(top, "gary")) == 5 and len(served(top, "bela")) == 2
 
 
-def test_a_hook_that_cannot_work_leaves_the_others_nothing_to_read(tmp_path):
+def test_a_hook_that_cannot_work_removes_only_what_it_could_not_make_current(tmp_path):
     top = make_top(tmp_path)
     put(top, "gary", "priv.ics", ics(event()))
+    put(top, "bela", "priv.ics", ics(event(uid="b")))
     hook(top, tmp_path, "--path", str(top))
-    assert served(top, "gary")
+    assert served(top, "gary") and served(top, "bela")
     (tmp_path / "key").write_text("short")
-    assert hook(top, tmp_path, "--path", str(top / "gary" / "personal" / "priv.ics"), "--to=") == 1
-    assert not (top / "busyviews" / "gary").exists() and not (top / "busyviews" / "bela").exists()
+    assert hook(top, tmp_path, "--path", str(top / "gary" / "personal" / "priv.ics"), "--to=") == bv.HANDLED
+    assert not (top / "busyviews" / "gary").exists() and served(top, "bela")               # gary's is gone; bela's is still her last good copy
     (tmp_path / "key").write_bytes(KEY.hex().encode())
     assert hook(top, tmp_path, "--path", str(top)) == 0 and served(top, "gary")
+    # one owner whose rebuild raises: only theirs goes, the others are made current
+    put(top, "gary", "bad.ics", ics(event(uid="c")))
+    put(top, "bela", "new.ics", ics(event(uid="d")))
+    real = bv.strip_item
+    bv.strip_item = lambda data, key, owner="": (_ for _ in ()).throw(RuntimeError("x")) if owner == "gary" else real(data, key, owner)
+    try:
+        assert hook(top, tmp_path, "--path", str(top)) == bv.HANDLED
+    finally:
+        bv.strip_item = real
+    assert not (top / "busyviews" / "gary").exists() and len(served(top, "bela")) == 2
 
 
 def test_the_hook_as_the_server_runs_it(tmp_path):
@@ -340,3 +482,136 @@ def test_a_calendar_of_thousands_rebuilds_fast(tmp_path):
     print(f"busyview: 3000 events, first {first:.2f}s, one changed {again:.2f}s")
     assert again < 2.0 and first < 30
     assert len(served(top, "gary")) == 3000
+
+
+# ── owners with a dash in the name, the state beside the copy, two processes at once ─────────────────────────
+
+def test_an_owner_whose_name_starts_like_another_keeps_their_own_copy(tmp_path):
+    top = make_top(tmp_path, owners=("sam", "sam-b"))
+    put(top, "sam", "a.ics", ics(event(uid="a")))
+    put(top, "sam-b", "b.ics", ics(event(uid="b")))
+    bv.rebuild_all(str(top), KEY)
+    for i in range(3):                                         # each rebuild of one changes the other's copy not at all
+        put(top, "sam", f"a{i}.ics", ics(event(uid=f"a{i}")))
+        bv.rebuild_owner(str(top), "sam", KEY)
+        assert len(served(top, "sam-b")) == 1
+    assert len(served(top, "sam")) == 4
+    bv.rebuild_all(str(top), KEY)
+    assert sorted(d.name for d in (top / "busyviews").iterdir()) == [".state.sam-b.json", ".state.sam.json", "sam", "sam-b"]
+    import shutil
+    shutil.rmtree(top / "sam")                                 # a leaver: only their copy goes
+    bv.rebuild_all(str(top), KEY)
+    assert served(top, "sam") is None and len(served(top, "sam-b")) == 1
+    assert sorted(d.name for d in (top / "busyviews").iterdir()) == [".state.sam-b.json", "sam-b"]
+
+
+def test_what_a_copy_was_made_from_is_kept_beside_it_never_in_it(tmp_path):
+    top = make_top(tmp_path)
+    put(top, "gary", "p.ics", ics(event()))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    folder = top / "busyviews" / "gary"
+    assert sorted(p.name for p in folder.iterdir()) == [".Radicale.props"] + [n for n in sorted(os.listdir(folder)) if n.startswith("busy-")]
+    state = json.loads((top / "busyviews" / ".state.gary.json").read_text())
+    assert state["fingerprint"] and "items" in state and "gen" not in state
+
+
+def test_a_changed_script_or_key_rebuilds_everything(tmp_path, monkeypatch):
+    top = make_top(tmp_path)
+    for i in range(5):
+        put(top, "gary", f"e{i}.ics", ics(event(uid=f"u{i}")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    seen = []
+    real = bv.strip_item
+    monkeypatch.setattr(bv, "strip_item", lambda data, key, owner="": (seen.append(1), real(data, key, owner))[1])
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert seen == []                                          # as it was: nothing read
+    monkeypatch.setattr(bv, "_fingerprint", lambda key: "another script")
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert len(seen) == 5                                      # the code changed: every item again
+    seen.clear()
+    monkeypatch.undo()
+    monkeypatch.setattr(bv, "strip_item", lambda data, key, owner="": (seen.append(1), real(data, key, owner))[1])
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert len(seen) == 5                                      # and back (the fingerprint differs from the last made)
+    seen.clear()
+    bv.rebuild_owner(str(top), "gary", b"z" * 40)
+    assert len(seen) == 5                                      # another key: every hash is new
+
+
+def test_a_rebuild_with_nothing_changed_writes_nothing(tmp_path):
+    top = make_top(tmp_path)
+    put(top, "gary", "p.ics", ics(event()))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    folder = top / "busyviews" / "gary"
+    before = {p.name: p.stat().st_mtime_ns for p in folder.iterdir()}
+    state = (top / "busyviews" / ".state.gary.json").stat().st_mtime_ns
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert {p.name: p.stat().st_mtime_ns for p in folder.iterdir()} == before and (top / "busyviews" / ".state.gary.json").stat().st_mtime_ns == state
+
+
+WORKER = '''
+import sys
+sys.path.insert(0, sys.argv[1])
+import calendar_busyview as bv
+top, owners, rounds = sys.argv[2], sys.argv[3].split(","), int(sys.argv[4])
+key = b"k" * 32
+bad = 0
+for i in range(rounds):
+    for o in owners:
+        try:
+            bv.rebuild_owner(top, o, key)
+        except Exception as e:
+            bad += 1
+            print("FAIL", o, type(e).__name__, e)
+sys.exit(1 if bad else 0)
+'''
+
+
+def test_two_processes_rebuilding_at_once_never_break_each_others_copy(tmp_path):
+    import subprocess
+    top = make_top(tmp_path, owners=("gary", "bela"))
+    for i in range(60):
+        put(top, "gary", f"e{i}.ics", ics(event(uid=f"g{i}", cls="CLASS:PRIVATE" if i % 3 == 0 else "")))
+        put(top, "bela", f"e{i}.ics", ics(event(uid=f"b{i}")))
+    script = tmp_path / "worker.py"
+    script.write_text(WORKER)
+    procs = [subprocess.Popen([sys.executable, str(script), str(REPO / "gateway"), str(top), "gary,bela", "12"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(2)]
+    # a third keeps changing a file, so there is always something to rebuild
+    for i in range(12):
+        put(top, "gary", "e1.ics", ics(event(uid="g1", start=f"DTSTART:2026111{i % 9 + 1}T100000Z", end=f"DTEND:2026111{i % 9 + 1}T110000Z", cls="")))
+        time.sleep(0.02)
+    outs = [p.communicate(timeout=120)[0] for p in procs]
+    assert [p.returncode for p in procs] == [0, 0], outs
+    assert len(served(top, "gary")) == 60 and len(served(top, "bela")) == 60
+    assert sorted(d.name for d in (top / "busyviews").iterdir()) == [".state.bela.json", ".state.gary.json", "bela", "gary"]
+
+
+def test_the_lock_is_the_one_the_server_takes(tmp_path):
+    import fcntl
+    top = make_top(tmp_path)
+    put(top, "gary", "p.ics", ics(event()))
+    lock = open(tmp_path / ".Radicale.lock", "a+")                # the server's write lock, held
+    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+    import subprocess
+    script = tmp_path / "worker.py"
+    script.write_text(WORKER)
+    p = subprocess.Popen([sys.executable, str(script), str(REPO / "gateway"), str(top), "gary", "1"], stdout=subprocess.PIPE, text=True)
+    time.sleep(0.8)
+    assert p.poll() is None and not (top / "busyviews" / "gary").exists()    # waits for it
+    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    assert p.wait(timeout=30) == 0 and served(top, "gary") is not None
+    # the hook is told it holds the lock already and must not wait for it
+    fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+    assert hook(top, tmp_path, "--locked", "--path", str(top)) == 0
+    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    lock.close()
+
+
+def test_what_set_up_says_to_a_person_is_only_a_count(tmp_path):
+    top = make_top(tmp_path)
+    put(top, "gary", "a.ics", ics(event(uid="a")))
+    put(top, "gary", "b.ics", ics(event(uid="b", cls="CLASS:CONFIDENTIAL")))
+    put(top, "gary", "c.ics", ics(event(uid="c", cls="CLASS:X-ODD")))
+    put(top, "gary", "d.ics", ics(event(uid="d", cls="")))
+    assert bv.count_private(str(top)) == {"bela": (0, 0), "gary": (3, 1)}
