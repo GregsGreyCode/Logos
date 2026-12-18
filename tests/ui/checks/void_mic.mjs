@@ -1,4 +1,4 @@
-// The Agents screen: a tap on one of your agents' marks records for it (tap to start, tap ■ to send); there is no
+// The Agents screen: a tap on one of your agents' marks records for it (tap to start, tap the send arrow to send); there is no
 // microphone button on the mark. A press let go on the same mark counts as a tap however long it was held, and fires once;
 // a slide grabs the circle and throws it, and neither records nor opens the chat; nothing on the page shifts while a mark is held.
 import { createRequire } from 'module';
@@ -46,7 +46,7 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.waitForTimeout(1200);
   ok(/^0:0[2-9]$/.test(await page.locator('.void-rec-dock .rec-time').textContent()), `${n}: it keeps recording with no finger held (${await page.locator('.void-rec-dock .rec-time').textContent()})`);
   await page.locator('.void-rec-dock .rec-done').click(); await page.waitForTimeout(4200);
-  ok(posts === 1, `${n}: ■ sends it to be turned into words`);
+  ok(posts === 1, `${n}: the send arrow sends it to be turned into words`);
   ok(page.url().endsWith(`#/chat/${name}`), `${n}: and opens that agent's chat (${page.url().split('#')[1]})`);
   const sent = await page.evaluate(() => window.__mx.sent.map(([, c]) => c).filter((c) => c['org.logos.voice']));
   ok(sent.length === 1 && sent[0].body === 'Is the dentist still on Thursday?' && sent[0]['org.logos.voice'].seconds >= 2, `${n}: where it is sent as a voice message`);

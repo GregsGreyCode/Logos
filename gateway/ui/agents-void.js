@@ -130,13 +130,13 @@ async function moodsNow(agents) {
 }
 
 // The void: every agent floating, nothing else, until you pick one. Each starts at its own spot and moves slowly in a straight line, bouncing off the stage's edges and off the others.
-// To speak to an agent, tap its mark (however long the press), then ■ to send.
+// To speak to an agent, tap its mark (however long the press), then the arrow to send.
 export async function voidView(root, agents, others = []) {
   let alive = true;
   const field = h('div', { class: 'void-field' });
   // No question or how-to above the agents. The line is there only while it says something: sending, or what went wrong.
   const ask = h('p', { class: 'void-ask', role: 'status', hidden: true });
-  // Speaking to an agent: a tap on its mark starts, ■ sends: its words go to its chat as a voice message.
+  // Speaking to an agent: a tap on its mark starts, the arrow sends: its words go to its chat as a voice message.
   const dock = h('div', { class: 'void-rec-dock' });
   const recorders = {};
   const sayAsk = (t) => { if (typeof t === 'string') tell(t); else { ask.replaceChildren(t); ask.hidden = false; } };

@@ -2,7 +2,8 @@
 // mistake lost the recording. One recorder for the chat's box and Home's Ask.
 //
 // - Tap the microphone: it records, and the box is replaced by a strip with a live waveform of your voice (so you
-//   can see it is hearing you), the time, ✕ to throw it away and ■ to finish. Up to 30 minutes.
+//   can see it is hearing you), the time, the bin to throw it away and the send arrow
+//   to finish. Up to 30 minutes.
 // - Finishing sends it at once as a voice message: the words are worked out (below), then handed over with the
 //   recording's length and its shape (a few dozen bars), so the chat shows a voice bubble with the transcript under
 //   it, to glance over and correct names in a later message.
@@ -75,7 +76,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
     h('span', { class: 'rec-dot', 'aria-hidden': 'true' }), time, canvas,
     // Pause and go on (2 Dec): a recording can stop for a moment (a thought, a noise) and carry on as one message.
     h('button', { type: 'button', class: 'rec-pause', 'aria-label': 'Pause the recording', title: 'Pause', 'aria-pressed': 'false', onclick: () => togglePause() }, icon(ICONS.pause)),
-    h('button', { type: 'button', class: 'rec-done', 'aria-label': 'Finish and send the recording', title: 'Finish and send', onclick: () => finish() }, icon(ICONS.stop)));
+    h('button', { type: 'button', class: 'rec-done', 'aria-label': 'Finish and send the recording', title: 'Finish and send', onclick: () => finish() }, icon(ICONS.send)));
   const mic = h('button', { type: 'button', class: 'mic-btn', 'aria-label': 'Record a voice message', title: 'Record a voice message', onclick: () => start() },
     icon(ICONS.mic));
   const pauseBtn = bar.querySelector('.rec-pause');
@@ -129,7 +130,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
       rec = null; bar.hidden = true; form()?.classList.remove('recording'); onRecording(false);
       if (discarded || destroyed) { if (!destroyed) say(''); return; }
       const seconds = Math.round(elapsed() * 10) / 10;
-      if (!chunks.length || seconds < 0.8) { say('That was too short: tap the microphone, say it, then tap ■.'); return; }
+      if (!chunks.length || seconds < 0.8) { say('That was too short: tap the microphone, say it, then tap the arrow.'); return; }
       const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
       if (onAudio) { onAudio(blob, seconds); return; }
       send(blob, seconds, { wave: shapeOf(levels) });

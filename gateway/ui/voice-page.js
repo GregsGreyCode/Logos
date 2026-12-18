@@ -78,7 +78,7 @@ export function yourVoice(body) {
   const testWith = (m, text) => { mode = m; testNote.textContent = text; showRec(recTest); rec.start(); };
   // More: what is seldom wanted (test it, start learning again, forget the voice notes, delete), folded away under one row.
   const testRows = [
-    actionRow({ title: 'Test my own voice', short: 'Say anything for five seconds, then tap ■.', label: 'Test', btnAttrs: { 'aria-label': 'Test: me' },
+    actionRow({ title: 'Test my own voice', short: 'Say anything for five seconds, then tap the arrow.', label: 'Test', btnAttrs: { 'aria-label': 'Test: me' },
       onClick: () => testWith('me', 'Listening for you…') }),
     actionRow({ title: 'Test someone else', short: 'Hand it over: they say anything.', label: 'Test', btnAttrs: { 'aria-label': 'Test: someone else' },
       onClick: () => testWith('other', 'Hand it over: someone else, say anything…') })];
@@ -252,7 +252,7 @@ export function yourVoice(body) {
     if (!s) {
       printBox.replaceChildren();          // not set up: the recorder itself, no row to open it
       showRec();
-      what.textContent = `Tap the microphone and read all of this aloud (about ${d.seconds || 25} seconds; it stops by itself at 45), then tap ■. A quiet room is best.`;
+      what.textContent = `Tap the microphone and read all of this aloud (about ${d.seconds || 25} seconds; it stops by itself at 45), then tap the arrow. A quiet room is best.`;
       add = false; label('Record my voice');
       return;
     }

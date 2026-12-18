@@ -116,17 +116,17 @@ agent's standing rule covers typos (`souls/_shared/judgement.md`).
 The chat box and Home's **Ask** have a microphone button for agents with voice on: tap to start, tap again to finish.
 
 1. **Tap the microphone.** A strip replaces the box: a live waveform of your voice (so you can see it is hearing you),
-   the time, ✕ to throw it away (it asks first if it is 15 seconds or more) and ■ to finish. It records up to **30
-   minutes** and keeps the screen awake where the browser allows.
-2. **Tap ■.** It is sent at once, as a **voice message**: a bubble with the recording's real shape (48 bars) and its
-   length, and its transcript underneath, to glance over and correct names in a later message. While the words are being
+   the time, the bin to throw it away (it asks first if it is 15 seconds or more), pause, and the send arrow to finish.
+   It records up to **30 minutes** and keeps the screen awake where the browser allows.
+2. **Tap the send arrow.** It is sent at once, as a **voice message**: a bubble with the recording's real shape (48
+   bars) and its length, and its transcript underneath, to glance over and correct names in a later message. While the words are being
    worked out the bubble shows "Turning it into words…". The agent receives the words as an ordinary message; the shape
    and length travel beside them (`org.logos.voice` in the message), which agents and other Matrix apps ignore (they
    show plain text). The audio itself is not kept.
 3. **If it fails,** nothing is sent; the line under the box says why and **Try again** sends the same recording again.
 
 On Home, **Ask** works the same way: finish a recording and it opens your agent's chat with the voice message already
-sent. On the Agents screen a tap on one of your agents' marks starts a recording: speak, tap ■, and that agent's
+sent. On the Agents screen a tap on one of your agents' marks starts a recording: speak, tap the send arrow, and that agent's
 chat opens with the voice message sent. A press that is let go on the same mark without sliding counts as a tap, however
 long it was held. A slide grabs the circle instead: it follows the finger or mouse, and on release flies off with the speed it
 was let go at, bouncing off the walls and the other circles while it eases back to its own slow drift (not with motion Still, not while a tip is showing, not the circle being recorded for, not an agent that is down). Shaking the phone while

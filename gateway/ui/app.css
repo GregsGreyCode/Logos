@@ -1568,9 +1568,9 @@ form.recording > :not(.rec-bar) { display: none !important; }
 .rec-bar.paused .rec-wave { opacity: .45; }
 .rec-discard { background: transparent; color: var(--muted); }
 .rec-discard:hover { color: var(--danger, #e5484d); }
-.rec-done { background: var(--danger, #e5484d); color: #fff; }
+.rec-done { background: var(--accent); color: var(--accent-ink); }      /* the send arrow, as the chat's Send */
 .rec-discard svg, .rec-done svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.rec-done svg { fill: currentColor; }
+.rec-done svg { stroke-width: 2.2; }
 [data-anim="off"] .rec-dot { animation: none; }
 /* The queue line sits just above the message box. */
 .chat .model-line { margin: 0 16px 8px; border-radius: 12px; }

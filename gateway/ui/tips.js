@@ -47,18 +47,18 @@ export const SETS = [
   // ---------------------------------------------------------------- Agents (the list of them)
   { key: 'agents', screen: 'agents', chat: true, steps: [
     { title: 'Your agents', text: 'Each circle is an agent. Its chats are in the list beside or under them.', at: '.void-field .agent-mark .mark-top' },
-    { title: 'Speak to one', text: 'Tap an agent and talk. Tap ■ and your words go to its chat.', at: '.void-field .agent-mark .mark-top', must: true },
+    { title: 'Speak to one', text: 'Tap an agent and talk. Tap the arrow and your words go to its chat.', at: '.void-field .agent-mark .mark-top', must: true },
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-tab-groups, .void-new' },
   ] },
   { key: 'agents.more', screen: 'agents', chat: true, later: true, steps: [
     { title: 'Quiet a chat', deskText: 'Right-click a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', text: 'Press and hold a chat in this list to mute it for an hour, until morning, or unless you are mentioned.', at: '.void-group:not([inert] *)', must: true },
   ] },
   { key: 'agents.3', screen: 'agents', chat: true, news: true, steps: [
-    { title: 'Tap to talk', text: 'Tap an agent, talk, then tap ■ to send.', at: '.void-field .agent-mark .mark-top' },
+    { title: 'Tap to talk', text: 'Tap an agent, talk, then tap the arrow to send.', at: '.void-field .agent-mark .mark-top' },
   ] },
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', chat: true, steps: [
-    { title: 'Type or speak', text: 'Write a message, or tap the microphone and talk. Tap ■ to send it, or the bin to throw it away.', at: '.mic-btn' },
+    { title: 'Type or speak', text: 'Write a message, or tap the microphone and talk. Tap the arrow to send it, or the bin to throw it away.', at: '.mic-btn' },
     { title: 'Tap a message', deskTitle: 'Click a message', deskText: 'Click a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg.tappable, .msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },
@@ -71,7 +71,7 @@ export const SETS = [
     { title: 'Photos and files', text: 'The 📎 adds up to ten photos or files. They wait above the box. Add your message, then send them together.', at: '.mx-attach' },
   ] },
   { key: 'chat.2', screen: 'chat', chat: true, news: true, steps: [
-    { title: 'Tap to record', text: 'A voice message is a tap, not a hold: tap the microphone, talk, then tap ■ to send it.', at: '.mic-btn' },
+    { title: 'Tap to record', text: 'A voice message is a tap, not a hold: tap the microphone, talk, then tap the arrow to send it.', at: '.mic-btn' },
     { title: 'Tap a message', deskTitle: 'Click a message', deskText: 'Click a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', text: 'Tap or hold a message, yours too, for emoji, Reply and Copy. Reply shows your agent which message you mean. ❓ asks it to explain more, 🔁 to try again.', desk: '.msg.tappable, .msg', last: true },
     { title: 'More under ⋯', text: 'The three dots open this agent’s Brain, Vault, Routines, Activity and Settings, and let you mute this chat.', at: '.agent-menu-dots' },
   ] },

@@ -95,7 +95,7 @@ The **wake words** are on Settings › Speaker (`gateway/ui/wake-words.js`): eac
 to their settings to rename them; whoever may tune them also their sensitivity. Whether the speaker knows someone
 else's voice is on their line on the **Household** page.
 
-To make a print: read all the words on the screen (about 25 seconds; it stops by itself at 45), tap ■. Then the page
+To make a print: read all the words on the screen (about 25 seconds; it stops by itself at 45), tap the send arrow. Then the page
 says, in plain words, where it is:
 
 - A card titled "**Learning your voice**", with one line ("Keep talking to the speaker: call your agent by its name.").

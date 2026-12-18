@@ -38,6 +38,16 @@ await page.fill('#chat-input', ''); await page.waitForTimeout(150);
 await page.locator('.mic-btn').click(); await page.waitForTimeout(1600);
 ok(await page.locator('.rec-bar').isVisible() && await page.locator('form.composer.recording').count() === 1, 'a tap starts recording: the strip takes the box\'s place');
 ok(!(await page.locator('#chat-input').isVisible()), '(the box is out of the way while recording)');
+// one send while recording: the strip's own, the send arrow (not ■), in the Send button's colour; the box's Send is hidden
+const done = page.locator('form.composer .rec-done');
+ok(await done.isVisible() && (await done.getAttribute('aria-label')) === 'Finish and send the recording'
+  && await done.locator('path[d="M13 6l6 6-6 6"]').count() === 1 && await done.locator('path[d="M7 7h10v10H7z"]').count() === 0,
+  'the strip finishes with the send arrow, not a stop square');
+ok(!(await send.isVisible()) && await page.locator('form.composer button:visible').filter({ has: page.locator('path[d="M13 6l6 6-6 6"]') }).count() === 1,
+  'a single send while recording: the box\'s own Send is hidden');
+const [doneBg, sendBg] = await page.evaluate(() => { const b = document.createElement('button'); b.className = 'btn send-btn'; document.body.append(b);
+  const out = [getComputedStyle(document.querySelector('.rec-done')).backgroundColor, getComputedStyle(b).backgroundColor]; b.remove(); return out; });
+ok(doneBg === sendBg, `the strip's send has the Send button's colour (${doneBg} / ${sendBg})`);
 await page.screenshot({ path: `${OUT}/recording-phone.png`, clip: { x: 0, y: 760, width: 412, height: 155 } });
 await page.waitForTimeout(1500);
 ok(/^0:0[2-9]$/.test(await page.locator('.rec-time').textContent()), `still recording with no finger held down (${await page.locator('.rec-time').textContent()})`);
@@ -111,6 +121,7 @@ await page.screenshot({ path: `${OUT}/home-ask-phone.png`, clip: { x: 0, y: 760,
 await page.fill('#home-ask', '');
 await page.locator('.home-ask .mic-btn').click(); await page.waitForTimeout(1800);
 ok(await page.locator('.home-ask .rec-bar').isVisible(), 'the microphone works there too');
+ok(await page.locator('.home-ask button:visible').filter({ has: page.locator('path[d="M13 6l6 6-6 6"]') }).count() === 1, 'one send arrow there while recording');
 await page.locator('.home-ask .rec-done').click(); await page.waitForTimeout(4500);
 ok(page.url().endsWith('#/chat/gary'), `finishing a recording on Home opens your agent's own chat (${page.url().split('/').slice(-2).join('/')}), not the archive`);
 const heard = await page.evaluate(() => window.__mx.sent.map(([, c]) => c).filter((c) => c['org.logos.voice']));
