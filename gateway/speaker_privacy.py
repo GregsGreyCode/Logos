@@ -81,7 +81,7 @@ PERSONAL_CALENDAR_TOOLS = frozenset({
     "energy_load", "energy_check", "protect_rest", "suggest_energy_rules", "untagged_events", "set_kind",
     "propose_event", "list_drafts", "accept_draft", "discard_draft", "undo_draft",
 })
-REMINDER_TOOLS = frozenset({"cronjob"})
+REMINDER_TOOLS = frozenset({"cronjob", "cronjob_manage"})            # the framework names it cronjob_manage; older ones cronjob
 
 OUTCOME = "private_held"
 HELD = {

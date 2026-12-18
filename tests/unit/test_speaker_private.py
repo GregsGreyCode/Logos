@@ -35,13 +35,14 @@ def _fresh(tmp_path, monkeypatch):
 # ── which turns are personal ────────────────────────────────────────────────────────────────────────────────────
 
 def test_personal_tools_for_home():
-    for t in ("mcp_calendar_energy_load", "mcp_calendar_protect_rest", "mcp_calendar_list_drafts", "cronjob",
+    for t in ("mcp_calendar_energy_load", "mcp_calendar_protect_rest", "mcp_calendar_list_drafts", "cronjob", "cronjob_manage",
               "mcp_mail_mail_new"):
         assert sp.personal_tool(t, HOME), t
     for t in ("mcp_calendar_list_events", "mcp_calendar_add_event", "mcp_calendar_add_birthday", "mcp_house_lights",
               "mcp_house_todo_add", "session_search", "vault_search", "read_file", "set_timer", "web_search"):
         assert not sp.personal_tool(t, HOME), t          # the household's own things: its calendar, lists, memory
-    assert sp.personal_tool("mcp_calendar_list_events", PERSONAL) and not sp.personal_tool("cronjob", PERSONAL)
+    assert sp.personal_tool("mcp_calendar_list_events", PERSONAL) and not sp.personal_tool("cronjob", PERSONAL) \
+        and not sp.personal_tool("cronjob_manage", PERSONAL)
 
 
 def test_the_watch_knows_a_personal_turn_whatever_may_be_said():
