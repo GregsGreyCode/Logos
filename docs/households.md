@@ -68,7 +68,7 @@ anything.
 
 | Part | Rule |
 |---|---|
-| Calendars | People see each other's own calendars only inside one household; a household's agent reads only its people's, in full, never changing them. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household. |
+| Calendars | People see each other's own calendars only inside one household; a household's agent reads only its people's, in full, never changing them. Household, Other, Birthdays and Anniversaries are per household: each household's people and agent get their own. Phones get `view-` links only inside one household, read only, and a private event is only a busy block there. |
 | Household agent | One per household, made by **Set up** on the Household page. Its owners are the household's people; it answers only them in chat. |
 | Noticeboard | A person's agent may send a shared change only to its own household's agent; agents of different households do not exchange messages. |
 | Brain | The household brain is the household agent's own brain volume, so each household has its own. Lists mirror into that household's brain. |

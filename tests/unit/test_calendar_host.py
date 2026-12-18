@@ -33,7 +33,7 @@ def test_server_settings_are_private_and_hashed():
 def test_rights_only_ever_name_the_signed_in_user():
     cp = parse(ch.RIGHTS)
     assert list(cp.sections()) == ["service", "root", "principal", "others", "calendars"]
-    assert cp["others"]["permissions"] == "rw"                      # the household's people's: events, not the calendar
+    assert cp["others"]["permissions"] == "r"                       # the household's people's: read only, and a copy with private events stripped
     assert cp["root"]["permissions"] == "R"
     # Every rule that grants anything below the top level is scoped to {user}, so no one can
     # reach another person's calendars or the shared one by its real path.
@@ -211,7 +211,7 @@ def test_phones_outside_the_household_get_no_view_links(tmp_path):
     for p in ("gary", "bela", "sam"):
         (coll / p / "personal").mkdir(parents=True)
     (coll / "sam" / "view-gary").symlink_to("../gary/personal")          # made before the rule: taken away
-    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service", "shared_props": ch.calendar_props("Household", "#2e7d32"),
+    req = {"config": "", "rights": "", "gitignore": "", "busyview": ch.BUSYVIEW_FILE.read_text(), "service": "logos-service", "shared_props": ch.calendar_props("Household", "#2e7d32"),
            "other_props": ch.calendar_props("Other", "#eab308"), "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
            "add": None, "members": ["bela", "gary"]}
     out = subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req), capture_output=True, text=True)
@@ -294,7 +294,7 @@ def test_setup_makes_birthdays_and_links_it_only_into_members_accounts(tmp_path)
     etc.mkdir()
     (etc / "service-password").write_text("pw\n")
     (etc / "users").write_text("logos-service:$2b$04$x\ngary:$2b$12$g\nbela:$2b$12$b\nsam:$2b$12$s\n")
-    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
+    req = {"config": "", "rights": "", "gitignore": "", "busyview": ch.BUSYVIEW_FILE.read_text(), "service": "logos-service",
            "shared_props": ch.calendar_props("Household", "#2e7d32"), "other_props": ch.calendar_props("Other", "#eab308"),
            "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
            "anniversaries_props": ch.calendar_props("Anniversaries", ch.ANNIVERSARIES_COLOUR), "add": None, "members": ["bela", "gary"]}
@@ -403,7 +403,7 @@ def test_setup_makes_a_further_calendar_in_its_owners_account_only(tmp_path):
     etc.mkdir()
     (etc / "service-password").write_text("pw\n")
     (etc / "users").write_text("logos-service:$2b$04$x\nalex:$2b$12$a\nrobin:$2b$12$r\n")
-    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
+    req = {"config": "", "rights": "", "gitignore": "", "busyview": ch.BUSYVIEW_FILE.read_text(), "service": "logos-service",
            "shared_props": ch.calendar_props("Household", "#2e7d32"), "add": None, "members": ["alex", "robin"],
            "extras": [{"owner": "alex", "key": "training", "props": ch.calendar_props("Training", "#0ea5e9")},
                       {"owner": "nobody", "key": "x1", "props": "{}"},

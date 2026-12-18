@@ -900,6 +900,8 @@ with their [own chat](#private-requests-go-to-your-own-chat)) or "That's private
 | A person's agent's past chats (`session_search`; the household agent's too), kept files (`vault_search`) and brain files (`read_file` / `search_files` under `brain`) | Birthdays and anniversaries; the household agent's own files and brain |
 | `list_calendars` whose result names a private calendar, any agent | `list_calendars` listing only the shared calendars and people's own |
 
+A private event (the Private tick, [calendar.md](calendar.md#private-events)) is held on the same footing: it is in its person's own agent's `list_events`, which is private here, and no other agent gets more than a time block. Nothing is widened.
+
 A calendar's name can itself be private, so Logos also reads each tool's result as it completes (`tool.completed`, the
 first 500 characters): `list_calendars` starts its result with `"private_calendars": n`; when n is above 0 (or the count
 is missing) the answer is held. The household agent's `list_events` is judged the same way: its result starts with

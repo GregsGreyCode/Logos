@@ -184,9 +184,9 @@ def calendar_range(runtime: Any, agent: str, definition: Mapping[str, Any], user
 # whole series, 2 Dec; birthdays only with the birthday tools). Without an editor key yet, through their own agent, as before.
 CHANGEABLE = ("personal", "household", "other")
 CHANGE_TOOLS = {"add": "add_event", "update": "update_event", "cancel": "cancel_event"}
-CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "every", "alert", "reminder"),
+CHANGE_FIELDS = {"add": ("calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "every", "alert", "reminder", "private"),
                  "update": ("id", "calendar", "title", "start", "end", "location", "notes", "energy", "who", "repeat", "every", "alert",
-                            "occurrence"),
+                            "occurrence", "private"),
                  "cancel": ("id",)}
 REPEATS = ("", "none", "daily", "weekly", "monthly", "yearly")  # "none": a series stops (2 Dec)      # calendar_service.REPEATS (1 Dec: any event, any calendar)
 # What kind of plan an event is: the calendar service's own list (4 Dec: a copy here missed "date", so "A date"
@@ -314,6 +314,12 @@ def change_args(action: str, body: Mapping[str, Any]) -> Dict[str, Any]:
         raise ValueError("That is not which one of a repeating event.")
     if "alert" in args and not re.fullmatch(r"none|\d{1,5}", args["alert"]):
         raise ValueError("An alert is how many minutes before.")
+    if "private" in args:                           # the Private tick (own calendar only: the service checks that)
+        if args["private"].lower() not in ("true", "false"):
+            raise ValueError("Private is true or false.")
+        args["private"] = args["private"].lower()
+        if action == "add" and args["private"] == "false":
+            args.pop("private")
     if "reminder" in args:                          # 2 Dec: a reminder, not an event (add only)
         if args["reminder"].lower() not in ("true", "false"):
             raise ValueError("A reminder is true or false.")

@@ -8,7 +8,7 @@ Personal and household calendars live on our own server, not with Google. Agents
 - **Who sees what:**
   - Each person sees their own `personal` calendar.
   - The shared **Household** calendar shows up in each of the household's people's accounts, linked in by a symlink.
-  - The household's people see and change each other's own calendars on their phones (`view-<name>`, read and change).
+  - The household's people see each other's own calendars on their phones (`view-<name>`, read only; a private event is only a "Busy" block there, see [Private events](#private-events)). They change each other's events on the Calendar screen.
   - Someone outside the household sees none of the household's calendars, and no one sees theirs: no
     `view-` links either way, no Household, Other or Birthdays, not even busy times through an agent.
   - Who is in which household is chosen on each person's page ([households.md](households.md)); with no choice made,
@@ -32,6 +32,64 @@ tailscale serve --bg --https=8443 http://127.0.0.1:5232   # only for a CalDAV ap
 - The first `scripts/logos-agent up` of an agent with `calendar: {enabled: true}` also starts the server.
 - After that, `scripts/logos-deploy` keeps the server up to date.
 
+## Private events
+
+An event in a person's **own** calendar can be ticked **Private** (Add and Edit on the Calendar screen, or an agent's `private: true`).
+Everyone else of the household then sees only that the person is busy. Household, Other, Birthdays, Anniversaries and
+event types have no tick: an event there is for everyone who sees that calendar. Nothing is private outside the
+household, as before: no one outside sees any of it.
+
+- **Where it lives:** the event's standard iCalendar property `CLASS:PRIVATE`. A phone's calendar app writes the same
+  property when its own "Private" is set, so an event made private on the phone is private here, and the other way round.
+  `CLASS:CONFIDENTIAL` and any other value but `PUBLIC` count the same (RFC 5545). Unticking removes the property.
+  A repeating event is private as a whole series, every occurrence; a change to one date of a series keeps the series' state,
+  and one date made private by itself on a public series is a busy block alone.
+- **Events already carrying `CLASS:PRIVATE`** (made on a phone) are private from the moment this runs: that is correct. Every other
+  event is unchanged.
+- **Moving it:** a private event moved into Household or Other must be made not private in the same change; the Add and
+  Edit pop-up does that, and an agent has to say `private: false`.
+
+| Who | Calendar screen, Home, widgets | Agents | Phone's calendar app |
+| --- | --- | --- | --- |
+| The owner | The event as it is, with a small lock; open, change, cancel, untick | Their own agent: `list_events` gives it with `private: true`; it may set and clear it | Their calendar, with its own "Private" |
+| Another person of the household | A "Busy" block with the time only: no title, place, notes, link or id; not changeable; it still blocks free time and conflict checks | Their agent and the household agent: the same block in `busy` (`who`, `busy_from`, `busy_until`); an update or cancel by id is refused as for an event that is not there | `view-<name>`: a "Busy" event with the same times, a name and UID that reveal nothing |
+| Someone outside the household | Nothing | Nothing | Nothing |
+
+- **Where else it counts:** the bell and the event alerts are the owner's alone. Home's Coming up and the Month and next
+  widgets for anyone else have no title, because they read what the Calendar screen reads. The calendar's History keeps no title,
+  time or detail for a private event (a line that says only that a private event was added, changed or removed), and only the owner
+  reads it. The calendar service's log and the gateway's never hold a private event's title. A person's energy budget counts
+  it for them as any event; everyone else's view of that load is the shared Household plans alone, which a private event is never in.
+  A suggested change to an event (a draft that replaces one) is the owner's alone.
+- **Agents:** `add_event`, `update_event` and `propose_event` take `private: true|false`; only the person's own agent, only in
+  `personal`, and only when the person asks: an event proposed from an email is not private unless they said so. A private
+  event is for its person only: its agent never mentions it to anyone else, to other agents, in a group chat or at the speaker
+  (`souls/_shared/calendar.md`). At the speaker it follows the existing rules for a person's own calendar
+  ([speaker.md](speaker.md)); nothing is added.
+- **The phones' copy:** Radicale gives the household's people each other's calendars through `view-<name>`, and it serves
+  files raw, so a phone would read a private event whole. Instead `view-<name>` points at a copy of the owner's calendar,
+  `collection-root/busyviews/<owner>`, made by `gateway/calendar_busyview.py` (a standard-library file the set-up step puts in
+  the volume as `etc/busyview.py`):
+  - an event that is not private is copied byte for byte (its alarms too, as phones had them before);
+  - a private one becomes a `VEVENT` with the same start and end (all-day, time zone, `RRULE`, `RDATE`, `EXDATE`,
+    `RECURRENCE-ID`, `TRANSP`, `STATUS:CANCELLED`), `SUMMARY:Busy`, and a UID and file name from a keyed hash
+    (stable, revealing nothing); no place, notes, attendees, organizer, links, attachments, categories, alarms or other
+    properties, and no `CLASS`;
+  - a private series strips every change to one of its dates; a private change to one date of a public series is stripped alone;
+  - the server's storage hook rebuilds the changed owner's copy after every change, from a phone too, inside Radicale's write
+    lock (a read waits for it), unchanged items hard-linked from the last copy so only what changed is read; the new copy is made
+    beside the old and the link `busyviews/<owner>` moved over in one step, so a phone never reads a half-written copy;
+  - a rebuild that fails removes the link: the other people's phones then read nothing, never the real calendar. The next
+    change or set-up makes it again;
+  - the copies are not in the volume's git history; `up` makes them, and moves every existing `view-<name>` link over to them,
+    without anyone adding an account again: a phone's address does not change;
+  - `view-<name>` is read only in the rights file (`[others]`); a person's own calendar stays read and write. A calendar app
+    typically shows another person's calendar as read only and cannot save an event there (the server answers 403, and an app may
+    keep or drop an edit made before); change someone else's event on the Calendar screen instead.
+  Code: `gateway/calendar_busyview.py`, `gateway/calendar_host.py` (`RIGHTS`, `HOOK`, `SETUP`), `gateway/calendar_service.py`
+  (`private_class`, `_hides`). Checks: `tests/unit/test_calendar_private.py`, `test_calendar_busyview.py`,
+  `test_calendar_busyview_host.py` (the last also runs a real server when Docker is there), `tests/ui/checks/calendar_private.mjs`.
+
 ## Agents
 
 The Logos calendar service (`gateway/calendar_service.py`) runs in the `logos-calendar-service` container.
@@ -48,14 +106,14 @@ calendar: {enabled: true, person: alex}                  # Alex's own calendar +
 calendar: {enabled: true, free_busy: {alex: Alex, robin: Robin}}   # Household in full; each person's calendar read only (the household agent)
 ```
 
-A person's agent sees the other household people's own calendars in full but read only,
+A person's agent sees the other household people's own calendars in full but read only (a private event of theirs only as a busy block),
 so it can tell when someone is free. Any change to them is refused ("someone else's
 calendar"), even when its own person asks: the change needs that person's OK every time,
 so it sends their agent a `question` through the noticeboard with the whole change, and their
 agent makes it only on a yes.
 
 **The household agent** reads the own calendar of every person in its household named in its definition's `free_busy`
-(a list of people: `calendars_for` in `calendar_host.py` puts each in `read`) in full, titles, places and notes, and
+(a list of people: `calendars_for` in `calendar_host.py` puts each in `read`) in full, titles, places and notes (a private event only as a busy block), and
 Household and Other in full. It never changes one, and never asks for a change in one: the service refuses with "you can
 read this calendar, not change it: its person changes it, or asks their own agent" (the config marks it `household_agent`),
 so a move into a person's calendar and the draft tools are refused too. Any other agent's `free_busy` is busy times only.
@@ -154,9 +212,9 @@ Household, Other and the other household people's own calendars. Both keys are k
 | Tool | What it does |
 | --- | --- |
 | `list_calendars` | What the agent can use, and how |
-| `list_events` | Events in a date range, repeats expanded. A busy-times-only calendar (a non-household agent's `free_busy`) gives times, never titles |
-| `add_event` | Add to `personal`, `household`, `other` or one of the person's own event types, with `repeat`, `alert` and `reminder` if wanted |
-| `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change |
+| `list_events` | Events in a date range, repeats expanded. A busy-times-only calendar (a non-household agent's `free_busy`) gives times, never titles; so does another person's private event. Your own person's has `private: true` |
+| `add_event` | Add to `personal`, `household`, `other` or one of the person's own event types, with `repeat`, `alert`, `reminder` and, in `personal`, `private` if wanted |
+| `update_event` | Move or rename. Moving keeps the length. `calendar` moves it to another calendar the agent may change. `private` ticks or unticks it (`personal` only) |
 | `cancel_event` | Delete one event |
 | `find_free_time` | Free slots across everything the agent can see. Books nothing |
 | `add_birthday` | A yearly all-day event in `birthdays` (name, and `YYYY-MM-DD` or `MM-DD`), free time, with an `X-LOGOS-BIRTHDAY` marker. One per person |

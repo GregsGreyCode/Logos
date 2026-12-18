@@ -14,14 +14,16 @@ Layout of the volume (mounted at /var/lib/radicale)::
       collection-root/alex/personal     Alex's own calendar
       collection-root/alex/household -> ../household/calendar   the shared one, by symlink
       collection-root/household/calendar
+      collection-root/busyviews/alex       alex's calendar with private events stripped; the others' view-alex points here
       collection-root/household/other      Other (yellow), linked in as "other"
       collection-root/household/birthdays  Birthdays (pink), linked in as "birthdays"
       collection-root/household/anniversaries  Anniversaries (violet), linked in as "anniversaries"
 
 Each person sees their own calendars plus the shared Household calendar, which appears under
 their account through the symlink. The household's people also see each other's own calendars,
-linked in as ``view-<name>``, and may change them, on their phones as on the dashboard's Calendar
-screen (30 Nov; see :func:`editor_calendars`). Someone outside the household sees no one else's,
+linked in as ``view-<name>``: read only, and a copy of each (``collection-root/busyviews/<name>``) in which a
+private event is a title-less "Busy" block (:mod:`gateway.calendar_busyview`); changing someone else's events is done
+on the dashboard's Calendar screen (see :func:`editor_calendars`). Someone outside the household sees no one else's,
 and no one sees theirs. Agents get no
 account here: in story C3 they go through a Logos calendar service that checks what each one
 may see.
@@ -73,10 +75,19 @@ ANNIVERSARIES_COLOUR = "#8b5cf6"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 FIRST_HOUSEHOLD = "household"       # the first household's id (gateway/households.py FIRST): it owns /household/*
 
-GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\n"
+BUSYVIEW_FILE = Path(__file__).with_name("calendar_busyview.py")
+VIEWS = "busyviews"                 # collection-root/busyviews/<owner>: the copy of <owner>'s calendar the others' phones read
 
-# Commit every change as it happens: the history is the backup and the undo.
-HOOK = ("git add -A && (git diff --cached --quiet || git -c user.name=Radicale "
+# The copies of calendars are derived (private events stripped to "Busy"): never in the history.
+GITIGNORE = ".Radicale.cache\n.Radicale.lock\n.Radicale.tmp-*\ncollection-root/busyviews/\n"
+
+# After every change: make the others' copy of the changed person's calendar current (a failure takes the copies away,
+# never shows the real calendar: gateway/calendar_busyview.py), then commit it: the history is the backup and the undo.
+# Radicale holds its write lock while this runs, so nobody reads between the change and its copy.
+BUSYVIEW = (f"{PYTHON} {ROOT}/etc/busyview.py --root {ROOT}/collections/collection-root --key {ROOT}/etc/busyview.key "
+            "--path %(path)s --to=%(to_path)s || "
+            f"find {ROOT}/collections/collection-root/busyviews -maxdepth 1 -type l -delete; ")
+HOOK = (BUSYVIEW + "git add -A && (git diff --cached --quiet || git -c user.name=Radicale "
         "-c user.email=radicale@logos.invalid commit -q -m \"Changes by \"%(user)s)")
 
 
@@ -130,12 +141,13 @@ user: .+
 collection: {user}
 permissions: RW
 
-# The other household people's calendars, linked into your account as view-<name>: read and change, as on the
-# dashboard's Calendar screen (30 Nov). Only the household's people have these links at all.
+# The other household people's calendars, linked into your account as view-<name>: read only, and a copy in which each
+# private event is only a "Busy" block (gateway/calendar_busyview.py). Only the household's people have these links
+# at all; changing someone else's event is done on the Calendar screen, through the calendar service.
 [others]
 user: .+
 collection: {user}/view-[^/]+
-permissions: rw
+permissions: r
 
 # Your own calendars, including the shared Household calendar linked into your account.
 [calendars]
@@ -166,6 +178,11 @@ def write(path, text, mode=0o600):
     with open(path + ".new", "w") as f: f.write(text)
     os.chmod(path + ".new", mode); os.replace(path + ".new", path)
 write(f"{etc}/config", req["config"]); write(f"{etc}/rights", req["rights"])
+if req.get("busyview"):                          # the others' view of a person's calendar: private events stripped
+    write(f"{etc}/busyview.py", req["busyview"], 0o644)
+    if not os.path.exists(f"{etc}/busyview.key"):
+        import secrets as _k
+        write(f"{etc}/busyview.key", _k.token_hex(32) + "\n")
 users = f"{etc}/users"
 lines = open(users).read().splitlines() if os.path.exists(users) else []
 people = {l.split(":", 1)[0]: l for l in lines if ":" in l}
@@ -224,6 +241,22 @@ for folder in req.get("shared_dirs") or []:      # F50: the other households' ow
         if req.get(key) and not os.path.isdir(f"{top}/{folder}/{sub}"):
             os.makedirs(f"{top}/{folder}/{sub}")
             write(f"{top}/{folder}/{sub}/.Radicale.props", req[key], 0o644)
+bv, bvkey, built = None, None, {}
+if req.get("busyview"):
+    sys.path.insert(0, etc)
+    import busyview as bv
+    bvkey = bv.load_key(f"{etc}/busyview.key")
+def copy_of(owner):
+    # the copy of this person's calendar for the others to see is made (once per run); False when it could not be
+    if bv is None:
+        return False
+    if owner not in built:
+        try:
+            built[owner] = bool(bv.rebuild_owner(top, owner, bvkey))
+        except Exception as err:
+            print(f"busyview: {owner}: {type(err).__name__}", file=sys.stderr)
+            built[owner] = False
+    return built[owner]
 for name in people:
     if name == req["service"]:
         continue
@@ -268,11 +301,18 @@ for name in people:
             both = bool(homes.get(name)) and homes.get(name) == homes.get(other)
         else:
             both = members is None or (name in members and other in members)
-        if both and os.path.isdir(f"{top}/{other}/personal"):
-            if not os.path.lexists(view):
-                os.symlink(f"../{other}/personal", view)
+        if both and os.path.isdir(f"{top}/{other}/personal") and copy_of(other):
+            # Never the real calendar: the copy with private events stripped. An older link to the real one is moved over.
+            want = f"../busyviews/{other}"
+            if os.path.islink(view) and os.readlink(view) != want:
+                os.symlink(want, view + ".new")
+                os.replace(view + ".new", view)
+            elif not os.path.lexists(view):
+                os.symlink(want, view)
         elif os.path.islink(view):
             os.remove(view)
+if bv is not None:                               # copies of people no longer here go; the others are checked once more
+    bv.rebuild_all(top, bvkey)
 git("add", "-A")
 if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=coll).returncode:
     git("-c", "user.name=Logos", "-c", "user.email=logos@logos.invalid", "commit", "-q", "-m", "Logos: calendar setup")
@@ -733,7 +773,7 @@ class CalendarHost:
     def _setup(self, add: Optional[Dict[str, str]] = None, **extra: str) -> List[str]:
         if self.rt.runner.run(["docker", "volume", "inspect", VOLUME]).returncode != 0:
             self.rt.run(["docker", "volume", "create", VOLUME])
-        req = {"config": radicale_config(), "rights": RIGHTS, "gitignore": GITIGNORE,
+        req = {"config": radicale_config(), "rights": RIGHTS, "gitignore": GITIGNORE, "busyview": BUSYVIEW_FILE.read_text(),
                "shared_props": calendar_props("Household", "#2e7d32"),
                "other_props": calendar_props("Other", "#eab308"),
                "birthdays_props": calendar_props("Birthdays", BIRTHDAYS_COLOUR),
@@ -932,7 +972,7 @@ class CalendarHost:
 
         With ``password`` (F38: the one the person chose when they accepted their invitation), that is
         their calendar password: nothing is written to a file and None is returned."""
-        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER):
+        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER, VIEWS):
             raise CalendarError(f"{name!r} is not a usable name (lowercase letters, digits, dashes)")
         if name in self.people() and not reset:
             raise CalendarError(f"{name} already exists (use scripts/logos-calendar reset-password <name> for a new password)")
@@ -1045,7 +1085,7 @@ class CalendarHost:
     def remove_person(self, name: str) -> str:
         """F38: they can no longer sign in, and nobody sees their calendar any more (it stays in the volume).
         Returns their account line (name and password hash), for putting it back with :meth:`restore_person`."""
-        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER):
+        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER, VIEWS):
             raise CalendarError(f"{name!r} is not a usable name")
         self._setup(remove=name)
         return self._removed
@@ -1053,13 +1093,13 @@ class CalendarHost:
     def restore_person(self, line: str) -> None:
         """Put back an account line from :meth:`remove_person`; their calendar was kept, so it is theirs again."""
         name, _, hashed = (line or "").strip().partition(":")
-        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER) or not hashed.startswith("$2"):
+        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER, VIEWS) or not hashed.startswith("$2"):
             raise CalendarError("that is not a calendar account line")
         self._setup({"name": name, "hash": hashed, "props": calendar_props(name.capitalize(), "#1565c0")})
 
     def purge_person(self, name: str) -> None:
         """Delete their calendar for good (the history in the volume's git keeps what it was)."""
-        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER):
+        if not NAME_RE.match(name) or name in (SHARED, SERVICE_USER, VIEWS):
             raise CalendarError(f"{name!r} is not a usable name")
         self._setup(purge=name)
         path = readers_file(self.rt.env)               # and their read-only key for Home

@@ -22,7 +22,7 @@ them. **Nothing is ever refused**: a change is saved and the warning said; the p
   agent fills in their own calendar, the household agent Household; Other is left alone. `set_kind` writes only
   `X-LOGOS-ENERGY`, on a repeating event too, and never over a kind already there. An event it cannot tell stays a
   guess.
-- **Whose budget.** An event in someone's own calendar counts for them; a Household event for everyone in that
+- **Whose budget.** An event in someone's own calendar counts for them (a private one too, and only for them: no one else's view of their load has it); a Household event for everyone in that
   household; an Other event for no one (there is no "who goes"; an `X-LOGOS-ENERGY-WHO` on an event is ignored).
   An event over several days is a day out each day but one outing (its weight once a week it touches).
 - **The rules**, each the person's own, each can be switched off (defaults in brackets): at most n outings a week,

@@ -306,14 +306,15 @@ def visibility(username: str, agents: Mapping[str, Mapping[str, Any]], names: Ma
         seen.append({"what": f"{a.get('display_name') or own}: its chats and its brain",
                      "who": [who(username)], "note": "Admins get no exception."})
         if cal.get("enabled") and cal.get("person") == username:
-            # The people of their household read and change it, on the Calendar screen and on their phones
-            # (calendar_host.py rights: view-* is rw, linked only within one household); nobody in another household.
+            # The people of their household read and change it on the Calendar screen; their phones read it, read only
+            # (calendar_host.py rights: view-* is r, linked only within one household); nobody in another household.
+            # An event ticked Private is only a "Busy" block to them, everywhere.
             people = sorted(who(p) for p in cal_people if p != username)
             seen.append({"what": "Their own calendar",
                          "who": [f"{', '.join(people)}: read and change" if people
                                  # 13 Dec (fresh install): "Their own calendar · No one else" read oddly.
                                  else f"{who(username)} only, not shared"],
-                         "note": "Only the people of their household, never another household. Which agents read it: "
+                         "note": "Only the people of their household, never another household; a Private event shows them only as busy. Which agents read it: "
                                  "Settings › Who can see what."})
         if (a.get("mail") or {}).get("enabled"):
             seen.append({"what": "Their email", "who": [f"{a.get('display_name') or own} only"],

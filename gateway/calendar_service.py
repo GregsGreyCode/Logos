@@ -54,6 +54,18 @@ MAX_RANGE_DAYS = 92
 MAX_TEXT = 1000
 DAV, CALDAV = "DAV:", "urn:ietf:params:xml:ns:caldav"
 NAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,200}\.ics$")
+# Private events: a person's own calendar's event whose CLASS is anything but PUBLIC (PRIVATE, CONFIDENTIAL, and by RFC 5545
+# an unknown value) is for them alone. Everyone else only ever gets a time block, "Busy" (the same words as the phones'
+# copy of the calendar, gateway/calendar_busyview.py). Only a person's own ``/<person>/personal/`` calendar has the flag:
+# Household, Other, Birthdays and their event types are for everyone they are shared with.
+PERSONAL_PATH = re.compile(r"^/([^/]+)/personal/$")
+NOT_PRIVATE = ("", "PUBLIC")
+PRIVATE_WORDS = "A private event"
+NO_SUCH_EVENT = "There is no such event (it may have been changed or deleted on a phone)."
+
+
+def private_class(value: Any) -> bool:
+    return str(value or "").strip().upper() not in NOT_PRIVATE
 BIRTHDAYS = "birthdays"                 # the calendar key birthdays live in (F53)
 ANNIVERSARIES = "anniversaries"         # and anniversaries, kept the same way (30 Nov: a wedding is not a birthday)
 
@@ -247,7 +259,7 @@ def is_utc(tzinfo: Any) -> bool:
 def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, location: str = "",
                 notes: str = "", now: Optional[dt.datetime] = None, energy: str = "", who: Optional[List[str]] = None,
                 rrule: str = "", alert: Optional[int] = None, reminder: bool = False, by: str = "",
-                tz: Any = None) -> str:
+                tz: Any = None, private: bool = False) -> str:
     now = now or dt.datetime.now(dt.timezone.utc)
     # 7 Dec review: a timed series is written in the person's zone (TZID), not UTC, so 18:00 stays 18:00 after
     # the clocks change. A one-off event stays in UTC.
@@ -265,6 +277,8 @@ def build_event(uid: str, title: str, start: Any, end: Any, all_day: bool, locat
     if rrule:
         lines.append(f"RRULE:{rrule}")
     lines.append(f"SUMMARY:{esc(title)}")
+    if private:
+        lines.append("CLASS:PRIVATE")                       # the standard property: a phone's calendar app shows it as Private
     if location:
         lines.append(f"LOCATION:{esc(location)}")
     if notes:
@@ -515,6 +529,7 @@ def _fields(ev) -> Dict[str, Any]:
             "alert": alert_of(ev),
             "reminder": REMINDER_MARK in ev.contents,
             "by": str(val(BY_MARK, "") or "").strip().lower(),
+            "private": private_class(val("class", "")),
             "yearly": "rrule" in ev.contents and "FREQ=YEARLY" in str(val("rrule", "")).upper()}
 
 
@@ -576,7 +591,8 @@ def instances(ics: str, a: dt.datetime, b: dt.datetime) -> List[Dict[str, Any]]:
                 continue                            # moved or cancelled: its own VEVENT says how
             start = when if isinstance(base["start"], dt.datetime) else when.date()
             out.append({**base, "start": start, "end": start + length, "repeats": True})
-        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"], "rule": base["rule"], "every": base["every"]} for v in moved]
+        out += [{**_fields(v), "repeats": True, "yearly": base["yearly"], "rule": base["rule"], "every": base["every"],
+                 "private": base["private"] or _fields(v)["private"]} for v in moved]
     return out
 
 
@@ -766,7 +782,7 @@ class Drafts:
             CREATE TABLE IF NOT EXISTS email_updates (person TEXT PRIMARY KEY, auto INTEGER DEFAULT 0, changed REAL);
             CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, path TEXT, action TEXT,
                 title TEXT, start TEXT, was TEXT DEFAULT '', by TEXT DEFAULT '', via TEXT DEFAULT '',
-                event TEXT DEFAULT '', draft TEXT DEFAULT '', note TEXT DEFAULT '');
+                event TEXT DEFAULT '', draft TEXT DEFAULT '', note TEXT DEFAULT '', private INTEGER DEFAULT 0);
             CREATE INDEX IF NOT EXISTS history_path ON history (path, id);""")
         have = {r[1] for r in self.db.execute("PRAGMA table_info(drafts)")}
         if "energy" not in have:
@@ -777,6 +793,10 @@ class Drafts:
         for col in ("replaces", "was", "of_draft", "alert"):
             if col not in have:
                 self.db.execute(f"ALTER TABLE drafts ADD COLUMN {col} TEXT DEFAULT ''")
+        if "private" not in have:
+            self.db.execute("ALTER TABLE drafts ADD COLUMN private INTEGER DEFAULT 0")   # a draft the person asked to be private
+        if "private" not in {r[1] for r in self.db.execute("PRAGMA table_info(history)")}:
+            self.db.execute("ALTER TABLE history ADD COLUMN private INTEGER DEFAULT 0")
         self.db.commit()
 
     def run(self, sql: str, args: tuple = ()) -> List[sqlite3.Row]:
@@ -1331,18 +1351,23 @@ class Service:
     # history (16 Dec): what this service did to each calendar, for the people who see that calendar
 
     def _record(self, agent: str, path: str, action: str, title: str, start: str = "", was: Optional[Dict[str, str]] = None,
-                event: str = "", note: str = "") -> None:
+                event: str = "", note: str = "", private: bool = False) -> None:
         """One line of a calendar's history: ``action`` (added, changed, moved_in, moved_out, removed) on the calendar
         at ``path`` (its collection), by whom (the person, or the household) and how (the person on the Calendar
         screen, or an agent). Kept with the drafts, :data:`HISTORY_DAYS` days. Never in the way of the change itself.
-        A change made straight in the calendar from a phone's own app does not pass here, and is not listed."""
+        A change made straight in the calendar from a phone's own app does not pass here, and is not listed.
+        A private event's line keeps no title, time or what changed (only that something was added, changed or removed),
+        and is read back by its own person alone."""
+        if private:
+            title, start, was, event = PRIVATE_WORDS, "", None, ""
         try:
             now = self.clock().timestamp()
-            self.drafts.run("INSERT INTO history (at, path, action, title, start, was, by, via, event, note) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            self.drafts.run("INSERT INTO history (at, path, action, title, start, was, by, via, event, note, private) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                             (now, path.rsplit("/", 1)[0] + "/", action, str(title or "")[:MAX_TEXT], str(start or ""),
                              json.dumps(was, ensure_ascii=False) if was else "", self._by(agent),
-                             "person" if self.agents[agent].get("editor") else "agent", str(event or ""), str(note or "")[:200]))
+                             "person" if self.agents[agent].get("editor") else "agent", str(event or ""), str(note or "")[:200],
+                             1 if private else 0))
             self.drafts.run("DELETE FROM history WHERE at < ?", (now - HISTORY_DAYS * 86400,))
         except Exception as err:                    # the calendar was changed; only its history line is missing
             self.log(f"{agent} history not written: {type(err).__name__}")
@@ -1372,6 +1397,8 @@ class Service:
         tz = self.tz(agent)
         out = []
         for r in rows[:HISTORY_PAGE]:
+            if r["private"] and self._hides(agent, r["path"]):
+                continue                                        # another person's private event: not for them to read
             key, label = by_path[r["path"]]
             who = self._by_name(r["by"])
             if r["via"] == "agent" and r["by"] != HOUSEHOLD_BY:
@@ -1481,6 +1508,38 @@ class Service:
         """What X-LOGOS-BY says for an event this agent (or key) adds: its person, else the household."""
         return self._me(agent) or HOUSEHOLD_BY
 
+    def _personal_of(self, path: str) -> Optional[str]:
+        """Whose own calendar (``/<person>/personal/``) a path is; None for any other calendar."""
+        m = PERSONAL_PATH.match(str(path or ""))
+        return m.group(1) if m else None
+
+    def _hides(self, agent: str, path: str) -> bool:
+        """Whether this agent (or key) sees the private events in this calendar only as busy time: it is another
+        person's own calendar. The household agent has no person, so it is every person's."""
+        owner = self._personal_of(path)
+        return owner is not None and owner != self._me(agent)
+
+    def _own_personal(self, agent: str, path: str) -> bool:
+        owner = self._personal_of(path)
+        return owner is not None and owner == self._me(agent)
+
+    def _guard_private(self, agent: str, path: str, cal: Any) -> None:
+        """Nothing of another person's private event may be opened, changed or cancelled: it is refused in the words of an
+        event that is not there, so that nothing is said beyond the busy block."""
+        if self._hides(agent, path.rsplit("/", 1)[0] + "/") and any(
+                private_class(e.contents["class"][0].value) for e in cal.contents.get("vevent", []) if "class" in e.contents):
+            raise Refused(NO_SUCH_EVENT)
+
+    def _private_ok(self, agent: str, path: str, private: Any) -> Optional[bool]:
+        """``private`` as given: True or False, or None when not said. A tick is only for the person's own calendar."""
+        if private is None or private == "":
+            return None
+        on = private is True or str(private).strip().lower() in ("1", "true", "yes", "on")
+        if on and not self._own_personal(agent, path):
+            raise Refused("Only an event in your own calendar ('personal') can be private; Household, Other, Birthdays and "
+                          "event types are for everyone who sees them.")
+        return on
+
     def _by_name(self, by: str) -> str:
         if by == HOUSEHOLD_BY:
             return "the household agent"
@@ -1554,9 +1613,16 @@ class Service:
         seen = [(read_only, key, cal) for read_only, cals in ((False, me.get("full") or {}), (True, reads))
                 for key, cal in cals.items()]
         got = self._read([cal["path"] for _, _, cal in seen] + [p for cal in busy_only.values() for p in cal["paths"]], a, b)
+        hidden: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
         for read_only, key, cal in seen:
+            hide, owned = self._hides(agent, cal["path"]), self._personal_of(cal["path"]) is not None
+            if hide:
+                hidden[key] = (cal, [])
             for ev in got[cal["path"]]:
                 if ev["cancelled"] or not overlaps(ev, a, b, tz):
+                    continue
+                if hide and ev.get("private"):
+                    hidden[key][1].append(ev)       # another person's private event: a time block only, below
                     continue
                 item = {"id": f"{key}/{ev['name']}", "calendar": key, "title": ev["title"],
                         "start": show(ev["start"], tz), "end": show(ev["end"], tz),
@@ -1575,6 +1641,8 @@ class Service:
                     item["added_by_name"] = self._by_name(ev["by"])
                 if read_only:
                     item["read_only"] = True        # someone else's: never change it
+                if owned and ev.get("private"):
+                    item["private"] = True          # its own person's: for them alone, never mentioned to anyone else
                 tag, guessed = classify(ev) if key not in NO_ENERGY and not cal.get("extra") else ("", False)
                 if tag:
                     item["energy"] = tag            # F52: how much it takes; a guess for an untagged timed event
@@ -1591,11 +1659,14 @@ class Service:
         for key, cal in busy_only.items():
             for start_, end_ in self._busy([ev for p in cal["paths"] for ev in got[p]], a, b, tz):
                 busy.append({"who": cal["label"], "busy_from": show(start_, tz), "busy_until": show(end_, tz)})
+        for key, (cal, evs) in hidden.items():
+            for start_, end_ in self._busy(evs, a, b, tz):
+                busy.append({"who": cal["label"], "busy_from": show(start_, tz), "busy_until": show(end_, tz)})
         events.sort(key=lambda e: (e["start"], e["title"]))
         busy.sort(key=lambda x: (x["busy_from"], x["who"]))
         self.log(f"{agent} list_events {a:%Y-%m-%d}..{b:%Y-%m-%d}: {len(events)} events, {len(busy)} busy")
         out: Dict[str, Any] = {"from": show(a, tz), "until": show(b, tz), "events": events}
-        if busy_only:
+        if busy_only or busy:
             out["busy"] = busy
         if house:
             n = sum(1 for e in events if e["calendar"] in persons)
@@ -1628,8 +1699,9 @@ class Service:
                   location: str = "", notes: str = "", energy: str = "", who: Any = None,
                   repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
                   days: Any = None, close_drafts: bool = True, alert: Any = None,
-                  reminder: Any = False) -> Dict[str, Any]:
+                  reminder: Any = False, private: Any = None) -> Dict[str, Any]:
         cal = self._full(agent, calendar)
+        make_private = bool(self._private_ok(agent, cal["path"], private)) and str(reminder).strip().lower() not in ("1", "true", "yes")
         reminder = str(reminder).strip().lower() in ("1", "true", "yes")
         alert_min = parse_alert(0 if reminder and alert is None else alert)
         if reminder:
@@ -1662,15 +1734,17 @@ class Service:
         self._put(cal["path"] + urllib.parse.quote(name),
                   build_event(uid, title[:MAX_TEXT], s, e, s_day, str(location or "")[:MAX_TEXT],
                               str(notes or "")[:MAX_TEXT], self.clock(), tag, who, rule, alert_min, reminder,
-                              self._by(agent), tz))
+                              self._by(agent), tz, make_private))
         self.log(f"{agent} add_event {calendar}/{name}" + (" (repeating)" if rule else "") + (" (reminder)" if reminder else ""))
         self._record(agent, cal["path"], "added", title, show(s, tz), event=f"{calendar}/{name}",
-                     note="repeats" if rule else "reminder" if reminder else "")
+                     note="repeats" if rule else "reminder" if reminder else "", private=make_private)
         out: Dict[str, Any] = {"added": {"id": f"{calendar}/{name}", "calendar": calendar, "title": title,
                                          "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if s_day else e, tz),
                                          "all_day": s_day}}
         if tag:
             out["added"]["energy"] = tag
+        if make_private:
+            out["added"]["private"] = True
         if alert_min is not None:
             out["added"]["alert"] = alert_min
         if reminder:
@@ -1729,10 +1803,12 @@ class Service:
                      location: Optional[str] = None, notes: Optional[str] = None,
                      calendar: str = "", energy: Optional[str] = None, who: Any = None,
                      repeat: Any = "", every: Any = None, until: Any = "", times: Any = None,
-                     days: Any = None, alert: Any = "keep", occurrence: str = "") -> Dict[str, Any]:
+                     days: Any = None, alert: Any = "keep", occurrence: str = "", private: Any = None) -> Dict[str, Any]:
         """``occurrence`` (a repeating event, the person's own key only): the start of the one they opened, as
-        list_events gave it; the new start and end are for it, and the whole series moves the same way."""
+        list_events gave it; the new start and end are for it, and the whole series moves the same way.
+        ``private`` (own calendar only): True makes it private, False makes it public again, None leaves it."""
         key, path = self._target(agent, event_id)
+        make_private = self._private_ok(agent, path.rsplit("/", 1)[0] + "/", private)
         alert_min = None if alert == "keep" else parse_alert(alert)
         tag = energy_tag(energy) if energy is not None else None
         # Moving it to another calendar (29 Nov: from yours to Household without asking an agent) needs the
@@ -1741,7 +1817,10 @@ class Service:
         if dest is not None:
             self._not_birthdays(calendar)
         cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
+        self._guard_private(agent, path, cal)
         self._may_change(agent, key, ev)
+        was_private = self._own_personal(agent, path.rsplit("/", 1)[0] + "/") and any(
+            private_class(x.contents["class"][0].value) for x in cal.contents.get("vevent", []) if "class" in x.contents)
         if dest is not None and key == "personal" and BY_MARK not in ev.contents and self._me(agent):
             ev.add(BY_MARK).value = self._me(agent)   # from its person's own calendar, unstamped (a phone's): theirs
         tz = self.tz(agent)
@@ -1864,6 +1943,21 @@ class Service:
                 ev.add(field).value = value
         if tag == "rest" and "transp" not in ev.contents:
             ev.add("transp").value = "TRANSPARENT"
+        # The tick (own calendar only): written as the standard CLASS on every part of the object, so a series and the
+        # changes to its single dates agree; False writes nothing (public is the default). A private event is not moved
+        # into a calendar others see unless it is made public in the same breath.
+        leaving = dest is not None and not self._own_personal(agent, dest["path"])
+        if leaving and make_private:
+            raise Refused("Only an event in your own calendar ('personal') can be private.")
+        if leaving and was_private and make_private is None:
+            raise Refused("It is a private event: it would show in a calendar others see. Make it not private first "
+                          "(private: false), then move it.")
+        if make_private is not None or leaving:
+            for x in cal.contents.get("vevent", []):
+                x.contents.pop("class", None)
+                if make_private and not leaving:
+                    x.add("class").value = "PRIVATE"
+        now_private = bool(make_private) if make_private is not None else (was_private and not leaving)
         if alert != "keep":                         # replaced (or removed): one alert per event
             ev.contents.pop(ALERT_MARK, None)
             if alert_min is not None:
@@ -1908,17 +2002,22 @@ class Service:
                 was["location"] = old_place
             if dest is not None:
                 src = self._full(agent, old_key)
-                self._record(agent, old_path, "moved_out", new_title, show(s, tz), {"to": str(dest.get("label") or calendar)})
+                self._record(agent, old_path, "moved_out", new_title, show(s, tz), {"to": str(dest.get("label") or calendar)},
+                             private=was_private)
                 self._record(agent, dest["path"], "moved_in", new_title, show(s, tz),
-                             {**was, "from": str(src.get("label") or old_key)}, event=event_id)
+                             {**was, "from": str(src.get("label") or old_key)}, event=event_id,
+                             private=now_private)
             else:
-                self._record(agent, path, "changed", new_title, show(s, tz), was, event=event_id)
+                self._record(agent, path, "changed", new_title, show(s, tz), was, event=event_id,
+                             private=was_private or now_private)
         except Exception as err:                    # the event is saved; only its history line is missing
             self.log(f"{agent} history not written: {type(err).__name__}")
         out: Dict[str, Any] = {"updated": {"id": event_id, "calendar": key,
                                            "title": str(ev.summary.value) if "summary" in ev.contents else "",
                                            "start": show(s, tz), "end": show(e - dt.timedelta(days=1) if all_day else e, tz),
                                            "all_day": all_day}}
+        if now_private:
+            out["updated"]["private"] = True
         if now_tag:
             out["updated"]["energy"] = now_tag
         if rule:
@@ -1929,15 +2028,18 @@ class Service:
     def cancel_event(self, agent: str, event_id: str) -> Dict[str, Any]:
         """A repeating event goes as a whole series, and only with the person's own key (2 Dec)."""
         key, path = self._target(agent, event_id)
-        _, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
+        cal, ev, etag = self._load_single(path, series=bool(self.agents[agent].get("editor")))
+        self._guard_private(agent, path, cal)
         self._may_change(agent, key, ev)
         title = str(ev.summary.value) if "summary" in ev.contents else ""
+        was_private = self._own_personal(agent, path.rsplit("/", 1)[0] + "/") and any(
+            private_class(x.contents["class"][0].value) for x in cal.contents.get("vevent", []) if "class" in x.contents)
         try:
             self.dav.delete(path, etag)
         finally:
             self._changed(path)
         self.log(f"{agent} cancel_event {event_id}")
-        self._record(agent, path, "removed", title, show(ev.dtstart.value, self.tz(agent)))
+        self._record(agent, path, "removed", title, show(ev.dtstart.value, self.tz(agent)), private=was_private)
         return {"cancelled": {"id": event_id, "title": title}}
 
     def empty_calendar(self, agent: str, calendar: str, to: str = "", peek: Any = False) -> Dict[str, Any]:
@@ -2140,13 +2242,13 @@ class Service:
 
     def propose_event(self, agent: str, calendar: str, title: str, start: str, end: str = "", location: str = "",
                       notes: str = "", source: str = "", sender: str = "", energy: str = "",
-                      sure: bool = False, alert: Any = None) -> Dict[str, Any]:
+                      sure: bool = False, alert: Any = None, private: Any = None) -> Dict[str, Any]:
         """A date the agent found. ``sure`` (8 Dec: "the agents can add it in without me having to confirm, unless they
         are unsure"; the tool's default): straight into the calendar, reported with Undo. Not sure: a draft for the
         person to confirm, unless it came by email from a sender they trust (three of their own Yes taps). A calendar
         marked Suggest only ever gets drafts. Checked exactly like add_event first."""
         person = self._owner(agent)
-        self._full(agent, calendar, draft=True)
+        want_private = bool(self._private_ok(agent, self._full(agent, calendar, draft=True)["path"], private))   # only when the person said so
         self._not_birthdays(calendar)
         title = str(title or "").strip()[:MAX_TEXT]
         if not title:
@@ -2255,10 +2357,10 @@ class Service:
         did = uuid.uuid4().hex[:10]
         now = self.clock().timestamp()
         self.drafts.run("INSERT INTO drafts (id, person, created, calendar, title, start, end_, location, notes, source, "
-                        "sender, status, energy, alert) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)",
+                        "sender, status, energy, alert, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
                         (did, person, now, calendar, title, show(s, tz), e_txt, str(location or "")[:MAX_TEXT],
                          str(notes or "")[:MAX_TEXT], str(source or "")[:200], address, tag,
-                         "" if alert_min is None else str(alert_min)))
+                         "" if alert_min is None else str(alert_min), 1 if want_private else 0))
         self.log(f"{agent} propose_event {did}")
         trusted = bool(address and self.drafts.trusted(person, address))
         if (sure or trusted) and not self._suggest_only(agent, calendar):
@@ -2288,7 +2390,8 @@ class Service:
             return {**(got.get("updated") or {}), "draft": did, "changed": True}
         cal = calendar or r["calendar"]
         got = self.add_event(agent, cal, r["title"], r["start"], r["end_"], r["location"], r["notes"], r["energy"] or "",
-                             close_drafts=False, alert=r["alert"] or None)
+                             close_drafts=False, alert=r["alert"] or None,
+                             private=True if r["private"] and self._own_personal(agent, self._full(agent, cal)["path"]) else None)
         added = {**got["added"], **{k: v for k, v in got.items() if k.startswith("energy_")}}
         self.drafts.run("UPDATE drafts SET status = 'added', event_id = ?, automatic = ?, decided = ?, calendar = ? "
                         "WHERE id = ?", (added["id"], 1 if automatic else 0, self.clock().timestamp(), cal, did))
@@ -2975,6 +3078,9 @@ ALERT_HELP = ("A Logos phone alert this many minutes before it starts (10, 30, 6
               "when your person asks for one.")
 PROPOSE_ALERT_HELP = ("A Logos phone alert this many minutes before it starts. Only for a restaurant booking "
                       "(120, two hours before) or when your person asks for one.")
+PRIVATE_HELP = ("true makes it a private event: for your person alone (their own calendar only). Everyone else of the "
+                "household, their agents and you at the speaker, sees only that they are busy then. Only when your person "
+                "says so ('add a private event'): never decide it yourself. On update_event, false makes it public again.")
 REPEAT_HELP = ("Make it a repeating event (a weekly class, a monthly bill, a yearly day that is not a birthday or "
                "anniversary: those have their own tools). Once it repeats, only your person can change or cancel it, "
                "on the Calendar screen, so get it right first.")
@@ -2987,7 +3093,10 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_events",
      "description": ("Events between two dates (repeating events included), with their ids. Where you may only "
-                     "see busy times, you get when someone is busy, never what or where. A household or other "
+                     "see busy times, you get when someone is busy, never what or where; the same for another person's private "
+                     "event (it appears in `busy`, with no title or id). Your own person's private event has "
+                     "`private: true`: for them alone, never mention it to anyone else, to other agents, in a group chat or at "
+                     "the speaker. A household or other "
                      "event's added_by says who added it: one another person added needs their OK to change."),
      "inputSchema": {"type": "object", "properties": {
          "start": {"type": "string", "description": "First day or time, e.g. '2026-11-21'."},
@@ -3016,6 +3125,7 @@ TOOLS = [
          "days": {"type": "array", "items": {"type": "string"}, "description": "Weekly only: which days, e.g. ['monday', 'thursday']. Default: the start's day."},
          "alert": {"type": "integer", "minimum": 0, "maximum": 10080, "description": ALERT_HELP},
          "reminder": {"type": "boolean", "description": REMINDER_HELP},
+         "private": {"type": "boolean", "description": PRIVATE_HELP},
          },
          "required": ["calendar", "title", "start"]}},
     {"name": "update_event",
@@ -3038,6 +3148,7 @@ TOOLS = [
          "times": {"type": "integer", "description": "With repeat, instead of until: how many times in all."},
          "days": {"type": "array", "items": {"type": "string"}, "description": "Weekly only: which days, e.g. ['monday', 'thursday']. Default: the start's day."},
          "alert": {"type": ["integer", "string"], "description": ALERT_HELP + " 'none' removes it."},
+         "private": {"type": "boolean", "description": PRIVATE_HELP},
          },
          "required": ["id"]}},
     {"name": "cancel_event",
@@ -3149,6 +3260,7 @@ TOOLS = [
          "sender": {"type": "string", "description": "For an email only: the sender's address."},
          "energy": {"type": "string", "enum": list(ENERGY), "description": ENERGY_HELP},
          "alert": {"type": "integer", "minimum": 0, "maximum": 10080, "description": PROPOSE_ALERT_HELP},
+         "private": {"type": "boolean", "description": PRIVATE_HELP},
          "unsure": {"type": "string", "description": ("Only when you are not sure: what you are unsure of, in a few "
                                                       "words ('the day is not clear', 'may be an advert', 'may not "
                                                       "be going'). Then it waits as a draft for them to confirm.")}},
@@ -3205,7 +3317,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                args.get("end") or "", args.get("location") or "", args.get("notes") or "",
                                                args.get("energy") or "", args.get("who"), args.get("repeat") or "",
                                                args.get("every"), args.get("until") or "", args.get("times"), args.get("days"),
-                                               alert=args.get("alert"), reminder=args.get("reminder") or False),
+                                               alert=args.get("alert"), reminder=args.get("reminder") or False,
+                                               private=args.get("private")),
             "update_event": lambda: svc.update_event(agent, args.get("id"), args.get("title") or "",
                                                      args.get("start") or "", args.get("end") or "",
                                                      args.get("location"), args.get("notes"),
@@ -3213,7 +3326,8 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                      args.get("repeat") or "", args.get("every"), args.get("until") or "",
                                                      args.get("times"), args.get("days"),
                                                      alert=args["alert"] if "alert" in args else "keep",
-                                                     occurrence=str(args.get("occurrence") or "")),
+                                                     occurrence=str(args.get("occurrence") or ""),
+                                                     private=args.get("private")),
             "cancel_event": lambda: svc.cancel_event(agent, args.get("id")),
             "find_free_time": lambda: svc.find_free_time(agent, args.get("start"), args.get("end"),
                                                          args.get("minutes") or 60, args.get("earliest") or "08:00",
@@ -3244,7 +3358,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
                                                        args.get("notes") or "", args.get("source") or "",
                                                        args.get("sender") or "", args.get("energy") or "",
                                                        sure=not str(args.get("unsure") or "").strip(),
-                                                       alert=args.get("alert")),
+                                                       alert=args.get("alert"), private=args.get("private")),
             "list_drafts": lambda: svc.list_drafts(agent),
             # The person's own, from the Calendar screen only (not in TOOLS).
             "calendar_history": lambda: svc.history(agent, str(args.get("calendar") or ""), args.get("before") or 0),

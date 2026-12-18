@@ -316,7 +316,7 @@ def test_visibility(world):
     assert next(u for u in v["uses"] if u["name"] == "household")["shared_with"] == ["Gary"]
     seen = {s["what"]: s["who"] for s in v["seen_by"]}
     assert seen["Ann's agent: its chats and its brain"] == ["Ann"]
-    # The people of their household read and change it (calendar_host.py: view-* links are rw, within one household).
+    # The people of their household read and change it on the Calendar screen (calendar_host.py: view-* links are read only, within one household).
     assert seen["Their own calendar"] == ["Gary: read and change"]
     assert not any("read only" in w for s in v["seen_by"] for w in s["who"])
     # Walls: Gary in another household, or in none, does not see it.
@@ -529,7 +529,7 @@ def test_calendar_remove_and_purge(tmp_path):
     (top / "gary" / "view-ann").symlink_to("../ann/personal")
 
     def run(**req):
-        base = {"config": "", "rights": "", "gitignore": "", "shared_props": "{}", "add": None, "service": "logos-service"}
+        base = {"config": "", "rights": "", "gitignore": "", "busyview": ch.BUSYVIEW_FILE.read_text(), "shared_props": "{}", "add": None, "service": "logos-service"}
         out = subprocess.run([sys.executable, "-c", ch.SETUP, str(root)], input=json.dumps({**base, **req}),
                              capture_output=True, text=True, check=True).stdout
         return json.loads(out.strip().splitlines()[-1])

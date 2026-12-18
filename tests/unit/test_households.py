@@ -104,7 +104,7 @@ def test_phones_get_view_links_only_inside_their_household(tmp_path):
     coll = tmp_path / "collections" / "collection-root"
     for p in ("alex", "sam", "kim", "jo"):
         (coll / p / "personal").mkdir(parents=True)
-    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service",
+    req = {"config": "", "rights": "", "gitignore": "", "busyview": ch.BUSYVIEW_FILE.read_text(), "service": "logos-service",
            "shared_props": ch.calendar_props("Household", "#2e7d32"), "add": None,
            "members": ["alex", "sam"], "homes": {"alex": "household", "sam": "household", "kim": "rivers", "jo": "rivers"}}
     out = subprocess.run([sys.executable, "-c", ch.SETUP, str(tmp_path)], input=json.dumps(req), capture_output=True, text=True)
@@ -412,7 +412,7 @@ def test_each_household_gets_its_own_shared_calendars_on_phones(tmp_path):
     props = {"shared_props": ch.calendar_props("Household", "#2e7d32"), "other_props": ch.calendar_props("Other", "#eab308"),
              "birthdays_props": ch.calendar_props("Birthdays", ch.BIRTHDAYS_COLOUR),
              "anniversaries_props": ch.calendar_props("Anniversaries", ch.ANNIVERSARIES_COLOUR)}
-    req = {"config": "", "rights": "", "gitignore": "", "service": "logos-service", "add": None, **props}
+    req = {"config": "", "rights": "", "gitignore": "", "busyview": ch.BUSYVIEW_FILE.read_text(), "service": "logos-service", "add": None, **props}
 
     def run(homes):
         host = type("H", (), {"homes": lambda self: homes})()

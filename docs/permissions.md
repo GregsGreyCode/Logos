@@ -139,7 +139,7 @@ household agent can differ; both are given where they do.
 | Calendar: Own, change | Told: the write is Checked (own calendar only; never changes a repeating series), but "only when asked", "waits for its person's yes" and "says what it did" are Told. |
 | Calendar: Household / Other, read | Checked (own household only). |
 | Calendar: Household / Other, change | Told: adding is Checked; changing or cancelling another person's event waits for their OK, Checked by the calendar service from who added it (an event with no stamp, such as one added on a phone, is not covered); "says what it did afterwards" is Told. |
-| Calendar: People's own calendars | Checked (one household; the household agent reads its people's calendars too, read only). |
+| Calendar: People's own calendars | Checked (one household; the household agent reads its people's calendars too, read only). A private event of theirs is only a busy block, Checked by the calendar service. |
 | Calendar: Change people's calendars | Told: the agent itself is refused (Checked), but the other agent changing it only on its person's yes is Told. With no noticeboard: Checked. |
 | Calendar: Calendar events from email | Told: drafts, trusted senders and changes to events already there (only with the person's "Update events when a later email changes them") are Checked, but using drafts rather than adding directly is the job's instruction. Turned off in Settings › Permissions: Checked (the mail service gives the job no email). |
 | Lights; Scenes | Told: the domains and `exclude` are Checked; "only when asked" and "says what it did" are Told. Lowered in Settings › Permissions (Read, No access): Checked, the house service refuses. |

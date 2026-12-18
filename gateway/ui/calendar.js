@@ -10,7 +10,7 @@
 //   #/calendar/day/<YYYY-MM-DD>[/<event id>]    the month with that day's card open (Home links here); an old
 //                                                #/calendar/week/... is the month
 import { h, api, getJSON, none, loading, icon, ICONS, reveal, focusIfKeyboard, ask, dialog, formSheet, sheet } from './util.js';
-import { group, setRow, choice, toggle, openRow, actionRow } from './setting.js';
+import { group, setRow, choice, toggle, openRow, actionRow, tip } from './setting.js';
 import { peek, keep, forget, forgetWhere } from './cache.js';
 import { draftFor } from './home.js';
 import { getPref, setPref } from './prefs.js';
@@ -168,6 +168,10 @@ export function alertWords(min) {
   return `${min} min${min === 1 ? '' : 's'} before`;
 }
 const ALERT_CHOICES = [10, 30, 60];
+// A private event (an event of your own calendar, ticked "Private"): the others of the household see only that you are
+// busy. A small lock beside its title for you; they get a "Busy" block from the server, never the event.
+const LOCK = ['M7 11V8a5 5 0 0 1 10 0v3', 'M6 11h12v9H6z'];
+const lockMark = (e) => (e && e.private ? h('span', { class: 'cal-ev-lock', 'aria-label': 'Private: ', title: 'Private' }, icon(LOCK)) : null);
 const FORM_ICONS = {
   pin: ['M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z', 'M12 9.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z'],
   repeat: ['M17 3l3 3-3 3', 'M4 12V10a4 4 0 0 1 4-4h12', 'M7 21l-3-3 3-3', 'M20 12v2a4 4 0 0 1-4 4H4'],
@@ -802,7 +806,7 @@ export async function calendarView(root, rest, state) {
     h('span', { class: 'cal-ev-time' }, whenShort(e, dayIso)),
     h('span', { class: `dot ${p.cls}`, 'aria-hidden': 'true' }),
     h('span', { class: 'cal-ev-main' },
-      h('span', { class: 'cal-ev-title' }, e.reminder ? h('span', { class: 'cal-ev-bell', 'aria-label': 'Reminder: ' }, icon(ICONS.bell)) : null,
+      h('span', { class: 'cal-ev-title' }, e.reminder ? h('span', { class: 'cal-ev-bell', 'aria-label': 'Reminder: ' }, icon(ICONS.bell)) : null, lockMark(e),
         e.busy ? `Busy · ${e.who}` : e.title || '(no title)'),
       h('span', { class: 'cal-ev-who' }, p.owner),
       full && e.location ? h('span', { class: 'cal-ev-where' }, placeOf(e.location, true)) : null,
@@ -1106,7 +1110,7 @@ export async function calendarView(root, rest, state) {
       return h('span', { class: `cal-pill span${e.all_day ? ' all-day' : ''}${key === days[0] ? ' starts' : ''}${here[here.length - 1] === days[days.length - 1] ? ' ends' : ''}${dim ? ' dim' : ''}`,
         'data-i': String(i), 'data-days': String(here.length), title: words,
         style: `--cal:${(pal[e.calendar] || {}).colour || 'var(--muted)'};--n:${here.length}` },
-      h('span', { class: 'cal-span-text' }, words));
+      h('span', { class: 'cal-span-text' }, lockMark(e), words));
     };
     // A day's own event; above a bar's lane it keeps to one line, so the bars stay in line across the days.
     // One rule at every width (3 Dec): the title, up to two lines; where the day is wide enough (calendar.css,
@@ -1122,7 +1126,7 @@ export async function calendarView(root, rest, state) {
         timed ? h('span', { class: 'cal-ev-time' }, `${timeOf(e.start)}\u00a0`) : null,
         bday ? h('span', { class: 'cal-pill-title' }, h('span', { class: 'cal-bday-full' }, e.title || '(no title)'), ((name, cake) => h('span', { class: 'cal-bday-short' },
           h('span', { class: 'cal-bday-name' }, name || '(no title)'), cake ? h('span', { class: 'cal-bday-cake' }, cake) : null))(...shortBirthday(e)))
-          : h('span', { class: 'cal-pill-title' }, e.busy ? 'Busy' : e.title || '(no title)'));
+          : h('span', { class: 'cal-pill-title' }, lockMark(e), e.busy ? 'Busy' : e.title || '(no title)'));
     };
     const chipsOf = (evs, key, weekStart, col) => {
       const lanes = lanesOf.get(weekStart) || new Map();
@@ -1369,7 +1373,7 @@ export async function calendarView(root, rest, state) {
   function details(e, opener) {
     const pal = paletteFor(data, me), p = palOf(pal, e);
     const { panel, close } = layer(e.title || 'Event', opener,
-      h('span', { class: `dot ${p.cls}`, style: `background:${p.colour}`, 'aria-hidden': 'true' }), h('h2', {}, e.busy ? 'Busy' : e.title || '(no title)'));
+      h('span', { class: `dot ${p.cls}`, style: `background:${p.colour}`, 'aria-hidden': 'true' }), h('h2', {}, lockMark(e), e.busy ? 'Busy' : e.title || '(no title)'));
     // Someone else's calendar needs no saying more than whose it is: it simply has no Change or Cancel.
     const why = e.busy ? `Only the time ${e.who} is busy is shared.`
       : CHANGEABLE_KEYS.includes(e.calendar) && !canChange(e) ? 'To change it, ask your agent.' : '';
@@ -1404,6 +1408,7 @@ export async function calendarView(root, rest, state) {
         e.alert != null && !e.reminder ? [h('dt', {}, 'Alert'), h('dd', {}, alertWords(e.alert))] : null,
         e.reminder && e.alert ? [h('dt', {}, 'Alert'), h('dd', {}, alertWords(e.alert))] : null,
         h('dt', {}, 'Calendar'), h('dd', { class: 'cal-owner' }, p.owner),
+        e.private ? [h('dt', {}, 'Private'), h('dd', { class: 'cal-private' }, 'Others see only that you are busy')] : null,
         // Who added a Household or Other event (3 Dec): an agent changes it only with that person's OK.
         e.added_by_name ? [h('dt', {}, 'Added by'), h('dd', { class: 'cal-added-by' }, e.added_by_name)] : null,
         e.location ? [h('dt', {}, 'Where'), h('dd', {}, placeOf(e.location))] : null,
@@ -1559,6 +1564,13 @@ export async function calendarView(root, rest, state) {
     const alerts = line(ICONS.bell, h('div', { class: 'cal-line-body' },
       h('label', { class: 'cal-check cal-alert-toggle', for: 'cal-f-alert' }, f.alert, alertSaid), alertPick, custom));
     const where = line(FORM_ICONS.pin, f.location);
+    // Private (an event of your own calendar only: in Household, Other and Birthdays an event is for everyone, and an
+    // event type has its own people): the others of the household see a "Busy" block, nothing else.
+    const private0 = !!(e && e.private);
+    f.private = h('input', { type: 'checkbox', id: 'cal-f-private', checked: private0 ? true : null });
+    const privTip = tip('Private', 'Others see only that you are busy.');
+    const privateRow = line(LOCK, h('div', { class: 'cal-line-body' },
+      h('div', { class: 'cal-private-line' }, h('label', { class: 'cal-check', for: 'cal-f-private' }, f.private, 'Private'), privTip.btn), privTip.more));
     const notes = line(FORM_ICONS.note, f.notes);
     const yearly = () => YEARLY[f.calendar.value] || null;
     const isBday = () => !!yearly();
@@ -1583,13 +1595,14 @@ export async function calendarView(root, rest, state) {
       if (r) { f.from.hidden = false; f.to.hidden = true; }
       endCol.hidden = r; arrow.hidden = r;
       for (const el of [allDayRow, where, notes, alerts]) if (r) el.hidden = true;
+      privateRow.hidden = b || r || rest || f.calendar.value !== 'personal';
       if (part) part.el.hidden = b || r || noEnergy(f.calendar.value);
       // Keep free: a title (Rest day unless given), its first and last day; nothing else, in your own calendar.
       restSaid.hidden = !rest;
       if (rest) {
         if (f.calendar.value !== 'personal' && can.includes('personal')) f.calendar.value = 'personal';
         f.calendar.hidden = true; f.from.hidden = true; f.to.hidden = true; endCol.hidden = false; arrow.hidden = false;
-        for (const el of [allDayRow, where, notes, repeats, alerts]) el.hidden = true;
+        for (const el of [allDayRow, where, notes, repeats, alerts, privateRow]) el.hidden = true;
         if (part) part.el.hidden = true;
         f.title.placeholder = 'Rest day';
         f.endDate.setAttribute('aria-label', 'Last day');
@@ -1688,6 +1701,11 @@ export async function calendarView(root, rest, state) {
         // Sent only when it changed: an alert set on a phone (one Logos does not read) is never wiped by a save here.
         const al = alertValue();
         if (!rem && al !== (e ? alert0 : null)) payload.alert = al === null ? 'none' : String(al);
+        // Private: only in your own calendar, and only when it changed (a private event moved to another calendar is made public).
+        if (!rem) {
+          if (f.calendar.value === 'personal') { if (f.private.checked !== private0) payload.private = f.private.checked ? 'true' : 'false'; }
+          else if (private0) payload.private = 'false';
+        }
         if (part && !rem && !noEnergy(f.calendar.value)) {
           const v = part.value();
           if (v.energy && (part.touched() || !e)) payload.energy = v.energy;
@@ -1710,7 +1728,7 @@ export async function calendarView(root, rest, state) {
       body: h('div', { class: 'cal-form' }, kinds, restSaid, titleLabel,
         h('div', { class: 'cal-form-row cal-cal-row' }, f.calendar, allDayRow),
         dayLabel, noYearRow,
-        whenLine, where, repeats, alerts, part ? part.el : null, notes,
+        whenLine, where, repeats, alerts, privateRow, part ? part.el : null, notes,
         part ? part.warn : null, msg),
       ready: e ? null : () => rest || !!f.title.value.trim(),
       changed: () => (rest ? 'rest' : rem ? 'reminder' : 'event') !== kind0 || !!(part && part.touched()),

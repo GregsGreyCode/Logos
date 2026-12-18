@@ -311,6 +311,11 @@
 .cal-kind-btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .cal-ev-bell { display: inline-flex; vertical-align: -2px; margin-right: 4px; }
 .cal-ev-bell svg { width: 14px; height: 14px; }
+.cal-ev-lock { display: inline-flex; vertical-align: -2px; margin-right: 3px; opacity: .8; }
+.cal-ev-lock svg { width: 12px; height: 12px; }
+.cal-panel-title .cal-ev-lock { margin-right: 6px; vertical-align: -1px; }
+.cal-panel-title .cal-ev-lock svg { width: 16px; height: 16px; }
+.cal-private-line { display: flex; align-items: center; gap: 8px; }
 .cal-alert-custom input[type="number"] { width: 5em; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line);
   border-radius: var(--r-ctl); background: var(--ground); color: var(--ink); font: inherit; }
 
