@@ -410,17 +410,27 @@ class MatrixHost:
         rid = room.get("room_id")
         if not rid:
             raise MatrixError(f"could not make the chat: {room.get('error') or room}")
-        self.secure_history(token, str(rid))        # raises when not confirmed: the room is not used, found again by its marker
+        if not self.secure_history(token, str(rid)):   # not confirmed: the room is not used, found again by its marker
+            raise MatrixError("the chat's history setting could not be confirmed")
         return str(rid)
 
-    def secure_history(self, token: str, room: str) -> bool:
+    def secure_history(self, token: str, room: str, adopt: bool = False) -> bool:
         """For a household's chat made with history visible only from the invitation (its marker says ``history``): read
         the setting, put it right when the server kept another (the preset's "shared"), read it again, and only then note
-        ``history_ok`` in the marker, so it is not looked at again. A room whose marker lacks ``history`` (made before) is
-        never read for this nor changed. True when something was looked at. Raises MatrixError when not confirmed."""
+        ``history_ok`` in the marker, so it is not looked at again. A room whose marker lacks ``history`` is never read for
+        this nor changed, unless ``adopt``: the caller's own, never saved as the household's chat, which then gets the setting
+        and the marker too. True when the setting was confirmed now, False when there was nothing to do. Raises MatrixError
+        when it is not confirmed, and when the marker cannot be read (any answer but "not there")."""
         mark = self.room_state(token, room, self.HOUSEHOLD_MARK)
-        if not isinstance(mark, dict) or mark.get("errcode") or mark.get("history") != self.HISTORY or mark.get("history_ok"):
+        if not isinstance(mark, dict):
+            raise MatrixError("could not read the chat's marker")
+        if mark.get("errcode"):
+            if mark["errcode"] == "M_NOT_FOUND":
+                return False
+            raise MatrixError(f"could not read the chat's marker ({mark['errcode']})")
+        if mark.get("history_ok") or not (mark.get("history") == self.HISTORY or adopt):
             return False
+        mark = {**mark, "history": self.HISTORY}
 
         def read() -> str:
             now = self.room_state(token, room, "m.room.history_visibility")

@@ -136,7 +136,7 @@ its steps on the household's card (`gateway/household_agents.py`):
    changes post.
 2. **The household's chat**: the agent's chat account (`household-<id>-agent`) and an encrypted room named after
    the household, its people invited (they accept in the Logos chat, under Groups). It is the agent's home room. A person
-   added later reads it from their invitation on.
+   added later reads it from their invitation on (a chat it makes).
    Its household admins get power level 50 there at once (the agent keeps 100). The chat stays the household's: its name
    follows the household's name and its members follow the household's people (docs/matrix-chat.md, "The household's
    chat"). The first household's agent (set up by hand) has its chat made the same way, by default, when it has chat on and

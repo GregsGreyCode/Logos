@@ -194,9 +194,11 @@ Code: `gateway/household_room_power.py`.
   (the first household's agent included), by the same reconcile as everything below: named after the household, its
   people invited, encrypted, and marked in its room state (`org.logos.household_chat`, the household's id) so a chat made
   but not yet written down is found again, never made twice. A person added to the chat later reads it from their
-  invitation on: the room is made with that history setting (`invited`) and nobody is invited until the server reads it
-  back as set (marked `history_ok` in the same room state); a room where it cannot be confirmed is not used, and the next
-  pass tries it again. A chat made by hand, or made before, is not changed. The room id is written to the agent's definition:
+  invitation on: Logos makes the room with that history setting (`invited`), reads it back from the server, and invites
+  nobody until the server returns it as set (noted as `history_ok` in the same room state); a room where it cannot be
+  confirmed is not used, and the next pass tries it again. The chat is end-to-end encrypted, and a person added later has
+  no keys for what was said before. A household's chat that Logos made without the setting (found again before it was
+  saved) gets it; one already in use, and one made by hand, keeps the setting it has. The room id is written to the agent's definition:
   into `agents/<name>.local.yaml` for an agent defined in the repo (the first household's; the old file kept beside it as
   `.bak`), into the agent's own definition file for one added from the dashboard (a household's Set up). Nothing is made when `home_room` is set (a hand-made chat
   stays the household's chat), when the agent cannot log in, or when none of the household's people can be read. The

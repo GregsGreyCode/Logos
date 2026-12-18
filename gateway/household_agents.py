@@ -147,6 +147,7 @@ def set_up(runtime: Any, env: Mapping[str, str], hid: str, db: Any, matrix: Opti
     save(steps)
 
     # 2. its chat account and the household's group chat
+    made = False
     if (agent.get("matrix") or {}).get("home_room"):
         _step(steps, "room", "ok", "Made before")
     else:
@@ -159,19 +160,28 @@ def set_up(runtime: Any, env: Mapping[str, str], hid: str, db: Any, matrix: Opti
                                  list((agent.get("matrix") or {}).get("allowed_users") or []))
             agent.setdefault("matrix", {})["home_room"] = room
             write_definition(runtime, agent, h.get("name") or hid)
-            _step(steps, "room", "ok", "Its people are invited to it in the Logos chat")
+            made = True                 # its step is finished below, by what the reconcile that invites its people reports
         except Exception as e:
             _step(steps, "room", "failed", _plain(e))
     save(steps)
     # Its household admins may remove people from it (gateway/household_room_power.py); also at every gateway start.
     if (agent.get("matrix") or {}).get("home_room"):
         from gateway import household_room_power as hrp
+        entry: dict = {"state": "failed"}
         try:
             login = mgr.agent_login(name)
-            hrp.reconcile(runtime, env, matrix=mgr.matrix(), only=hid, audit=hrp.audit_log,
-                          login=lambda _n: (login.get("LOGOS_MATRIX_USER_ID", ""), login.get("LOGOS_MATRIX_ACCESS_TOKEN", "")))
+            report = hrp.reconcile(runtime, env, matrix=mgr.matrix(), only=hid, audit=hrp.audit_log,
+                                   login=lambda _n: (login.get("LOGOS_MATRIX_USER_ID", ""), login.get("LOGOS_MATRIX_ACCESS_TOKEN", "")))
+            entry = next((r for r in report if r.get("household") == hid), entry)
         except Exception as e:
             logger.warning("households: the group's levels for %s were not set: %s", hid, _plain(e))
+        if made:
+            got = entry.get("members") or {}
+            if entry.get("state") == "failed" or got.get("failed"):
+                _step(steps, "room", "failed", "People not invited yet")
+            else:
+                _step(steps, "room", "ok", "People invited" if got.get("invited") else "Made")
+        save(steps)
 
     # 3. start it (the noticeboard, voice and calendar service learn its key as it starts)
     _step(steps, "agent", "running", "Starting (a minute or two)")

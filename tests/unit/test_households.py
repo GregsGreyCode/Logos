@@ -293,6 +293,26 @@ class FakeMatrix(_Matrix):
     def find_household_room(self, token, household):
         return ""
 
+    # the made room, as the household agent (its own, so the creator) sees it: only the agent in it; ``invites`` is who it asked
+    invites: list = []
+    refuse_invites = False
+
+    def create_event(self, token, room):
+        return {"sender": self.user_id("household-rivers-agent"), "content": {"room_version": "12"}}
+
+    def room_state(self, token, room, kind, key=""):
+        return {} if kind == "m.room.name" else {"users": {}, "invite": 0, "kick": 50}
+
+    def set_room_state(self, token, room, kind, content, key=""):
+        return {}
+
+    def room_members(self, token, room):
+        return {self.user_id("household-rivers-agent"): {"membership": "join", "sender": "", "was": ""}}
+
+    def invite(self, token, room, user_id):
+        self.invites = [*self.invites, user_id]
+        return {"errcode": "M_FORBIDDEN"} if self.refuse_invites else {}
+
 
 class FakeCalendar:
     def __init__(self):

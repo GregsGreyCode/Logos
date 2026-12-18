@@ -208,8 +208,8 @@ def make_room(matrix: Any, token: str, hid: str, name: str, invitees: Iterable[s
     Blocking; raises when the server cannot say whether there is one or the setting is not confirmed."""
     with ROOM_LOCK:
         room = matrix.find_household_room(token, hid)
-        if room:                    # made and not yet saved: its history setting is looked at again (only if made with one)
-            matrix.secure_history(token, room)
+        if room:                    # made and not yet saved (nothing in it worth keeping): its history setting is put right
+            matrix.secure_history(token, room, adopt=True)
             return room
         return matrix.household_room(token, name, list(invitees), hid)
 

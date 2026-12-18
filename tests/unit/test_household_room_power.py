@@ -233,6 +233,8 @@ def test_a_new_household_group_gets_its_admins_levels_as_it_is_made(api, monkeyp
 
         def room_state(self, token, room, kind, key=""):
             assert token == "tok-household-rivers" and room == "!rivers:home.test"
+            if kind == "m.room.name":
+                return {"name": "The Rivers"}
             return copy.deepcopy(self.levels or {**PRESET, "users": {self.user_id("household-rivers-agent"): 100}})
 
         def set_room_state(self, token, room, kind, content, key=""):
@@ -502,7 +504,7 @@ class Maker(Server):
     def find_household_room(self, token, household):
         return self.marked.get(household, "")
 
-    def secure_history(self, token, room):
+    def secure_history(self, token, room, adopt=False):
         return False
 
 
@@ -581,23 +583,32 @@ def test_a_private_agents_definition_gets_its_home_room_in_its_own_file(tmp_path
 
 # ── a person added later reads the household's chat from their invitation on ─────────────────────────────────────
 
+import threading
 import urllib.parse
+
+MARK, HIST = "org.logos.household_chat", "m.room.history_visibility"
 
 
 class Calls:
     """A chat server's answers to the calls of MatrixHost, with state events kept per room. ``keeps``: the server
-    keeps what was asked for the history setting (else it stays the preset's "shared", also after a PUT)."""
+    keeps what was asked for the history setting (else it stays the preset's "shared", also after a PUT). ``hook``: a
+    function of (method, path, body) that may answer a call itself (or raise) before the server does."""
 
     def __init__(self, keeps=True, put_error=False):
-        self.state, self.log, self.keeps, self.put_error = {}, [], keeps, put_error
+        self.state, self.log, self.keeps, self.put_error, self.hook = {}, [], keeps, put_error, None
 
     def __call__(self, path, body=None, token="", method=""):
-        self.log.append((method or ("POST" if body is not None else "GET"), path, body))
+        method = method or ("POST" if body is not None else "GET")
+        self.log.append((method, path, body))
+        if self.hook:
+            answer = self.hook(method, path, body)
+            if answer is not None:
+                return answer
         if path.endswith("/createRoom"):
             room = f"!new{len(self.state) + 1}:home.test"
-            self.state[room] = {"m.room.history_visibility": {"history_visibility": "shared"}}      # the preset's
+            self.state[room] = {HIST: {"history_visibility": "shared"}}                              # the preset's
             for e in body["initial_state"]:
-                if e["type"] != "m.room.history_visibility" or self.keeps:
+                if e["type"] != HIST or self.keeps:
                     self.state[room][e["type"]] = dict(e["content"])
             return {"room_id": room}
         if path.endswith("/joined_rooms"):
@@ -605,15 +616,15 @@ class Calls:
         parts = path.split("/rooms/")[1].split("/state/")
         room, kind = urllib.parse.unquote(parts[0]), urllib.parse.unquote(parts[1].split("/")[0])
         if method == "PUT":
-            if self.put_error:
+            if self.put_error is True or self.put_error == kind:
                 return {"errcode": "M_FORBIDDEN"}
-            if kind != "m.room.history_visibility" or self.keeps:
+            if kind != HIST or self.keeps:
                 self.state[room][kind] = dict(body)
             return {"event_id": "$x"}
         return dict(self.state.get(room, {}).get(kind) or {"errcode": "M_NOT_FOUND"})
 
-    def puts(self, kind):
-        return [b for m, p, b in self.log if m == "PUT" and urllib.parse.quote(kind, safe="") in p]
+    def calls(self, method, kind=None):
+        return [(p, b) for m, p, b in self.log if m == method and (kind is None or urllib.parse.quote(kind, safe="") in p)]
 
 
 def _host(calls):
@@ -625,30 +636,29 @@ def _host(calls):
 
 def test_the_chat_is_made_with_history_from_the_invitation_and_nobody_invited_and_confirmed_in_its_marker():
     calls = Calls()
-    host = _host(calls)
-    room = host.household_room("tok", "Home", [SAM, ALEX], "household")
+    room = _host(calls).household_room("tok", "Home", [SAM, ALEX], "household")
     create = next(b for _m, p, b in calls.log if p.endswith("/createRoom"))
     states = {e["type"]: e["content"] for e in create["initial_state"]}
     assert create["invite"] == [] and "m.room.encryption" in states
-    assert states["m.room.history_visibility"] == {"history_visibility": "invited"}
-    assert states["org.logos.household_chat"] == {"household": "household", "history": "invited"}
-    assert calls.state[room]["org.logos.household_chat"]["history_ok"] is True
-    assert calls.state[room]["m.room.history_visibility"] == {"history_visibility": "invited"}
+    assert states[HIST] == {"history_visibility": "invited"}
+    assert states[MARK] == {"household": "household", "history": "invited"}
+    assert calls.state[room][MARK]["history_ok"] is True and calls.state[room][HIST] == {"history_visibility": "invited"}
     assert not any(p.endswith("/invite") for _m, p, _b in calls.log)
 
 
-def test_a_server_that_keeps_shared_is_put_right_by_one_write_and_read_again():
-    calls = Calls()
+def test_a_server_that_keeps_shared_is_put_right_by_one_write_and_read_again_after_it():
+    from gateway.matrix_host import MatrixError
+    calls = Calls(keeps=False)
     host = _host(calls)
-    room = host.household_room("tok", "Home", [], "household")
-    orig = calls.state[room]["m.room.history_visibility"]
-    calls.state[room] = {"org.logos.household_chat": {"household": "household", "history": "invited"},
-                         "m.room.history_visibility": {"history_visibility": "shared"}}
+    with pytest.raises(MatrixError):
+        host.household_room("tok", "Home", [], "household")
+    room = "!new1:home.test"
+    calls.keeps = True
     calls.log.clear()
     assert host.secure_history("tok", room) is True
-    assert calls.puts("m.room.history_visibility") == [{"history_visibility": "invited"}]
-    assert calls.state[room]["m.room.history_visibility"] == orig == {"history_visibility": "invited"}
-    assert calls.state[room]["org.logos.household_chat"]["history_ok"] is True
+    kinds = [(m, urllib.parse.unquote(p.split("/state/")[1]).rstrip("/")) for m, p, _b in calls.log]
+    assert kinds == [("GET", MARK), ("GET", HIST), ("PUT", HIST), ("GET", HIST), ("PUT", MARK)]
+    assert calls.state[room][HIST] == {"history_visibility": "invited"} and calls.state[room][MARK]["history_ok"] is True
 
 
 def test_a_server_that_does_not_hold_the_setting_leaves_the_chat_unusable_and_unmarked_until_it_does():
@@ -658,7 +668,7 @@ def test_a_server_that_does_not_hold_the_setting_leaves_the_chat_unusable_and_un
     with pytest.raises(MatrixError, match="did not keep"):
         host.household_room("tok", "Home", [], "household")
     room = "!new1:home.test"
-    assert "history_ok" not in calls.state[room]["org.logos.household_chat"]
+    assert "history_ok" not in calls.state[room][MARK]
     calls.put_error = True
     with pytest.raises(MatrixError, match="could not set"):
         host.secure_history("tok", room)
@@ -666,28 +676,60 @@ def test_a_server_that_does_not_hold_the_setting_leaves_the_chat_unusable_and_un
     assert host.secure_history("tok", room) is True and host.secure_history("tok", room) is False
 
 
-def test_a_saved_home_room_without_the_mark_is_neither_read_nor_written_for_this():
+def test_a_refused_note_in_the_marker_is_not_a_confirmation():
+    from gateway.matrix_host import MatrixError
+    calls = Calls(put_error=MARK)
+    with pytest.raises(MatrixError, match="note"):
+        _host(calls).household_room("tok", "Home", [], "household")
+    assert "history_ok" not in calls.state["!new1:home.test"][MARK]
+
+
+def test_a_marker_that_cannot_be_read_is_not_a_reason_to_go_on():
+    from gateway.matrix_host import MatrixError
     calls = Calls()
-    calls.state["!old:home.test"] = {"org.logos.household_chat": {"household": "household"},
-                                     "m.room.history_visibility": {"history_visibility": "shared"}}
+    host = _host(calls)
+    calls.hook = lambda m, p, b: {"errcode": "M_LIMIT_EXCEEDED"} if m == "GET" and MARK in p else None
+    with pytest.raises(MatrixError, match="marker"):                          # just made: nobody gets into it
+        host.household_room("tok", "Home", [], "household")
+    room = "!new1:home.test"
+    calls.state[room][HIST] = {"history_visibility": "shared"}
+    with pytest.raises(MatrixError, match="marker"):                          # found again: the same
+        host.secure_history("tok", room, adopt=True)
+    calls.hook = lambda m, p, b: {"errcode": "M_NOT_FOUND"} if m == "GET" and MARK in p else None
+    assert host.secure_history("tok", room, adopt=True) is False             # really not there: nothing to do
+
+
+def test_a_room_whose_marker_lacks_the_setting_is_left_alone_unless_it_is_adopted():
+    calls = Calls()
+    calls.state["!old:home.test"] = {MARK: {"household": "household"}, HIST: {"history_visibility": "shared"}}
     host = _host(calls)
     assert host.secure_history("tok", "!old:home.test") is False
-    assert [m for m, _p, _b in calls.log] == ["GET"] and "history_visibility" not in calls.log[0][1]
-    assert calls.state["!old:home.test"]["m.room.history_visibility"] == {"history_visibility": "shared"}
+    assert [m for m, _p, _b in calls.log] == ["GET"] and HIST not in calls.log[0][1]
+    assert calls.state["!old:home.test"][HIST] == {"history_visibility": "shared"}
+    assert host.secure_history("tok", "!old:home.test", adopt=True) is True              # a room of ours, never saved
+    assert calls.state["!old:home.test"][HIST] == {"history_visibility": "invited"}
+    assert calls.state["!old:home.test"][MARK] == {"household": "household", "history": "invited", "history_ok": True}
 
 
 class Real(Server):
-    """The server of the tests above, with the household's chat made by MatrixHost itself on a Calls server; who is
-    invited and when goes into ``order``."""
+    """The server of the tests above, with the household's chat made by MatrixHost itself on a Calls server; the steps of
+    making it, saving it and inviting to it go into ``order``."""
 
     def __init__(self, calls):
         super().__init__()
         self.calls, self.order = calls, []
         self.host = _host(calls)
+        calls.hook0, calls.hook = calls.hook, self._note
+
+    def _note(self, method, path, body):
+        if path.endswith("/createRoom"):
+            self.order.append("created")
+        elif method == "PUT" and urllib.parse.quote(MARK, safe="") in path and body.get("history_ok"):
+            self.order.append("confirmed")
+        return self.calls.hook0(method, path, body) if self.calls.hook0 else None
 
     def household_room(self, token, name, invitees, household=""):
         room = self.host.household_room(token, name, invitees, household)
-        self.order.append(("made", room))
         self._levels(room)
         return room
 
@@ -701,12 +743,11 @@ class Real(Server):
             self._levels(room)
         return room
 
-    def secure_history(self, token, room):
-        self.order.append(("secure", room))
-        return self.host.secure_history(token, room)
+    def secure_history(self, token, room, adopt=False):
+        return self.host.secure_history(token, room, adopt)
 
     def invite(self, token, room, user_id):
-        self.order.append(("invite", user_id))
+        self.order.append("invited")
         return super().invite(token, room, user_id)
 
     def room_state(self, token, room, kind, key=""):
@@ -718,14 +759,24 @@ def _mx_of(bare):
     return bare["rt"].load("household")["matrix"]
 
 
-def test_a_new_chat_is_confirmed_then_saved_then_its_people_are_invited_in_that_order(bare):
+def _saving(monkeypatch, s):
+    real = hrp.save_home_room
+
+    def save(*a, **k):
+        s.order.append("saved")
+        return real(*a, **k)
+    monkeypatch.setattr(hrp, "save_home_room", save)
+
+
+def test_a_new_chat_is_made_confirmed_saved_and_only_then_its_people_are_invited(bare, monkeypatch):
     s = Real(Calls())
+    _saving(monkeypatch, s)
     [r] = bare["run"](s)
     room = _mx_of(bare)["home_room"]
-    assert r["made"] is True and s.calls.state[room]["org.logos.household_chat"]["history_ok"] is True
-    assert s.order[0] == ("made", room) and {i for k, i in s.order if k == "invite"} == {ALEX, SAM, KIM}
-    assert all(k == "invite" for k, _ in s.order[1:])
-    assert s.calls.state[room]["m.room.history_visibility"] == {"history_visibility": "invited"}
+    assert r["made"] is True and s.calls.state[room][MARK]["history_ok"] is True
+    assert s.order == ["created", "confirmed", "saved", "invited", "invited", "invited"]
+    assert sorted(s.invites) == [ALEX, KIM, SAM]
+    assert s.calls.state[room][HIST] == {"history_visibility": "invited"}
 
 
 def test_a_chat_whose_setting_is_refused_is_not_saved_nor_invited_to_and_the_same_room_is_used_next_time(bare):
@@ -734,20 +785,73 @@ def test_a_chat_whose_setting_is_refused_is_not_saved_nor_invited_to_and_the_sam
     [r] = bare["run"](s)
     assert r["state"] == "failed" and "history" in r["detail"]
     assert "home_room" not in _mx_of(bare) and s.invites == [] and len(calls.state) == 1
+    for _ in range(2):                                                          # a pass costs one write at most
+        calls.log.clear()
+        bare["run"](s)
+        assert len(calls.calls("PUT", HIST)) <= 1 and len(calls.state) == 1
     calls.keeps = True
+    calls.log.clear()
     [r] = bare["run"](s)
-    assert r["state"] != "failed" and len(calls.state) == 1                      # the same room, no second one
-    assert _mx_of(bare)["home_room"] == "!new1:home.test"
-    assert sorted(s.invites) == [ALEX, KIM, SAM]
+    assert r["state"] != "failed" and len(calls.state) == 1 and len(calls.calls("PUT", HIST)) == 1
+    assert _mx_of(bare)["home_room"] == "!new1:home.test" and sorted(s.invites) == [ALEX, KIM, SAM]
+
+
+def test_a_chat_made_by_older_code_and_never_saved_gets_the_setting_before_it_is_adopted(bare):
+    calls = Calls()
+    calls.state["!old:home.test"] = {MARK: {"household": "household"}, HIST: {"history_visibility": "shared"}}
+    s = Real(calls)
+    [r] = bare["run"](s)
+    assert _mx_of(bare)["home_room"] == "!old:home.test" and len(calls.state) == 1
+    assert calls.state["!old:home.test"][HIST] == {"history_visibility": "invited"}
+    assert calls.state["!old:home.test"][MARK]["history_ok"] is True and sorted(s.invites) == [ALEX, KIM, SAM]
+
+
+@pytest.mark.parametrize("step", ["marker_read", "history_read", "marker_write", "create"])
+def test_a_failing_server_at_any_step_means_not_saved_not_invited_and_state_failed(bare, step):
+    """An error answer, a network error or an answer that is not JSON, at each step of confirming the setting."""
+    import json
+    import urllib.error
+    calls = Calls()
+    s = Real(calls)
+    fails = [{"errcode": "M_UNKNOWN"}, urllib.error.URLError("down"), json.JSONDecodeError("not json", "", 0)]
+    for fail in fails:
+        calls.state.clear()
+        bare["rt"].load("household")
+
+        def hook(m, p, b, fail=fail):
+            hit = {"marker_read": m == "GET" and MARK in p, "history_read": m == "GET" and HIST in p,
+                   "marker_write": m == "PUT" and MARK in p, "create": p.endswith("/createRoom")}[step]
+            if not hit:
+                return None
+            if isinstance(fail, Exception):
+                raise fail
+            return fail
+        calls.hook0 = hook
+        [r] = bare["run"](s)
+        assert r["state"] == "failed" and s.invites == [] and "home_room" not in _mx_of(bare), (step, fail)
 
 
 def test_two_reconciles_at_once_make_one_room(bare):
-    import threading
-    s = Real(Calls())
-    ts = [threading.Thread(target=bare["run"], args=(s,)) for _ in range(3)]
+    """The first is held inside the server's createRoom until the second has asked the server for its rooms: without the
+    lock the second looks, finds none and makes another."""
+    calls = Calls()
+    second_looked = threading.Event()
+    seen = []
+
+    def hook(method, path, body):
+        if path.endswith("/joined_rooms"):
+            seen.append(1)
+            if len(seen) >= 2:
+                second_looked.set()
+        if path.endswith("/createRoom"):
+            second_looked.wait(1.0)
+        return None
+    s = Real(calls)
+    calls.hook0 = hook
+    ts = [threading.Thread(target=bare["run"], args=(s,)) for _ in range(2)]
     [t.start() for t in ts]
     [t.join() for t in ts]
-    assert len(s.calls.state) == 1
+    assert len(calls.state) == 1
 
 
 def test_an_existing_saved_home_room_is_not_looked_at_for_history(home):
@@ -756,3 +860,40 @@ def test_an_existing_saved_home_room_is_not_looked_at_for_history(home):
     s.secure_history = lambda *a, **k: pytest.fail("looked at")
     home["run"](s)
     assert s.calls.log == []
+
+
+# ── the household's set-up says it has invited people only once the reconcile has ─────────────────────────────────
+
+def _setup(api, monkeypatch, mx):
+    import gateway.auth.db as auth_db
+    from gateway import household_agents as ha
+    from tests.unit.test_households import FakeCalendar, add_kim
+    monkeypatch.setattr(hrp, "schedule", lambda app, only=None, by=None: None)
+    add_kim(api)
+    api["call"]("POST", "/api/v2/households", {"name": "The Rivers"})
+    api["call"]("PUT", "/api/v2/households/people/kim", {"household": "rivers"})
+    mx.taken |= {"kim"}
+    return ha.set_up(api["rt"], api["env"], "rivers", auth_db, matrix=mx, calendar=FakeCalendar())
+
+
+def test_the_set_up_step_for_the_chat_is_told_after_the_people_were_invited(api, monkeypatch):
+    from tests.unit.test_households import FakeMatrix
+    order, mx = [], FakeMatrix()
+    real_invite = mx.invite
+    mx.invite = lambda *a: (order.append("invite"), real_invite(*a))[1]
+    seen = []
+    import gateway.household_agents as ha
+    real_step = ha._step
+    monkeypatch.setattr(ha, "_step", lambda steps, sid, state, detail="": (seen.append((sid, state, detail, list(order))), real_step(steps, sid, state, detail))[1])
+    steps = _setup(api, monkeypatch, mx)
+    room = next(s for s in steps if s["id"] == "room")
+    assert (room["state"], room["detail"]) == ("ok", "People invited") and mx.invites == [KIM]
+    assert [x for x in seen if x[0] == "room" and x[1] == "ok"] == [("room", "ok", "People invited", ["invite"])]
+
+
+def test_the_set_up_step_for_the_chat_is_failed_when_the_people_could_not_be_invited(api, monkeypatch):
+    from tests.unit.test_households import FakeMatrix
+    mx = FakeMatrix()
+    mx.refuse_invites = True
+    room = next(s for s in _setup(api, monkeypatch, mx) if s["id"] == "room")
+    assert room["state"] == "failed" and room["detail"] == "People not invited yet"
