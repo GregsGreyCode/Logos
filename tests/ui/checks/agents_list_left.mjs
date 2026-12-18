@@ -15,6 +15,11 @@ for (const [w, hgt] of [[1440, 900], [1920, 1080]]) {
   const page = await (await browser.newContext({ viewport: { width: w, height: hgt } })).newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(`${BASE}#/chat`); await page.waitForTimeout(2500);
+  {
+    // The stage the agents float in takes the window's room under the title, on any screen (not a share of its height).
+    const f = await page.evaluate(() => { const r = document.querySelector('.void-field').getBoundingClientRect(); return [r.bottom, r.right, innerHeight, innerWidth]; });
+    ok(Math.abs(f[2] - f[0] - 24) <= 2 && Math.abs(f[3] - f[1] - 40) <= 2, `${w}x${hgt}: the agents' stage reaches the window's edges (${f.map(Math.round)})`);
+  }
   // From 1100 px the column is the app shell's (rail.js, 13 Dec): one element on every Agents screen, so going into a chat it
   // does not move, nor is it drawn again.
   const list = await box(page, '#rooms-rail'), field = await box(page, '.void-field'), nav = await box(page, '.nav');
