@@ -1886,6 +1886,11 @@ class Service:
         wants = private is True or str(private if private is not None else "").strip().lower() in ("1", "true", "yes", "on")
         # Ticking is checked where the event ends up (so a move into one's own calendar can tick in the same save); untick,
         # and anything said by someone else about an event in another person's calendar, where it is now.
+        if wants and self._personal_of(src_folder) is not None and not self._own_personal(agent, src_folder):
+            who = self._person_label(self._personal_of(src_folder))     # taking another person's event and hiding it from them
+            raise Refused(f"This event is in {who}'s own calendar: it cannot be made private while it moves out of it." if
+                          self.agents[agent].get("editor") else
+                          f"An event in {who}'s own calendar cannot be made private by moving it; only {who} ticks Private.")
         make_private = self._private_ok(agent, dest["path"] if dest is not None and wants else src_folder, private)
         had_class = any(comp_private(x) for x in cal.contents.get("vevent", []))     # private as it is now, wherever it is
         was_private = had_class and self._own_personal(agent, path.rsplit("/", 1)[0] + "/")

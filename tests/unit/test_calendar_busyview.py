@@ -822,3 +822,18 @@ def test_a_public_series_with_a_private_date_in_an_outlook_style_zone_keeps_its_
     assert text.count("BEGIN:VTIMEZONE") == 1 and "TZOFFSETTO:+0000" in text and "BYDAY=-1SU" in text   # its zone, the same rules
     assert "TZID:(UTC+00:00) Dublin, Edinburgh, Lisbon, London" in text
     assert f"RECURRENCE-ID;{z}:20261103T180000" in text and "SUMMARY:Busy" in text
+
+
+def test_a_zone_only_a_private_part_uses_gets_a_neutral_name_and_no_free_text():
+    zone_a = OUTLOOK_ZONE
+    zone_b = ("BEGIN:VTIMEZONE\r\nTZID:Secret Office Zone\r\nX-SECRET:zone\r\nBEGIN:STANDARD\r\nDTSTART:19701025T020000\r\nTZOFFSETFROM:+0100\r\n"
+              "TZOFFSETTO:+0000\r\nCOMMENT:private note\r\nRRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nEND:VTIMEZONE")
+    za = 'TZID="(UTC+00:00) Dublin, Edinburgh, Lisbon, London"'
+    master = vevent("UID:ch", f"DTSTART;{za}:20261020T180000", f"DTEND;{za}:20261020T190000", "SUMMARY:Choir", "RRULE:FREQ=WEEKLY;COUNT=4")
+    change = vevent("UID:ch", "RECURRENCE-ID;TZID=Secret Office Zone:20261103T180000", "DTSTART;TZID=Secret Office Zone:20261103T200000",
+                    "DTEND;TZID=Secret Office Zone:20261103T210000", "SUMMARY:Therapy", "CLASS:PRIVATE")
+    text = "\r\n".join(unfolded(strip(ics(master, change, tz=zone_a + "\r\n" + zone_b))))
+    for word in ("Secret Office", "private note", "X-SECRET", "Therapy"):
+        assert word not in text, word
+    assert "Choir" in text and f"DTSTART;{za}:20261020T180000" in text and "SUMMARY:Busy" in text
+    assert "TZID=tz-" in text and text.count("BEGIN:VTIMEZONE") == 2

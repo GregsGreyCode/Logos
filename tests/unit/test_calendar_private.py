@@ -687,3 +687,14 @@ def test_a_shared_agent_has_its_own_words_for_setting_private_and_does_not_see_h
     with pytest.raises(cs.Refused) as r:
         svc.set_kind("family", added["id"], "date")
     assert str(r.value) == cs.NO_SUCH_EVENT
+
+
+def test_an_event_in_another_persons_own_calendar_cannot_be_taken_and_hidden_by_a_move(svc):
+    added = svc.add_event("gary", "personal", "Dentist", "2026-11-23 09:00")["added"]
+    eid = "gary/" + added["id"].split("/", 1)[1]
+    with pytest.raises(cs.Refused) as r:                                  # a person on the screen
+        svc.update_event("edit:bela", eid, calendar="personal", private=True)
+    assert str(r.value) == "This event is in Gary's own calendar: it cannot be made private while it moves out of it."
+    with pytest.raises(cs.Refused):                                       # an agent never gets that far: it may not change it at all
+        svc.update_event("bela", eid, calendar="personal", private=True)
+    assert "Dentist" in json.dumps(svc.list_events("gary", "2026-11-22", "2026-11-24"))   # still Gary's, still public

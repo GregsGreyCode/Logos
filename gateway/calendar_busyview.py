@@ -260,8 +260,8 @@ def _params(ln: Line, name: str, zones: Dict[str, str], key: bytes, owner: str, 
             out.append((k, v.upper()))
         elif k == "RANGE" and v.upper() == _PARAM_RANGE and name == "RECURRENCE-ID":
             out.append((k, _PARAM_RANGE))
-        elif k == "TZID" and name != "RRULE" and v and raw_zones is not None and v in defined:
-            raw_zones.add(v)                            # a change to a date of a public series: the series' own zone, as it is
+        elif k == "TZID" and name != "RRULE" and v and raw_zones is not None and v in raw_zones and v in defined:
+            # a change to a date of a public series, in a zone a public event of the item uses: that zone, under its own name
             out.append((k, f'"{v}"' if re.search(r"[,;:]", v) else v))
         elif k == "TZID" and name != "RRULE" and v and (v in defined or _ZONE.fullmatch(v)):
             zones[v] = zone_id(v, key, owner)           # a zone nothing defines and no IANA name is dropped: floating
@@ -393,7 +393,7 @@ def strip_item(data: bytes, key: bytes, owner: str = "") -> Optional[bytes]:
     body: List[List[str]] = []
     masters: Dict[str, List[str]] = {}               # a series' own event in the copy, by its real UID
     skipped: Dict[str, List[str]] = {}               # a series -> the EXDATE lines for changed dates that are not copied
-    used_raw: set = set()
+    used_raw: set = {(v or "").strip().strip('"') for e in events if not hidden(e) for ln in e.lines for k, v in ln.params if k == "TZID"}
     for c in cal.children:
         if c.name == "VEVENT":
             rid = first(c, "RECURRENCE-ID")
