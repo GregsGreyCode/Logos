@@ -581,7 +581,9 @@ def test_a_batch_discard_is_held_by_its_whole_list(wc):
     assert what == "discard 2 suggested events" and target == {"ids": ["d1", "d2"]}
     assert wc.describe("mcp__calendar__discard_draft", {"ids": '["d2", "d1"]'}) == (what, target)
     assert wc.describe("mcp__calendar__discard_draft", {"ids": ["d1"]})[0] == "discard 1 suggested event"
-    assert wc.describe("mcp__calendar__discard_draft", {"id": "d1"}) == ("discard a suggested event", {"id": "d1"})
+    assert wc.describe("mcp__calendar__discard_draft", {"id": "d1"}) == ("discard the suggested event “\u2068d1\u2069”", {"id": "d1"})
+    assert wc.describe("mcp__calendar__discard_draft", {"id": "d1", "zz": 1})[0].endswith("(and 1 other detail)")
+    assert wc.describe("mcp__calendar__discard_draft", {"ids": ["d1", "d2"], "zz": 1})[0] == "discard 2 suggested events (and 1 other detail)"
     both = wc.describe("mcp__calendar__discard_draft", {"id": "d1", "ids": ["d2", "d3"]})
     assert both[1] == {"ids": ["d2", "d3"], "id": "d1"}                       # the id is no longer all that is shown
 

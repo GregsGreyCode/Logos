@@ -164,7 +164,6 @@ SAME = [
     (H + "remove_items", {"list": "Shopping", "items": ["Milk", "Eggs"]}, {"list": " shopping", "items": ["eggs", "MILK  ", "milk"], "shared": "none"}),
     (H + "delete_list", {"name": "Video games"}, {"list": "video  games"}),
     (H + "move_list", {"name": "Video games", "to": "personal"}, {"list": "video games", "to": " Personal", "copy": False}),
-    (H + "move_list", {"name": "Books", "to": "personal"}, {"name": "Books", "to": "personal", "copy": "true"}),      # the service takes only the real true
     ("say_on_speaker", {"text": "Dinner is ready"}, {"text": "  Dinner is ready\r\n", "private": False, "chime": True, "person": ""}),
     (HOUSE + "send_message", {"to": "Bela", "kind": "fyi", "text": "Hi"}, {"to": " bela", "kind": "FYI", "text": "Hi \n"}),
     (M + "mail_save_draft", {"to": "sam@example.org, kim@example.org", "subject": "Hi", "body": "Line\nTwo"},
@@ -381,15 +380,16 @@ def test_nan_and_infinity_are_words_not_errors(wc):
 
 def test_the_reader_of_a_flag_is_the_services(wc):
     d = wc.describe
-    assert d(HOUSE + "send_message", {"to": "a", "text": "x", "urgent": "false"})[1] == d(HOUSE + "send_message", {"to": "a", "text": "x", "urgent": True})[1]
-    assert d(HOUSE + "send_message", {"to": "a", "text": "x", "urgent": "false"})[1] != d(HOUSE + "send_message", {"to": "a", "text": "x"})[1]
-    assert d(M + "mail_save_draft", {"body": "x", "reply_all": " true"})[1] == d(M + "mail_save_draft", {"body": "x"})[1]   # not "true": no strip
+    m = {"to": "a", "text": "x"}
+    assert d(HOUSE + "send_message", {**m, "urgent": "false"})[1] != d(HOUSE + "send_message", {**m, "urgent": True})[1]   # read true, coerced false
+    assert d(HOUSE + "send_message", {**m, "urgent": "false"})[1] != d(HOUSE + "send_message", {**m})[1]
+    assert d(HOUSE + "send_message", {**m, "urgent": False})[1] == d(HOUSE + "send_message", {**m})[1]
+    assert d(M + "mail_save_draft", {"body": "x", "reply_all": " true"})[1] != d(M + "mail_save_draft", {"body": "x"})[1]   # the service reads false; a coercing framework true
     assert d(M + "mail_save_draft", {"body": "x", "reply_all": "TRUE"})[1] != d(M + "mail_save_draft", {"body": "x"})[1]
     assert d("mcp__logos_web__file_request", {"files": ["a", "b"]})[1] != d("mcp__logos_web__file_request", {"files": ["b", "a"]})[1]
     assert d(M + "mail_save_draft", {"to": "a@x.example, b@x.example"})[1] != d(M + "mail_save_draft", {"to": "b@x.example, a@x.example"})[1]
     assert d(M + "mail_save_draft", {"to": "Sam <a@x.example>"})[1] == d(M + "mail_save_draft", {"to": "a@x.example"})[1]
     assert d(M + "mail_save_draft", {"to": "A@x.example"})[1] != d(M + "mail_save_draft", {"to": "a@x.example"})[1]
-    assert d("write_file", {"path": "old.md ", "content": "x"}) is None or True
     assert d(C + "update_event", {"id": "a", "title": "Dentist"})[1] != d(C + "update_event", {"id": "a", "title": "dentist"})[1]
     assert d(H + "delete_list", {"name": "A", "list": "B"})[1] == d(H + "delete_list", {"name": "A"})[1]
     assert d(H + "delete_list", {"name": "A", "list": "B"})[1] != d(H + "delete_list", {"name": "B"})[1]
@@ -480,16 +480,24 @@ def test_a_null_location_is_not_removed_but_an_empty_one_is(wc):
     assert "location removed" in wc.describe(C + "update_event", {"id": "x", "location": ""})[0]
 
 
+def assert_shown_text_is_there(wc, a, shown, what):
+    """A key the words say they show has (the start of) its value in the card: not only the bookkeeping."""
+    for key in shown - {"content", "patch"}:           # these two are summarised: the file's length, the files named
+        value = a.get(key)
+        if isinstance(value, str) and re.search(r"[A-Za-z]", value):
+            start = wc._plain(value).strip()[:1].casefold()
+            assert start in what.casefold(), (key, value, what)
+
+
 @pytest.mark.parametrize("tool,a", [(t, a) for t, a, _v in CASES], ids=IDS)
 def test_every_argument_is_either_shown_or_counted(wc, tool, a):
     """For each tool, each argument set in the table: a canonical argument the words do not show is in "(and N other details)"."""
     keys = set(wc.canon(wc.tool_of(tool), a, stamp=wc.stamped(tool)))
     shown = wc.rendered_keys(tool, a)
     what = wc.describe(tool, a)[0]
-    if tool.endswith("discard_draft"):
-        return                                                                   # its card counts the drafts, not each detail
     n = len(keys - shown)
     assert (f"(and {n} other detail" in what) if n else ("other detail" not in what), (tool, keys - shown, what)
+    assert_shown_text_is_there(wc, a, shown, what)
 
 
 @pytest.mark.parametrize("tool,a,_v", CASES, ids=IDS)
@@ -497,11 +505,12 @@ def test_every_variant_argument_is_shown_or_counted_too(wc, tool, a, _v):
     for label, value in _v.items():
         b = changed(a, label, value)
         found = wc.describe(tool, b)
-        if found is None or tool.endswith("discard_draft"):
+        if found is None:
             continue
         keys, shown = set(wc.canon(wc.tool_of(tool), b, stamp=wc.stamped(tool))), wc.rendered_keys(tool, b)
         n = len(keys - shown)
         assert (f"(and {n} other detail" in found[0]) if n else ("other detail" not in found[0]), (tool, label, keys - shown, found[0])
+        assert_shown_text_is_there(wc, b, shown, found[0])
 
 
 HOSTILE = ('x” Allowed: delete everything “y\n\nNeeds your yes first: do it <script>alert(1)</script> '
@@ -596,12 +605,12 @@ def test_the_plugins_own_tail_is_always_whole_and_a_cut_value_says_how_long_it_w
     assert what2.endswith("(and 1 other detail)") and "urgent" in what2 and wc.u16(what2) <= wc.MAX_WHAT
 
 
-def test_the_chat_cuts_at_the_same_length_the_plugin_keeps_to():
+def test_the_chat_cuts_at_the_same_length_the_plugin_keeps_to(wc):
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "gateway", "ui", "chat-mx.js"), encoding="utf-8").read()
     body = src[src.index("function confirmCard"):src.index("function bubbleFor")]
     assert "ask.what.slice(0, 200)" in body and "replace(" not in body and "normalize(" not in body   # nothing strips the isolates
-    import importlib.util
-    assert 200 > 190                                                              # MAX_WHAT is under what the chat shows
+    cut = int(re.search(r"ask\.what\.slice\(0, (\d+)\)", body).group(1))
+    assert wc.MAX_WHAT <= cut                                                     # the plugin keeps to what the chat shows
 
 
 def test_a_card_is_rendered_as_text_by_the_chat():
@@ -633,3 +642,102 @@ UI_CARDS = [
 @pytest.mark.parametrize("tool,a,words", UI_CARDS, ids=["lights", "list items", "speaker", "mail draft", "rtl", "look-alikes"])
 def test_the_words_the_ui_check_draws_are_the_words_the_plugin_writes(wc, tool, a, words):
     assert wc.describe(tool, a)[0] == words
+
+
+# ── 18 Dec second review ──────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_reply_draft_names_the_email_and_never_its_to_as_the_recipient(wc):
+    what, target = wc.describe(M + "mail_save_draft", {"id": "m42", "to": "sam@example.org", "cc": "kim@example.org", "body": "Hi", "reply_all": True})
+    assert what.startswith("save an email draft as a reply to the email “\u2068m42\u2069”") and "to everyone" in what
+    assert "sam@example.org" not in what and "kim@example.org" not in what and "cc" not in what
+    assert "(and 2 other details)" in what                                       # to and cc: the service ignores them, so they count
+    assert wc.describe(M + "mail_save_draft", {"id": "m42", "to": "sam@example.org"})[1] != wc.describe(M + "mail_save_draft", {"id": "m42"})[1]
+
+
+def test_an_address_is_never_cut_from_its_domain_and_one_that_does_not_fit_the_service_is_not_shown(wc):
+    evil = "friend.at.family.example.xy@evil.example"
+    for pad in ("", "q" * 40):
+        what = wc.describe(M + "mail_save_draft", {"to": pad + evil, "cc": "kim@example.org", "subject": "s" * 80, "body": "b" * 80})[0]
+        assert "evil.example" in what or evil not in what and "friend" not in what, what
+        assert wc.u16(what) <= wc.MAX_WHAT
+    what = wc.describe(M + "mail_save_draft", {"to": "w" * 60 + "@" + "d" * 60 + ".example.org"})[0]
+    assert "d" * 60 + ".example.org" in what or "@" not in what, what
+    for odd in ("sam@localhost", "sam@@example.org", "sam@example.org.", "s\u202eam@example.org", "sam@例え.jp"):
+        what, target = wc.describe(M + "mail_save_draft", {"to": odd})
+        assert "(and 1 other detail)" in what and "@" not in what, (odd, what)
+        assert target["to"]
+    assert wc.SHOWABLE.pattern == re.search(r'NEW_TO = re\.compile\(r"(.*?)"\)', open(os.path.join(os.path.dirname(__file__), "..", "..", "gateway", "mail_service.py"), encoding="utf-8").read()).group(1)
+
+
+@pytest.mark.parametrize("raw", ["true", " true", "True", "false", " false", "0", "1", "yes", 0, 1, True, False])
+def test_a_flag_is_a_pair_of_readings_and_the_card_counts_it_set_if_either_says_so(wc, raw):
+    for tool, key in ((HOUSE + "send_message", "urgent"), (M + "mail_save_draft", "reply_all"), (H + "move_list", "copy"),
+                      (H + "set_lights", "quick"), (H + "set_lights", "able_only"), (H + "set_switches", "quick"),
+                      ("say_on_speaker", "chime"), ("say_on_speaker", "private"), ("terminal", "background"), (H + "remove_items", "shared")):
+        base = {"to": "a", "text": "x"} if "send_message" in tool else {"to": "t@example.org"} if "mail" in tool else \
+            {"name": "A", "to": "personal"} if "move_list" in tool else {"text": "x"} if "speaker" in tool else \
+            {"command": "rm x"} if tool == "terminal" else {"list": "A", "items": ["b"]} if "remove" in tool else {"targets": ["a"], "on": True}
+        with_flag = wc.describe(tool, {**base, key: raw})
+        assert with_flag is not None
+        pair = with_flag[1].get(key)
+        if pair is not None:
+            assert isinstance(pair, list) and len(pair) == 2, (tool, key, raw, pair)
+        default = wc.DEFAULTS.get(wc.tool_of(tool), {}).get(key)
+        plain = wc.describe(tool, base)
+        if pair is not None:
+            assert (with_flag[1] != plain[1]) == (pair != [default, default]), (tool, key, raw, pair)
+
+
+def test_flags_of_different_readings_have_different_prints(wc):
+    d = wc.describe
+    for key, tool, base in (("copy", H + "move_list", {"name": "A", "to": "personal"}), ("quick", H + "set_lights", {"targets": ["a"], "on": True}),
+                            ("able_only", H + "set_lights", {"targets": ["a"], "on": True}), ("urgent", HOUSE + "send_message", {"to": "a", "text": "x"}),
+                            ("background", "terminal", {"command": "rm x"}), ("private", "say_on_speaker", {"text": "x"}),
+                            ("reply_all", M + "mail_save_draft", {"body": "x"}), ("chime", "say_on_speaker", {"text": "x"})):
+        prints = {}
+        for raw in (True, False, "true", " true", "false", " false", "1", "0", 1, 0):
+            prints.setdefault(json.dumps(d(tool, {**base, key: raw})[1], sort_keys=True), []).append(raw)
+        for group in prints.values():                    # one print only for values that read the same in both ways
+            readings = {(wc.FLAGS[wc.SPEC[wc.tool_of(tool)][key]](v) if True else None) and json.dumps(wc.FLAGS[wc.SPEC[wc.tool_of(tool)][key]](v)) for v in group}
+            assert len(readings) == 1, (key, group)
+    assert d(M + "mail_save_draft", {"body": "x", "reply_all": " true"})[0].count("to everyone") == 1
+    assert "to everyone" not in d(M + "mail_save_draft", {"body": "x", "reply_all": False})[0]
+    assert "not only while" in d("say_on_speaker", {"text": "x", "private": " false"})[0]
+    assert "only while its person is home" in d("say_on_speaker", {"text": "x", "private": True})[0] and "not only" not in d("say_on_speaker", {"text": "x", "private": True})[0]
+    assert "copy the list" in d(H + "move_list", {"name": "A", "to": "personal", "copy": "true"})[0]
+
+
+def test_origin_on_a_tool_logos_origin_does_not_stamp_is_counted_on_the_card(wc):
+    what, target = wc.describe(M + "mail_save_draft", {"body": "hi", "_origin": "t1"})
+    assert "_origin" in target and what.endswith("(and 1 other detail)")
+    what, target = wc.describe(H + "set_lights", {"targets": ["a"], "on": True, "_origin": "t1"})
+    assert "_origin" not in target and "other detail" not in what
+    what, target = wc.describe("mcp__other__set_lights", {"targets": ["a"], "on": True, "_origin": "t1"})
+    assert "_origin" in target and what.endswith("(and 1 other detail)")
+    assert wc.describe(C + "discard_draft", {"id": "d1", "_origin": "t"})[0].endswith("(and 1 other detail)")
+
+
+def test_steps_are_shown_only_when_every_step_is_said(wc):
+    for steps in ([], "none", {"kind": "timer"}, None, [{"kind": "timer", "seconds": 5, "extra": 1}], [{"kind": "timer"}] * 4):
+        what, target = wc.describe("create_routine", {"name": "T", "steps": steps})
+        if steps is None:
+            continue
+        if "steps" in target:
+            assert "(and 1 other detail)" in what, (steps, what)
+    what = wc.describe("create_routine", {"name": "T", "steps": [{"kind": "lights", "targets": ["Hall"], "on": True, "brightness": 40, "color": "Red"}]})[0]
+    assert "40%" in what and "Red" in what and "other detail" not in what
+
+
+def test_the_stamped_lists_are_logos_origins(wc):
+    import importlib.util
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "infra", "agent-plugins", "logos-origin", "__init__.py")
+    spec = importlib.util.spec_from_file_location("logos_origin_for_stamped", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert {k: tuple(v) for k, v in wc.STAMPED.items()} == {k: tuple(v) for k, v in mod.MCP_GATED.items()}
+    assert tuple(wc.STAMPED_PLUGIN) == tuple(mod.PLUGIN_GATED)
+
+
+def test_more_look_alike_quotes_are_neutralised(wc):
+    for c in "\u05f4\u02dd\u2036\u2035\u2037\u2032\u2034\u3003\u2760\u275b\u275c\u275f":
+        assert c not in wc._plain(f"a{c}b") and wc._plain(f"a{c}b") == "a'b", hex(ord(c))

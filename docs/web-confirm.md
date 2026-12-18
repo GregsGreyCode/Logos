@@ -26,8 +26,9 @@ turn, an action taken in that turn could be the page's doing and not the person'
   long the whole is ("(120 characters)"). The line is at most 190 UTF-16 units (the chat shows 200 and cuts by
   the same count): the plugin's own words at the end ("only while its person is home", "(and N other details)") are
   whole, and the quoted values give way. The chat draws the card as text, never as markup. Everything outside the
-  quotes is the plugin's. Every argument the words do not show is counted: "(and N other details)". A calendar event
-  is named by its id, never by its title, and a request by its kind and title.
+  quotes is the plugin's. Every argument the words do not show is counted: "(and N other details)" (a file's content
+  and a patch are shown by length and by the files named). A calendar event is named by its id, never by its title,
+  and a request by its kind and title.
 - **The yes is a signal, not the next message.**
   - *The buttons.* A press sends a message from the person's own account, "Allowed" or "Not allowed", with
     `org.logos.confirm: {id, allow}` beside the words. The plugin reads it from the incoming event itself
@@ -114,12 +115,12 @@ call that differs in any such detail is a different call: it is held again, with
 | `send_message` | to, kind, text, urgent, reply_to, decision | to whom, the kind, "urgent", the request it answers and the decision, the start of the text |
 | `file_request` | kind, area, title, details, files | kind, area, the title, the start of the details, how many files |
 | `skills_store_request` | slug, why | the skill and why |
-| `mail_save_draft` | id, to, cc, inbox, subject, body, reply_all, replaces | the address of each recipient (first one or two, then "and N more"; never a display name), "cc N" with the first address, "to everyone", the inbox, the subject, the start of the body, "replacing a draft" |
+| `mail_save_draft` | id, to, cc, inbox, subject, body, reply_all, replaces | a new email: the address of each recipient (first one or two, then "and N more"; never a display name; the domain is never cut), "cc N" with the first address, the inbox; an email with an `id` is a reply (`to` and `cc` are ignored and counted): "as a reply to the email", then "to everyone", the subject, the start of the body, "replacing a draft". An address that does not match what the mail service takes is counted, not shown |
 | `update_event` | id and every field it changes (title, calendar, start, end, location, notes, energy, repeat, every, until, times, days, alert, who, occurrence) | the event's id (never its title) and up to three changes ("location removed", "title “…”"), then "and N more" |
 | `add_event` (household, other) | calendar and every field of the event | the title, the calendar, when, where, repeating |
 | `cancel_event`, `remove_birthday`, `remove_anniversary`, `undo_draft` | id | the event, birthday, anniversary or draft id |
 | `change_birthday`, `change_anniversary` | id, name, date | the id and the new name and date |
-| `discard_draft` | id, or ids (a set) | how many suggested events |
+| `discard_draft` | id, or ids (a set) | the suggested event's id, or how many |
 | `create_routine`, `change_routine`, `delete_routine` | name, phrases (a set), steps (in order), enabled, id | the name or id, the phrases, and each step in a few words (three, then "and N more"), or what changes |
 | `skill_manage` | action, name and every other argument | the action and the skill |
 | `set_my_name` | name, wake_name | the new name |
@@ -131,7 +132,7 @@ call that differs in any such detail is a different call: it is held again, with
 | `terminal`, `execute_code` | the command or code, background and every other argument | the start of the command or code |
 | `write_file` over a file, `patch` that deletes or moves | every argument, the content included | the file's path (for a patch, the files it deletes or moves), and the content's length |
 
-Every argument the words above do not show is counted on the card: "(and 2 other details)". The tool names are those of the installed agent image (hermes v0.23.1: `cronjob_manage`, `process_manage`).
+Every argument the words above do not show is counted on the card: "(and 2 other details)", an `_origin` on a tool Logos does not stamp included. A flag (`reply_all`, `copy`, `private`, `urgent`, `quick`, `able_only`, `chime`, `background`, `shared`, `on`, `enabled`) is held as two readings, the service's and what a framework that turns strings into the schema's type would make of it, and the card counts it set if either says so.
 
 **Not held back,** on purpose: every search and read (the web again, email, calendars, lists, the brain, docs);
 answering in the chat; notes and memory in its own brain (`memory`, a new file, an edit with `patch`); adding to its
@@ -178,7 +179,7 @@ it is in use after the agent's restart: Logos then leaves the plugin out of the 
   server cannot be reached it is not posted (the log says so) and the action stays held until asked about again.
 - What is held is kept in the agent's own home (`web-confirm.json`): the fixed line with no argument in it ("send a
   message to someone") and the 24-character print; never a message's text. The detailed card line is in memory only, so
-  after an agent restart a card that is asked again shows the fixed line. Expired holds are dropped at load. A hold made
-  by an older print has another shape and matches no call. The mark of a turn in progress is in memory only. What the
+  after an agent restart a card that is asked again shows the fixed line. Expired holds are dropped at load. A hold with another
+  print shape matches no call. The mark of a turn in progress is in memory only. What the
   model is told about an answer (the note after Allow or Don't) names the kind of action and carries no argument text.
 - The log (`logs/web-confirm.log` in the agent's home) keeps tool names and whether a person was there, nothing else.

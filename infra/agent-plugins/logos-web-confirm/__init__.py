@@ -316,7 +316,7 @@ STAMPED_PLUGIN = ("set_timer", "cancel_timer", "create_routine", "change_routine
 IGNORED = ("_origin",)
 _BAD = frozenset(("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"))
 #: Characters that look like a closing (or opening) quote, besides every character of the Unicode classes Pi and Pf.
-_LOOKALIKE = frozenset("\"'`ˮʺ″‴＂＇❝❞❛❜〝〞〟‹›«»„‟‚‛")
+_LOOKALIKE = frozenset("\"'`ˮʺ˝″‴‶‵‷′＂＇״〃❝❞❛❜❟❠〝〞〟‹›«»„‟‚‛")
 
 
 def stamped(tool_name) -> bool:
@@ -424,6 +424,11 @@ def typed_addresses(value) -> list:
     return list(dict.fromkeys(email.utils.parseaddr(str(a))[1].strip() or str(a).strip() for a in items if str(a).strip()))
 
 
+#: What the mail service takes as a new email's address (gateway/mail_service.py NEW_TO): the card shows only an address that
+#: matches it whole; any other is counted, not shown. (test: the same pattern as the service's.)
+SHOWABLE = re.compile(r"[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+
+
 def _addresses(value):
     return None if value is None else typed_addresses(value)
 
@@ -437,20 +442,26 @@ def _nums(value):
     return sorted(got, key=lambda n: (isinstance(n, str), str(n) if isinstance(n, str) else n))
 
 
-def _bool(value):
-    """true/false, also as the words "true" and "false"; anything else as itself."""
-    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
-        return value.strip().lower() == "true"
-    return value
+def _coerced(value):
+    """What a framework that coerces strings to the schema's type would make of a flag: true, false, or None when it would
+    not say. (hermes may do this before a service sees the value; the services read the raw value.)"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return True
+        if text in ("false", "0", "no", "off", ""):
+            return False
+    return None
 
 
-def _truthy(value):
-    return None if value is None else bool(value)
-
-
-def _strict(value):
-    """A flag a service takes only as the real ``true`` (``copy is True``)."""
-    return None if value is None else value is True
+def _flag(service):
+    """A flag in the print is the pair (the service's reading of the raw value, the reading after coercion), so two calls
+    that differ in either reading differ in the print."""
+    return lambda value: None if value is None else [service(value), _coerced(value)]
 
 
 def _replyall(value):
@@ -464,26 +475,45 @@ def _tri(value):
     return True if flag == "true" else False if flag == "false" else None
 
 
+def _kept(value):
+    """A flag a service insists on being a real bool (``on``): anything else is its own word."""
+    return value if isinstance(value, bool) else f"not a bool: {value!r}"
+
+
+FLAGS = {"bool": _flag(bool), "on": _flag(_kept), "truthy": _flag(bool), "strict": _flag(lambda v: v is True), "chime": _flag(lambda v: v is not False),
+         "replyall": _flag(_replyall), "tri": _flag(_tri)}
+
+
+def set_in(value, service=bool) -> bool:
+    """A card's reading of a flag that does something when set: set if either reading says so."""
+    return bool(service(value)) or _coerced(value) is True
+
+
+def unset_in(value) -> bool:
+    """...and of one that holds something back when set (``private``): unset if either reading says so."""
+    return not bool(value) or _coerced(value) is False
+
+
 def _colour(value):
     return None if value is None else str(value).strip().lower().replace(" ", "")
 
 
 KINDS = {"raw": _raw, "text": _text, "body": _body, "oneline": _oneline, "exact": _exact, "lower": _lower, "name": _name,
          "names": _names, "order": _order, "set": _set, "ids": _ids, "addresses": _addresses, "num": _num, "nums": _nums,
-         "bool": _bool, "truthy": _truthy, "strict": _strict, "replyall": _replyall, "tri": _tri, "colour": _colour}
+         **FLAGS, "colour": _colour}
 
 #: tool -> argument -> kind, for every argument its schema offers (and the few its service reads that the schema does
 #: not name). An argument not here is "raw": still in the print.
 SPEC = {
     "send_message": {"to": "lower", "kind": "lower", "text": "text", "urgent": "truthy", "reply_to": "num", "decision": "lower"},
-    "say_on_speaker": {"text": "text", "private": "truthy", "person": "text", "chime": "raw"},
+    "say_on_speaker": {"text": "text", "private": "truthy", "person": "text", "chime": "chime"},
     "file_request": {"kind": "text", "area": "text", "title": "text", "details": "text", "files": "raw"},
     "skills_store_request": {"slug": "text", "why": "text"},
     "mail_save_draft": {"id": "text", "to": "addresses", "cc": "addresses", "inbox": "text", "body": "body",
                         "subject": "oneline", "reply_all": "replyall", "replaces": "text"},
     "add_event": {"calendar": "lower", "title": "text", "start": "text", "end": "text", "location": "text",
                   "notes": "text", "energy": "text", "repeat": "text", "every": "num", "until": "text",
-                  "times": "num", "days": "set", "alert": "num", "reminder": "bool", "who": "raw"},
+                  "times": "num", "days": "set", "alert": "num", "reminder": "truthy", "who": "raw"},
     "update_event": {"id": "text", "title": "text", "calendar": "text", "start": "text", "end": "text",
                      "location": "text", "notes": "text", "energy": "text", "repeat": "text", "every": "num",
                      "until": "text", "times": "num", "days": "set", "alert": "num", "who": "raw",
@@ -498,10 +528,10 @@ SPEC = {
     "remove_items": {"list": "name", "items": "names", "shared": "tri"},
     "delete_list": {"name": "name", "shared": "tri"},
     "move_list": {"name": "name", "to": "lower", "copy": "strict"},
-    "set_lights": {"targets": "names", "on": "raw", "brightness": "num", "kelvin": "num", "color": "colour",
+    "set_lights": {"targets": "names", "on": "on", "brightness": "num", "kelvin": "num", "color": "colour",
                    "transition": "num", "quick": "strict", "rgb": "raw", "able_only": "strict"},
     "activate_scene": {"scene": "text", "room": "text", "quick": "strict"},
-    "set_switches": {"targets": "names", "on": "raw", "room": "text", "quick": "strict"},
+    "set_switches": {"targets": "names", "on": "on", "room": "text", "quick": "strict"},
     "clean_rooms": {"rooms": "order", "mode": "lower"},
     "vacuum_control": {"action": "lower"},
     "create_routine": {"name": "text", "phrases": "set", "steps": "raw"},
@@ -517,7 +547,7 @@ SPEC = {
     "cronjob_manage": {"action": "lower", "job_id": "text", "prompt": "exact", "schedule": "text", "name": "text",
                        "repeat": "num", "deliver": "text", "skills": "raw", "model": "raw", "script": "exact"},
     "process_manage": {"action": "lower", "session_id": "text"},
-    "terminal": {"command": "text", "background": "bool"},
+    "terminal": {"command": "text", "background": "truthy"},
     "execute_code": {"code": "exact"},
     "write_file": {"path": "exact", "content": "exact"},
     "patch": {"patch": "exact", "mode": "lower", "path": "exact", "old_string": "exact", "new_string": "exact",
@@ -532,7 +562,7 @@ DEFAULTS = {
     "move_list": {"copy": False},
     "set_lights": {"quick": False, "able_only": False}, "set_switches": {"quick": False},
     "activate_scene": {"quick": False}, "add_event": {"reminder": False},
-    "terminal": {"background": False},
+    "terminal": {"background": False}, "remove_items": {"shared": None}, "delete_list": {"shared": None},
 }
 #: Arguments the service reads as "" when empty or missing: ``""``, ``[]`` and not given are one call. The others keep
 #: "" apart from not given (``update_event``: ``location: ""`` removes the location).
@@ -566,8 +596,12 @@ def canon(tool: str, a: dict, stamp: bool = True) -> dict:
             continue
         if got is None or (key in blank and got in ("", [], {})):
             continue
-        if key in defaults and got == defaults[key]:
-            continue
+        if key in defaults:
+            if spec.get(key) in FLAGS:                       # the service's reading is the default and nothing else says otherwise
+                if got[0] == defaults[key] and got[1] in (defaults[key], None):
+                    continue
+            elif got == defaults[key]:
+                continue
         out[str(key)] = got
     return out
 
@@ -629,7 +663,13 @@ class Words:
         self.shown.update(keys)
 
     def q(self, value, most: int = 40) -> str:
-        self.slots.append((_plain(value), most))
+        self.slots.append((_plain(value), most, False))
+        return f"{SLOT_OPEN}{len(self.slots) - 1}{SLOT_CLOSE}"
+
+    def address(self, value) -> str:
+        """An address slot: only the local part is ever cut (marked), so the domain is always whole."""
+        text = _plain(value)
+        self.slots.append((text, u16(text), True))
         return f"{SLOT_OPEN}{len(self.slots) - 1}{SLOT_CLOSE}"
 
     def qs(self, values, most: int = 24, few: int = 3) -> str:
@@ -655,12 +695,16 @@ class Words:
 
     def render(self, template: str, tail: str = "") -> str:
         """The template with its slots filled, fitted to MAX_WHAT: the longest slot is cut first, down to MIN_CUT."""
-        cuts = [min(u16(t), m) for t, m in self.slots]
+        cuts = [min(u16(t), m) for t, m, _a in self.slots]
+        least = [u16(t.partition("@")[2]) + 2 if kind else 0 for t, _m, kind in self.slots]      # "x@" and the domain
 
         def shown(i):
-            text, _m = self.slots[i]
+            text, _m, kind = self.slots[i]
             if u16(text) <= cuts[i]:
                 return f"“{LRI_OPEN}{text}{LRI_CLOSE}”"
+            if kind:
+                local, _at, domain = text.partition("@")
+                return f"“{LRI_OPEN}{_cut(local, cuts[i] - u16(domain) - 1)}…@{domain}{LRI_CLOSE}” ({len(text)} characters)"
             return f"“{LRI_OPEN}{_cut(text, cuts[i]).rstrip()}…{LRI_CLOSE}” ({len(text)} characters)"
 
         def build():
@@ -669,11 +713,11 @@ class Words:
 
         for floor in (MIN_CUT, 3, 1):
             while u16(build()) > MAX_WHAT:
-                live = [i for i in range(len(cuts)) if cuts[i] > floor]
+                live = [i for i in range(len(cuts)) if cuts[i] > max(floor, least[i])]
                 if not live:
                     break
                 i = max(live, key=lambda k: cuts[k])
-                cuts[i] = max(floor, cuts[i] - max(1, cuts[i] // 6))
+                cuts[i] = max(floor, least[i], cuts[i] - max(1, cuts[i] // 6))
             if u16(build()) <= MAX_WHAT:
                 return build()
         return ""                              # does not fit even so: the caller uses its fixed line
@@ -715,22 +759,32 @@ def _w_clean(a, w):
     return f"start the robot vacuum in {w.qs(a.get('rooms'), few=4)} ({'mode ' + w.q(mode, 12) if mode else 'its usual mode'})"
 
 
+def _shared_words(value) -> str:
+    """The lists' shared choice as words: what the service reads, and what a coercing framework would make of it."""
+    service, coerced = _tri(value), _coerced(value)
+    if value is None or (service is None and coerced is None):
+        return ""
+    if service is coerced:
+        return {True: " (shared)", False: " (personal)"}[service]
+    return " (shared or personal: the readings differ)"
+
+
 def _w_remove(a, w):
     w.use("items", "list", "shared")
-    kind = {True: " (shared)", False: " (personal)"}.get(_tri(a.get("shared")), "")
+    kind = _shared_words(a.get("shared"))
     return f"remove {w.qs(a.get('items'), 28)} from the list {w.q(a.get('list'), 28)}{kind}"
 
 
 def _w_delete_list(a, w):
     w.use("name", "shared")
-    kind = {True: " (shared)", False: " (personal)"}.get(_tri(a.get("shared")), "")
+    kind = _shared_words(a.get("shared"))
     return f"delete the list {w.q(a.get('name') or a.get('list'), 36)}{kind}"
 
 
 def _w_move_list(a, w):
     w.use("name", "to", "copy")
     name, to = w.q(a.get("name") or a.get("list"), 28), w.get(a, "to").lower()
-    if to == "personal" and a.get("copy") is True:
+    if to == "personal" and set_in(a.get("copy"), lambda v: v is True):
         return f"copy the list {name} to a personal list"
     return f"move the list {name} to {w.q(to, 12)}"
 
@@ -739,14 +793,16 @@ def _w_speaker(a, w):
     w.use("text", "private", "person", "chime")
     person = _plain(a.get("person"))
     return ("say on the house speaker: " + w.q(a.get("text"), 110) + (f" for {w.q(person, 20)}" if person else "")
-            + (", only while its person is home" if a.get("private") else "") + (", without the chime" if a.get("chime") is False else ""))
+            + (", only while its person is home" if a.get("private") and not unset_in(a.get("private")) else
+               ", not only while its person is home" if a.get("private") else "")
+            + (", without the chime" if a.get("chime") is False or _coerced(a.get("chime")) is False else ""))
 
 
 def _w_message(a, w):
     kind, decision = w.get(a, "kind"), w.get(a, "decision")
     w.use("to", "text", "urgent", "reply_to")
     return (f"send a message to {w.q(a.get('to'), 24)}" + (f" ({w.q(kind, 16)})" if kind else "")
-            + (", urgent" if a.get("urgent") else "")
+            + (", urgent" if set_in(a.get("urgent")) else "")
             + (f", answering request {w.q(a.get('reply_to'), 10)}" if a.get("reply_to") not in (None, "") else "")
             + (f", decision {w.q(decision, 10)}" if decision else "") + f": {w.q(a.get('text'), 80)}")
 
@@ -760,14 +816,25 @@ def _w_request(a, w):
 
 
 def _w_draft(a, w):
-    to, cc = typed_addresses(a.get("to")), typed_addresses(a.get("cc"))
+    reply = bool(_get_raw(a, "id"))           # with an id the service answers that email and ignores to and cc
+    to, cc = ([], []) if reply else (typed_addresses(a.get("to")), typed_addresses(a.get("cc")))
     subject, body, inbox = _plain(a.get("subject")), _plain(a.get("body")), _plain(a.get("inbox"))
-    lv = w.level                       # 0: all of it; 1 and 2: less, when it would not fit
-    w.use("to", "id", "replaces", "reply_all", "cc")
-    head = "save an email draft" + (f" to {w.qs(to, 28, 2 - min(lv, 1))}" if to else " as a reply" if a.get("id") else "")
-    out = head + (f", cc {len(cc)}" + (f" ({w.qs(cc, 28, 1)})" if lv == 0 else "") if cc else "")
-    out += ", to everyone" if _replyall(a.get("reply_all")) else ""
-    if inbox:
+    lv = w.level                       # 0: all of it; 1 and 2: less; 3: no address
+    w.use("id", "replaces", "reply_all")
+    if reply:
+        out = f"save an email draft as a reply to the email {w.q(_get_raw(a, 'id'), 30)}"
+    else:
+        showable = bool(to) and lv < 3 and all(SHOWABLE.fullmatch(x) for x in to)
+        out = "save an email draft"
+        if to and showable:
+            w.use("to")
+            out += " to " + ", ".join(w.address(x) for x in to[:2 - min(lv, 1)]) + (f" and {len(to) - (2 - min(lv, 1))} more" if len(to) > 2 - min(lv, 1) else "")
+        if cc:
+            if all(SHOWABLE.fullmatch(x) for x in cc):
+                w.use("cc")
+            out += f", cc {len(cc)}" + (f" ({w.address(cc[0])}{' and more' if len(cc) > 1 else ''})" if lv == 0 and len(cc) and SHOWABLE.fullmatch(cc[0]) else "")
+    out += ", to everyone" if set_in(a.get("reply_all"), _replyall) else ""
+    if inbox and not reply:
         w.use("inbox")
         out += f", from inbox {w.q(inbox, 20)}"
     if subject:
@@ -821,14 +888,36 @@ def _w_person_event(verb, noun):
 
 
 def _step_words(step, w):
-    """One routine step in a few words."""
+    """One routine step in a few words; a lights step also says brightness and colour when given."""
     if not isinstance(step, dict):
         return w.q(step, 20)
     kind = _plain(step.get("kind"))
     key = {"timer": "seconds", "wait": "seconds", "say": "text", "ask_agent": "text", "scene": "scene", "list_add": "item"}.get(kind)
     if kind == "lights":
-        return f"lights {w.qs(step.get('targets'), 12, 2)} " + ("on" if step.get("on") is True else "off" if step.get("on") is False else "?")
+        bits = [w.n(step[k], unit) for k, unit in (("brightness", "%"), ("kelvin", "K")) if step.get(k) not in (None, "")]
+        bits += [w.q(step["color"], 12)] if step.get("color") else []
+        return (f"lights {w.qs(step.get('targets'), 12, 2)} " + ("on" if step.get("on") is True else "off" if step.get("on") is False else "?")
+                + (f" ({', '.join(bits)})" if bits else ""))
     return (w.q(kind, 12) if kind in ("", None) else f"{w.q(kind, 12)} {w.q(step.get(key), 28)}" if key and step.get(key) not in (None, "") else w.q(kind, 12))
+
+
+#: the keys of a step the words say (any other key of a step, or a step past the third, is not shown)
+STEP_SHOWN = {"lights": ("kind", "targets", "on", "brightness", "kelvin", "color")}
+
+
+def _steps_shown(steps) -> bool:
+    """Whether the words show every step whole: a list of one to three steps whose every key is one the words say."""
+    if not isinstance(steps, list) or not steps or len(steps) > 3:
+        return False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        kind = _plain(step.get("kind"))
+        said = {"kind", {"timer": "seconds", "wait": "seconds", "say": "text", "ask_agent": "text", "scene": "scene", "list_add": "item"}.get(kind, "kind")}
+        said |= set(STEP_SHOWN.get(kind, ()))
+        if set(step) - said:
+            return False
+    return True
 
 
 def _w_routine(verb):
@@ -840,14 +929,14 @@ def _w_routine(verb):
         when = f" when someone says {w.qs(phrases, 24, 2)}" if phrases not in (None, "", []) else ""
         if phrases not in (None, "", []):
             w.use("phrases")
-        if steps is not None:
+        if _steps_shown(steps):
             w.use("steps")
         if verb == "make":
             return "make a routine" + (f" {w.q(name, 30)}" if name else "") + when + (f": {said}" if said else "")
         if verb == "delete":
             return f"delete the routine {w.q(a.get('id'), 30)}"
         w.use("enabled")
-        parts = ([("turn it on" if _bool(a["enabled"]) is True else "turn it off")] if "enabled" in a else []) \
+        parts = ([("turn it on" if set_in(a["enabled"]) and not unset_in(a["enabled"]) else "turn it off" if unset_in(a["enabled"]) and not set_in(a["enabled"]) else f"set it enabled {w.q(a['enabled'], 12)}")] if "enabled" in a else []) \
             + ([f"name {w.q(name, 24)}"] if name else []) + ([f"phrases {w.qs(phrases, 24, 2)}"] if phrases not in (None, "", []) else []) \
             + ([f"steps: {said}"] if said else [])
         return f"change the routine {w.q(a.get('id'), 30)}" + (f": {'; '.join(parts)}" if parts else "")
@@ -871,7 +960,7 @@ def _w_cron(a, w):
 
 def _w_terminal(a, w):
     w.use("command", "background")
-    return "run a command" + (" in the background" if a.get("background") else "") + f": {w.q(a.get('command'), 100)}"
+    return "run a command" + (" in the background" if set_in(a.get("background")) else "") + f": {w.q(a.get('command'), 100)}"
 
 
 def _w_code(a, w):
@@ -912,6 +1001,17 @@ def _w_patch(a, w):
     return "delete or move " + (w.qs(files, 40, 2) if files else "a file")
 
 
+def _w_discard(a, w):
+    if a.get("ids") not in (None, "", []):             # several at once: the card says how many
+        w.use("ids")
+        n = len(set(_id_list(a.get("ids"))))
+        return f"discard {n} suggested event{'' if n == 1 else 's'}"
+    if _plain(a.get("id")):
+        w.use("id")
+        return f"discard the suggested event {w.q(a.get('id'), 30)}"
+    return "discard a suggested event"
+
+
 def _plain_words(template, *keys):
     """A card made of fixed words and some arguments in slots: ``{0}``, ``{1}`` are the quoted arguments in order."""
     def words(a, w):
@@ -923,7 +1023,7 @@ def _plain_words(template, *keys):
 #: tool -> the card's words from the call's arguments: ``f(args, Words)`` returns the template. A tool not here (or one that
 #: fails) gets its fixed line (:data:`FIXED`).
 WHAT = {
-    "set_lights": _w_lights, "set_switches": _w_switches, "clean_rooms": _w_clean, "remove_items": _w_remove,
+    "discard_draft": _w_discard, "set_lights": _w_lights, "set_switches": _w_switches, "clean_rooms": _w_clean, "remove_items": _w_remove,
     "delete_list": _w_delete_list, "move_list": _w_move_list, "say_on_speaker": _w_speaker, "send_message": _w_message,
     "file_request": _w_request, "mail_save_draft": _w_draft, "update_event": _w_update, "add_event": _w_add_event,
     "cancel_event": _plain_words("cancel the calendar event {0}", "id"),
@@ -954,14 +1054,14 @@ def fixed_line(tool: str) -> str:
     return (GATED.get(tool) or FIXED.get(tool) or tool.replace("_", " ")).format(to="someone", to_="")
 
 
-def card(tool: str, a: dict) -> str:
+def card(tool: str, a: dict, stamp: bool = True) -> str:
     """The question's words for this call: the plugin's words with the call's own in quoted slots, bounded; counts the
     canonical arguments the words do not show. A tool whose words cannot be made gets its fixed line."""
-    keys = set(canon(tool, a, stamp=True))
+    keys = set(canon(tool, a, stamp))
     fixed = fixed_line(tool)
     words, extra = "", len(keys)
     try:
-        for level in (0, 1, 2):                         # less of it each time, when it would not fit
+        for level in (0, 1, 2, 3):                      # less of it each time, when it would not fit
             w = Words(level)
             template = WHAT[tool](a, w) if tool in WHAT else fixed
             extra = len(keys - w.shown) if tool in WHAT else len(keys)
@@ -973,12 +1073,12 @@ def card(tool: str, a: dict) -> str:
     return words or fixed + _tail(len(keys))
 
 
-def rendered_keys(tool: str, a: dict) -> set:
+def rendered_keys(tool: str, a: dict, stamp: bool = True) -> set:
     """Which canonical arguments the card's words show (for the tests: the rest are counted in the card)."""
     tool, w = tool_of(tool) or tool, Words()
     if tool in WHAT:
         WHAT[tool](a, w)
-    return w.shown & set(canon(tool, a))
+    return w.shown & set(canon(tool, a, stamp))
 
 
 TOOLS_HELD = tuple(GATED) + ("add_event", "cronjob_manage", "process_manage", "terminal", "execute_code", "write_file", "patch")
@@ -1022,12 +1122,7 @@ def describe(tool_name, args):
         text = str(a.get("patch") or "")
         if "*** Delete File" not in text and "*** Move to" not in text:
             return None
-    if tool == "discard_draft":
-        if a.get("ids") not in (None, "", []):            # several at once: the card and the print say how many
-            n = len(set(_id_list(a.get("ids"))))
-            return f"discard {n} suggested event{'' if n == 1 else 's'}", canon(tool, a, stamp)
-        return "discard a suggested event", canon(tool, a, stamp)
-    return card(tool, a), canon(tool, a, stamp)
+    return card(tool, a, stamp), canon(tool, a, stamp)
 
 
 def gated(tool_name, args) -> bool:
