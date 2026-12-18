@@ -10,6 +10,13 @@ _loader.exec_module(bl)
 
 TODAY = bl.today()
 
+
+@pytest.fixture(autouse=True)
+def _one_day(monkeypatch):
+    """TODAY is read once when the file is imported; the script reads the date at each call. A run across midnight saw two
+    different days, so the day is pinned to TODAY for every test."""
+    monkeypatch.setattr(bl, "today", lambda: TODAY)
+
 # The shape Docmost's markdown export gives: an empty header row, then the real header as a body row,
 # cells padded to the column width.
 PAGE = """*Last updated: 2026-11-29 seeded from the spec*
