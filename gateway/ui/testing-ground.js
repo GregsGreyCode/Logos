@@ -207,8 +207,8 @@ function proposalBlock(p, repaint, status) {
     'Declining keeps the current model; the candidate is tested again next week.',
     'What is no longer needed stays until someone takes it out: each is its own change, tested like any other.');
   return h('div', { class: 'tg-proposal notice' },
-    h('h3', {}, p.title || `Switch the agents to ${modelName(p.candidate)}?`, ' ', about.btn), about.more,
-    p.summary ? h('p', {}, p.summary) : null,
+    h('h3', {}, `Switch the agents to ${modelName(p.candidate)}?`, ' ', about.btn), about.more,
+    p.summary ? h('p', {}, [p.candidate, p.current].filter(Boolean).reduce((t, id) => t.split(id).join(modelName(id)), String(p.summary))) : null,
     h('div', { class: 'tg-list' }, h('h3', {}, 'What changes'), h('ul', {},
       h('li', {}, `The agents' model: ${modelName(c.agents_model?.from || p.current)} to ${modelName(c.agents_model?.to || p.candidate)}`),
       h('li', {}, `On the PC: ${pcWords(c.pc_settings)}`))),

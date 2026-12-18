@@ -24,6 +24,8 @@ const ITEMS = [
   { id: 'skill:1', kind: 'skill_share', group: 'skill_share', type: 'update', ts: now - 900, title: 'A skill worth sharing', text: 'Used four times' },
   { id: 'perm:1', kind: 'permissions', group: 'permissions', type: 'update', ts: now - 1200, title: 'What your agent may do changed', text: '' },
   { id: 'conflict:1', kind: 'conflict', group: 'brain', type: 'needs', ts: now - 1500, title: 'Two copies of a page', text: '', link: '#/brain' },
+  { id: 'model_switch:1', kind: 'model_switch', group: 'requests', type: 'needs', ts: now - 1800, title: 'Switch the agents to Model B?', link: '#/models/manage?at=ground',
+    lines: ['Checks passed: 91%, the current model 82%', 'Replies: 1.15x as fast', 'Over 4 nights: no clear difference yet', 'Safety: failed a check 1 time'], text: 'one line' },
 ];
 await page.route('**/api/v2/notifications', (r) => r.fulfill({ json: { items: ITEMS.filter((i) => !state.off.has(i.group)), seen_until: 0, read_ids: state.read, hidden: [...state.off] } }));
 await page.route('**/api/v2/notifications/read', (r) => { state.read.push(...(JSON.parse(r.request().postData()).ids || [])); return r.fulfill({ json: {} }); });
@@ -65,8 +67,15 @@ ok(await days.count() === n0 - 1 && !(await perm.getAttribute('class')).includes
 await page.waitForTimeout(300);
 await pull();
 ok(await row('may do changed').count() === 0, 'pulled down: the read one is gone');
-ok(await row('skill worth').count() === 1 && (await row('skill worth').getAttribute('class')).includes('fresh'), 'the one still new stays');
+ok(await row('skill worth').count() === 1 && !(await row('skill worth').getAttribute('class')).includes('fresh'), 'the one still new stays, without its ring: it has been seen');
 ok(await row('Two copies').count() === 1, 'and what needs you stays');
+ok(state.read.includes('skill:1') && !state.read.includes('conflict:1'), 'the update seen is marked read for every device; what needs you is not');
+{
+  const lines = row('Model B').locator('.feed-lines > span');
+  const tops = await lines.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  ok(await lines.count() === 4 && new Set(tops).size === 4 && await row('Model B').locator('.feed-text').count() === 0, 'a notification of a few facts says them one a line');
+  ok(await lines.evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1)), 'none of them cut');
+}
 await page.screenshot({ path: `${OUT}/nb-cleared.png` });
 await page.locator('.nb-more-btn').tap(); await page.waitForTimeout(200);
 ok(await page.locator('.feed-showread').isVisible(), '⋯ offers Show read');

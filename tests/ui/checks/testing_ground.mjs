@@ -167,7 +167,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   // A proposal: what changes, then Approve.
   await reset({ proposal: true }); await open();
   t = await text();
-  ok(/Switch the agents to example\/model-b\?/.test(t) && /meets the bar: 95% vs 91%/.test(t), `${n}: the proposal and why`);
+  ok(/Switch the agents to Model B\?/.test(t) && /Model B meets the bar: 95% vs 91%/.test(t), `${n}: the proposal and why`);
   ok(/The agents' model: Model A to Model B/.test(t) && /On the PC: 135,168-token window/.test(t), `${n}: the model change and the PC settings it needs`);
   ok(/Needed for the new model\s*Thinking levels/.test(t) && /No longer needed\s*Presence penalty/.test(t) && /To measure again/.test(t), `${n}: needed, no longer needed, measure again`);
   ok(await page.locator(`${SEC} .tg-list li[title="gateway/model_guard.py"]`).count() > 0, `${n}: where each lives, on hover only`);

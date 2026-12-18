@@ -386,7 +386,9 @@ function feedRow(i, TYPES, onOpen, opens = null, reload = null) {
     h('span', { class: 'feed-dot', 'aria-hidden': 'true' }),
     h('span', { class: 'feed-body' },
       h('span', { class: 'feed-top' }, chip, h('strong', { class: 'feed-title' }, i.title), h('span', { class: 'when' }, time)),
-      second ? h('span', { class: 'feed-text' }, second) : null,
+      // A notification that is a few facts (the model test's proposal) says them one a line.
+      Array.isArray(i.lines) && i.lines.length ? h('span', { class: 'feed-lines' }, i.lines.map((l) => h('span', {}, l)))
+        : second ? h('span', { class: 'feed-text' }, second) : null,
       // The detail behind a summed line (16 Dec: the AI computer's off periods of the day), shown once opened.
       i.detail ? h('span', { class: 'feed-detail' }, i.detail) : null,
       h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), h('span', { class: 'feed-acts' }, mute, notNow, go))),
@@ -725,11 +727,20 @@ export async function noticeboardView(root, rest, state) {
   afterDraw = () => placeMore(false);
   placeMore();
   phone.addEventListener('change', placeMore);
-  // Pulling down (app.js): the fresh list, without what has been read.
+  // Pulling down (app.js): the fresh list, without what had been read; and the updates still new have now been seen,
+  // so their rings go (they leave at the next pull). A message stays new until it is read.
   if (state) state.refresh = async () => {
+    const wasRead = (i) => !urgent(i) && (!i.fresh || opened.has(i.id));
+    const gone = new Set(last ? last.items.filter(wasRead).map((i) => i.id) : []);
+    const seen = last ? last.items.filter((i) => !urgent(i) && !wasRead(i) && i.type !== 'message').slice(0, 100) : [];
+    if (seen.length) {
+      for (const i of seen) opened.add(i.id);
+      await api('/api/v2/notifications/read', { method: 'POST', body: { ids: seen.map((i) => i.id) } }).catch(() => {});
+      countNew().then(setBadge).catch(() => {});
+    }
     await load();
     if (!last) return;
-    cleared = new Set([...cleared, ...last.items.filter((i) => !urgent(i) && (!i.fresh || opened.has(i.id))).map((i) => i.id)]);
+    cleared = new Set([...cleared, ...gone]);
     try { localStorage.setItem(CLEARED_KEY, JSON.stringify([...cleared].slice(-CLEARED_MOST))); } catch (e) { /* kept for this visit only */ }
     showRead = false;
     draw(last);

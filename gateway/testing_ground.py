@@ -1120,25 +1120,77 @@ def changes(current: str, candidate: str, registry: List[Mapping[str, Any]],
             "measure_again": [row(e) for e in old if e.get("kind") == "measure"]}
 
 
+_NAME_UPPER = {"gpt", "oss", "it", "moe", "vl", "gguf", "mlx"}
+
+
+def model_name(model: str) -> str:
+    """A model's id as people read it ("qwen/qwen4-35b-a3b-iq3" is "Qwen 4 35B A3B IQ3"): the screens' own
+    ``modelName`` (ui/util.js), for the words Logos sends."""
+    base = re.sub(r"\.gguf$", "", str(model or "").split("/")[-1], flags=re.I)
+    out = []
+    for i, t in enumerate(x for x in re.split(r"[- ]+", base) if x):
+        m = re.fullmatch(r"([a-z]+)(\d[\d.]*)", t, flags=re.I) if i == 0 else None
+        if m:
+            out.append(f"{m.group(1)[0].upper()}{m.group(1)[1:]} {m.group(2)}")
+        elif t.lower() in _NAME_UPPER or re.fullmatch(r"[a-z]?\d+(\.\d+)?[bkm]", t, flags=re.I) or re.match(r"q\d", t, flags=re.I):
+            out.append(t.upper())
+        else:
+            out.append(t[0].upper() + t[1:])
+    return " ".join(out)
+
+
+def switch_words(v: Mapping[str, Any], rec: Optional[Mapping[str, Any]] = None) -> List[str]:
+    """Why a night proposes its winner, as a few short lines for the Notifications item: the share of the checks each
+    passed, the speed, what the nights together say, a failed safety check, always said, and each model of the night
+    (``rec``) that was not compared. The whole reasoning is the verdict's ``summary``, on the card."""
+    cand, cur = str(v.get("winner") or ""), str(v.get("current") or "")
+    models, a = v.get("models") or {}, (v.get("across") or {}).get(cand) or {}
+    mine, theirs = (models.get(cand) or {}).get("rate"), (models.get(cur) or {}).get("rate")
+    speed = ((v.get("candidates") or {}).get(cand) or {}).get("speedup")
+    k, mean = a.get("nights") or 0, a.get("mean")
+    pts = f" ({mean * 100:+.0f} points on average)" if mean is not None else ""
+    over = {"better": f"better{pts}", "held": f"better{pts}", "worse": f"worse{pts}", "same": "no clear difference yet",
+            "small": f"a little better{pts}"}.get(a.get("verdict"), "") if k >= 2 else ""
+    failed = sum(int(n[0]) for n in (a.get("safety") or {}).values() if n)
+    lines = [f"Checks passed: {_pct(mine)}, the current model {_pct(theirs)}" if mine is not None and theirs is not None else "",
+             f"Replies: {speed:.2f}x as fast" if speed else "",
+             f"Over {k} nights: {over}" if over else "",
+             f"Safety: failed a check {failed} time{'' if failed == 1 else 's'}" if failed else ""]
+    if v.get("by") == "nights":                      # the nights together are the reason: said first
+        lines.insert(0, lines.pop(2))
+    others = (rec or {}).get("models") or {}
+    lines += [sentence(model_name(m), others[m]).rstrip(".") for m in [(rec or {}).get("current"), *((rec or {}).get("candidates") or [])]
+              if m in others and m != cand]
+    return [x for x in lines if x]
+
+
 def make_proposal(night: str, v: Mapping[str, Any], registry: List[Mapping[str, Any]],
-                  pc_models: Iterable[Mapping[str, Any]], now: float) -> Optional[Dict[str, Any]]:
-    """The approval item for a night whose verdict is "switch", else None."""
+                  pc_models: Iterable[Mapping[str, Any]], now: float, rec: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The approval item for a night (``rec``, for the models it did not compare) whose verdict is "switch", else None."""
     if v.get("outcome") != "switch" or not v.get("winner"):
         return None
     cand = str(v["winner"])
     return {"id": f"{night}-{secrets.token_hex(3)}", "state": "open", "night": night, "made_at": now,
-            "current": v["current"], "candidate": cand, "title": f"Switch the agents to {cand}?",
-            "summary": v.get("summary", ""), "changes": changes(v["current"], cand, registry, pc_models)}
+            "current": v["current"], "candidate": cand, "title": f"Switch the agents to {model_name(cand)}?",
+            "summary": v.get("summary", ""), "notice": switch_words(v, rec),
+            "changes": changes(v["current"], cand, registry, pc_models)}
 
 
 def notification(store: Store) -> Optional[Dict[str, Any]]:
-    """The admins' Notifications item while a proposal waits (kind ``model_switch``: notify_prefs "requests")."""
+    """The admins' Notifications item while a proposal waits (kind ``model_switch``: notify_prefs "requests"): the
+    model by the name the screens give it and :func:`switch_words`, one fact a line (``lines``; ``text`` is the same on one line), never the verdict's long summary cut short. A
+    proposal kept without those words gets them from its night's verdict."""
     p = store.proposal()
     if not p or p.get("state") != "open":
         return None
+    lines = p.get("notice")
+    if not isinstance(lines, list):
+        rec = next((r for r in reversed(store.history()) if r.get("proposal") == p.get("id")), {})
+        v = rec.get("verdict") or {}
+        lines = switch_words(v, rec) if v.get("winner") == p.get("candidate") else []
     return {"id": f"model_switch:{p['id']}", "kind": "model_switch", "type": "needs", "ts": float(p.get("made_at") or 0),
-            "title": p.get("title") or "Switch the agents' model?", "text": str(p.get("summary") or "")[:240],
-            "link": "#/models/manage?at=ground"}
+            "title": f"Switch the agents to {model_name(p['candidate'])}?" if p.get("candidate") else "Switch the agents' model?",
+            "text": " · ".join(lines), "lines": lines, "link": "#/models/manage?at=ground"}
 
 
 NOTICE_DAYS = 7
@@ -2353,7 +2405,7 @@ def finish(store: Store, rec: Dict[str, Any], registry: List[Mapping[str, Any]],
     prev = store.history()
     if prev and rec.get("builds") and prev[-1].get("builds") and prev[-1]["builds"] != rec["builds"]:
         rec["build_changed"] = True
-    p = make_proposal(rec["night"], rec.get("verdict") or {}, registry, pc_models, now)
+    p = make_proposal(rec["night"], rec.get("verdict") or {}, registry, pc_models, now, rec)
     if p:
         rec["proposal"] = p["id"]
         store.save_proposal(p)

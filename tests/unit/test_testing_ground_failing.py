@@ -390,9 +390,10 @@ def test_no_notice_for_a_night_nothing_failed_in_and_the_proposal_carries_the_ou
     tg.finish(store, rec, [], [], time.time())
     assert tg.night_notice(store) is None
     v = {"outcome": "switch", "winner": BIG, "current": CUR, "summary": f"{BIG} meets the bar: 95% vs 91%. {SMALL} was skipped at screening: did not load."}
-    p = tg.make_proposal("2026-12-11", v, [], [], 1.0)
+    seen = {"current": CUR, "candidates": [BIG, SMALL], "models": {SMALL: {"outcome": tg.SKIPPED, "why": "did not load"}}}
+    p = tg.make_proposal("2026-12-11", v, [], [], 1.0, seen)
     store.save_proposal(p)
-    assert "skipped at screening: did not load" in tg.notification(store)["text"]
+    assert f"{tg.model_name(SMALL)} was skipped at screening: did not load" in tg.notification(store)["lines"]
 
 
 def test_every_candidate_failing_leaves_a_skipped_night_that_says_why(store, tmp_path):

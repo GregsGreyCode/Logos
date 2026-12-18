@@ -143,8 +143,9 @@ only a few seconds.
   for a kind that never alerts; a kind without Off offers only Alert and Quiet, with its reason when it has one). It saves the same choice as that page
   (`notify_levels`; a shared change follows `conversations_off`). The cards under Needs you have no Mute.
 - **Pulling down clears what was read.** On the Notifications page of a phone, pulling down refreshes the list and
-  takes out the notifications that are no longer new (tapped, or marked read). What is still new stays, and so
-  does everything under Needs you. ⋯ › **Show read** brings them back. Which ones were cleared is kept on that
+  takes out the notifications that are no longer new (tapped, or marked read). An update that is still new stays
+  and is marked read, so its ring goes and the next pull takes it out; a message stays new until it is read.
+  Everything under Needs you stays. ⋯ › **Show read** brings them back. Which ones were cleared is kept on that
   device (`noticeboard.js`), so another device still lists them.
 
 ## At the house speaker

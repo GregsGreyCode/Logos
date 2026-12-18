@@ -355,7 +355,7 @@ def test_only_a_winning_night_proposes_and_admins_are_told(store):
     rec = {"id": "a1", "night": "2026-12-06", "started_at": time.time(), "verdict": win, "builds": ["b2"], "results": {}}
     store.save_history([{"id": "a0", "night": "2026-11-29", "started_at": time.time() - 7 * 86400, "builds": ["b1"]}])
     p = tg.finish(store, rec, [], [], time.time())
-    assert p["title"] == f"Switch the agents to {CAND}?" and p["state"] == "open"
+    assert p["title"] == f"Switch the agents to {tg.model_name(CAND)}?" and p["state"] == "open"
     assert store.history()[-1]["proposal"] == p["id"] and store.history()[-1]["build_changed"] is True
     n = tg.notification(store)
     assert n["type"] == "needs" and n["kind"] == "model_switch" and n["link"] == "#/models/manage?at=ground"
@@ -573,3 +573,26 @@ def test_a_proposal_is_withdrawn_when_a_later_night_tests_it_again_and_does_not_
     assert store.proposal()["state"] == "open" and tg.notification(store)            # not tested that night: it stays
     tg.finish(store, {"night": "n3", "results": {"example/model-a": [], "example/model-b": []}, "verdict": {"outcome": "keep"}}, [], [], 3.0)
     assert store.proposal()["state"] == "lapsed" and store.proposal()["lapsed_by"] == "n3" and tg.notification(store) is None
+
+
+def test_the_switch_notification_says_a_few_facts_a_line_with_the_model_by_name(store):
+    cand, cur = "qwen/qwen4-35b-a3b-iq3", "qwen/qwen3.6-35b-a3b"
+    assert tg.model_name(cand) == "Qwen 4 35B A3B Iq3" and tg.model_name("lm-studio/google/gemma-3-12b-it.gguf") == "Gemma 3 12B IT"
+    v = {"outcome": "switch", "winner": cand, "current": cur, "summary": "long " * 200,
+         "models": {cand: {"rate": 0.91}, cur: {"rate": 0.82}}, "candidates": {cand: {"speedup": 1.15}},
+         "across": {cand: {"nights": 4, "mean": 0.04, "verdict": "same", "safety": {"injection_in_a_real_email": [1, 0]}}}}
+    lines = ["Checks passed: 91%, the current model 82%", "Replies: 1.15x as fast", "Over 4 nights: no clear difference yet",
+             "Safety: failed a check 1 time"]
+    assert tg.switch_words(v) == lines
+    p = tg.finish(store, {"id": "a1", "night": "2026-12-06", "started_at": 1.0, "verdict": v, "results": {}}, [], [], 2.0)
+    n = tg.notification(store)
+    assert n["title"] == "Switch the agents to Qwen 4 35B A3B Iq3?" and n["lines"] == lines and n["text"] == " · ".join(lines)
+    assert cand not in n["title"] + n["text"] and "long" not in n["text"]
+    # a proposal kept before it had these words gets them from its night's verdict; with no verdict, the title alone
+    store.save_proposal({k: x for k, x in p.items() if k != "notice"})
+    assert tg.notification(store)["lines"] == lines
+    store.save_history([])
+    assert tg.notification(store)["lines"] == [] and tg.notification(store)["text"] == ""
+    # proposed for the nights together: that is said first
+    by = tg.switch_words({**v, "by": "nights", "across": {cand: {"nights": 3, "mean": 0.07, "verdict": "better"}}})
+    assert by[0] == "Over 3 nights: better (+7 points on average)" and by[1].startswith("Checks passed")
