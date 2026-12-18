@@ -68,6 +68,12 @@ MAX_MODELS, MAX_FILES = 24, 400
 
 THINKING = ("default", "off", "low", "high", "xhigh")
 KV_CACHE = ("f16", "q8_0", "q4_0")
+# The ranges of a model's numeric settings (clean): Model improvement's PC settings are held to these too
+# (gateway/model_improvement.py PC_SETTINGS, checked equal by a test).
+RANGES = {"window": (2048, 1048576), "parallel": (1, 8), "gpu_layers": (0, 999), "n_cpu_moe": (0, 999)}
+# The fields that say how a model runs on the PC: what a test night records of each model it ran (config_facts), so
+# that nights before and after a change of them are never pooled as one (gateway/testing_ground.py config_key).
+CONFIG_FIELDS = ("window", "parallel", "gpu_layers", "n_cpu_moe", "kv_cache", "thinking")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 _BAD_PATH = re.compile(r'["\'`\r\n\t%$<>|&^*?]')     # nothing a shell or YAML could read as more than a path
 
@@ -674,10 +680,10 @@ def clean(entry: Mapping[str, Any]) -> Dict[str, Any]:
         "id": mid,
         "model": _gguf(entry.get("model"), "model", True),
         "mmproj": _gguf(entry.get("mmproj"), "mmproj", False),
-        "window": _int(entry.get("window", 135168), "window", 2048, 1048576),
-        "parallel": _int(entry.get("parallel", 1), "parallel", 1, 8),
-        "gpu_layers": _int(entry.get("gpu_layers", 99), "gpu_layers", 0, 999),
-        "n_cpu_moe": None if moe in (None, "") else _int(moe, "n_cpu_moe", 0, 999),
+        "window": _int(entry.get("window", 135168), "window", *RANGES["window"]),
+        "parallel": _int(entry.get("parallel", 1), "parallel", *RANGES["parallel"]),
+        "gpu_layers": _int(entry.get("gpu_layers", 99), "gpu_layers", *RANGES["gpu_layers"]),
+        "n_cpu_moe": None if moe in (None, "") else _int(moe, "n_cpu_moe", *RANGES["n_cpu_moe"]),
         "kv_cache": kv,
         "thinking": thinking,
     }
@@ -720,6 +726,47 @@ def put_model(entry: Mapping[str, Any], path: Optional[Path] = None) -> Dict[str
     conf = load(path)
     models = [m for m in conf.get("models") or [] if m.get("id") != one["id"]] + [one]
     return set_models(models, path)
+
+
+def set_setting(model_id: str, setting: str, value: Any, path: Optional[Path] = None) -> Dict[str, Any]:
+    """One setting of one model changed in place (the list keeps its order), checked as any change is. ValueError
+    when the model is not on the list or the value is not one the page takes."""
+    if setting not in CONFIG_FIELDS:
+        raise ValueError(f"{setting} is not a setting of a model")
+    conf = load(path)
+    models = [dict(m) for m in conf.get("models") or []]
+    i = next((n for n, m in enumerate(models) if m.get("id") == model_id), None)
+    if i is None:
+        raise ValueError(f"{model_id} is not on the PC's list")
+    models[i][setting] = value
+    return set_models(models, path)
+
+
+def config_facts(entry: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """How one model runs on the PC: its settings and its files' names (never their folders), with ``hash``, a short
+    sha256 of them that changes whenever any does. None for a model that is not on the PC's list."""
+    if not isinstance(entry, Mapping) or not entry.get("id"):
+        return None
+    facts: Dict[str, Any] = {k: entry.get(k) for k in CONFIG_FIELDS}
+    for k in ("model", "mmproj"):
+        facts[k] = re.split(r"[\\/]", str(entry.get(k) or ""))[-1]
+    facts["hash"] = hashlib.sha256(json.dumps(facts, sort_keys=True).encode()).hexdigest()[:12]
+    return facts
+
+
+def config_of(model_id: str, path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
+    """:func:`config_facts` of the model with that id on the PC's list now (None when it is not there)."""
+    return config_facts(next((m for m in load(path).get("models") or [] if m.get("id") == model_id), None))
+
+
+def applied_now(path: Optional[Path] = None, now: Optional[float] = None) -> bool:
+    """Whether the PC runs the list as it is now: its watcher was heard lately, reports the list's revision as the one
+    it applied (it rewrote llama-swap's config and restarted it) and llama-swap running."""
+    conf, seen = load(path), load(seen_path(path))
+    now = time.time() if now is None else now
+    heard = isinstance(seen.get("at"), (int, float)) and now - float(seen["at"]) <= QUIET_AFTER
+    return bool(heard and seen.get("applied") == revision(conf) and seen.get("running")
+                and int(seen.get("restart") or 0) >= int(conf.get("restart") or 0))
 
 
 def remove_model(model_id: str, path: Optional[Path] = None) -> Dict[str, Any]:

@@ -88,7 +88,26 @@ def make_bundle(store, rec):
         pc = {}
     b = mi.bundle(rec, store.result, journal(rec), model_profiles.load_in_force(), pc)
     b["usage"] = usage()
+    # 18 Dec: the models the agents use now (never changed by Model improvement: a PC setting for one is only a
+    # suggestion) and the candidates that have a PC setting waiting or being proven (one at a time per model)
+    b.setdefault("pc", {})["live"] = live_models()
+    try:
+        b["pc"]["in_flight"] = sorted({str(p.get("model")) for p in mi.load_proposals()
+                                       if p.get("kind") == "pc_config" and p.get("state") in ("proposed", "approved")})
+    except mi.Unreadable:
+        b["pc"]["in_flight"] = []
     return b
+
+
+def live_models():
+    """Every model the household's agents use (gateway/testing_ground.py agent_models), [] when it cannot be read."""
+    from gateway import agent_runtime, testing_ground as tg
+    try:
+        rt = agent_runtime.AgentRuntime(REPO)
+        defs = {n: rt.load(n) for n in rt.defined()}
+        return tg.agent_models({n: d for n, d in defs.items() if d})
+    except Exception:
+        return []
 
 
 def usage():

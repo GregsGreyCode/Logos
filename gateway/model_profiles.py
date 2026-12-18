@@ -364,8 +364,11 @@ async def _view(app: Any) -> Dict[str, Any]:
         logger.warning("model improvement: not read (%s)", e)
         imp = {"on": False}
     waiting = imp.pop("proposed", None) or []
+    configs = imp.pop("configs", None) or []
     for row in out["profiles"]:
         row["proposed"] = [p for p in waiting if p.get("profile") == row["id"]]
+        # 18 Dec: a candidate's PC setting answered (approved: tried on the next test night; proven or dropped lately)
+        row["configs"] = [c for c in configs if c.get("profile") == row["id"]]
     if imp.get("on"):                        # stage 2: how each fix in use does in real use, and its last proof
         try:
             judged = await asyncio.to_thread(_usage, app, profiles, switches, stats)
@@ -376,6 +379,8 @@ async def _view(app: Any) -> Dict[str, Any]:
         proofs = {}
         rows = await asyncio.to_thread(mi.load_proposals, app.get("model_improvement_dir"))
         for p in rows:
+            if p.get("kind") == "pc_config":         # a PC setting is no fix: its own rows (configs)
+                continue
             if (p.get("proof") or {}).get("last"):
                 proofs[f"{p.get('profile')}/{p.get('fix')}"] = {"verdict": p["proof"]["last"].get("verdict"), "why": p["proof"]["last"].get("why"),
                                                                 "at": p["proof"].get("at") or (p["proof"]["pairs"][-1].get("night_at") if p["proof"].get("pairs") else None),

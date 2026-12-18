@@ -112,7 +112,19 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
     `${n}: the ⓘ holds the pattern, the reasoning and the settings`);
   await page.locator(`${PROP('Qwen4', 'rv-1')} .st-info`).click();
   const btns = await page.locator(`${SEC} .mf-proposed .mf-acts button`).evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
-  ok(btns.length === 4 && btns.every((x) => x >= 44), `${n}: Approve and Reject are 44 px to tap (${btns.join(',')})`);
+  ok(btns.length === 6 && btns.every((x) => x >= 44), `${n}: Approve and Reject are 44 px to tap (${btns.join(',')})`);
+  // 18 Dec: a candidate's setting on the model PC is a Proposed row too; what it changes and how it is tried behind its ⓘ
+  const PC = PROP('Qwen4', 'rv-3');
+  ok(/Expert layers on the CPU 14 → 18 Proposed · on the model PC, for /.test(await text(PC)), `${n}: a PC setting is a Proposed row in its model's panel (${await text(PC)})`);
+  ok(!/Four more expert layers/.test(await page.locator(SEC).innerText()), `${n}: its reasoning is not in view`);
+  await page.locator(`${PC} .st-info`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.locator(`${PC} .st-info`).click();
+  const pcWhy = await text(`${PC} .st-more`);
+  ok(/runs with n_cpu_moe 18 instead of 14/.test(pcWhy) && /Pattern: The graphics card filled \(our setup: hardware, 70% sure\)/.test(pcWhy)
+    && /with and without it; kept only for fewer dropped or timed-out requests/.test(pcWhy) && /own model is never changed/.test(pcWhy), `${n}: the ⓘ says what it changes and how it is tried`);
+  await page.locator(`${PC} .st-info`).click();
+  ok(/Slots 1 → 2 Kept · now its setting on the model PC/.test(await text(`${PANEL('Qwen4')} .st-row[data-config="rv-0"]`)), `${n}: a PC setting kept by its proof says so`);
+  await page.locator(PC).screenshot({ path: `${OUT}/model-fixes-${n}-pc-config-row.png` });
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll with the proposals`);
   // Stage 2: how each fix in use does in real use, a word or two in view, the counts behind its ⓘ; a doubtful one can be
   // proven again on a test night (never switched off by itself); a proof's verdict behind the ⓘ
@@ -167,6 +179,15 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1920, 1080, false, '
   ok(await until(async () => /Approved/.test(await text(PROP('Qwen4', 'rv-1'))) && /on now/.test(await text(`${PANEL('Qwen4')} .mf-status`))), `${n}: the row says Approved, and the panel says it is on now`);
   ok(await page.locator(`${ROW('Qwen4', 'guard-sampling-qwen4')} [role="switch"]`).isChecked(), `${n}: the approved fix is on`);
   ok(Math.abs((await page.locator(PANEL('Qwen4')).evaluate((e) => e.getBoundingClientRect().top)) - y1) < 1, `${n}: the page did not move`);
+  // Approve a PC setting: the row says it is tried on the next test night; nothing is on yet
+  const pa = page.locator(`${PROP('Qwen4', 'rv-3')} .mf-approve`);
+  await pa.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const y2 = await page.locator(PANEL('Qwen4')).evaluate((e) => e.getBoundingClientRect().top);
+  await pa.click();
+  ok(await until(async () => (await asked()).some((x) => x.proposal === 'rv-3' && x.decide === 'approve')), `${n}: Approve of a PC setting is sent`);
+  ok(await until(async () => /Approved · tried on the next test night/.test(await text(PROP('Qwen4', 'rv-3')))
+    && /tried on .* on the next test night/.test(await text(`${PANEL('Qwen4')} .mf-status`))), `${n}: the row and the panel say it is tried on the next test night`);
+  ok(Math.abs((await page.locator(PANEL('Qwen4')).evaluate((e) => e.getBoundingClientRect().top)) - y2) < 1, `${n}: the page did not move`);
   // Reject
   await page.locator(`${PROP('Qwen3.6', 'rv-2')} .mf-reject`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await page.locator(`${PROP('Qwen3.6', 'rv-2')} .mf-reject`).click();

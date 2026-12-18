@@ -568,6 +568,13 @@ MF_PROPOSED = {
                'reasoning': 'A lower temperature keeps long thinking on track; expect judgement to improve.',
                'pattern': {'title': 'Thinking wanders on long checks', 'verdict': 'setup', 'setup_part': 'sampling', 'confidence': 0.6,
                            'checks': ['judgement/some_check'], 'evidence': ['two judgement checks ran to the token limit']}}],
+    # 18 Dec: a candidate's setting on the model PC (kind pc_config), in its model's profile panel
+    'qwen4-pc': [{'id': 'rv-3', 'profile': 'qwen4', 'kind': 'pc_config', 'model': 'example/model-b', 'models': ['example/model-b'],
+                  'setting': 'n_cpu_moe', 'value': 18, 'was': 14, 'aim': 'drops', 'name': 'Expert layers on the CPU 14 → 18',
+                  'what': 'On the model PC, example/model-b runs with n_cpu_moe 18 instead of 14.',
+                  'why': 'the graphics card had 0.2 GB free and 2 requests dropped', 'reasoning': 'Four more expert layers on the CPU free about a gigabyte.',
+                  'pattern': {'title': 'The graphics card filled', 'verdict': 'setup', 'setup_part': 'hardware', 'confidence': 0.7,
+                              'checks': ['judgement/some_check'], 'evidence': ['4 requests timed out']}}],
     'qwen3.6': [{'id': 'rv-2', 'profile': 'qwen3.6', 'kind': 'settings', 'does': 'heal_tool_calls', 'fix': 'guard-heal-tool-calls',
                  'settings': {}, 'models': [], 'model': 'example/model-a', 'name': 'Heal tool calls on Qwen3.6',
                  'what': 'The model guard turns a tool call written as text into a real one', 'why': 'one answer was a raw tool call',
@@ -582,12 +589,17 @@ MF_USE = {
                                       'suggest': 'Switch it off, or prove it again on a test night.'},
     ('qwen3.6', 'image-tokens'): {'verdict': 'watch', 'uses': 4, 'line': 'Too little use to judge (4 of 30 uses)', 'details': ['Acted on 4 of 412 requests.']},
     ('qwen4', 'guard-sampling-qwen4'): {'verdict': 'watch', 'uses': 0, 'line': 'Too little use to judge (0 of 30 uses)', 'details': []}}
+MF_CONFIGS = {'qwen4': [{'id': 'rv-0', 'profile': 'qwen4', 'model': 'example/model-b', 'name': 'Slots 1 → 2', 'setting': 'parallel', 'value': 2,
+                          'was': 1, 'state': 'proven', 'applied': True, 'suggest': False, 'why': 'requests waited for the one slot',
+                          'what': 'On the model PC, example/model-b runs with parallel 2 instead of 1.', 'at': 1797400800,
+                          'proof': {'verdict': 'proven', 'why': 'it helps: 0 requests dropped or timed out with it, 5 without', 'pairs': 2}}]}
 MF_PROOF = {('qwen4', 'guard-heal-tool-calls'): {'verdict': 'proven', 'why': '9 points better with it (the margin: 6)', 'at': 1797400800, 'state': 'proven'}}
 def model_fixes_improvement(on):
     v = MF['v']
     v['improvement'] = dict(MF_REVIEW) if on else {'on': False}
     for prof in v['profiles']:
-        prof['proposed'] = [dict(x) for x in MF_PROPOSED.get(prof['id'], [])] if on else []
+        prof['proposed'] = [dict(x) for x in MF_PROPOSED.get(prof['id'], []) + MF_PROPOSED.get(prof['id'] + '-pc', [])] if on else []
+        prof['configs'] = [dict(x) for x in MF_CONFIGS.get(prof['id'], [])] if on else []
         for f in prof['fixes']:
             f.pop('use', None); f.pop('proof', None)
             if on and (prof['id'], f['id']) in MF_USE: f['use'] = dict(MF_USE[(prof['id'], f['id'])])
@@ -615,7 +627,7 @@ def proposals_api(p, body):
         if not q: continue
         prof['proposed'] = [x for x in prof['proposed'] if x['id'] != pid]
         if body.get('decide') == 'approve':
-            fix = next((f for f in prof['fixes'] if f['id'] == q['fix']), None)
+            fix = next((f for f in prof['fixes'] if f['id'] == q.get('fix')), None)
             if fix: fix.update(on=True, default_on=True, proposal=pid)
         return 200, MF['v']
     return 404, {'error': 'There is no such proposal.'}

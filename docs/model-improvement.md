@@ -4,11 +4,15 @@ An optional feature, **off on every install** (15 Dec 2026). After each night of
 ground](model-testing-ground.md), a stronger reviewer model reads the night's failures, sorts them into patterns,
 decides for each whether it is the model itself or our setup (the harness, the chat template, the sampling, the server,
 the hardware), and proposes fixes. The owner approves or rejects each on the Models page, and the next test night
-proves each approved fix by running its model with it and without it. Nothing changes without the owner's Approve.
+proves each approved fix by running its model with it and without it. Since 18 Dec it may also propose one setting of
+a candidate model on the model PC, proven the same way on that candidate only. Nothing changes without the owner's
+Approve; the tests themselves (checks, graders, thresholds, test settings) are never the reviewer's to change.
 
 Code: `gateway/model_improvement.py` (the setting, the bundle, the rules, proposals, the proof, the api backend, the
-page's API), `infra/model-review/prompt-v3.md` (the fixed prompt; v2 since 16 Dec reads the failures' reasons,
-answers, tool calls, follow-on misses and surroundings; v3 since 17 Dec says the caps and may suggest a PC setting), `scripts/logos-model-review` (the review itself, on
+page's API), `infra/model-review/prompt-v4.md` (the fixed prompt; v2 since 16 Dec reads the failures' reasons,
+answers, tool calls, follow-on misses and surroundings; v3 since 17 Dec says the caps and may suggest a PC setting; v4
+since 18 Dec reads each model's settings on the PC with the night's drop and stall evidence, and may propose a
+candidate's PC setting, `pc_config`), `scripts/logos-model-review` (the review itself, on
 either machine), `scripts/logos-testing-ground` (`proofs`: the with-and-without runs), `gateway/model_guard.py`
 (`/guard/test-fixes`), `gateway/ui/model-improvement.js` and `gateway/ui/model-fixes.js` (both on Models › Manage).
 
@@ -111,7 +115,12 @@ no testing-ground unit is running (`logos-testing-ground` or a hand-started `log
   filtered to those lines);
 - the profiles in force for the night's models, the llama.cpp build;
 - the PC's settings for those models (window, slots, GPU layers, experts on the CPU, KV cache, thinking level, the
-  model's file name, never its path) and its hardware (graphics card, memory, free memory).
+  model's file name, never its path) and its hardware (graphics card, memory, free memory); `pc.live`, the models the
+  agents use (never changed by a proposal), and `pc.in_flight`, the candidates with a PC setting waiting or being
+  proven;
+- `pc_evidence` (18 Dec), per model: how it was set on the PC that night (the night's `configs`, docs/model-testing-ground.md),
+  the signs of its runs (requests timed out, dropped, cut), the checks that stuck, timeouts in its checks and its runs'
+  events by kind. Numbers only.
 
 Every string in it (excerpts, notes, the verdict's words, log lines, events) is **scrubbed** before it leaves
 (`model_improvement.scrub`): URLs, mail addresses, IP addresses, host names and absolute paths become `<url>`,
@@ -123,8 +132,10 @@ result files were read.
 
 ## What it may propose: the rules, in code
 
-The prompt (`infra/model-review/prompt-v3.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
-patterns (checks, evidence, verdict model / setup / unclear, confidence), fixes, and needs-building items. Whatever it
+The prompt (`infra/model-review/prompt-v4.md`, versioned: a change is a new file and `PROMPT_VERSION`) asks for JSON:
+patterns (checks, evidence, verdict model / setup / unclear, confidence), fixes, needs-building items and (since 18
+Dec) `pc_config`, a candidate's PC settings. The same schema (`model_improvement.SCHEMA`) is given to `claude -p
+--json-schema` on the Claude Code machine, from its own checkout: pull it there after a change. Whatever it
 answers, `model_improvement.validate` keeps only what follows these rules, and notes why it dropped the rest (a
 field of the wrong type is taken as missing, never a crash):
 
@@ -145,7 +156,7 @@ field of the wrong type is taken as missing, never a crash):
   (`/test/agent/v1`), which gives them the profile's fixes and the proof's version of a fix (their results say
   `"direct": "agent"`). A night whose results do not all say so (before 16 Dec) keeps the old rule: `mail`, `speed`
   and `group_chat` out of reach. The bundle's `direct_suites` says which applied (`model_improvement.unreached`).
-- At most 10 patterns, 5 fixes and 6 needs-building items (the prompt says so); the same fix is not proposed twice
+- At most 10 patterns, 5 fixes, 6 needs-building items and 2 PC settings (the prompt says so); the same fix is not proposed twice
   while one is waiting, approved or proven. A pattern a fix or a needs-building item stands on is **never cut** by
   the cap (17 Dec: a review of ten patterns lost an item whose pattern was the ninth): those are looked at first, and
   the others fill the room left, in the reviewer's order.
@@ -160,7 +171,15 @@ field of the wrong type is taken as missing, never a crash):
   profile fix and is **never applied by Logos**: the Model improvement panel shows it as a row, "Suggested: n_cpu_moe
   30 for <model>", what it is now, and "change it on Models › Model PC", its item and evidence behind the ⓘ
   (`last_review.pc_suggestions`); whoever manages the models changes it there, or not. A setting that breaks a rule
-  is left out with a note; its item is kept.
+  is left out with a note; its item is kept. Since 18 Dec this is how a setting of **the agents' own model** is
+  given; a candidate's is a `pc_config` (below).
+- **A candidate's PC setting** (`pc_config`, 18 Dec): `{"pattern", "model", "setting", "value", "aim", "why",
+  "reasoning"}`, held to the same rules as a `pc_setting` (the Model PC page's fields and ranges, `model_pc.RANGES`;
+  `n_cpu_moe` only for a mixture of experts; never its value already), and: the model is a **candidate of that night**;
+  one for a model the agents use (`pc.live`, or the night's current model) is never a proposal, only a suggestion as
+  above; **one in flight per model** (none while another for it waits or is being proven); at most 2 a review. `aim`:
+  `drops` (fewer requests dropped or timed out) or `speed`. It becomes a proposal (`kind: "pc_config"`) in the
+  model's profile panel: "Expert layers on the CPU 14 → 18", below.
 
 ## Proposals
 
@@ -174,9 +193,9 @@ decided and when:
 | State | Meaning | Effect |
 | --- | --- | --- |
 | proposed | waiting for the owner | none |
-| approved | the owner said yes | in force for everyone, until the proof |
+| approved | the owner said yes | in force for everyone, until the proof (a PC setting: none, until its proof) |
 | rejected | the owner said no | none |
-| proven | the with-and-without runs showed it helps | in force (kept on) |
+| proven | the with-and-without runs showed it helps | in force (kept on); a PC setting: the candidate's own on the PC |
 | dropped | they showed it does not | none |
 
 The approved and proven ones are added to the profiles the guard reads (`model_profiles.load_in_force`): a new fix is
@@ -230,6 +249,58 @@ It only runs when there is room before the night's end for both runs (from the m
 its last results); otherwise the night's notes say "no room tonight for the with-and-without proof of …". A night with
 no candidates still runs the proofs. The runs are kept with the night (`proofs`, `proofs_files`), not counted in any
 model's verdict.
+
+## A candidate's settings on the PC
+
+Since 18 Dec (the owner: "the reviewer can propose model configuration changes on the model PC, with the same approve,
+prove, keep loop"). Only while the feature is on; nothing in it assumes one household's machines.
+
+**Proposed**: a row in the model's profile panel on Models › Manage › Model fixes, "Expert layers on the CPU 14 → 18",
+"Proposed · on the model PC, for <model>", what it changes, why, the pattern and the reasoning behind the ⓘ, with
+**Approve** and **Reject** (the same route and rights as a fix). Approving it changes nothing yet: the row says
+"Approved · tried on the next test night". It is refused (409, with words) when the agents use that model by then.
+
+**Proven** on the next test night, after its rounds, with the fixes (at most `MAX_PROOFS`, 2, proposals a night,
+fixes and settings together, the oldest approved first; the others wait for the next night), on the **candidate
+only** (`model_improvement.prove`, `_prove_config`):
+
+- The run **with** it: the setting is put on the candidate's line of the PC's list in place
+  (`model_improvement.pc_try`: what it was is written to `model-improvement/pc-restore.json` first), the PC is given
+  three minutes to say it runs it (`ProofPC`: its watcher reports the list's revision as applied, llama-swap running:
+  `model_pc.applied_now`), then the candidate runs the pattern's suites and `speed`. Right after, **whatever
+  happened**, it is put back (`pc_restore_pending`) and the PC is waited for again.
+- The run **without** it confirms the candidate's own setting the same way. If it was changed by hand since the
+  review, the run without it uses the setting as it is now; if it was set to the proposed value by hand, the proposal
+  is dropped ("the PC has it so already").
+- Without the hold ("Agents first"), the household's requests are let finish before each change (llama-swap
+  restarts with it); a night busy until its end does not change the setting.
+- The pairs follow a fix's rules: two pairs that count at least, the order alternating, a pair **set aside** when the PC
+  did not confirm the setting, a run stuck or not finished, the runs' checks differ, or a run met the surroundings (a
+  service restarted, a request cut for the household, the AI computer taken, the bench not fresh). A request the model
+  server dropped is not the surroundings here: that is what the run is to show. Four pairs set aside with too few
+  counted: dropped ("could not be proven").
+- **Kept** (`judge_config`) when the checks are not worse with it by the margin (the fix proof's: 1.5 times the larger
+  run-to-run spread, never under 6 points), no privacy or decision check failed only with it, **and** it fixed what it
+  was for: `drops`, fewer requests dropped or timed out with it (the runs' own signs) and not slower by 10 %;
+  `speed`, writing or reading at least 10 % faster and neither 10 % slower, with no more dropped requests. Then it
+  **becomes the candidate's setting** on the PC's list (`pc_keep`; the row says "Kept · now its setting on the model
+  PC"). Otherwise dropped, and the candidate stays as it was ("Dropped · no help"). Answered rows stay two weeks with
+  the proof's words behind the ⓘ.
+
+**The agents' own model is never changed by this loop**, even approved: validation turns a setting for it into a
+suggestion; Approve is refused for it; the night checks again before it touches the PC (`live`: every model an agent
+uses, and the night's current model) and `pc_try` and `pc_keep` refuse it. A setting approved or proven on a
+candidate that the agents use by then is not applied: it is shown on the Model improvement panel as "Suggested:
+n_cpu_moe 18 for <model>", for whoever manages the models to make on Models › Model PC, or not.
+
+**Crash-safe**: what a proof put on the PC is listed in `pc-restore.json` until it is put back. A night that died
+leaves it listed; it is put back at the next test night's start, by `scripts/logos-testing-ground tidy`, at the end
+of every night, and by the dashboard within five minutes once no test runs (`restore_tick`). A setting someone
+changed by hand meanwhile is left as they set it (and the log says so). Each change and putting back is a line in
+`review.log`.
+
+**Pooling**: a kept setting (or any change by hand) changes the candidate's settings hash, so its later nights are
+compared only with nights set the same way (docs/model-testing-ground.md, "How each model was set on the PC").
 
 ## How the fixes in use do in real use (stage 2)
 

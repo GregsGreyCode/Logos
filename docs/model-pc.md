@@ -165,6 +165,12 @@ That is the agent's own setting (`model.default`, or `scripts/logos-models local
   asking for no thinking keeps that. A model at `default` gets what the agent asks, made a level it takes.
 - After changing `window` or `parallel`, start the agents again so they take the new context
   ([llama-swap.md](llama-swap.md#how-logos-reads-the-window-and-slots)).
+- **A change counts in the testing ground.** Each test night records how every model it ran was set here (these
+  settings and the file names, `model_pc.config_facts`), and runs of nights where a model was set another way are
+  never pooled together ([model-testing-ground.md](model-testing-ground.md#how-each-model-was-set-on-the-pc)).
+- **Model improvement may try a candidate's setting** (off unless switched on, and only after the owner's Approve):
+  during a test night the candidate's line here is changed for one run and put back after; kept only when it helped.
+  The agents' own model is never changed by it ([model-improvement.md](model-improvement.md#a-candidates-settings-on-the-pc)).
 
 ## Pause for programs and games
 

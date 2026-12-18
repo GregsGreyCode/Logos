@@ -93,7 +93,8 @@ export function improvementRows({ onChange = null } = {}) {
     out.push(setRow({ title: 'Last review', short: lr ? `${when(lr.at)} · ${found}` : 'None yet', cls: 'mi-last' }));
     // 17 Dec: a PC setting the review suggests (n_cpu_moe and the like): the exact change, made by hand on Models ›
     // Model PC or not at all; Logos never makes it.
-    for (const s of (lr && lr.pc_suggestions) || []) {
+    // 18 Dec: a candidate's PC setting that the agents' model has by now: never made by Logos, only suggested.
+    for (const s of [...((lr && lr.pc_suggestions) || []), ...(d.config_suggestions || [])]) {
       out.push(setRow({ title: `Suggested: ${s.setting} ${s.value} for ${s.model}`,
         short: `Now ${s.now == null ? 'none' : s.now} · change it on Models › Model PC`,
         more: [s.title, s.evidence].filter(Boolean), cls: 'mi-pc-suggest' }));

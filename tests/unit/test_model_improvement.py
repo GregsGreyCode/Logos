@@ -614,7 +614,7 @@ def test_an_answer_with_fields_of_the_wrong_type_is_held_to_the_rules_not_crashe
     ]
     for raw in raws:
         got = checked(night, raw)
-        assert set(got) == {"patterns", "fixes", "needs_building", "dropped"} and got["fixes"] == []
+        assert set(got) == {"patterns", "fixes", "needs_building", "configs", "dropped"} and got["fixes"] == []
     got = checked(night, raws[2])
     assert any("whole number" in d["why"] for d in got["dropped"])                  # top_k 0.9 is not taken as 0
     assert got["patterns"][0]["evidence"] == [] and got["needs_building"][0]["evidence"] == ""

@@ -412,9 +412,11 @@ class TestFixes:
             self.once()
 
 
-def proofs(store, rec, current, end, run_one, turn_to, http, guard_root, alone, say=say):
-    """After the night's rounds: the with-and-without runs of the fixes approved and not yet proven, when there is
-    room before the end (gateway/model_improvement.py prove). Kept with the night's record."""
+def proofs(store, rec, current, end, run_one, turn_to, http, guard_root, alone, say=say, live=(), quiet=lambda: True):
+    """After the night's rounds: the with-and-without runs of the fixes and the candidates' PC settings approved and
+    not yet proven, when there is room before the end (gateway/model_improvement.py prove). Kept with the night's
+    record. ``live``: the agents' models, whose settings on the PC are never changed; ``quiet()``: before the PC's list
+    is changed for a proof (llama-swap restarts with it), the household's requests done."""
     from gateway import model_improvement as mi, model_profiles
     settings = mi.load_settings()
     try:
@@ -440,23 +442,32 @@ def proofs(store, rec, current, end, run_one, turn_to, http, guard_root, alone, 
         name = store.keep_result(Path(path))
         res = store.result(name) or {}
         res["_file"] = name
+        res["_signs"] = dict(got.get("signs") or {})  # requests timed out or dropped: what a PC setting is for
+        # What was in the run's way and is not a setting's doing: a service restarted, a request cut for the household,
+        # the AI computer taken, the bench not fresh. (A request the model server dropped is not here: with a PC
+        # setting that is just what the run is to show.)
+        res["_surroundings"] = [str(e.get("words")) for e in (got.get("report") or {}).get("events") or []
+                                if e.get("kind") in ("restart", "gave_way", "pc")] + tg.surroundings_of(res)
         if got.get("stopped"):                       # stuck on a check: kept, but not compared with the other run
             res["_partial"] = True
         rec.setdefault("proofs_files", {}).setdefault(model, []).append(name)
         return res
 
+    pc = mi.ProofPC(live, quiet=quiet, say=say)
     try:
         done = mi.prove(proposals_folder=None, settings=settings, left=lambda: (end - dt.datetime.now()).total_seconds(),
                         run=run, set_fixes=lambda m, f: fixes.set(m, f), results_for=results_for, say=say,
-                        applied=fixes.applied, still_on=lambda: mi.backend_of(mi.load_settings()) != "off")
+                        applied=fixes.applied, still_on=lambda: mi.backend_of(mi.load_settings()) != "off",
+                        pc=pc, live=live)
     except mi.Unreadable as e:
         say(f"the with-and-without proofs stopped: {e}")
         done = []
     finally:
         fixes.release()
+        restore_pc(say)                              # whatever happened: no proof's setting is left on the PC
     if done:
         rec["proofs"] = done
-        rec.setdefault("notes", []).extend(d.get("skipped") or f"{d.get('verdict')}: the fix {d.get('proposal')} on {d.get('model')} ({d.get('why')})" for d in done)
+        rec.setdefault("notes", []).extend(d.get("skipped") or f"{d.get('verdict')}: the proposal {d.get('proposal')} on {d.get('model')} ({d.get('why')})" for d in done)
         try:
             model_profiles.write_guard_file()        # a proven fix stays, a dropped one goes, for everyone
         except (OSError, ValueError) as e:
@@ -501,6 +512,17 @@ class Naming:
         if self.model:
             self.model = ""
             self.once()
+
+
+def restore_pc(say=say):
+    """Settings a proof put on the PC and did not put back (a crash, a stop): put back now (gateway/model_improvement.py
+    pc_restore_pending; one changed by hand meanwhile is left). Never fails."""
+    from gateway import model_improvement as mi
+    try:
+        for n in mi.pc_restore_pending():
+            say(f"model PC: {n}")
+    except Exception as e:
+        say(f"model PC: a proof's setting could not be put back yet ({type(e).__name__}): it is tried again later")
 
 
 def tidy(rt, guard_root, say=say, down=None, release=False):
@@ -602,6 +624,7 @@ def main():
             say("a night is running: nothing tidied (stop it first: systemctl --user stop logos-testing-ground)")
             return 1
         tidy(rt, guard_root, release=True)
+        restore_pc()
         store.save_live(None)
         return 0
     if args.alone and not (args.now or args.night):
@@ -637,6 +660,11 @@ def main():
         except Exception:
             off = None
         return pc, off
+
+    def read_config(model):
+        """How the model runs on the PC now (model_pc.config_facts): recorded with the night, so nights it ran another
+        way are not pooled with it."""
+        return model_pc.config_of(model)
 
     def read_build(model):
         """The llama.cpp build: what the PC's watcher reported, else what llama-server says of itself."""
@@ -701,6 +729,7 @@ def main():
 
     try:
         tidy(rt, guard_root, release=True)       # what an earlier night may have left (one that was killed outright)
+        restore_pc()                             # ...and a proof's setting it left on the PC
         from gateway import model_improvement as mi
         try:
             to_prove = mi.backend_of(mi.load_settings()) != "off" and bool(mi.due(mi.load_proposals()))
@@ -725,11 +754,13 @@ def main():
                            run_eval=lambda m, plan: (turn_to(m), run_eval(m, plan, suites, via, guard, live, pc_state=pc_state,
                                                                           via_agent=via_agent))[1],
                            screen=lambda m: (turn_to(m), screen(m, via, guard))[1], tidy=lambda: tidy(rt, guard_root), live=live,
-                           read_build=read_build, store=store, say=say, alone=holder is not None)
+                           read_build=read_build, store=store, say=say, alone=holder is not None, read_config=read_config)
         if to_prove:
+            alone_now = holder is not None
             proofs(store, rec, current, end, lambda m, plan: run_eval(m, plan, None, via, guard, live, pc_state=pc_state,
                                                                       via_agent=via_agent),
-                   turn_to, http, guard_root, holder is not None)
+                   turn_to, http, guard_root, alone_now, live=sorted({current, *tg.agent_models(definitions(rt))} - {""}),
+                   quiet=(lambda: True) if alone_now else (lambda: tg.wait_quiet(read_queue, dt.datetime.now, time.sleep, end)))
         keep()
         kept = True
         ended_well = not any(str(n).startswith("stopped: the test was stopped") for n in rec.get("notes") or [])
@@ -743,6 +774,7 @@ def main():
             signal.signal(sig, signal.SIG_IGN)
         if PROC["p"] is not None:
             stop_proc(PROC["p"], grace=5)
+        restore_pc()                             # a proof's setting stopped midway: put back while the test still holds
         if holder is not None:                   # first of all: the agents get the model back (never fails)
             holder.release()
         if naming is not None:

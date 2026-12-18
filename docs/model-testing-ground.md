@@ -428,6 +428,27 @@ Each result says how its direct checks were scored (`"direct": "agent"` or `"pla
 (`direct`; `"mixed"` when its results disagree). The verdict across nights pools only nights scored the same way as
 the newest one; until there are 3 such nights it pools all of them without `mail` and `group_chat`, and says so.
 
+### How each model was set on the PC
+
+A model's settings on the model PC (experts on the CPU, layers on the card, the window, the slots, the KV cache, the
+thinking level, its files: [model-pc.md](model-pc.md#a-models-settings)) change what it can do. Since 18 Dec each
+night records them for every model it ran (`configs` in its record: the settings and `hash`, a short sha256 of them,
+from `model_pc.config_facts`), before the first run and again after each run. A change made during the night (by
+hand on Models › Model PC) makes that model's night `mixed`, said in the night's notes.
+
+- **Within a night's verdict** earlier nights are pooled only where each model ran the same way
+  (`testing_ground.earlier_results`, `earlier_part`): a candidate whose experts went from 14 to 18 layers on the CPU
+  starts its count again, and so does the current model after a change of its own.
+- **Across nights** only the nights where both models were set as on the newest night are compared
+  (`testing_ground.config_key`); the others are left out and said ("another configuration on the PC: 3 nights left
+  out"). The answer says which setting it is about (`config` in `verdict.across`).
+- **Nights before 18 Dec** recorded nothing: their setting is "unknown", a setting of its own. They are pooled with
+  each other only, and the detail says "settings on the PC not recorded for these nights (before 18 Dec)". Manual
+  changes made before that (a candidate's experts 14 → 18, another's 4 → 10) cannot be told apart in those nights;
+  every night from 18 Dec is apart from them.
+- Model improvement's with-and-without runs of a PC setting come after the night's rounds and are not part of any
+  model's verdict ([model-improvement.md](model-improvement.md#a-candidates-settings-on-the-pc)).
+
 ## The proposal
 
 When a candidate meets the bar, admins with the models capability get a Notifications item (kind
@@ -451,7 +472,8 @@ agents' definitions and deploy.
 ## With and without one fix
 
 With Model improvement on, each approved fix not yet proven gets two runs after the night's rounds, one with the
-fix and one without. See [model-improvement.md](model-improvement.md#with-and-without-the-proof).
+fix and one without, and so does an approved setting of a candidate on the PC (at most two proposals a night, fixes
+and settings together). See [model-improvement.md](model-improvement.md#with-and-without-the-proof).
 
 ## Kept
 

@@ -472,6 +472,13 @@ def pc_busy(pc: Optional[Mapping[str, Any]], guard_off: Optional[bool]) -> str:
 
 # ── the agents' model ────────────────────────────────────────────────────────────────────────
 
+def agent_models(definitions: Mapping[str, Mapping[str, Any]]) -> List[str]:
+    """Every model a real agent uses (test agents left out): the household's live models, which Model improvement
+    never changes on the PC (gateway/model_improvement.py)."""
+    return sorted({str((d.get("model") or {}).get("default") or "") for d in definitions.values()
+                   if d.get("role") != "test" and d.get("sandbox", True) is not False} - {""})
+
+
 def current_model(definitions: Mapping[str, Mapping[str, Any]]) -> str:
     """The model most of the real agents use (test agents left out), or ""."""
     ids = [str((d.get("model") or {}).get("default") or "") for d in definitions.values()
@@ -625,10 +632,49 @@ def _range(rates: List[float]) -> str:
     return f"{min(rates) * 100:.0f}-{max(rates) * 100:.0f}% over {len(rates)} runs"
 
 
+# ── how each model ran on the PC (18 Dec) ───────────────────────────────────────────────────
+# A model's settings on the PC (experts on the CPU, the window, the slots, the KV cache, the thinking level, its files:
+# model_pc.config_facts) change what it can do, by hand on Models › Model PC or by Model improvement's proof. Each night
+# records them per model (``configs``: {model: {"hash", ...}}; "mixed" when they changed during the night), and runs
+# are pooled only with nights where that model ran the same way. A night from before they were recorded is "unknown":
+# a configuration of its own, pooled only with other such nights, and said so.
+UNKNOWN_CONFIG = "unknown"
+MIXED_CONFIG = "mixed"
+
+
+def config_key(rec: Mapping[str, Any], model: str) -> str:
+    """How ``model`` ran on the PC that night: its settings' hash, "mixed" (they changed during the night) or
+    "unknown" (not recorded: before 18 Dec, or not on the PC's list)."""
+    got = ((rec.get("configs") or {}).get(model) or {}) if isinstance(rec.get("configs"), Mapping) else {}
+    return str(got.get("hash") or UNKNOWN_CONFIG) if isinstance(got, Mapping) else UNKNOWN_CONFIG
+
+
+def same_config(a: str, b: str) -> bool:
+    """Two nights' keys for one model can be pooled: equal, and neither night changed it midway."""
+    return a == b and a != MIXED_CONFIG
+
+
+def note_config(rec: Dict[str, Any], model: str, facts: Optional[Mapping[str, Any]]) -> str:
+    """Record how ``model`` runs on the PC now in the night's ``configs``: the first look sets it; a later look that
+    differs makes it "mixed" (the night pools with no other for that model). A note when it changed, else ""."""
+    configs = rec.setdefault("configs", {})
+    now = dict(facts) if facts else {"hash": UNKNOWN_CONFIG}
+    had = configs.get(model)
+    if had is None:
+        configs[model] = now
+        return ""
+    if had.get("hash") in (now.get("hash"), MIXED_CONFIG):
+        return ""
+    configs[model] = {**now, "hash": MIXED_CONFIG, "was": had.get("hash")}
+    return f"{model}: its settings on the model PC changed during the night: its runs tonight are pooled with no other night"
+
+
 def earlier_results(store: "Store", current: str, models: Iterable[str], builds: List[str], now: float,
-                    skip: Iterable[str] = ()) -> Dict[str, List[str]]:
+                    skip: Iterable[str] = (), configs: Optional[Mapping[str, str]] = None) -> Dict[str, List[str]]:
     """Result files of earlier nights that can be pooled with tonight's: the same current model, the same llama.cpp
-    build, within POOL_DAYS, the newest POOL_NIGHTS nights. Nothing when tonight's build is not known."""
+    build, within POOL_DAYS, the newest POOL_NIGHTS nights. Nothing when tonight's build is not known. ``configs``
+    (tonight's :func:`config_key` per model): a model's runs of a night where it ran another way on the PC are left
+    out (an unknown one pools only with unknown ones)."""
     out: Dict[str, List[str]] = {}
     if not builds:
         return out
@@ -637,7 +683,7 @@ def earlier_results(store: "Store", current: str, models: Iterable[str], builds:
             and r.get("builds") == builds and now - float(r.get("started_at") or 0) <= POOL_DAYS * 86400]
     for r in rows[-POOL_NIGHTS:]:
         for m, files in (r.get("results") or {}).items():
-            if m in models:
+            if m in models and (configs is None or same_config(config_key(r, m), configs.get(m, UNKNOWN_CONFIG))):
                 out.setdefault(m, []).extend(f for f in files if f not in skip)
     return out
 
@@ -863,15 +909,29 @@ def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Op
             have = [{n for run in pooled[m][0] for n in run if SUITE_EVERY.get(n, 1) != ONCE} for m in (current, cand)]
             nights.append({"night": r.get("night"), "id": r.get("id"), "at": float(r.get("started_at") or 0),
                            "scoring": scoring_of(got[current] + got[cand]), "common": have[0] & have[1],
-                           "pooled": pooled, "results": got})
+                           "pooled": pooled, "results": got, "config": (config_key(r, current), config_key(r, cand))})
         res: Dict[str, Any] = {"nights": 0, "verdict": "early", "scoring": scoring or "", "left_out": {}}
         if broken:
             res["surroundings"] = broken
         if lost:
             res["left_out"]["the surroundings broken"] = lost
+        # 18 Dec: only nights where both models ran on the PC as on the newest such night (model_pc.config_facts); a
+        # change by hand or by a proven Model improvement starts the count again. Unknown (before they were recorded)
+        # is a configuration of its own, and said.
+        if nights:
+            key = nights[-1]["config"]
+            res["config"] = {"current": key[0], "candidate": key[1]}
+            same_cfg = [n for n in nights if same_config(n["config"][0], key[0]) and same_config(n["config"][1], key[1])]
+            if len(same_cfg) < len(nights):
+                res["left_out"]["another configuration on the PC" if MIXED_CONFIG not in key
+                                else "settings on the PC changed during the newest night"] = len(nights) - len(same_cfg)
+            nights = same_cfg
         if not nights:
             res["words"] = "no night with both yet" + (f" ({len(broken)} run{'' if len(broken) == 1 else 's'} left out: "
                                                        "the surroundings, not the model)" if broken else "")
+            cfg = {w: n for w, n in res["left_out"].items() if "on the PC" in w}
+            if cfg:
+                res["words"] = "no comparable night yet (" + "; ".join(f"{w}: {n}" for w, n in cfg.items()) + ")"
             out[cand] = res
             continue
         way = scoring or nights[-1]["scoring"]
@@ -985,6 +1045,8 @@ def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Op
                          + (f"; {' and '.join(sorted(without))} not counted: scored with and without the model's fixes"
                             if without else "")
                          + "".join(f"; {why}: {n} night{'' if n == 1 else 's'} left out" for why, n in res["left_out"].items())
+                         + ("; settings on the PC not recorded for these nights (before 18 Dec): pooled as one setting"
+                            if UNKNOWN_CONFIG in (res.get("config") or {}).values() else "")
                          + (f"; {len(broken)} run{'' if len(broken) == 1 else 's'} not counted: the surroundings, not the model"
                             if broken else ""))
         out[cand] = res
@@ -1481,10 +1543,12 @@ def unrun(result: Mapping[str, Any]) -> List[str]:
     return [n for n in result.get("suites") or [] if n not in run and not (n == "speed" and raw.get("speed"))]
 
 
-def earlier_part(store: "Store", model: str, current: str, build: str, now: float) -> Optional[Dict[str, Any]]:
+def earlier_part(store: "Store", model: str, current: str, build: str, now: float,
+                 config: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """What an earlier night left of a disturbed run of ``model`` (``{"file", "missing", "secs", "build"}``): its
     clean checks are kept, and only those missing need running to make it a whole run. The newest such part, within
-    POOL_DAYS, against the same current model and on the same llama.cpp build, not completed since."""
+    POOL_DAYS, against the same current model and on the same llama.cpp build, not completed since; with ``config``
+    (tonight's :func:`config_key` of the model), only one of a night it ran the same way on the PC."""
     used: set = set()
     for r in reversed(store.history()):
         if r.get("current") != current or now - float(r.get("started_at") or 0) > POOL_DAYS * 86400:
@@ -1493,6 +1557,8 @@ def earlier_part(store: "Store", model: str, current: str, build: str, now: floa
         part = (r.get("parts") or {}).get(model)
         if part:
             fits = bool(build) and part.get("build") == build and part.get("missing") and part.get("file") not in used
+            if config is not None and not same_config(config_key(r, model), config):
+                fits = False
             return dict(part) if fits else None
     return None
 
@@ -1840,7 +1906,8 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
               store: Store, say: Callable[[str], None] = lambda s: None,
               screen: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None,
               tidy: Callable[[], None] = lambda: None,
-              live: Callable[[Mapping[str, Any]], None] = lambda s: None, alone: bool = False) -> Dict[str, Any]:
+              live: Callable[[Mapping[str, Any]], None] = lambda s: None, alone: bool = False,
+              read_config: Optional[Callable[[str], Optional[Mapping[str, Any]]]] = None) -> Dict[str, Any]:
     """One night: the record for the history. Round by round: the current model, then the candidates in the order
     set, for the rounds asked, each after the household's queue is quiet; after each round a candidate that has
     its answer gets no more runs, and the night ends when all have. Everything ends by ``end``: no run starts without time
@@ -1855,7 +1922,11 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
     ``alone`` (11 Dec, "Test now, on its own"): the model is held for the test until ``end`` (the model guard's
     ``/guard/hold``, set by whoever calls this), so nothing of the household's runs meanwhile. It does not wait for
     quiet, a request that waited is not the surroundings' doing, and the whole window is used: as many rounds as
-    fit, up to those asked, ending between two runs when the next cannot fit (the agents get the model back)."""
+    fit, up to those asked, ending between two runs when the next cannot fit (the agents get the model back).
+
+    ``read_config(model)`` (18 Dec): how the model runs on the PC now (model_pc.config_facts, None when it is not on
+    the PC's list): recorded with the night (``configs``) before the first run and looked at again after each, and
+    earlier nights' runs of a model are pooled only where it ran the same way (:func:`config_key`)."""
     cands = [c for c in settings.get("candidates") or [] if c and c != current]
     t0 = now()
     rec: Dict[str, Any] = {"id": secrets.token_hex(3), "night": night, "started_at": time.time(),
@@ -1874,6 +1945,20 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         say(f"skipped: {why}")
         return rec
     models = rec["models"]
+
+    def configs() -> Optional[Dict[str, str]]:
+        """Tonight's config_key of each model (None: not recorded, so nothing is held apart by it)."""
+        return {m: config_key(rec, m) for m in [current, *cands]} if read_config is not None else None
+
+    def look_config(model: str) -> str:
+        try:
+            facts = read_config(model) if read_config is not None else None
+        except Exception:
+            facts = None
+        return note_config(rec, model, facts) if read_config is not None else ""
+
+    for m in [current, *cands]:
+        look_config(m)
     out: set = set()                         # candidates out for the night: skipped at screening, stopped, or decided
     screens: Dict[str, Any] = {}
     cost: Dict[str, Dict[str, Any]] = {}     # each model's whole runs: each check's seconds, and the rest of a run
@@ -1889,7 +1974,8 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
     def repool(builds: List[str]) -> None:
         pool["builds"] = list(builds)
         pool["old"] = {m: [r for r in (store.result(f) for f in files) if r and not surroundings_of(r)]
-                       for m, files in earlier_results(store, current, [current, *cands], pool["builds"], time.time()).items()}
+                       for m, files in earlier_results(store, current, [current, *cands], pool["builds"], time.time(),
+                                                       configs=configs()).items()}
 
     repool(pool["builds"])
     mine: Dict[str, List[Dict[str, Any]]] = {}           # tonight's clean runs, as saved
@@ -1908,7 +1994,8 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
 
     def part_of(model: str) -> Optional[Dict[str, Any]]:
         if model not in parts:
-            parts[model] = earlier_part(store, model, current, (pool["builds"] or [""])[0], time.time())
+            parts[model] = earlier_part(store, model, current, (pool["builds"] or [""])[0], time.time(),
+                                        config=(configs() or {}).get(model))
         return parts[model]
 
     def due_for(model: str) -> List[str]:
@@ -2198,6 +2285,10 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
                 models[model] = {"outcome": RAN, "after_s": round(secs), **({"signs": signs} if signs else {})}
                 if model == current:
                     base = base_with(base, base_of(kept, whole))
+                changed = look_config(model)             # changed by hand during the night: held apart from other nights
+                if changed:
+                    note(changed)
+                    repool(pool["builds"])
                 build = read_build(model)
                 if build and build not in rec["builds"]:
                     rec["builds"].append(build)
@@ -2218,7 +2309,7 @@ def run_night(*, night: str, settings: Mapping[str, Any], current: str, end: dt.
         return rec
     # Earlier nights of the same models on the same build count too: more runs, so less left to chance.
     tonight = {f for files in rec["results"].values() for f in files}
-    earlier = earlier_results(store, current, by_model, rec["builds"], time.time(), skip=tonight)
+    earlier = earlier_results(store, current, by_model, rec["builds"], time.time(), skip=tonight, configs=configs())
     for m, files in earlier.items():
         more = [r for r in (store.result(f) for f in files) if r and not surroundings_of(r)]
         if more:
@@ -2691,6 +2782,9 @@ async def _loop(app: Any) -> None:
             if n % 5 == 0:                                 # Model improvement's api reviewer, after a finished night
                 from gateway import model_improvement
                 await asyncio.to_thread(model_improvement.api_tick, _store(app))
+                # ...and a setting one of its proofs left on the model PC (a night killed outright): put back
+                await asyncio.to_thread(model_improvement.restore_tick, _store(app), None, app.get("model_pc_path"),
+                                        app.get("model_improvement_dir"))
             if n % 60 == 30:                               # ...and, hourly, its summary of how the fixes do in real use
                 from gateway import model_improvement
                 await asyncio.to_thread(model_improvement.usage_tick, app.get("model_stats"), app.get("model_improvement_dir"))

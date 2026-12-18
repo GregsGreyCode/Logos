@@ -5,6 +5,9 @@
 // Model improvement (15 Dec, gateway/model_improvement.py), only while it is on: a fix a review proposed is a "Proposed"
 // row in its profile's panel, the reviewer's reasoning behind its ⓘ, with Approve and Reject (answered in place: the row
 // becomes the fix, or says Rejected); and one "Last review" line, when, by which reviewer, how many patterns.
+// 18 Dec: a review may also propose one setting of a candidate on the model PC (kind pc_config): a Proposed row in that
+// model's profile panel too; approved, it is tried on the next test night with and without, and kept only if it helps.
+// Answered ones stay a fortnight as a row saying what came of it (gateway/model_improvement.py config_rows).
 import { h, api, getJSON, modelName, clockTime } from './util.js';
 import { setRow, toggle, button } from './setting.js';
 import { panel } from './models-ui.js';
@@ -58,11 +61,13 @@ const setWords = (s) => Object.entries(s || {}).map(([k, v]) => (v && typeof v =
 
 // What a proposed fix would change, in a few words.
 function proposedShort(p, fixes) {
+  if (p.kind === 'pc_config') return `Proposed · on the model PC, for ${modelName(p.model)}`;
   const target = p.kind === 'settings' ? (fixes.find((f) => f.id === p.fix) || { name: p.fix }) : null;
   return target ? `Proposed · new settings for ${target.name}` : 'Proposed · a new fix';
 }
 
 function proposedMore(p) {
+  if (p.kind === 'pc_config') return configMore(p);
   const lines = [p.what];
   if (p.why) lines.push(`Why: ${p.why}.`);
   const pat = p.pattern || {};
@@ -73,6 +78,34 @@ function proposedMore(p) {
   if (st) lines.push(`Settings: ${st}.`);
   if (p.models && p.models.length) lines.push(`Only for ${p.models.map(modelName).join(', ')}.`);
   if (p.model) lines.push(`Proven on ${modelName(p.model)}, with and without it, on the next test night.`);
+  return lines.filter(Boolean);
+}
+
+// A candidate's PC setting: what it changes, why, and how it is tried; the agents' model is never changed by it.
+const AIM = { drops: 'fewer dropped or timed-out requests', speed: 'faster replies' };
+function configMore(p) {
+  const lines = [p.what];
+  if (p.why) lines.push(`Why: ${p.why}.`);
+  const pat = p.pattern || {};
+  if (pat.title) lines.push(`Pattern: ${pat.title} (${pat.verdict === 'setup' ? `our setup${pat.setup_part ? `: ${pat.setup_part}` : ''}` : pat.verdict === 'model' ? 'the model' : 'unclear'}, ${pct(pat.confidence)} sure).`);
+  for (const e of (pat.evidence || []).slice(0, 3)) lines.push(`· ${e}`);
+  if (p.reasoning) lines.push(p.reasoning);
+  lines.push(`Tried on ${modelName(p.model)} on the next test night, with and without it; kept only for ${AIM[p.aim] || AIM.drops}, with the checks no worse.`);
+  lines.push('The agents\' own model is never changed by this.');
+  return lines.filter(Boolean);
+}
+
+// An answered PC setting: what came of it, in a few words, the proof behind the ⓘ.
+function configShort(c) {
+  if (c.state === 'approved') return 'Approved · tried on the next test night';
+  if (c.state === 'proven') return c.applied ? 'Kept · now its setting on the model PC' : 'Helped · change it on Models › Model PC';
+  return c.suggest ? 'Not tried · change it on Models › Model PC' : 'Dropped · no help';
+}
+function configDone(c) {
+  const lines = [c.what];
+  if (c.why) lines.push(`Why: ${c.why}.`);
+  const pr = c.proof || {};
+  if (pr.why) lines.push(`${c.at ? `${day(c.at)}: ` : ''}${pr.why}${pr.pairs ? ` (${pr.pairs} pair${pr.pairs === 1 ? '' : 's'})` : ''}.`);
   return lines.filter(Boolean);
 }
 
@@ -155,17 +188,19 @@ function profilePanel(p, names) {
       busy = false;
       if (!r || !r.ok) { status.classList.remove('mf-ok'); status.textContent = out.error || 'That did not save just now.'; return; }
       status.classList.toggle('mf-ok', !out.warning);
-      const now = ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === q.fix);
+      const now = q.kind === 'pc_config' ? null : ((out.profiles || []).find((x) => x.id === p.id) || { fixes: [] }).fixes.find((x) => x.id === q.fix);
       // New settings for a fix it has: that fix's row is drawn again, and this one says Approved. A new fix: this row is it.
-      const had = now && list.querySelector(`.st-row[data-fix="${CSS.escape(q.fix)}"]`);
+      const had = now && q.fix && list.querySelector(`.st-row[data-fix="${CSS.escape(q.fix)}"]`);
       if (had) had.replaceWith(fixRow(now));
       const next = decide === 'approve' && now && !had ? fixRow(now)
-        : setRow({ title: q.name, short: decide === 'approve' ? 'Approved' : 'Rejected', more: proposedMore(q), cls: 'mf-fix mf-answered', attrs: { 'data-proposal': q.id } });
+        : setRow({ title: q.name, short: decide === 'approve' ? (q.kind === 'pc_config' ? 'Approved · tried on the next test night' : 'Approved') : 'Rejected',
+          more: proposedMore(q), cls: 'mf-fix mf-answered', attrs: { 'data-proposal': q.id } });
       row.replaceWith(next);
       const focus = next.querySelector('[role="switch"], .st-info');
       if (focus) focus.focus({ preventScroll: true });
       status.textContent = out.warning ? `${q.name}: ${out.warning}`
-        : decide === 'approve' ? `${q.name}: on now; proven on the next test night.` : `${q.name}: rejected.`;
+        : decide === 'approve' ? (q.kind === 'pc_config' ? `${q.name}: tried on ${modelName(q.model)} on the next test night.` : `${q.name}: on now; proven on the next test night.`)
+          : `${q.name}: rejected.`;
     };
     const acts = h('div', { class: 'mf-acts' },
       button('Approve', () => answer('approve'), { cls: 'mf-approve', attrs: { 'aria-label': `Approve ${q.name}` } }),
@@ -174,6 +209,8 @@ function profilePanel(p, names) {
     return row;
   };
   rows.push(...(p.proposed || []).map(proposedRow));
+  rows.push(...(p.configs || []).map((c) => setRow({ title: c.name, short: configShort(c), more: configDone(c),
+    cls: `mf-fix mf-config${c.state === 'dropped' ? ' mf-off' : ''}`, attrs: { 'data-config': c.id } })));
   const list = h('div', { class: 'st-list mf-list' }, rows);
   return panel({ id: `fixes-${p.id}`, title: p.name, sub: 'this week', cols: 4, label: `${p.name} fixes`, cls: `mf-profile${p.in_use ? ' mf-in-use' : ''}`, why,
     acts: [tag], body: [list, status] });
