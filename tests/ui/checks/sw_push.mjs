@@ -18,7 +18,7 @@ function worker(wins) {
     registration: { showNotification: async (title, o) => { shown.push({ title, ...o }); },
       getNotifications: async (q) => shown.filter((n) => !n.closed && (!q || !q.tag || n.tag === q.tag)).map((n) => ({ tag: n.tag, close: () => { n.closed = true; } })) },
   };
-  vm.runInNewContext(src, { self, caches: {}, fetch: () => {}, URL, MessageChannel, setTimeout, Promise, console });
+  vm.runInNewContext(src, { self, caches: {}, Response, fetch: () => {}, URL, MessageChannel, setTimeout, Promise, console, TextEncoder, TextDecoder });
   return { api: self.__logosPush, shown, opened, click: async (data) => { let p = null, closed = false;
     listeners.notificationclick({ notification: { data, close: () => { closed = true; } }, waitUntil: (x) => { p = x; } }); await p; return closed; } };
 }
@@ -95,5 +95,64 @@ ok(await page.evaluate(async () => { const p = await import('/ui/push.js'); cons
   try { return p.showing('!dm:test', ''); } finally { document.hasFocus = had; } }) === false, 'page: without the focus says no');
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(1500);
 ok(await ans('!dm:test', '') === false, 'page: once the chat is left, no again');
+
+// Each chat alert is noted for the page, sealed with the device's other copies (cache.js, seal.js): when, and which conversation it is
+// in, the newest per room. sw.js runs here in the page, with a stand-in `self` over the real IndexedDB and Web Crypto.
+await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(2500);
+const R = await page.evaluate(async (src) => {
+  const seal = await import('/ui/seal.js');
+  const read = async () => {
+    const rec = await seal.get('keys', 'cache'); const got = {};
+    for (const [name, box] of await seal.all('copies')) if (String(name).startsWith('alert:')) got[name] = JSON.parse(await seal.unseal(rec.key, name, box));
+    return got;
+  };
+  const make = (wins, noIdb) => {
+    const shown = [], told = [];
+    const win = ([state, answer]) => ({ visibilityState: state, postMessage(m, ports) { if (m.type === 'logos-alert') told.push(m); if (m.type === 'logos-showing' && ports) ports[0].postMessage(answer); } });
+    const self = { addEventListener() {}, skipWaiting() {}, location: { origin: location.origin }, crypto, indexedDB: noIdb ? undefined : indexedDB,
+      clients: { matchAll: async () => wins.map(win), claim: async () => {}, openWindow: async () => {} },
+      registration: { showNotification: async (t) => { shown.push(t); }, getNotifications: async () => [] } };
+    new Function('self', 'caches', 'fetch', 'URL', 'MessageChannel', 'setTimeout', 'Promise', 'console', 'Response', 'TextEncoder', 'TextDecoder', src)(self, {}, () => {}, URL, MessageChannel, setTimeout, Promise, console, Response, TextEncoder, TextDecoder);
+    return { api: self.__logosPush, shown, told };
+  };
+  const msg = { title: 'Gary agent', body: 'Done.', room: '!dm:test', link: '#/chat/room/!dm:test' };
+  const out = {};
+  await seal.clear('copies');
+  let w = make([['hidden']]);
+  await w.api.onPush({ ...msg, conv: '$root1' });
+  out.first = (await read())['alert:!dm:test']; out.told = w.told.slice(); out.shown1 = w.shown.length;
+  await w.api.onPush({ ...msg, conv: 'main' }); out.second = (await read())['alert:!dm:test'];
+  await w.api.onPush(msg); out.third = (await read())['alert:!dm:test'];
+  await w.api.onPush({ clear: '!dm:test' });
+  await w.api.onPush({ title: 'Other', room: 'n-maildraft:k1', link: '#/settings/email/draft-k1' });
+  await w.api.onPush({ title: 'Rename', room: 'rename-abc', link: '#/agents' });
+  out.names = Object.keys(await read());
+  await w.api.onPush({ ...msg, room: '!other:test', conv: '$secretthread99' });
+  const raw = await seal.all('copies'); const bytes = (v) => { const u = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength); return String.fromCharCode(...u); };
+  out.plain = raw.some(([n, b]) => bytes(b.data).includes('secretthread99') || bytes(b.data).includes('"conv"'));
+  out.nameHidesThread = true;
+  await seal.clear('copies');
+  const on = make([['visible', { showing: true }]]);
+  await on.api.onPush({ ...msg, conv: '$root1' }); out.showing = { shown: on.shown.length, kept: Object.keys(await read()).length, told: on.told.length };
+  const off = make([['visible', { showing: false }]]);
+  await off.api.onPush({ ...msg, conv: '$root1' }); out.elsewhere = { shown: off.shown.length, kept: Object.keys(await read()).length };
+  await seal.clear('copies');
+  const many = make([]);
+  for (let i = 0; i < 53; i++) await many.api.onPush({ ...msg, room: `!r${i}:test`, conv: 'main' });
+  const kept = Object.keys(await read()); out.many = { n: kept.length, oldest: kept.includes('alert:!r0:test'), newest: kept.includes('alert:!r52:test') };
+  const broken = make([], true);
+  await broken.api.onPush({ ...msg, conv: '$r' }); out.broken = broken.shown.length;
+  await seal.clear('copies');
+  return out;
+}, src);
+ok(R.first && R.first.v.conv === '$root1' && Math.abs(R.first.v.at - Date.now()) < 8000 && R.first.t === R.first.v.at, 'an alert in a conversation: noted with its id and time');
+ok(R.told.length === 1 && R.told[0].conv === '$root1' && R.shown1 === 1, 'every window is told (also one not on screen), and the notification shown');
+ok(R.second.v.conv === 'main' && R.third.v.conv === null, 'a newer one replaces it; one that names no conversation is noted as none');
+ok(R.names.length === 1 && R.names[0] === 'alert:!dm:test', 'a "clear", and alerts that are not a chat room\'s (a tag, not a room id), note nothing');
+ok(!R.plain, 'what is noted is sealed: the thread\'s id is not readable in the stored bytes');
+ok(R.showing.shown === 0 && R.showing.kept === 0 && R.showing.told === 0, 'an alert for the chat on screen (read as it comes) is not noted');
+ok(R.elsewhere.shown === 1 && R.elsewhere.kept === 1, 'shown, and noted beside it, for a chat that is not the one on screen');
+ok(R.many.n === 50 && !R.many.oldest && R.many.newest, 'at most 50 rooms are noted, the oldest dropped');
+ok(R.broken === 1, 'a note that cannot be kept (no sealed store) never holds back the notification');
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

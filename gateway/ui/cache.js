@@ -86,9 +86,36 @@ export function forgetWhere(prefix) {
   keyP.then(async (k) => { if (!k) return; const gone = (await seal.names('copies')).filter((n) => String(n).startsWith(prefix)); for (const n of gone) await seal.drop('copies', n); }).catch(() => {});
 }
 
-export function clearAll() {
-  mem.clear(); era += 1;
-  keyP.then((k) => (k ? seal.clear('copies') : null)).catch(() => {});
+// `except`: a prefix, or a list of prefixes, of copies to leave (Home's pull-to-refresh leaves where each chat opens and the alerts
+// noted for it: chat-open.js; they are not Home's).
+export function clearAll(except = []) {
+  const keepIf = [].concat(except || []);
+  const left = (name) => keepIf.some((p) => String(name).startsWith(p));
+  if (!keepIf.length) {
+    mem.clear(); era += 1;
+    keyP.then((k) => (k ? seal.clear('copies') : null)).catch(() => {});
+    return;
+  }
+  const gone = [...mem.keys()].filter((k) => !left(k));
+  for (const k of gone) mem.delete(k);
+  unstore(gone);
+  keyP.then(async (k) => { if (!k) return; for (const n of await seal.names('copies')) if (!left(n)) await seal.drop('copies', n); }).catch(() => {});
+}
+
+// Copies with this prefix as they are in the store now, for any that something else wrote since the page read them (the service
+// worker notes chat alerts there, sw.js): the newer of the two is kept in memory.
+export async function reload(prefix) {
+  try {
+    const k = await keyP;
+    if (!k) return;
+    for (const [name, box] of await seal.all('copies')) {
+      if (!String(name).startsWith(prefix)) continue;
+      try {
+        const v = JSON.parse(await seal.unseal(k, name, box));
+        if (v && typeof v.t === 'number' && (!mem.has(name) || mem.get(name).t < v.t)) mem.set(name, v);
+      } catch (e) { /* not readable with this key: left */ }
+    }
+  } catch (e) { /* no storage */ }
 }
 
 // Signing out: the key and every copy (this browser's chat sync copy too, mx-store.js). Waited for before the page goes.

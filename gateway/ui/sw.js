@@ -106,6 +106,55 @@ async function onClear(m) {
   for (const n of await self.registration.getNotifications({ tag }).catch(() => [])) n.close();
   return false;
 }
+// This chat's latest alert: when, and which conversation it is in ("main", a thread's id, or none when not told), kept for the
+// page to open the chat on it without waiting for the chat library (chat-open.js). Kept as the page keeps its other copies
+// (cache.js, seal.js): sealed with the device's key in the same IndexedDB store, under the name `alert:<room>`; with no key there
+// (nobody signed in here, or no sealed store) nothing is kept. Only chat rooms (their ids start with "!"; other alerts are
+// tagged otherwise), the newest NOTED_ROOMS of them. Failure-safe: the page then goes by what it kept.
+const NOTED_ROOMS = 50;
+const idb = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+function openStore() {            // the page's database as it is: never made here
+  return new Promise((ok, no) => {
+    const r = self.indexedDB.open('logos-device');
+    r.onupgradeneeded = () => { r.transaction.abort(); };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+}
+const enc = new TextEncoder();
+async function sealed(key, label, text) {
+  const iv = self.crypto.getRandomValues(new Uint8Array(12));
+  return { iv, data: await self.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(label) }, key, enc.encode(text)) };
+}
+async function opened(key, label, box) {
+  return new TextDecoder().decode(await self.crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv, additionalData: enc.encode(label) }, key, box.data));
+}
+async function noteAlert(m, at) {
+  let db = null;
+  try {
+    db = await openStore();
+    const rec = await idb(db.transaction('keys').objectStore('keys').get('cache'));
+    if (!rec || !rec.key) return;
+    const name = `alert:${m.room}`;
+    const box = await sealed(rec.key, name, JSON.stringify({ t: at, v: { at, conv: typeof m.conv === 'string' ? m.conv : null } }));
+    const t = db.transaction('copies', 'readwrite');
+    t.objectStore('copies').put(box, name);
+    await new Promise((ok, no) => { t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); });
+    const store = db.transaction('copies').objectStore('copies');
+    const [names, boxes] = await Promise.all([idb(store.getAllKeys()), idb(store.getAll())]);
+    const noted = names.map((n, k) => [n, boxes[k]]).filter(([n]) => String(n).startsWith('alert:'));
+    if (noted.length > NOTED_ROOMS) {
+      const ats = await Promise.all(noted.map(async ([n, b]) => { try { return [n, Number(JSON.parse(await opened(rec.key, n, b)).t) || 0]; } catch (err) { return [n, 0]; } }));
+      const t2 = db.transaction('copies', 'readwrite');
+      for (const [n] of ats.sort((a, b) => a[1] - b[1]).slice(0, noted.length - NOTED_ROOMS)) t2.objectStore('copies').delete(n);
+      await new Promise((ok) => { t2.oncomplete = ok; t2.onerror = t2.onabort = ok; });
+    }
+    // Every window is told, on screen or not: its own copy in memory is what an opening reads.
+    for (const w of await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => [])) {
+      try { w.postMessage({ type: 'logos-alert', room: m.room, at, conv: typeof m.conv === 'string' ? m.conv : null }); } catch (err) { /* gone */ }
+    }
+  } catch (err) { /* nothing noted */ } finally { try { db && db.close(); } catch (err) { /* closed */ } }
+}
 async function onPush(m) {
   if (m && m.clear) return onClear(m);
   const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => []);
@@ -113,7 +162,10 @@ async function onPush(m) {
   // An open page is told too: the chat should be getting that message, and if it is not, it starts over (mx.js pushed).
   for (const w of front) { try { w.postMessage({ type: 'logos-push', room: m.room || '' }); } catch (err) { /* gone */ } }
   const answers = await Promise.all(front.map((w) => ask(w, m)));
-  if (!shouldShow(m, answers)) return false;
+  // Noted beside the notification, not before it; not for a chat the person is looking at (it is read as it comes: an alert held
+  // until a streamed answer was finished would otherwise send the next opening to a conversation already read).
+  const noted = m && typeof m.room === 'string' && m.room.startsWith('!') && !answers.some((a) => a && a.showing === true) ? noteAlert(m, Date.now()) : null;
+  if (!shouldShow(m, answers)) { await noted; return false; }
   await self.registration.showNotification(m.title || 'Logos', {
     body: m.body || 'New message',
     tag: tagOf(m),
@@ -124,9 +176,10 @@ async function onPush(m) {
     badge: '/static/badge-96.png',
     data: { link: m.link || '#/home', room: m.room || '' },
   });
+  await noted;
   return true;
 }
-self.__logosPush = { shouldShow, tagOf, onPush, onClear };          // for the checks (tests/ui/checks/sw_push.mjs)
+self.__logosPush = { shouldShow, tagOf, onPush, onClear, noteAlert };          // for the checks (tests/ui/checks/sw_push.mjs)
 
 self.addEventListener('push', (e) => {
   let m = {};

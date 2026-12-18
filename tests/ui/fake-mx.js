@@ -186,7 +186,7 @@ const client = {
   fetchRoomEvent: async (roomId, id) => { const f = window.__mx.far[id]; if (!f) throw new Error('M_NOT_FOUND'); f.asked += 1;
     if (f.wait) await new Promise((ok) => setTimeout(ok, f.wait)); if (f.gone) throw new Error('M_NOT_FOUND'); return f.root; },
   getEventMapper: () => (raw) => raw?.__ev || raw,
-  createThreadListMessagesRequest: async (roomId) => { window.__mx.listAsked = (window.__mx.listAsked || 0) + 1; if (window.__mx.noThreadList) throw new Error('M_UNRECOGNIZED');
+  createThreadListMessagesRequest: async (roomId) => { const d = Number(localStorage.getItem('fake.listDelay') || 0); if (d) await new Promise((ok) => setTimeout(ok, d)); window.__mx.listAsked = (window.__mx.listAsked || 0) + 1; if (window.__mx.noThreadList) throw new Error('M_UNRECOGNIZED');
     return { chunk: Object.values(window.__mx.listed).filter((t) => t.root.room === roomId).map((t) => ({ event_id: t.root.id, origin_server_ts: t.root.ts, __ev: t.root,
       unsigned: { 'm.relations': { 'm.thread': { count: t.evs.length, latest_event: { origin_server_ts: Math.max(t.root.ts, ...t.evs.map((e) => e.ts)),
         sender: [t.root, ...t.evs].sort((a, b) => b.ts - a.ts)[0].s } } } } })) }; },
@@ -271,7 +271,8 @@ export const setUp = async (password) => { (window.__mx.setUps ||= []).push(pass
   fresh.identity = true; fresh.verified = true; fresh.keyMissing = false;
   return { privateKey: new Uint8Array(32).fill(7), encoded: 'EsTc F1rs tK3y 0001 xR8v Nq4s Hj6t Yb2c Fg5w Zp7k Mn1d Qq2w' }; };
 export const saved = () => fresh.saved;
-export const get = async () => client;
+// The chat library starting late (checks/opens_on_unread.mjs): localStorage 'fake.getDelay' = ms before get() gives the client.
+export const get = async () => { const d = Number(localStorage.getItem('fake.getDelay') || 0); if (d) await new Promise((ok) => setTimeout(ok, d)); return client; };
 export const warm = () => {}; export const screenDrawn = () => {};
 export const fromCopy = () => false; export const caughtUp = async () => true;      // mx-store.js: never from a kept copy here
 export const bind = () => {}; export const isVerified = async () => fresh.verified;

@@ -96,6 +96,8 @@ let waterfall = null;
 for (let i = 0; i < RUNS; i++) {
   for (const what of ['chat', 'home']) {
     const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2.6, serviceWorkers: 'allow' });
+    // PUSH=1: alerts are delivered to this device (a granted permission), as on a phone that has them: a chat then opens from what the device kept (chat-open.js).
+    if (process.env.PUSH) await ctx.addInitScript(() => { try { Object.defineProperty(Notification, 'permission', { get: () => 'granted' }); } catch (e) {} });
     let t = await tab(ctx);
     const hash = what === 'chat' ? '#/chat/gary' : '#/home';
     const cold = await open(t, hash, what);

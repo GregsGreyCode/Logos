@@ -6,6 +6,7 @@
 // to do with them first.
 const waiting = new Map();                 // agent name -> File[]
 export function handFiles(agent, files) { if (agent && files && files.length) waiting.set(agent, [...files]); }
+export const filesWaiting = (agent) => (waiting.get(agent) || []).length > 0;
 export function takeFiles(agent) { const f = waiting.get(agent) || []; waiting.delete(agent); return f; }
 
 const hasFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');

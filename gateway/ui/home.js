@@ -1299,7 +1299,7 @@ export async function homeView(root, rest, state) {
   }, null);
 
   // Pulling down (app.js): everything kept is let go, and Home asks again (widgets included).
-  if (state) state.refresh = async () => { clearAll(); await load(); };
+  if (state) state.refresh = async () => { clearAll(['chat.open.', 'alert:']); await load(); };
   fromLast();
   await load();
   // The Agents tab, ready before the swipe (its script too: it loads when first needed, app.js).
@@ -1328,6 +1328,10 @@ export function takeDraft(agent) {
     if (v && v.draft && v.agent === agent && v.text) { sessionStorage.removeItem(ASK_KEY); return v.text; }
   } catch (e) { /* nothing waiting */ }
   return null;
+}
+// Whether a question or words for this agent's message box are waiting (nothing is taken).
+export function handedTo(agent) {
+  try { const v = JSON.parse(sessionStorage.getItem(ASK_KEY) || 'null'); return !!(v && v.agent === agent && v.text); } catch (e) { return false; }
 }
 // The same, with the voice message's length and shape when it was spoken: {text, voice}.
 export function takeAskFull(agent) {

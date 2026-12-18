@@ -73,7 +73,7 @@ def test_what_a_notification_says():
     dm = push.message_for({"event_id": "$e", "room_id": "!r", "sender": "@gary-agent:x", "sender_display_name": "Gary's agent",
                            "content": {"body": "SECRET"}, "counts": {"unread": 1}})
     assert dm == {"title": "Gary's agent", "body": "New message", "room": "!r", "link": "#/chat/room/!r?event=%24e",
-                  "event": "$e", "unread": 1}
+                  "event": "$e", "unread": 1, "conv": "main"}
     group = push.message_for({"event_id": "$e", "room_id": "!g", "room_name": "Household Group", "sender_display_name": "Béla",
                               "counts": {"unread": 3}})
     assert group["title"] == "Household Group" and group["body"] == "Béla: 3 new messages"
@@ -318,3 +318,36 @@ def test_private_alerts_carry_no_user_text_for_any_kind(monkeypatch):
             continue
         text = f.read_text(encoding="utf-8")
         assert "push.send(" not in text and "push_session" not in text, f"{f.name} sends past push.send_to"
+
+
+def test_an_alert_says_which_conversation_it_is_in():
+    # The Matrix server hands over the event's content with the push; a conversation's first-message id (m.relates_to) is
+    # not encrypted, so it is read there: nothing is fetched and no token of anyone's is used (the app opens on it).
+    base = {"event_id": "$e", "room_id": "!r", "sender": "@gary-agent:x", "counts": {"unread": 1}}
+    thread = {"ciphertext": "x", "m.relates_to": {"rel_type": "m.thread", "event_id": "$root", "is_falling_back": True}}
+    assert push.message_for({**base, "content": thread})["conv"] == "$root"
+    assert push.message_for({**base, "content": thread}, True)["conv"] == "$root"                 # a private alert too: an id is not content
+    assert push.message_for({**base, "content": {"ciphertext": "x"}})["conv"] == "main"
+    assert push.message_for({**base, "content": {"ciphertext": "x", "m.relates_to": {"m.in_reply_to": {"event_id": "$q"}}}})["conv"] == "main"
+    # Not told (no content in the push), or not an id: nothing, so the app does not guess.
+    assert "conv" not in push.message_for(base)
+    assert "conv" not in push.message_for({**base, "content": "x"})
+    assert "conv" not in push.message_for({**base, "content": {"m.relates_to": {"rel_type": "m.thread", "event_id": 5}}})
+    assert "conv" not in push.message_for({**base, "content": {"m.relates_to": {"rel_type": "m.thread", "event_id": "$" + "x" * 300}}})
+    # Nothing else is added: no words, no sender beyond what the alert already had.
+    out = push.message_for({**base, "content": thread, "sender_display_name": "Gary's agent"})
+    assert set(out) == {"title", "body", "room", "link", "event", "unread", "conv"} and "$root" not in out["body"] + out["title"]
+    assert "conv" not in push.message_for({**base, "event_id": ""})                               # a room read: only its count
+
+
+def test_only_a_thread_or_no_relation_tells_the_conversation():
+    base = {"event_id": "$e", "room_id": "!r", "sender": "@gary-agent:x", "counts": {"unread": 1}}
+    # A reaction, an edit or another relation says nothing about which conversation the room's message is in.
+    for rel in ({"rel_type": "m.annotation", "event_id": "$m", "key": "x"}, {"rel_type": "m.replace", "event_id": "$m"},
+                {"rel_type": "m.reference", "event_id": "$m"}):
+        assert push.conversation_of({"content": {"ciphertext": "x", "m.relates_to": rel}}) is None
+        assert "conv" not in push.message_for({**base, "content": {"ciphertext": "x", "m.relates_to": rel}})
+    # A plain reply, or no relation: Main.
+    assert push.conversation_of({"content": {"m.relates_to": {"m.in_reply_to": {"event_id": "$q"}}}}) == "main"
+    assert push.conversation_of({"content": {"ciphertext": "x"}}) == "main"
+    assert push.conversation_of({}) is None

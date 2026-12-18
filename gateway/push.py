@@ -174,6 +174,23 @@ async def send(session: aiohttp.ClientSession, sub: Dict[str, str], message: Dic
 
 # ── what a Matrix notification becomes ───────────────────────────────────────────────────────
 
+def conversation_of(notification: Mapping[str, Any]) -> Optional[str]:
+    """Which conversation of the chat a message is in, for the app to open on: the id of its thread's first message, or
+    "main", or None when not told. Read from the part of the event that is not encrypted (``m.relates_to``, as
+    is_edit does): the Matrix server hands over the event's content with the push, so nothing is fetched and no token is
+    used. An id is not content; it goes only to the person's own devices, as the event id already does."""
+    content = notification.get("content")
+    if not isinstance(content, Mapping):
+        return None
+    relation = content.get("m.relates_to")
+    rel_type = relation.get("rel_type") if isinstance(relation, Mapping) else None
+    if rel_type == "m.thread":
+        root = relation.get("event_id")
+        return root if isinstance(root, str) and root.startswith("$") and len(root) <= 255 else None
+    # No relation, or a plain reply (m.in_reply_to): in Main. Any other relation (a reaction, an edit, a reference) tells nothing.
+    return None if rel_type else "main"
+
+
 def message_for(notification: Dict[str, Any], private: bool = False, said: Optional[str] = None) -> Dict[str, Any]:
     """Who wrote, where, and the chat to open. The content of a Matrix message is encrypted and not
     read; ``said`` is what an agent told Logos it wrote (alert_text.py), shown instead of "New message".
@@ -185,16 +202,18 @@ def message_for(notification: Dict[str, Any], private: bool = False, said: Optio
     # The chat at that very message (4 Dec: a tapped agent reply opens the chat scrolled to it, chat-mx.js
     # jumpTo). An event id is not secret, even in an encrypted room; the words never go in the address.
     link = f"#/chat/room/{room}?event={quote(str(notification['event_id']), safe='')}"
+    conv = conversation_of(notification)
+    where = {"conv": conv} if conv else {}
     who = str(notification.get("sender_display_name") or notification.get("sender") or "Someone")
     room_name = str(notification.get("room_name") or "")
     unread = int((notification.get("counts") or {}).get("unread") or 0)
     words = "New message" if unread <= 1 else f"{unread} new messages"
     if private:
-        return {"title": "Logos", "body": words, "room": room, "link": link, "event": str(notification["event_id"]), "unread": unread}
+        return {"title": "Logos", "body": words, "room": room, "link": link, "event": str(notification["event_id"]), "unread": unread, **where}
     if said:
         words = said
     return {"title": room_name or who, "body": f"{who}: {words}" if room_name else words,
-            "room": room, "link": link, "event": str(notification["event_id"]), "unread": unread}
+            "room": room, "link": link, "event": str(notification["event_id"]), "unread": unread, **where}
 
 
 def alerts_private(username: str) -> bool:
@@ -235,7 +254,7 @@ PRIVATE_WORDS = {
     "account": "A change to your account",
 }
 PRIVATE_DEFAULT = "Something on the noticeboard"
-PRIVATE_KEEP = ("link", "room", "clear", "unread", "event")       # where a tap goes, and what to clear: never shown
+PRIVATE_KEEP = ("link", "room", "clear", "unread", "event", "conv")       # where a tap goes, and what to clear: never shown
 
 
 def private_message(group: str, message: Mapping[str, Any]) -> Dict[str, Any]:

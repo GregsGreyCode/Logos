@@ -17,6 +17,25 @@ last reply) and, for an opened conversation, its own messages (`/relations/<firs
 The room's loaded messages count too, and with a server without the list they are all there is
 (`gateway/ui/chat-mx.js` `askThreads`, `askReplies`; `tests/ui/checks/convs_from_server.mjs`).
 
+**Opening a chat lands on what is new.** An agent's chat opened with no conversation named in the address
+opens the conversation whose newest unread message from someone else is the latest, Main included, by the
+same marks as the dots; with nothing unread, or the chat muted, it opens Main. It works on a device that
+receives this chat's alerts (notification permission given, push set up): the live chat keeps on the device
+where the newest unread message was last seen (`chat.open.<agent>`), the service worker notes the newest
+alert per chat room (`alert:<room>`, the 50 newest rooms, only for a chat that is not on screen), both sealed with the
+device's other copies (docs/opening.md), and
+the alert names its conversation, the thread's first-message id or `main`, read by the push gateway from the
+part of the event that is not encrypted (`gateway/push.py` `conversation_of`). An opening reads both from memory, before
+the chat library starts: Main from its device copy, or the conversation with the address replaced before
+Main is drawn. A conversation that turns out not to exist in the room gives way to Main. An alert that names
+no conversation makes the chat decide from the live room for up to 2.5 s from the start, drawing nothing of
+Main meanwhile, then Main from its device copy. Where no alert reaches the device the chat opens Main and
+the dots show what is unread. A link naming a conversation or a message, Main chosen by hand, a message
+arriving later, or a touch before the choice never moves the person. The hint and the noted alerts go at
+sign-out and when chat is disconnected on the device; Home's pull-to-refresh leaves the hint and the alerts. A scheduled
+message nobody answered is Main in the lists, but the push names its thread, so an alert for a reply to one
+opens that thread (`gateway/ui/chat-open.js`; `tests/ui/checks/opens_on_unread.mjs`).
+
 **Verified devices only.** hermes has no switch for it: it shares keys with unverified devices on
 purpose. But every decrypted message carries the sending device's trust from the Matrix library
 (`event["mautrix"]["trust_state"]`: unverified 0, cross-signed by its owner 100 (TOFU), 200, verified

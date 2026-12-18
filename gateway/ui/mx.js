@@ -747,6 +747,7 @@ export async function disconnect() {
 async function wipe(s) {
   client = null; startP = null;
   forgetWhere('chatlog');                   // the chats' copies kept for a quick opening (chat-mx.js) go with the chat
+  forgetWhere('chat.open.'); forgetWhere('alert:');     // and where each chat opens, with the alerts noted for it (chat-open.js)
   await kept.drop(storeNow && storeNow.backend, { key: true });     // and the sync kept between openings (mx-store.js)
   storeNow = null; resumedFrom = null;
 

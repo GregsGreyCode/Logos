@@ -47,7 +47,8 @@ message ──► Matrix server (Continuwuity) ──push rules──► POST /_
      "N new messages";
    - a link to `#/chat/room/<room>?event=<event id>`, which the app turns into the agent's chat or the group, scrolled to
      that message and lit for a moment (it goes back through the room for it; the id is not secret, the words never go
-     in the link). Tapped with Logos already open, that window comes forward and goes there; no second window.
+     in the link). The alert also names the conversation the message is in (`conv`: the thread's first-message id, or `main`),
+     which the app uses to open the chat on it (docs/matrix-chat.md). Tapped with Logos already open, that window comes forward and goes there; no second window.
 
    It then sends an RFC 8291 (aes128gcm) Web Push signed with VAPID (RFC 8292). The VAPID key
    lives in `push-vapid.pem`, owner-only, beside `auth.db`. Its contact is

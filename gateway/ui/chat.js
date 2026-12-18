@@ -8,8 +8,10 @@ import * as mx from './mx.js';
 import { matrixChat } from './chat-mx.js';
 import { createPanels } from './panel.js';
 import { voidView, MOODS, baseMood } from './agents-void.js';
-import { takeAsk, takeDraft } from './home.js';
+import { takeAsk, takeDraft, handedTo } from './home.js';
 import { peek, keep } from './cache.js';
+import { visit, openingSignal } from './chat-open.js';
+import { filesWaiting } from './file-drop.js';
 
 const newId = () => Math.random().toString(36).slice(2, 12);
 
@@ -165,6 +167,19 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // F36: #/chat/<agent>/group/<room id> is a group room that agent is in (the household's chat).
   const groupId = chatArg === 'group' && threadArg ? decodeURIComponent(threadArg) : null;
   const matrixMode = connected && (!chatArg || !!threadId || !!groupId);
+  // An opening with no conversation named (chat-open.js): known from this device, before the chat library has started, whether
+  // the chat opens on Main (drawn from its device copy as ever) or on one conversation, gone to now with the address replaced,
+  // before anything of Main is drawn. Not known: the chat decides from the live room (chat-mx.js chooseOpening).
+  let settled = false;
+  if (matrixMode && !chatArg && visit.agent !== agent.name && !jumpEvent() && !handedTo(agent.name) && !filesWaiting(agent.name)) {
+    const sig = openingSignal(agent.name);                    // from memory: nothing is waited for
+    if (sig.state === 'thread') {
+      visit.guess = sig.key;
+      location.replace(`#/chat/${agent.name}/thread/${encodeURIComponent(sig.key)}`);
+      return () => { alive = false; };
+    }
+    settled = sig.state === 'main';
+  }
   // How your messages look in this chat: this agent's own choice if it has one (Agent settings), else the general one; a
   // group has the general one. Set before anything is drawn, put back on leaving (a chat that follows keeps its own).
   setChatMine(groupId ? generalChatMine() : chatMineFor(agent.name));
@@ -672,7 +687,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     // No View menu (23 Nov: it made no sense here): whether the panel stays open is in Settings › Appearance,
     // and Chats in the header shows or hides it.
     const sideTop = h('div', { class: 'side-top' });
-    const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList };
+    const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList, settled };
     const done = await mountChat(root, agent, agents, state, bits, threadId, groupId);
     return () => { alive = false; restoreMine(); done(); document.removeEventListener('keydown', onKey); };
   }

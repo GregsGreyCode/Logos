@@ -45,6 +45,10 @@ the server is out of reach. They are under the build's name like everything else
 compressed the same way. If one cannot be loaded (the server out of reach, or updated since the page loaded, so its
 files no longer fit): updated, the page starts over on the new version; else the screen says so, with Try again.
 
+**A chat opens on what is new.** Where the device receives a chat's alerts, which conversation an agent's
+chat opens on, the time of the newest alert and the conversation it is in are read from the device's sealed copies (in memory by then) before the chat library starts, so the chat is drawn from its own device copy, Main's or the
+conversation's, with nothing waited for (docs/matrix-chat.md). Elsewhere it opens Main.
+
 While the scripts load, the logo breathes lightly in the middle of the page (a style in the page itself; still for
 someone who asked their device for less motion). The sign-in page's logo does the same while it finds out whether
 you are signed in. In the Calendar app (entered at /calendar, or its own host) both are the Calendar's own logo.

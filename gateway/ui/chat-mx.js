@@ -14,7 +14,8 @@ import * as identity from './agent-identity.js';
 import { clearRoom, viewingRoom } from './push.js';
 import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } from './media.js';
 import { stepsView, jumpEvent } from './chat.js';
-import { takeAskFull, takeDraft } from './home.js';
+import { visit, keepHint, validConv } from './chat-open.js';
+import { takeAskFull, takeDraft, handedTo } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
 import { agentBar, mark, viewPill, groupPill } from './agents-void.js';
 import { getPref } from './prefs.js';
@@ -22,9 +23,9 @@ import * as rail from './rail.js';
 import { chatAsPage } from './appearance.js';
 import { keepDraft } from './drafts.js';
 import { peek, keep, forget } from './cache.js';
-import { muteButton, closeMuteMenu, openMuteMenu } from './chat-mute.js';
+import { muteButton, closeMuteMenu, openMuteMenu, muteOf } from './chat-mute.js';
 import { echoWords, applyFixes, fixableWords, openFix } from './chat-fix.js';
-import { dropZone, takeFiles, filesOf } from './file-drop.js';
+import { dropZone, takeFiles, filesOf, filesWaiting } from './file-drop.js';
 import { KIND_ICON } from './panel-compare.js';
 import { FOLLOW_TYPE, followRow, changeLine } from './group-follow.js';
 import { tip } from './setting.js';
@@ -383,8 +384,8 @@ export function conversationsOf(c, agents) {
     const room = pickRoom(c, a.matrix_id);
     if (room && room.getJoinedMemberCount() <= 2) {
       const sum = summary(room, true);
-      // 14 Dec ("sometimes chats in the wrong threads"): the row opens the main conversation; a notification, pressed, still
-      // goes to its own thread (notify.js). The thread with the new reply shows its dot in the list under the agent.
+      // The row's address names no conversation: the chat chooses on opening (matrixChat, chooseOpening); a notification,
+      // pressed, goes to its own thread (notify.js). The thread with the new reply shows its dot in the list under the agent.
       rows.push({ kind: 'agent', agent: a, name: a.display_name, link: `#/chat/${a.name}`, roomId: room.roomId, ...sum });
     }
   }
@@ -457,6 +458,9 @@ function keepLog(key, log) {
   keep('chatlog-list', list);
 }
 
+// How long the chat waits for the server's list of conversations before choosing from what it holds.
+const OPEN_WAIT = 2500;
+
 export async function matrixChat(root, agent, agents, state, sideBits, threadId = null, groupId = null) {
   const go = sideBits.go || ((hash) => { location.hash = hash; });
   const inputId = 'chat-input';
@@ -465,6 +469,26 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const isNew = threadId === 'new';
   let alive = true;
   const off = [];
+  // Opening an agent's chat with no conversation named (no thread, no event in the address): it opens on the conversation
+  // whose newest unread message is the latest, Main included, and on Main when nothing is unread (chooseOpening below).
+  // Until that is chosen nothing of Main is drawn (`choosing`).
+  const startHash = location.hash.split('?')[0];
+  let choosing = !threadId && !group && !isNew && !sideBits.settled && visit.agent !== agent.name && !jumpEvent() && !handedTo(agent.name) && !filesWaiting(agent.name);
+  if (!choosing) visit.agent = agent.name;
+  const onThisChat = () => location.hash.split('?')[0].split('/').slice(0, 3).join('/') === `#/chat/${agent.name}`;
+  off.push(() => { if (!onThisChat() && visit.agent === agent.name) visit.agent = null; });
+  // Whether the person has begun to read or type (anything touched, a key, a wheel turn), or the wait for the live room has run out
+  // (OPEN_WAIT from the start, the library's own start and the scrollbacks included): from then on the chat is not moved, and
+  // Main is drawn from its device copy (giveUp).
+  let engaged = false, engagedNow = () => {}, giveUp = () => {};
+  const engagedP = new Promise((ok) => { engagedNow = ok; });
+  // A conversation gone to by the opening's own guess (chat.js: from what the device kept or an alert): looked for in the live room.
+  const guessed = !!threadId && visit.guess === threadId;
+  visit.guess = null;
+  if (choosing || guessed) {
+    const touch = () => { engaged = true; engagedNow(); giveUp(); };
+    for (const n of ['pointerdown', 'touchstart', 'keydown', 'wheel', 'focusin']) { root.addEventListener(n, touch, { capture: true, passive: true }); off.push(() => root.removeEventListener(n, touch, { capture: true })); }
+  }
   const log = h('div', { class: 'log', role: 'log', 'aria-live': 'polite' }, loading('bubbles', 6));
   const input = h('textarea', { id: inputId, rows: '1', placeholder: isNew ? 'Start a new chat: its first message is its title'
     : threadId ? 'Reply' : `Message ${agent.display_name}` });
@@ -939,20 +963,30 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // library and its encryption take seconds to start, and the chat showed empty bubbles meanwhile). Only what this
   // person was shown here, kept with their other copies (cache.js: gone when they sign out, or disconnect chat on this
   // device); read only, until the live chat replaces it.
+  // (not while choosing: the copy is Main's, and Main is not shown until it is known that nothing newer is waiting elsewhere,
+  // or the wait has run out or the person has touched the page: giveUp)
   const keptLog = isNew ? null : lastLog(logKey(agent, threadId, group));
-  if (keptLog) {
+  const showKept = () => {
+    if (!keptLog || !alive) return;
     const box = document.createElement('div');
     box.innerHTML = keptLog;
     log.replaceChildren(...box.childNodes);
     log.classList.add('mx-kept');
     log.scrollTop = log.scrollHeight;
     requestAnimationFrame(() => { if (log.classList.contains('mx-kept')) log.scrollTop = log.scrollHeight; });
+  };
+  if (!choosing) showKept();
+  else {
+    giveUp = () => { if (!choosing) return; engaged = true; engagedNow(); choosing = false; if (onThisChat()) visit.agent = agent.name; showKept(); };
+    const waitTimer = setTimeout(giveUp, OPEN_WAIT);
+    off.push(() => clearTimeout(waitTimer));
   }
   let c, room;
   mx.screenDrawn();                          // the chat library runs once this is on the screen (mx.js warm)
   try {
     c = await mx.get();
   } catch (e) {
+    if (visit.agent === agent.name) visit.agent = null;
     log.replaceChildren(h('div', { class: 'notice' }, `This device could not connect to your chats (${e.message}). `,
       h('a', { href: '#/settings/matrix' }, 'Check Settings › Chats & devices'), '.'));
     failQueue('this device could not connect to your chats.');
@@ -1740,8 +1774,37 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const s = seenNow(), l = lastIn(key);
     if (l.other > (s.at[key] || 0) && l.other > s.floor) { s.at[key] = l.other; saveSeen(); }
   }
+  // Which conversation an opening lands on (no conversation named): of those holding something unread, by the marks the dots
+  // go by (isUnread), the one whose newest message from someone else is the latest; Main counts as one of them. Nothing unread, or
+  // the chat muted (chat-mute.js: a mute is the whole chat's, and is about its alerts, so it does not pull anywhere): null, Main.
+  // Waits for the server's list of conversations (those the page holds no messages of); giveUp ends the wait at OPEN_WAIT from
+  // the start, or at a touch.
+  async function chooseOpening(listAsked) {
+    if (!room || muteOf(room.roomId)) return null;
+    await Promise.race([listAsked, engagedP]);
+    if (engaged) return null;
+    replyMap = threadReplies();
+    return newestOf(['main', ...threadsNow().map((t) => t.id)].filter(isUnread));
+  }
+  // (A scheduled message nobody answered is Main here, as it is in the list; an alert's own thread id for one may still open it as a
+  // thread: chat-open.js.)
+  // Of these conversations (all unread), the thread holding the newest message from someone else (Main counts: it wins ties and
+  // gives null).
+  function newestOf(keys) {
+    let best = null;
+    for (const k of keys) {
+      const at = lastIn(k).other;
+      if (!best || at > best.at || (at === best.at && k === 'main')) best = { k, at };
+    }
+    return best && best.k !== 'main' ? best.k : null;
+  }
   const convList = h('div', { class: 'convs' });
-  let listsSig = '';
+  let listsSig = '', hintKey = null;
+  // The hint is never older than what the person saw live: stamped when a push for this chat reaches the page, and on leaving it.
+  const stampHint = () => { if (room && !group && !isNew && !choosing) keepHint(agent.name, room.roomId, hintKey, true); };
+  const onWorker = (e) => { if (e.data && e.data.type === 'logos-push' && room && e.data.room === room.roomId && document.visibilityState === 'visible') stampHint(); };
+  if (navigator.serviceWorker) { navigator.serviceWorker.addEventListener('message', onWorker); off.push(() => navigator.serviceWorker.removeEventListener('message', onWorker)); }
+  off.unshift(() => { try { stampHint(); } catch (e) { /* left before the lists were first drawn */ } });
   function drawLists() {
     const list = threadsNow();
     markSeen();
@@ -1749,6 +1812,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // lists are drawn again only when what they show changed: every event used to rebuild the chips and read their layout.
     const unread = new Map(['main', ...list.map((t) => t.id)].map((k) => [k, isUnread(k)]));
     const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), list.map((t) => [t.id, t.title, t.last]), [...unread]]);
+    // Kept on this device for the next opening (chat-open.js): where the newest unread message is, worked out when the lists change.
+    if (sig !== listsSig) hintKey = newestOf([...unread].filter(([, on]) => on).map(([k]) => k));
+    if (!group && !isNew && !choosing) keepHint(agent.name, room.roomId, hintKey);
     if (sig === listsSig) return;
     listsSig = sig;
     const dot = (key, on) => (!on && unread.get(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
@@ -2026,7 +2092,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     log.dataset.drawBuilt = String(drawStats.built); log.dataset.drawMs = (performance.now() - t0).toFixed(1);
   }
   function draw(stick) {
-    if (!room || !alive) return;
+    if (!room || !alive || choosing) return;
     const t0 = performance.now();
     if (!drawnOnce) { drawnOnce = true; if (log.classList.contains('mx-kept')) log.classList.remove('mx-kept'); else reveal(log); }
     keepLogSoon();
@@ -2575,7 +2641,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     archiveFold.hidden = !old.length;
   }).catch(() => {});
 
-  askThreads(); askReplies();                // the list and an opened conversation's messages: from the server, drawn when they come
+  const threadsAsked = askThreads(); askReplies();      // the list and an opened conversation's messages: from the server, drawn when they come
   live = true; flushQueue();                 // what was sent while the chat connected goes now, in order
   // Enough history for 30 days of conversations (a few pages back at most).
   if (room) {
@@ -2583,6 +2649,28 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       const first = room.getLiveTimeline().getEvents()[0];
       if (!first || first.getTs() < Date.now() - THREAD_DAYS * 86400000) break;
       try { await c.scrollback(room, 50); } catch (e) { break; }
+    }
+  }
+  if (choosing) {
+    const target = await chooseOpening(threadsAsked);
+    choosing = false;
+    // Moved only if the address is still the one opened and nothing has been touched; the address is replaced, not added to.
+    if (target && alive && !engaged && location.hash.split('?')[0] === startHash) {
+      visit.agent = agent.name;
+      location.replace(`${main}/thread/${encodeURIComponent(target)}`);
+      return () => { alive = false; for (const f of off) f(); };
+    }
+    if (onThisChat()) visit.agent = agent.name;
+  }
+  if (guessed && room && !engaged) {
+    // Gone to on the device's word (a hint, an alert): if the room has no such conversation (its first message gone), Main.
+    await Promise.race([threadsAsked, engagedP]);
+    replyMap = threadReplies();
+    let found = !!(room.findEventById(threadId) || listed.has(threadId) || replyMap.has(threadId));
+    if (!found && !engaged) { try { await c.fetchRoomEvent(room.roomId, threadId); found = true; } catch (e) { found = false; } }
+    if (!found && alive && !engaged && location.hash.split('?')[0] === startHash) {
+      location.replace(main);
+      return () => { alive = false; for (const f of off) f(); };
     }
   }
   if (input.value) grow();                    // kept words put back: the box at their height before the chat scrolls to its end
