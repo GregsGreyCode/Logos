@@ -483,10 +483,10 @@ def test_a_series_with_one_private_date_is_changed_by_another_editor_without_tou
     assert "Therapy instead" in after and after.count("CLASS:PRIVATE") == 1                  # the private date is as it was
     with pytest.raises(cs.Refused) as r:
         svc.cancel_event("edit:bela", eid)
-    assert str(r.value) == cs.REPEATING_WORDS and "Therapy instead" in svc.dav.cals["/gary/personal/"][urllib.parse.quote(name)][0]
+    assert str(r.value) == "Only Gary can change when this repeats or cancel it." and "Therapy instead" in svc.dav.cals["/gary/personal/"][urllib.parse.quote(name)][0]
     with pytest.raises(cs.Refused) as r:
         svc.update_event("edit:bela", eid, calendar="household")
-    assert str(r.value) == cs.REPEATING_WORDS and "Therapy instead" in svc.dav.cals["/gary/personal/"][urllib.parse.quote(name)][0]
+    assert str(r.value) == "Only Gary can change when this repeats or cancel it." and "Therapy instead" in svc.dav.cals["/gary/personal/"][urllib.parse.quote(name)][0]
     assert "Therapy" not in json.dumps(svc.list_events("bela", "2026-11-20", "2026-12-10"))
     # its owner still sees and may cancel all of it
     assert "Therapy instead" in json.dumps(svc.list_events("gary", "2026-11-20", "2026-12-10"))
@@ -535,7 +535,7 @@ def test_another_editor_cannot_cancel_a_series_with_a_private_date(svc):
     eid, k, part = series_with_private_date(svc)
     with pytest.raises(cs.Refused) as r:
         svc.cancel_event("edit:bela", eid)
-    assert str(r.value) == cs.REPEATING_WORDS and part in svc.dav.cals["/gary/personal/"][k][0]
+    assert str(r.value) == "Only Gary can change when this repeats or cancel it." and part in svc.dav.cals["/gary/personal/"][k][0]
 
 
 def test_the_owner_still_changes_all_of_it(svc):
@@ -638,3 +638,52 @@ def test_an_agent_shared_by_two_people_gets_its_persons_private_events_only_as_b
     with pytest.raises(cs.Refused):
         svc.add_event("family", "personal", "Another", "2026-11-22 10:00", private=True)
     assert TITLE in json.dumps(svc.list_events("gary", "2026-11-20", "2026-11-22"))
+
+
+def test_the_edit_forms_real_payload_renames_a_series_with_a_private_date_and_a_changed_time_is_refused(svc):
+    eid, k, part = series_with_private_date(svc)
+    first = svc.list_events("edit:bela", "2026-11-20", "2026-11-21")["events"][0]
+    form = dict(title="Choir (new hall)", location="Hall", notes="bring music", start=first["start"], end=first["end"],
+                occurrence=first["start"])                      # what the Calendar screen sends: its times as it read them
+    assert svc.update_event("edit:bela", eid, **form)["updated"]["title"] == "Choir (new hall)"
+    stored_now = svc.dav.cals["/gary/personal/"][k][0]
+    assert "Choir (new hall)" in stored_now and stored_now.count("CLASS:PRIVATE") == 1 and "RRULE" in stored_now
+    with pytest.raises(cs.Refused) as r:
+        svc.update_event("edit:bela", eid, **{**form, "start": "2026-11-20 19:00", "end": "2026-11-20 20:00"})
+    assert str(r.value) == "Only Gary can change when this repeats or cancel it."
+    with pytest.raises(cs.Refused):
+        svc.update_event("edit:bela", eid, **{**form, "repeat": "daily"})
+
+
+def test_a_move_into_ones_own_calendar_can_tick_private_in_the_same_save(svc):
+    for who, house, mine in (("edit:gary", "household", "personal"), ("gary", "household", "personal")):
+        added = svc.add_event("edit:gary", house, "Away day", "2026-11-25 10:00")["added"]
+        out = svc.update_event(who, added["id"], calendar=mine, private=True)
+        assert out["updated"]["private"] is True and out["updated"]["id"].startswith("personal/")
+        name = out["updated"]["id"].split("/", 1)[1]
+        assert "CLASS:PRIVATE" in svc.dav.cals["/gary/personal/"][urllib.parse.quote(name)][0]
+        assert "Away day" not in json.dumps(svc.list_events("bela", "2026-11-24", "2026-11-26"))
+    added = svc.add_event("edit:gary", "household", "Other day", "2026-11-26 10:00")["added"]
+    with pytest.raises(cs.Refused):                                  # into someone else's calendar: refused
+        svc.update_event("edit:gary", added["id"], calendar="bela", private=True)
+    with pytest.raises(cs.Refused):                                  # a non-owner ticking in the owner's calendar: refused
+        svc.update_event("edit:bela", added["id"], private=True)
+    assert "Other day" in json.dumps(svc.list_events("gary", "2026-11-25", "2026-11-27"))
+
+
+def test_a_shared_agent_has_its_own_words_for_setting_private_and_does_not_see_hidden_events_in_its_lists(svc):
+    added = add_private(svc)
+    plain = svc.add_event("gary", "personal", "Dentist", "2026-11-22 09:00")["added"]
+    svc.agents["family"] = {"token": "tf", **LAZY, "person": "gary", "full": {"personal": GARY, "household": HOUSE}, "read": {}, "shared": True}
+    for call in (lambda: svc.add_event("family", "personal", "x", "2026-11-22 10:00", private=True),
+                 lambda: svc.update_event("family", plain["id"], private=False)):
+        with pytest.raises(cs.Refused) as r:
+            call()
+        assert str(r.value) == ("This agent is shared, so it does not see or set private events: Gary ticks Private on the "
+                                "Calendar screen.")
+    svc.agents["family"]["fill"] = True
+    got = json.dumps(svc.untagged_events("family"))
+    assert "Dentist" in got and TITLE not in got and '"personal/"' not in got
+    with pytest.raises(cs.Refused) as r:
+        svc.set_kind("family", added["id"], "date")
+    assert str(r.value) == cs.NO_SUCH_EVENT

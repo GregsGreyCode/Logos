@@ -142,4 +142,30 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await ctx.close();
 }
+
+// Another person's repeating event that has one private date (they see it as a plain series): Change and a new title saves.
+// The form sends its times and the series' own start, never a repeat rule unless it was changed, never "private".
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const sent = [];
+  await page.route('**/api/v2/calendar?*', async (r) => {
+    const res = await r.fetch(); const d = await res.json();
+    d.can_change = [...d.can_change, 'bela'];
+    if (d.today >= d.start && d.today <= d.end) d.events.push({ id: 'bela/choir.ics', calendar: 'bela', title: 'Choir', start: `${d.today} 18:00`, end: `${d.today} 19:00`,
+      all_day: false, location: '', notes: '', repeats: true, rule: 'weekly' });
+    r.fulfill({ json: d });
+  });
+  await page.route('**/api/v2/calendar/update', async (r) => { const b = JSON.parse(r.request().postData() || '{}'); sent.push(b); r.fulfill({ json: { updated: { id: b.id, title: b.title } } }); });
+  await page.goto(`${BASE}/#/calendar`); await page.waitForTimeout(1200);
+  await page.locator('.cal-day.today .cal-num').click(); await page.waitForTimeout(350);
+  await page.locator('.cal-day-popup .cal-event', { hasText: 'Choir' }).first().click(); await page.waitForTimeout(300);
+  await page.locator('.cal-panel:not(.cal-day-popup) button', { hasText: 'Change' }).click(); await page.waitForTimeout(400);
+  await page.locator('.cal-editor input[type="text"]').first().fill('Choir (new hall)');
+  await page.locator('.cal-editor .fs-save').click(); await page.waitForTimeout(500);
+  ok(sent.length === 1 && sent[0].title === 'Choir (new hall)' && sent[0].id === 'bela/choir.ics', 'a rename of another person\'s series is sent to be saved');
+  ok(sent.length === 1 && !('repeat' in sent[0]) && !('private' in sent[0]) && !('calendar' in sent[0]) && !!sent[0].start && !!sent[0].occurrence,
+     `the form sends its times and the series' own start, no repeat rule, no private tick and no calendar (${JSON.stringify(sent[0] || {})})`);
+  await ctx.close();
+}
 await browser.close();

@@ -500,3 +500,48 @@ def test_a_public_series_with_a_200_character_uid_and_a_private_date_stays_one_s
     text = re.sub(r"\r?\n[ \t]", "", item[0].replace("&#13;", "\r"))
     assert re.findall(r"UID:(\S+)", text) == [uid, uid], re.findall(r"UID:(\S+)", text)      # the series' own, twice: one series
     assert "SUMMARY:Busy" in text and "DTSTART:20261208T200000Z" in text
+
+
+def _failing_hook_line():
+    """The hook's own shell line (BUSYVIEW) with an interpreter that is not there: the fallback is what runs."""
+    return ch.BUSYVIEW.replace(ch.PYTHON, "/nonexistent/python") % {"path": "'x'", "to_path": "''"} + " true"
+
+
+@NEEDS_DOCKER
+def test_the_fallback_line_empties_the_copies_in_the_servers_own_image(tmp_path):
+    """The image's ``find`` is busybox: ``-mindepth 1 -delete`` must take non-empty folders, dot files and all."""
+    long_test()
+    name = f"privev-find-{os.getpid()}"
+    views = tmp_path / "collections" / "collection-root" / "busyviews"
+    (views / "gary" / ".Radicale.cache" / "item").mkdir(parents=True)
+    (views / "bela").mkdir()
+    for f in (views / "gary" / "a.ics", views / "gary" / ".Radicale.cache" / "item" / "a.ics", views / ".state.gary.json", views / ".dirty.gary"):
+        f.write_text("x")
+    subprocess.run(["chmod", "-R", "a+rwX", str(tmp_path)], check=True)
+    try:
+        done = subprocess.run(["docker", "run", "--rm", "--name", name, "--entrypoint", "sh", "-v", f"{tmp_path}:{ch.ROOT}", ch.IMAGE,
+                               "-c", _failing_hook_line()], capture_output=True, text=True, timeout=60)
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+    assert done.returncode == 0, done.stderr
+    assert views.is_dir() and list(views.iterdir()) == []
+
+
+@NEEDS_DOCKER
+def test_with_the_copies_taken_away_the_link_is_simply_absent_and_the_next_change_brings_it_back(radicale):
+    long_test()
+    srv = radicale
+    assert srv.put("gary", "/gary/personal/gone.ics", ics(event(uid="g1"))) in (201, 204)
+    assert "SUMMARY:Busy" in report(srv, "bela", "gary")[1]
+    ran = subprocess.run(["docker", "exec", srv.name, "sh", "-c", _failing_hook_line()], capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    status, home = srv.call("bela", "PROPFIND", "/bela/", PROPFIND, Depth="1")
+    assert status == 207 and "view-gary" not in home                                  # absent, not an error
+    assert srv.call("bela", "PROPFIND", "/bela/view-gary/", PROPFIND, Depth="1")[0] in (404, 207)
+    status, body = report(srv, "bela", "gary")
+    assert status != 500 and "Surprise" not in body and "SUMMARY:Busy" not in body
+    assert srv.put("gary", "/gary/personal/back.ics", wire(uid="bk")) in (201, 204)    # the next change of the owner
+    status, home = srv.call("bela", "PROPFIND", "/bela/", PROPFIND, Depth="1")
+    assert status == 207 and "view-gary" in home
+    status, body = report(srv, "bela", "gary")
+    assert status == 207 and "SUMMARY:Busy" in body and "Surprise" not in body

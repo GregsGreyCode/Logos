@@ -798,6 +798,27 @@ def test_a_zone_of_another_name_that_cannot_be_copied_leaves_no_undefined_zone_b
     other = vevent("UID:q", "DTSTART:20260712T100000Z", "DTEND:20260712T110000Z", "SUMMARY:Choir", "CLASS:PRIVATE")
     out = strip(ics(once, public, other, tz=tz))
     text = out.decode()
-    assert "tz-" not in text and "TZID" not in text and "Custom Zone" not in text and "Dentist" not in text
-    assert text.count("BEGIN:VEVENT") == 1 and "DTSTART:20260712T100000Z" in text
+    assert "tz-" not in text and "Private thing" not in text
+    assert "DTSTART;TZID=Custom Zone (Office):20260711T100000" in text and "Dentist" in text    # a public event is never dropped
+    assert text.count("BEGIN:VEVENT") == 2 and "DTSTART:20260712T100000Z" in text
     assert strip(ics(once, tz=tz)) is None                                         # nothing left to show: the item is left out
+
+
+OUTLOOK_ZONE = ("BEGIN:VTIMEZONE\r\nTZID:(UTC+00:00) Dublin, Edinburgh, Lisbon, London\r\nBEGIN:STANDARD\r\nDTSTART:16011028T020000\r\n"
+                "TZOFFSETFROM:+0100\r\nTZOFFSETTO:+0000\r\nRRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n"
+                "BEGIN:DAYLIGHT\r\nDTSTART:16010325T010000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0100\r\n"
+                "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE")
+
+
+def test_a_public_series_with_a_private_date_in_an_outlook_style_zone_keeps_its_public_dates_at_the_right_times():
+    z = 'TZID="(UTC+00:00) Dublin, Edinburgh, Lisbon, London"'
+    master = vevent("UID:ch", f"DTSTART;{z}:20261020T180000", f"DTEND;{z}:20261020T190000", "SUMMARY:Choir", "RRULE:FREQ=WEEKLY;COUNT=4")
+    change = vevent("UID:ch", f"RECURRENCE-ID;{z}:20261103T180000", f"DTSTART;{z}:20261103T200000", f"DTEND;{z}:20261103T210000",
+                    "SUMMARY:Therapy", "CLASS:PRIVATE")
+    out = strip(ics(master, change, tz=OUTLOOK_ZONE))
+    text = "\r\n".join(unfolded(out))
+    assert "Therapy" not in text and text.count("BEGIN:VEVENT") == 2
+    assert f"DTSTART;{z}:20261020T180000" in text and "RRULE:FREQ=WEEKLY;COUNT=4" in text      # the series, as it was
+    assert text.count("BEGIN:VTIMEZONE") == 1 and "TZOFFSETTO:+0000" in text and "BYDAY=-1SU" in text   # its zone, the same rules
+    assert "TZID:(UTC+00:00) Dublin, Edinburgh, Lisbon, London" in text
+    assert f"RECURRENCE-ID;{z}:20261103T180000" in text and "SUMMARY:Busy" in text

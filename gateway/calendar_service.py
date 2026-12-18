@@ -1550,6 +1550,17 @@ class Service:
         m = PERSONAL_PATH.match(str(path or ""))
         return m.group(1) if m else None
 
+    def _person_label(self, person: Optional[str]) -> str:
+        return str((self.people.get(person or "") or {}).get("label") or person or "their person")
+
+    def _foreign_words(self, agent: str, path: str) -> Refused:
+        """The refusal for another person's series with a private date: a person on the screen is told whose it is."""
+        if self.agents[agent].get("editor"):
+            owner = self._personal_of(path.rsplit("/", 1)[0] + "/")
+            label = self._person_label(owner)
+            return Refused(f"Only {label} can change when this repeats or cancel it.")
+        return Refused(REPEATING_WORDS)
+
     def _sole_me(self, agent: str) -> Optional[str]:
         """The person whose private events this agent may have in full: its person, but only when no one else owns the
         agent too (a shared agent, ``shared`` in its config, is no one's: private events are busy time for it)."""
@@ -1580,6 +1591,9 @@ class Service:
         if private is None or private == "":
             return None
         on = private is True or str(private).strip().lower() in ("1", "true", "yes", "on")
+        if self.agents[agent].get("shared") and self._me(agent) and (on or not new):
+            raise Refused(f"This agent is shared, so it does not see or set private events: {self._person_label(self._me(agent))} "
+                          "ticks Private on the Calendar screen.")
         if not self._own_personal(agent, path) and (on or not new):
             raise Refused("Only an event in your own calendar ('personal') can be private; Household, Other, Birthdays and "
                           "event types are for everyone who sees them.")
@@ -1869,20 +1883,20 @@ class Service:
         cal, ev, etag = self._load_single(agent, path, series=bool(self.agents[agent].get("editor")))
         self._may_change(agent, key, ev)
         src_folder = path.rsplit("/", 1)[0] + "/"
-        make_private = self._private_ok(agent, src_folder, private)          # said at all: only on one's own calendar's event
-        if make_private and dest is not None:
-            self._private_ok(agent, dest["path"], True)
+        wants = private is True or str(private if private is not None else "").strip().lower() in ("1", "true", "yes", "on")
+        # Ticking is checked where the event ends up (so a move into one's own calendar can tick in the same save); untick,
+        # and anything said by someone else about an event in another person's calendar, where it is now.
+        make_private = self._private_ok(agent, dest["path"] if dest is not None and wants else src_folder, private)
         had_class = any(comp_private(x) for x in cal.contents.get("vevent", []))     # private as it is now, wherever it is
         was_private = had_class and self._own_personal(agent, path.rsplit("/", 1)[0] + "/")
         foreign_private = had_class and self._hides(agent, path.rsplit("/", 1)[0] + "/")
-        if foreign_private and (dest is not None or start or any(x not in (None, "") for x in (repeat, every, until, times, days))):
-            # A public series with a private date in another person's calendar: its name, place and notes may change;
-            # anything that would move, stop or re-rule the series (and so drop its changed dates) is its person's.
-            raise Refused(REPEATING_WORDS)
+        if foreign_private and dest is not None:
+            raise self._foreign_words(agent, path)           # a public series with a private date: it stays where it is
         if dest is not None and key == "personal" and BY_MARK not in ev.contents and self._me(agent):
             ev.add(BY_MARK).value = self._me(agent)   # from its person's own calendar, unstamped (a phone's): theirs
         tz = self.tz(agent)
         series = "rrule" in ev.contents or "rdate" in ev.contents
+        old_rule = str(ev.contents["rrule"][0].value).replace(" ", "").upper() if "rrule" in ev.contents else ""
         is_reminder = REMINDER_MARK in ev.contents
         if is_reminder:
             tag, who, end = None, None, ""          # a reminder has no energy, nobody going, and no end of its own
@@ -1943,6 +1957,12 @@ class Service:
         # (new) start. After this it is a series, changed on the Calendar screen only.
         rule, rule_words = parse_repeat(repeat, s.date() if all_day and isinstance(s, dt.datetime) else s,
                                         all_day, tz, every, until, times, days)
+        if foreign_private:
+            # Its name, place and notes may change; anything given that DIFFERS from what is stored (when, repeat) is its person's.
+            was_end = old_e if old_e is not None else old_s + length
+            new_rule = str(rule or "").replace(" ", "").upper().replace("RRULE:", "")
+            if s != old_s or switched or e != was_end or stopped or (rule and new_rule != old_rule):
+                raise self._foreign_words(agent, path)
         if "dtend" not in ev.contents:
             ev.contents.pop("duration", None)
             ev.add("dtend")
@@ -2093,7 +2113,7 @@ class Service:
         title = str(ev.summary.value) if "summary" in ev.contents else ""
         had_class = any(comp_private(x) for x in cal.contents.get("vevent", []))
         if had_class and self._hides(agent, path.rsplit("/", 1)[0] + "/"):
-            raise Refused(REPEATING_WORDS)           # a public series with a private date: that date is not theirs to cancel
+            raise self._foreign_words(agent, path)   # a public series with a private date: that date is not theirs to cancel
         was_private = had_class and self._own_personal(agent, path.rsplit("/", 1)[0] + "/")
         try:
             self.dav.delete(path, etag)
@@ -2986,7 +3006,7 @@ class Service:
         out, seen = [], set()
         for k in keys:
             for ev in got[full[k]["path"]]:
-                if ev.get("cancelled") or ev.get("name") in seen or not overlaps(ev, a, b, tz):
+                if ev.get("hidden") or ev.get("cancelled") or ev.get("name") in seen or not overlaps(ev, a, b, tz):
                     continue
                 tag, guessed = classify(ev)
                 if not guessed:
@@ -3014,6 +3034,8 @@ class Service:
         ics, etag = self.dav.get(path)
         cal = vobject.readOne(ics)
         events = cal.contents.get("vevent", [])
+        if self._hidden_object(agent, path, events):
+            raise Refused(NO_SUCH_EVENT)
         if not events or any(y.marker in ev.contents for ev in events for y in YEARLY.values()):
             raise Refused("Not an event to fill in.")
         if any("x-logos-energy" in ev.contents and str(ev.contents["x-logos-energy"][0].value).strip() for ev in events):

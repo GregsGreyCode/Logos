@@ -251,7 +251,8 @@ def zone_id(tzid: str, key: bytes, owner: str) -> str:
     return tzid if len(tzid) <= 40 and _ZONE.fullmatch(tzid) else _TZ_NEUTRAL + keyed(key, f"tz:{owner}:{tzid}")[:12]
 
 
-def _params(ln: Line, name: str, zones: Dict[str, str], key: bytes, owner: str, defined: frozenset) -> List[Tuple[str, str]]:
+def _params(ln: Line, name: str, zones: Dict[str, str], key: bytes, owner: str, defined: frozenset,
+            raw_zones: Optional[set] = None) -> List[Tuple[str, str]]:
     out: List[Tuple[str, str]] = []
     for k, v in ln.params:
         v = (v or "").strip().strip('"')
@@ -259,6 +260,9 @@ def _params(ln: Line, name: str, zones: Dict[str, str], key: bytes, owner: str, 
             out.append((k, v.upper()))
         elif k == "RANGE" and v.upper() == _PARAM_RANGE and name == "RECURRENCE-ID":
             out.append((k, _PARAM_RANGE))
+        elif k == "TZID" and name != "RRULE" and v and raw_zones is not None and v in defined:
+            raw_zones.add(v)                            # a change to a date of a public series: the series' own zone, as it is
+            out.append((k, f'"{v}"' if re.search(r"[,;:]", v) else v))
         elif k == "TZID" and name != "RRULE" and v and (v in defined or _ZONE.fullmatch(v)):
             zones[v] = zone_id(v, key, owner)           # a zone nothing defines and no IANA name is dropped: floating
             out.append((k, zones[v]))
@@ -295,7 +299,7 @@ def uses_zone(ev: Comp, names: frozenset) -> bool:
 
 def busy_event(ev: Comp, key: bytes, owner: str = "", real_uid: bool = False,
                zones: Optional[Dict[str, str]] = None, defined: frozenset = frozenset(),
-               broken: frozenset = frozenset()) -> Optional[List[str]]:
+               broken: frozenset = frozenset(), raw_zones: Optional[set] = None) -> Optional[List[str]]:
     """The title-less copy of one private VEVENT, or None when it is no block of busy time (all-day, free, cancelled) or
     its times cannot be copied safely. ``real_uid``: a change to one occurrence of a public series keeps the series' UID."""
     zones = {} if zones is None else zones
@@ -323,7 +327,8 @@ def busy_event(ev: Comp, key: bytes, owner: str = "", real_uid: bool = False,
                     return None
                 got.setdefault(name, []).append(Line(name, [], utc).text())
                 continue
-            got.setdefault(name, []).append(Line(name, _params(ln, name, zones, key, owner, defined), value).text())
+            got.setdefault(name, []).append(Line(name, _params(ln, name, zones, key, owner, defined,
+                                                                raw_zones if real_uid else None), value).text())
     if "DTSTART" not in got:
         return None
     if "DTEND" in got and "DURATION" in got:
@@ -395,7 +400,7 @@ def strip_item(data: bytes, key: bytes, owner: str = "") -> Optional[bytes]:
             uid = _uid_of(c)
             if hidden(c):
                 lines = busy_event(c, key, owner, real_uid=bool(rid) and uid in public_series and uid not in private_series,
-                                   zones=zones, defined=defined, broken=broken)
+                                   zones=zones, defined=defined, broken=broken, raw_zones=used_raw)
                 if lines:
                     body.append(lines)
                     if not rid:
@@ -410,9 +415,7 @@ def strip_item(data: bytes, key: bytes, owner: str = "") -> Optional[bytes]:
                             params = [(k, (v or "").strip().strip('"')) for k, v in rid.params if k in ("TZID", "VALUE") and
                                       re.fullmatch(r"[A-Za-z0-9_+\-/ .]{1,60}", (v or "").strip().strip('"'))]
                         skipped.setdefault(uid, []).append(Line("EXDATE", [(k, v) for k, v in params if k != "RANGE"], value).text())
-            elif uses_zone(c, broken):
-                continue                             # in a zone that cannot be copied whole, and not in UTC: left out
-            else:
+            else:                                    # a public event is never left out: it keeps its zone as it is
                 lines = _raw_lines(c)
                 body.append(lines)
                 if not rid:
@@ -434,10 +437,11 @@ def strip_item(data: bytes, key: bytes, owner: str = "") -> Optional[bytes]:
             continue
         tzid = first(c, "TZID")
         raw = tzid.value.strip().strip('"') if tzid else ""
-        for name in {n for n in ([raw] if raw in used_raw else []) + ([zones[raw]] if raw in zones else [])}:
-            if name == raw and not (len(raw) <= 60 and re.fullmatch(r"[A-Za-z0-9_+\-/ .]+", raw)):
-                continue
-            clean = clean_timezone(c, name)
+        if raw in used_raw:                          # a public event uses it: its zone, never dropped: rebuilt under the same
+            clean = clean_timezone(c, raw)           # name when it can be (no comments or other text), else as it is
+            out += clean if clean else _raw_lines(c)
+        if raw in zones and (zones[raw] != raw or raw not in used_raw):
+            clean = clean_timezone(c, zones[raw])    # what a private event uses: rebuilt, under its own name
             if clean:
                 out += clean
     for lines in body:

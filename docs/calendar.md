@@ -52,7 +52,7 @@ household: no one outside sees any of it.
   into another calendar). A reminder cannot be private (the refusal says so).
 - **An agent shared by two people:** an agent with `calendar.person` reads that person's whole calendar, private events
   included, only when that person is its only owner; an agent with another owner too sees a private event as busy time, like
-  anyone else.
+  anyone else. Missing or empty `owners` counts as shared. Such an agent does not set or clear Private either; it says the person ticks it on the Calendar screen.
 - **Changing it:** only the person's own agent (and the person on the screen) ticks and unticks. Another person's change to
   an event of theirs is refused as an event that is not there, before anything else is looked at. A public series with one
   private date can be renamed, or its place and notes changed, by another person with the right to change it; the private
