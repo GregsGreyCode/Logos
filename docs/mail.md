@@ -346,6 +346,14 @@ conversation it names. Its soul lets it call the tool only on its person's own w
 so. The cost if an email does talk it into it: that conversation leaves Needs you and the briefing until the person
 takes it back on the Email page; nothing is hidden from the Inbox and nothing in the mailbox changes.
 
+**Two lists, and what the agent may claim.** Needs you (emails that may need a reply) and draft events (dates found
+in email, waiting on the Calendar screen) are separate lists: the agent never calls a draft event an email, or "in
+your inbox", and "these need no reply" about draft events is `discard_draft` with `ids`, not `mail_no_reply`. Each
+tool that changes something answers with a `say` line in fixed words (`mail_no_reply`: "Set aside: off the
+needs-a-reply list. Nothing in the mailbox changed."; `mail_calendar_done`: it only records that emails were read
+for dates, and changes nothing the person sees), and the soul lets the agent say an action was done only in those
+words, from a call in the same answer. Nothing Logos does removes mail from a mailbox.
+
 ## Connecting a mailbox
 
 **In the dashboard:** Settings › Email. Each person connects only

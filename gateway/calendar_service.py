@@ -2150,6 +2150,8 @@ class Service:
         added = self._add_draft(agent, draft_id, calendar)
         out: Dict[str, Any] = {"added": added}
         r = self.drafts.get(person, draft_id)
+        out["say"] = (f"Changed in the calendar: {r['title']}." if r["replaces"]
+                      else f"Added to the calendar: {r['title']}. It is no longer a draft.")
         if r["replaces"]:
             out["note"] = f"“{r['title']}” is changed to the new time."
             self.log(f"{agent} accept_draft {draft_id} (a change)")
@@ -2163,16 +2165,53 @@ class Service:
         self.log(f"{agent} accept_draft {draft_id}")
         return out
 
-    def discard_draft(self, agent: str, draft_id: str) -> Dict[str, Any]:
-        person = self._owner(agent)
-        r = self.drafts.get(person, draft_id)
-        if r["status"] != "open":
-            raise Refused(f"That draft is {r['status']} already.")
-        self.drafts.run("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ?", (self.clock().timestamp(), draft_id))
+    def _discard_one(self, agent: str, person: str, r: Any) -> None:
+        self.drafts.run("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ?", (self.clock().timestamp(), r["id"]))
         if self.agents[agent].get("editor") and r["sender"] and not r["replaces"]:
             self.drafts.forget(person, r["sender"])          # a No starts that sender's count again
-        self.log(f"{agent} discard_draft {draft_id}")
-        return {"discarded": draft_id}
+
+    def discard_draft(self, agent: str, draft_id: Any = "", ids: Any = None) -> Dict[str, Any]:
+        """Throw away draft events: one (``draft_id``) or several (``ids``). Only the person's own; the same effect as
+        Discard on the Calendar screen. With ``ids`` it never refuses for one id: a draft already dealt with, and an
+        id that is no draft of theirs, are listed and the rest are discarded."""
+        person = self._owner(agent)
+        if not ids:
+            r = self.drafts.get(person, draft_id)
+            if r["status"] != "open":
+                raise Refused(f"That draft is {r['status']} already.")
+            self._discard_one(agent, person, r)
+            self.log(f"{agent} discard_draft {draft_id}")
+            return {"discarded": draft_id, "say": f"Discarded 1 draft event: {r['title']}. Nothing was added to the "
+                                                  "calendar and no email changed."}
+        if not isinstance(ids, list):
+            ids = [ids]
+        gone: List[str] = []
+        titles: List[str] = []
+        not_found: List[str] = []
+        not_open: List[Dict[str, str]] = []
+        for raw in dict.fromkeys(str(i or "").strip() for i in ids):
+            rows = self.drafts.run("SELECT * FROM drafts WHERE id = ? AND person = ?", (raw, person)) if raw else []
+            if not rows:
+                not_found.append(raw)
+            elif rows[0]["status"] != "open":
+                not_open.append({"id": raw, "status": rows[0]["status"]})
+            else:
+                self._discard_one(agent, person, rows[0])
+                gone.append(raw)
+                titles.append(rows[0]["title"])
+        self.log(f"{agent} discard_draft {len(gone)} of {len(gone) + len(not_found) + len(not_open)}")
+        say = (f"Discarded {len(gone)} draft event{'' if len(gone) == 1 else 's'}"
+               + (": " + "; ".join(titles) if titles else "") + ". Nothing was added to the calendar and no email changed.")
+        if not_open:
+            say += f" {len(not_open)} had been dealt with already."
+        if not_found:
+            say += f" {len(not_found)} not found (use the ids list_drafts gives)."
+        out: Dict[str, Any] = {"discarded": gone, "count": len(gone), "titles": titles, "say": say}
+        if not_open:
+            out["already_dealt_with"] = not_open
+        if not_found:
+            out["not_found"] = not_found
+        return out
 
     def undo_draft(self, agent: str, draft_id: str) -> Dict[str, Any]:
         """Take an added draft's event out again; one added on its own also takes its sender off the trusted list."""
@@ -2190,7 +2229,7 @@ class Service:
         except Refused:
             pass                                            # already changed or gone in the calendar: nothing to take out
         self.drafts.run("UPDATE drafts SET status = 'undone', decided = ? WHERE id = ?", (self.clock().timestamp(), draft_id))
-        out: Dict[str, Any] = {"undone": draft_id}
+        out: Dict[str, Any] = {"undone": draft_id, "say": f"Taken out of the calendar again: {r['title']}."}
         if r["sender"] and (r["automatic"] or self.drafts.trusted(person, r["sender"])):
             self.drafts.forget(person, r["sender"])
             out["untrusted"] = r["sender"]
@@ -2942,8 +2981,14 @@ TOOLS = [
          "id": {"type": "string"}, "calendar": {"type": "string", "description": "Another calendar than proposed."}},
          "required": ["id"]}},
     {"name": "discard_draft",
-     "description": "Throw a draft away when your person says no.",
-     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
+     "description": ("Discard draft events (dates found in email, waiting for your person to confirm) when your person "
+                     "says no, \"not needed\", \"ignore those\" or \"don't add them\" about them: one `id`, or "
+                     "several at once in `ids` (list_drafts gives the ids). Only their own drafts; it adds nothing to "
+                     "the calendar and changes no email. It is not for emails that need no reply (mail_no_reply). "
+                     "Say what the answer's `say` says, nothing broader."),
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "string", "description": "One draft."},
+         "ids": {"type": "array", "items": {"type": "string"}, "description": "Several drafts at once."}}}},
     {"name": "undo_draft",
      "description": "Take an added draft's event out of the calendar again (an event added on its own also stops trusting its sender).",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}},
@@ -3019,7 +3064,7 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any]) -> Optional[Dict[s
             # The person's own, from the Calendar screen only (not in TOOLS).
             "calendar_history": lambda: svc.history(agent, str(args.get("calendar") or ""), args.get("before") or 0),
             "accept_draft": lambda: svc.accept_draft(agent, args.get("id"), args.get("calendar") or ""),
-            "discard_draft": lambda: svc.discard_draft(agent, args.get("id")),
+            "discard_draft": lambda: svc.discard_draft(agent, args.get("id") or "", args.get("ids")),
             "undo_draft": lambda: svc.undo_draft(agent, args.get("id")),
             "forget_sender": lambda: svc.forget_sender(agent, args.get("address")),
             # The person's own, from Settings › Email only (not in TOOLS).

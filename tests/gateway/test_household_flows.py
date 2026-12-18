@@ -581,7 +581,7 @@ def test_a_second_persons_new_email_becomes_their_draft_and_only_theirs(tmp_path
     # Sam's agent proposes the draft (as its model would), marks the email done.
     d = cal.propose_event("sam", "personal", "Dentist", "2026-12-09 10:30", source="email from the dentist",
                           sender=e["sender"])["draft"]
-    assert mail.mail_calendar_done("sam", [e["id"]]) == {"done": 1}
+    assert mail.mail_calendar_done("sam", [e["id"]])["done"] == 1
     assert mail.mail_for_calendar("sam", peek=True)["waiting"] == 0
 
     # The draft is Sam's: her agent and her own Calendar screen key see it; Alex's do not.
