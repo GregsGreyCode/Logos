@@ -108,8 +108,7 @@ export async function reload(prefix) {
   try {
     const k = await keyP;
     if (!k) return;
-    for (const [name, box] of await seal.all('copies')) {
-      if (!String(name).startsWith(prefix)) continue;
+    for (const [name, box] of await seal.withPrefix('copies', prefix)) {
       try {
         const v = JSON.parse(await seal.unseal(k, name, box));
         if (v && typeof v.t === 'number' && (!mem.has(name) || mem.get(name).t < v.t)) mem.set(name, v);

@@ -1799,9 +1799,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     return best && best.k !== 'main' ? best.k : null;
   }
   const convList = h('div', { class: 'convs' });
-  let listsSig = '', hintKey = null;
+  let listsSig = '', hintSig = '', hintKey = null, listsDrawn = false;
   // The hint is never older than what the person saw live: stamped when a push for this chat reaches the page, and on leaving it.
-  const stampHint = () => { if (room && !group && !isNew && !choosing) keepHint(agent.name, room.roomId, hintKey, true); };
+  const stampHint = () => { if (room && !group && !isNew && !choosing && listsDrawn) keepHint(agent.name, room.roomId, hintKey, true); };
   const onWorker = (e) => { if (e.data && e.data.type === 'logos-push' && room && e.data.room === room.roomId && document.visibilityState === 'visible') stampHint(); };
   if (navigator.serviceWorker) { navigator.serviceWorker.addEventListener('message', onWorker); off.push(() => navigator.serviceWorker.removeEventListener('message', onWorker)); }
   off.unshift(() => { try { stampHint(); } catch (e) { /* left before the lists were first drawn */ } });
@@ -1813,8 +1813,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const unread = new Map(['main', ...list.map((t) => t.id)].map((k) => [k, isUnread(k)]));
     const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), list.map((t) => [t.id, t.title, t.last]), [...unread]]);
     // Kept on this device for the next opening (chat-open.js): where the newest unread message is, worked out when the lists change.
-    if (sig !== listsSig) hintKey = newestOf([...unread].filter(([, on]) => on).map(([k]) => k));
-    if (!group && !isNew && !choosing) keepHint(agent.name, room.roomId, hintKey);
+    // (Also when Main's newest message from someone else changes: it can then win over a thread's.)
+    const hs = `${sig}|${lastIn('main').other}`;
+    if (hs !== hintSig) { hintSig = hs; hintKey = newestOf([...unread].filter(([, on]) => on).map(([k]) => k)); }
+    if (onThisChat()) listsDrawn = true;
+    if (!group && !isNew && !choosing && onThisChat()) keepHint(agent.name, room.roomId, hintKey);      // (not by a chat the person has already left while it was starting)
     if (sig === listsSig) return;
     listsSig = sig;
     const dot = (key, on) => (!on && unread.get(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
@@ -2663,14 +2666,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (onThisChat()) visit.agent = agent.name;
   }
   if (guessed && room && !engaged) {
-    // Gone to on the device's word (a hint, an alert): if the room has no such conversation (its first message gone), Main.
-    await Promise.race([threadsAsked, engagedP]);
-    replyMap = threadReplies();
-    let found = !!(room.findEventById(threadId) || listed.has(threadId) || replyMap.has(threadId));
-    if (!found && !engaged) { try { await c.fetchRoomEvent(room.roomId, threadId); found = true; } catch (e) { found = false; } }
-    if (!found && alive && !engaged && location.hash.split('?')[0] === startHash) {
-      location.replace(main);
-      return () => { alive = false; for (const f of off) f(); };
+    // Gone to on the device's word (a hint, an alert): if the room has no such conversation (its first message gone or redacted), Main.
+    // Found in what the page holds: nothing is waited for. Otherwise the chat is drawn first and the server asked meanwhile.
+    const gone = () => { const ev = room.findEventById(threadId); return !!(ev && ev.isRedacted && ev.isRedacted()); };
+    const here = () => !!(room.findEventById(threadId) || threadReplies().has(threadId));
+    if (gone() || !here()) {
+      (async () => {
+        await Promise.race([threadsAsked, engagedP]);
+        replyMap = threadReplies();
+        let found = !gone() && !!(room.findEventById(threadId) || listed.has(threadId) || replyMap.has(threadId));
+        if (!found && !gone() && !engaged) { try { const ev = await c.fetchRoomEvent(room.roomId, threadId); found = !(ev && ev.unsigned && ev.unsigned.redacted_because); } catch (e) { found = false; } }
+        if (!found && alive && !engaged && location.hash.split('?')[0] === startHash) location.replace(main);
+      })().catch(() => {});
     }
   }
   if (input.value) grow();                    // kept words put back: the box at their height before the chat scrolls to its end

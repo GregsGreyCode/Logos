@@ -4,7 +4,7 @@ let n = 0; const handlers = new Map();
 class Ev {
   constructor(room, type, content, sender, ago = 0) { this.room = room; this.t = type; this.c = content; this.s = sender; this.id = `$e${++n}`; this.ts = Date.now() - ago * 60000 + n; this.red = false; }
   getId() { return this.id; } getType() { return this.t; } getContent() { return this.c; } getWireContent() { return this.c; }
-  getSender() { return this.s; } getTs() { return this.ts; } isRedacted() { return false; } isEncrypted() { return false; }
+  getSender() { return this.s; } getTs() { return this.ts; } isRedacted() { return !!this.redacted; } isEncrypted() { return false; }
   isDecryptionFailure() { return false; } getRoomId() { return this.room; } getSenderKey() { return 'own'; }
 }
 // The household agent renamed (checks/household_agent_name.mjs): the cookie fake_hh_name, as the rename sets its Matrix name.
@@ -104,6 +104,8 @@ window.__mx.typing = (roomId, on, sender) => emit('RoomMember.typing', {}, { roo
 window.__mx.addThread = (roomId, title, reply) => { const r = client.getRoom(roomId); const root = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: title }, ME);
   const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body: reply || 'Done.', 'm.relates_to': { rel_type: 'm.thread', event_id: root.id } }, GA); ev.threadRootId = root.id;
   r.events.push(root, ev); emit('Room.timeline', root, r); emit('Room.timeline', ev, r); return root.id; };
+// A message the server has since redacted (opens_on_unread): the library's isRedacted() says so.
+window.__mx.markRedacted = (roomId, id) => { const e = client.getRoom(roomId).findEventById(id); if (e) e.redacted = true; };
 // One more reply in a conversation (conv_unread): from the agent, or from you (on another device, say).
 window.__mx.addReply = (roomId, rootId, body, sender) => { const r = client.getRoom(roomId); const ev = new Ev(roomId, 'm.room.message', { msgtype: 'm.text', body, 'm.relates_to': { rel_type: 'm.thread', event_id: rootId } }, sender || GA);
   ev.threadRootId = rootId; r.events.push(ev); emit('Room.timeline', ev, r); return ev.id; };
@@ -134,6 +136,7 @@ try { const k = Number(localStorage.getItem('fake.history') || 0);
   if (k) olderHeld.set(D, Array.from({ length: k }, (_, i) => { const e = new Ev(D, 'm.room.message', { msgtype: 'm.text',
     body: i % 2 ? `Old question ${i}` : `Old answer ${i}: a reply from a while back, long enough to wrap onto a second line on a phone.` }, i % 2 ? ME : GA, 60 * 24 * 40 + (k - i)); e.id = `$old${i}`; return e; })); } catch (e) {}
 async function scrollback(room, n = 30) {
+  const sd = Number(localStorage.getItem('fake.scrollDelay') || 0); if (sd) await new Promise((r) => setTimeout(r, sd));      // opens_on_unread: slow scrollbacks
   const h = olderHeld.get(room.roomId); window.__mx.scrolled = (window.__mx.scrolled || 0) + 1;
   if (!h || !h.length) return room;
   await new Promise((r) => setTimeout(r, 30));

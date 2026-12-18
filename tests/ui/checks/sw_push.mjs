@@ -130,7 +130,6 @@ const R = await page.evaluate(async (src) => {
   await w.api.onPush({ ...msg, room: '!other:test', conv: '$secretthread99' });
   const raw = await seal.all('copies'); const bytes = (v) => { const u = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength); return String.fromCharCode(...u); };
   out.plain = raw.some(([n, b]) => bytes(b.data).includes('secretthread99') || bytes(b.data).includes('"conv"'));
-  out.nameHidesThread = true;
   await seal.clear('copies');
   const on = make([['visible', { showing: true }]]);
   await on.api.onPush({ ...msg, conv: '$root1' }); out.showing = { shown: on.shown.length, kept: Object.keys(await read()).length, told: on.told.length };
@@ -153,6 +152,20 @@ ok(!R.plain, 'what is noted is sealed: the thread\'s id is not readable in the s
 ok(R.showing.shown === 0 && R.showing.kept === 0 && R.showing.told === 0, 'an alert for the chat on screen (read as it comes) is not noted');
 ok(R.elsewhere.shown === 1 && R.elsewhere.kept === 1, 'shown, and noted beside it, for a chat that is not the one on screen');
 ok(R.many.n === 50 && !R.many.oldest && R.many.newest, 'at most 50 rooms are noted, the oldest dropped');
+// A browser with no sealed store yet (nobody has signed in here): the worker makes none and notes nothing.
+const fresh = await browser.newContext(); const fp = await fresh.newPage();
+await fp.goto(`http://127.0.0.1:${process.env.PORT || 8779}/ui/seal.js`);
+const F = await fp.evaluate(async (src) => {
+  const shown = [];
+  const self = { addEventListener() {}, skipWaiting() {}, location: { origin: location.origin }, crypto, indexedDB,
+    clients: { matchAll: async () => [], claim: async () => {}, openWindow: async () => {} },
+    registration: { showNotification: async (t) => { shown.push(t); }, getNotifications: async () => [] } };
+  new Function('self', 'caches', 'fetch', 'URL', 'MessageChannel', 'setTimeout', 'Promise', 'console', 'Response', 'TextEncoder', 'TextDecoder', src)(self, {}, () => {}, URL, MessageChannel, setTimeout, Promise, console, Response, TextEncoder, TextDecoder);
+  await self.__logosPush.onPush({ title: 'Gary', body: 'Done.', room: '!dm:test', link: '#/chat/room/!dm:test', conv: '$r1' });
+  return { shown: shown.length, made: (await indexedDB.databases()).some((d) => d.name === 'logos-device') };
+}, src);
+await fresh.close();
+ok(F.shown === 1 && F.made === false, 'with no sealed store on the device: the notification is shown, no database is made and no note is kept');
 ok(R.broken === 1, 'a note that cannot be kept (no sealed store) never holds back the notification');
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();

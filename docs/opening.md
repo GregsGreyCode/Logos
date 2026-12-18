@@ -45,10 +45,6 @@ the server is out of reach. They are under the build's name like everything else
 compressed the same way. If one cannot be loaded (the server out of reach, or updated since the page loaded, so its
 files no longer fit): updated, the page starts over on the new version; else the screen says so, with Try again.
 
-**A chat opens on what is new.** Where the device receives a chat's alerts, which conversation an agent's
-chat opens on, the time of the newest alert and the conversation it is in are read from the device's sealed copies (in memory by then) before the chat library starts, so the chat is drawn from its own device copy, Main's or the
-conversation's, with nothing waited for (docs/matrix-chat.md). Elsewhere it opens Main.
-
 While the scripts load, the logo breathes lightly in the middle of the page (a style in the page itself; still for
 someone who asked their device for less motion). The sign-in page's logo does the same while it finds out whether
 you are signed in. In the Calendar app (entered at /calendar, or its own host) both are the Calendar's own logo.
@@ -109,6 +105,10 @@ lit, went dark, and lit again only when the house had answered. What changed:
   most). On Home the chat is started when the phone is idle (at most 4 s after Home is in), not 0.3 s after. The
   library cannot run in a worker (its encryption and the screens share it), so the stretches remain; they no longer
   sit between opening and the first drawing.
+- **A chat opens on what is new.** Where the device receives a chat's alerts, which conversation an agent's chat opens on
+  (the conversation with the newest unread message, Main when nothing is unread) is known from two small sealed copies read
+  into memory as the page opens, so the chat is drawn from its own device copy, Main's or the conversation's, with nothing
+  waited for ([matrix-chat.md](matrix-chat.md)). Elsewhere it opens Main.
 - **Send works at once.** A message sent while the chat is still connecting waits under the messages, "Waiting to
   send…", in order, and goes as soon as the chat is connected, one after the other. Once the chat library has it, it
   is the library's (its "sending…", its ! and retry) and leaves the waiting list, so it is never sent twice. Until then
@@ -121,6 +121,7 @@ lit, went dark, and lit again only when the house had answered. What changed:
 | What | Where | How |
 | --- | --- | --- |
 | Home's, Notifications' and the Calendar's last copies, the agent list, the last 40 rows of the last 8 chats, messages waiting to be sent | IndexedDB `logos-device`, store `copies` | each encrypted with the key `cache`; the name of each copy (an address such as `/api/v2/weather`, or `chatlog:<agent>:main`) is not |
+| Where each agent's chat opens (`chat.open.<agent>`: the room, the conversation with the newest unread message or none, when) and the newest chat alert per chat room (`alert:<room>`: when, and the conversation it is in) | IndexedDB `logos-device`, store `copies` | each encrypted with the key `cache`; the name shows the room id in plain text, as the chats' copies' names do. The service worker also uses the device key to write the alert note while the app is closed or locked, and reads nothing else |
 | The chat's sync: per chat its state (name, who is in it and their names, settings), its last 50 events as the server sent them (in an encrypted chat: still encrypted, never the words the page decrypts; in a chat without encryption: the words), read marks and unread counts; your chat account data (which chats are direct, notification rules, the secret-storage entries, which are themselves encrypted with your recovery key) | IndexedDB `logos-device`, store `sync` | one encrypted copy, with the key `sync`, and the version of the chat library it was made by |
 | The two keys | IndexedDB `logos-device`, store `keys` | non-extractable AES-GCM keys, each with whose it is (a hash of the account name) |
 | The chat's own encryption keys and its record of devices | IndexedDB `logos-<chat account>…` (the library's encryption store) | as before: not encrypted by Logos (see below) |
@@ -141,9 +142,9 @@ the device (the phone's own lock and disk encryption are what stand in the way t
 locked (and that it is the same person's), so a locked app draws nothing from the device's copies. They are decrypted
 into the page's memory as it opens, and stay there until it is closed, also while the lock screen is over it.
 
-**Deleted:** at sign out (the keys and every copy, the chat's too; the chat stays connected unless you also disconnect
+**Deleted:** at sign out (the keys and every copy, where each chat opens and the noted alerts included, the chat's too; the chat stays connected unless you also disconnect
 it, and then syncs in full once); when someone else signs in on the browser (the last person's copies and key go
-before anything is drawn); when chat is disconnected on the device (the chats' rows and the chat's sync, with its
+before anything is drawn); when chat is disconnected on the device (the chats' rows, where each chat opens, the noted alerts, and the chat's sync, with its
 key); a chat copy also when the server no longer takes its sync token (the chat starts over once nothing typed
 would be lost, with a full sync), and when the chat stalled for minutes and the page starts over.
 

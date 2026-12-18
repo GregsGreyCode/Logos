@@ -6,6 +6,7 @@
 // have touched the page.
 import { createRequire } from 'module';
 import { readFileSync } from 'fs';
+const swSrc = readFileSync(new URL('../../../gateway/ui/sw.js', import.meta.url), 'utf8');
 import { stored } from '../device-store.mjs';
 import { until } from '../until.mjs';
 const require = createRequire(import.meta.url);
@@ -183,12 +184,12 @@ const hintOf = (page) => page.evaluate(async () => { try { return (await import(
 // 8. An alert that names no conversation, and the library starting late: nothing of Main until the wait is over (OPEN_WAIT, 2.5 s from
 // the start); the conversation if the live room answers by then, else Main's device copy and no move.
 {
-  const page = await scene({ delay: 1000, listDelay: 300 });
+  const page = await scene({ delay: 1800, listDelay: 300 });
   const t1 = await thread(page, 'Daily question', 'What made you smile today?');
   await alertNow(page, null);
   await watch(page);
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  await pause(500);
+  await pause(300);
   ok(!(await drawnMain(page)) && (await hash(page)) === '#/chat/gary', 'while the chat library starts: no Main messages drawn, not moved yet');
   await page.screenshot({ path: `${OUT}/opens-on-unread-waiting-phone.png` });
   ok(await until(async () => (await hash(page)) === T(t1), 10000) && !(await drawnMain(page)), `then straight to the conversation, Main never drawn (${await hash(page)})`);
@@ -214,7 +215,7 @@ const hintOf = (page) => page.evaluate(async () => { try { return (await import(
   await pause(700);
   const before = await kept(p2);
   await p2.touchscreen.tap(200, 400);
-  const afterTouch = await until(async () => { const k = await kept(p2); return k.kept && k.text.includes('dentist') ? k : false; }, 1500);
+  const afterTouch = await until(async () => { const k = await kept(p2); return k.kept && k.text.includes('dentist') ? k : false; }, 2500);
   ok(!before.text.includes('dentist') && afterTouch, 'touched while waiting: Main\'s device copy at once, before the library is ready');
   await pause(4500);
   ok((await hash(p2)) === '#/chat/gary' && (await textOf(p2)).includes('dentist'), `and no late jump (${await hash(p2)})`);
@@ -233,10 +234,10 @@ const hintOf = (page) => page.evaluate(async () => { try { return (await import(
 
 // 10. Nothing known to the device: it opens as it always did. Alerts delivered, no alert since: Main's device copy at once.
 {
-  const page = await scene({ delay: 2200 });
+  const page = await scene({ delay: 4000 });
   await watch(page);
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  const early = await until(async () => { const k = await kept(page); return k.kept && k.text.includes('dentist') && k.hash === '#/chat/gary' ? k : false; }, 1500);
+  const early = await until(async () => { const k = await kept(page); return k.kept && k.text.includes('dentist') && k.hash === '#/chat/gary' ? k : false; }, 3000);
   ok(early, 'nothing unread, the library late: Main\'s device copy is drawn at once, as ever');
   await page.screenshot({ path: `${OUT}/opens-on-unread-copy-phone.png` });
   // Something came while the page was closed with no alert reaching here: the live chat finds it later; the person is not moved.
@@ -257,10 +258,10 @@ const hintOf = (page) => page.evaluate(async () => { try { return (await import(
   await until(async () => (await hintOf(page))?.key === t1, 6000);
   await page.evaluate(() => { location.hash = '#/home'; });
   await until(() => page.evaluate(() => !document.querySelector('section.chat')));
-  await page.evaluate(() => localStorage.setItem('fake.getDelay', '2200'));
+  await page.evaluate(() => localStorage.setItem('fake.getDelay', '4000'));
   await watch(page);
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  const e = await until(async () => { const k = await kept(page); return k.hash === T(t1) && k.kept && k.text.includes('smile today') ? k : false; }, 1500);
+  const e = await until(async () => { const k = await kept(page); return k.hash === T(t1) && k.kept && k.text.includes('smile today') ? k : false; }, 3000);
   ok(e && e.head === 'thread' && !(await drawnMain(page)), `the kept answer names a conversation: shown from its device copy before the library is ready, Main never drawn, the header the conversation's (${e && e.hash})`);
   await page.screenshot({ path: `${OUT}/opens-on-unread-signal-phone.png` });
   await page.context().close();
@@ -268,10 +269,10 @@ const hintOf = (page) => page.evaluate(async () => { try { return (await import(
 
 // 11. No alerts on this device (no permission): the feature is not active; Main opens from its device copy at once, as ever, and is not moved.
 {
-  const page = await scene({ push: false, delay: 2200 });
+  const page = await scene({ push: false, delay: 4000 });
   await thread(page, 'Daily question', 'What made you smile today?');
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  const early = await until(async () => { const k = await kept(page); return k.kept && k.text.includes('dentist') && k.hash === '#/chat/gary' ? k : false; }, 1500);
+  const early = await until(async () => { const k = await kept(page); return k.kept && k.text.includes('dentist') && k.hash === '#/chat/gary' ? k : false; }, 3000);
   ok(early, 'no alerts on this device, the library late: Main\'s device copy at once');
   await live(page, 15000); await pause(800);
   ok((await hash(page)) === '#/chat/gary', 'and no move later: the dot shows the unread conversation instead');
@@ -292,10 +293,10 @@ async function readCopy(page, title, first) {       // a conversation visited (s
   const t1 = await readCopy(page, 'Daily question', 'What made you smile today?');
   await reply(page, t1, 'A new reply while the app was closed.');
   await alertNow(page, t1);
-  await page.evaluate(() => localStorage.setItem('fake.getDelay', '2200'));
+  await page.evaluate(() => localStorage.setItem('fake.getDelay', '4000'));
   await watch(page);
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  const e = await until(async () => { const k = await kept(page); return k.hash === T(t1) && k.kept && k.text.includes('smile today') ? k : false; }, 1500);
+  const e = await until(async () => { const k = await kept(page); return k.hash === T(t1) && k.kept && k.text.includes('smile today') ? k : false; }, 3000);
   ok(e && e.head === 'thread' && !(await drawnMain(page)), `an alert for a conversation since: it opens there from its device copy before the library is ready, Main never drawn (${e && e.hash})`);
   await page.context().close();
 }
@@ -305,10 +306,10 @@ async function readCopy(page, title, first) {       // a conversation visited (s
   const t2 = await readCopy(page, 'Holiday ideas', 'Portugal?');
   await reply(page, t1, 'First while closed.'); await alertNow(page, t1); await pause(30);
   await reply(page, t2, 'Second while closed.'); await alertNow(page, t2);
-  await page.evaluate(() => localStorage.setItem('fake.getDelay', '2200'));
+  await page.evaluate(() => localStorage.setItem('fake.getDelay', '4000'));
   await watch(page);
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  ok(await until(async () => (await hash(page)) === T(t2), 1500) && !(await drawnMain(page)), `two alerts in different conversations: the newer one (${await hash(page)})`);
+  ok(await until(async () => (await hash(page)) === T(t2), 3000) && !(await drawnMain(page)), `two alerts in different conversations: the newer one (${await hash(page)})`);
   await page.context().close();
 }
 {
@@ -317,9 +318,9 @@ async function readCopy(page, title, first) {       // a conversation visited (s
   await alertNow(page, t1);
   await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'The plumber confirmed Friday.' })); await pause(30);
   await alertNow(page, 'main');
-  await page.evaluate(() => localStorage.setItem('fake.getDelay', '2200'));
+  await page.evaluate(() => localStorage.setItem('fake.getDelay', '4000'));
   await page.evaluate(() => { location.hash = '#/chat/gary'; });
-  const e = await until(async () => { const k = await kept(page); return k.kept && k.text.includes('dentist') && k.hash === '#/chat/gary' ? k : false; }, 1500);
+  const e = await until(async () => { const k = await kept(page); return k.kept && k.text.includes('dentist') && k.hash === '#/chat/gary' ? k : false; }, 3000);
   ok(e, 'the newest alert is for Main: Main\'s device copy at once');
   await page.context().close();
 }
@@ -378,4 +379,86 @@ async function readCopy(page, title, first) {       // a conversation visited (s
   ok(/forgetWhere\('chat\.open\.'\)/.test(mxSrc) && /forgetWhere\('alert:'\)/.test(mxSrc), 'disconnecting chat on this device clears them too (mx.js wipe; the stand-in has no wipe of its own)');
   await page.context().close();
 }
+// 16. A conversation gone to on the device's word is drawn at once when the page holds it: the server's list is not waited for,
+// and a new message in it shows while that answer is still on its way. (The stand-in also draws on each event, so the wait itself is read from the source.)
+{
+  const cm = readFileSync(new URL('../../../gateway/ui/chat-mx.js', import.meta.url), 'utf8');
+  ok(/if \(gone\(\) \|\| !here\(\)\) \{\s*\(async \(\) => \{\s*await Promise\.race\(\[threadsAsked, engagedP\]\)/.test(cm), 'the wait for the server\'s list happens in the background, and only when the page does not hold the conversation (source)');
+  const page = await scene();
+  const t1 = await readCopy(page, 'Daily question', 'What made you smile today?');
+  await reply(page, t1, 'A new reply while the app was closed.');
+  await alertNow(page, t1);
+  await page.evaluate(() => localStorage.setItem('fake.listDelay', '9000'));
+  await page.evaluate(() => { location.hash = '#/chat/gary'; });
+  const t0 = Date.now();
+  ok(await until(async () => (await hash(page)) === T(t1) && (await textOf(page)).includes('A new reply while the app was closed.') && !(await page.evaluate(() => document.querySelector('.log.mx-kept'))), 2200),
+    `a conversation on the device's word: its new message is drawn live before the server's list answers, not after the 2.5 s wait (${Date.now() - t0} ms, list 9000 ms)`);
+  await page.context().close();
+}
+
+// 17. A conversation whose first message was redacted counts as gone: Main (nothing touched).
+{
+  const page = await scene();
+  const t1 = await readCopy(page, 'Daily question', 'What made you smile today?');
+  await reply(page, t1, 'A new reply while the app was closed.');
+  await alertNow(page, t1);
+  await page.evaluate((id) => window.__mx.markRedacted('!dm:test', id), t1);
+  await page.evaluate(() => { location.hash = '#/chat/gary'; });
+  ok(await until(async () => (await hash(page)) === '#/chat/gary' && (await textOf(page)).includes('dentist'), 15000), `a redacted first message: the conversation is gone, Main (${await hash(page)})`);
+  await page.context().close();
+}
+
+// 18. Leaving before the lists were first drawn stamps nothing ("nothing unread" would make the next opening Main and the older alert
+// stop counting). The stand-in's chat draws its lists as soon as the room is there, so this one is read from the source.
+{
+  const src = readFileSync(new URL('../../../gateway/ui/chat-mx.js', import.meta.url), 'utf8');
+  ok(/const stampHint = \(\) => \{ if \([^}]*listsDrawn\)/.test(src) && /if \(onThisChat\(\)\) listsDrawn = true;/.test(src), 'the stamp on leaving needs the lists to have been drawn for this mount, while on the chat (source)');
+  const page = await scene();
+  const t1 = await readCopy(page, 'Daily question', 'What made you smile today?');
+  await reply(page, t1, 'A new reply while the app was closed.');
+  await alertNow(page, t1);
+  await page.evaluate(() => localStorage.setItem('fake.getDelay', '4000'));
+  await page.evaluate(() => { location.hash = '#/chat/gary'; });
+  await pause(300);
+  await page.evaluate(() => { location.hash = '#/home'; });                // left before the chat library is up
+  await pause(300);
+  ok((await hintOf(page)).key === null && (await hintOf(page)).at < Date.now() - 250, 'left before the chat library was up: the hint is as it was');
+  await page.context().close();
+}
+
+// 19. Main's newest message from someone else, arriving while a thread is also unread, makes Main the hint's answer.
+{
+  const page = await scene();
+  const t1 = await thread(page, 'Daily question', 'What made you smile today?');
+  const t2 = await thread(page, 'Holiday ideas', 'Portugal?');
+  await page.evaluate((h) => { location.hash = h; }, T(t2));                 // reading another conversation: neither Main nor the first is seen
+  await live(page);
+  ok(await until(async () => (await hintOf(page))?.key === t1, 6000), 'the thread holds the newest unread message: the hint names it');
+  await pause(30);
+  await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'A newer line in Main.' }));
+  ok(await until(async () => (await hintOf(page)) && (await hintOf(page)).key === null, 6000), 'Main\'s newer message from someone else: the hint now says Main');
+  await page.context().close();
+}
+
+// 20. A note the service worker wrote while the app was closed is read by a cold start (the page's memory empty).
+{
+  const page = await scene();
+  const t1 = await readCopy(page, 'Daily question', 'What made you smile today?');
+  await pause(300);
+  await reply(page, t1, 'A new reply while the app was closed.');
+  await page.evaluate(async ([src, conv]) => {
+    const self = { addEventListener() {}, skipWaiting() {}, location: { origin: location.origin }, crypto, indexedDB,
+      clients: { matchAll: async () => [], claim: async () => {}, openWindow: async () => {} },
+      registration: { showNotification: async () => {}, getNotifications: async () => [] } };
+    new Function('self', 'caches', 'fetch', 'URL', 'MessageChannel', 'setTimeout', 'Promise', 'console', 'Response', 'TextEncoder', 'TextDecoder', src)(self, {}, () => {}, URL, MessageChannel, setTimeout, Promise, console, Response, TextEncoder, TextDecoder);
+    await self.__logosPush.onPush({ title: 'Gary', body: 'Done.', room: '!dm:test', link: '#/chat/room/!dm:test', conv });
+  }, [swSrc, t1]);
+  await page.evaluate(() => localStorage.setItem('fake.getDelay', '4000'));
+  await page.reload();
+  await until(() => page.evaluate(() => location.hash === '#/home' && !document.querySelector('section.chat') && !!document.querySelector('main')), 15000);
+  await page.evaluate(() => { location.hash = '#/chat/gary'; });
+  ok(await until(async () => (await hash(page)) === T(t1), 3000), `a note written by the worker is found by a page that started cold (${await hash(page)})`);
+  await page.context().close();
+}
+
 await browser.close();

@@ -56,6 +56,14 @@ export async function all(store) {
   const [keys, values] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
   return keys.map((k, i) => [k, values[i]]);
 }
+// Every [name, value] whose name starts with `prefix` (a key range: the rest of the store is not read).
+export async function withPrefix(store, prefix) {
+  const d = await db();
+  const s = d.transaction(store).objectStore(store);
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  const [keys, values] = await Promise.all([req(s.getAllKeys(range)), req(s.getAll(range))]);
+  return keys.map((k, i) => [k, values[i]]);
+}
 export async function names(store) {
   const d = await db();
   return req(d.transaction(store).objectStore(store).getAllKeys());
