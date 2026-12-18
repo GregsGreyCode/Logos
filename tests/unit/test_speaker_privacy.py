@@ -409,3 +409,43 @@ def test_the_four_everyday_speaker_cases_for_the_household_agent():
     assert asked("2026-11-21", False).held                                        # unrecognised voice, or the phone away: held
     assert not asked("2026-11-21", False, people="busy").held                     # read as busy times: spoken as ever
     assert not asked("2026-11-22", False).held
+
+
+# ── a call judged by its result is held from its start until a clean result completes it ─────────────────────────────
+
+def test_a_judged_call_is_held_until_a_completed_result_clears_it():
+    for definition, name, clean, dirty in ((HOUSEHOLD, EVENTS, _events_preview(0), _events_preview(2)),
+                                           (HOUSEHOLD, LIST, preview_of(SHARED_ONLY), preview_of(WITH_TYPE)),
+                                           (PERSONAL, LIST, preview_of(SHARED_ONLY), preview_of(WITH_TYPE))):
+        w = sp.Watch(definition, private_ok=False)
+        w.see(name)
+        assert w.held                                           # armed at tool.started
+        w.result(name, clean)
+        assert not w.held                                       # "what's on today?": a read that returned busy times only
+        w = sp.Watch(definition, private_ok=False)
+        w.see(name)
+        w.result(name, dirty)
+        assert w.held
+        w = sp.Watch(definition, private_ok=False)
+        w.see(name)                                             # tool_failed (or never completed): no result arrives
+        assert w.held
+        w = sp.Watch(definition, private_ok=True)
+        w.see(name)
+        assert not w.held                                       # private things may be said
+
+
+def test_two_calls_need_two_clean_results_and_other_tools_are_not_judged():
+    w = sp.Watch(HOUSEHOLD, private_ok=False)
+    w.see(EVENTS)
+    w.see(EVENTS)
+    w.result(EVENTS, _events_preview(0))
+    assert w.held
+    w.result(EVENTS, _events_preview(0))
+    assert not w.held
+    w.see("mcp_calendar_find_free_time")
+    w.see("mcp_calendar_list_events", "")
+    w.result(EVENTS, _events_preview(0))
+    assert not sp.Watch(PERSONAL, private_ok=False).held
+    p = sp.Watch(PERSONAL, private_ok=False)
+    p.see(EVENTS)                                               # a person's agent: the tool itself is private
+    assert p.held

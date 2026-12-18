@@ -169,6 +169,13 @@ def private_result(name: str, preview: str = "", definition: Optional[Mapping[st
     return m is None or int(m.group(1)) > 0
 
 
+def judged(name: Any, definition: Mapping[str, Any]) -> bool:
+    """Whether a call of this tool is judged by its result: ``list_calendars`` (any agent) and the household agent's
+    ``list_events``. The turn is held from the call until a completed result says nothing private."""
+    name = one_form(name)
+    return name == LIST_CALENDARS or (household(definition) and name == LIST_EVENTS)
+
+
 class Watch:
     """One speaker turn: told each tool call and result; ``held`` once a private one was made (or a result named a
     private calendar) while private details may not be said. Never keeps the calls or results themselves."""
@@ -176,9 +183,20 @@ class Watch:
     def __init__(self, definition: Optional[Mapping[str, Any]], private_ok: bool) -> None:
         self.definition = definition or {}
         self.private_ok = bool(private_ok)
-        self.held = False
+        self._held = False
+        self._open = 0              # calls judged by their result (:func:`judged`) that have started and not completed
         self.mine = False           # a personal tool or result was seen (whatever private_ok): see personal
         self.who = ""               # the person recognised by voice for certain (voice_converse sets it), else ""
+
+    @property
+    def held(self) -> bool:
+        """Held once a private tool was called or a result named a private thing; also while a call judged by its result
+        has started and no completed result cleared it (a call hermes reports as failed never completes: held)."""
+        return self._held or (not self.private_ok and self._open > 0)
+
+    @held.setter
+    def held(self, value: bool) -> None:
+        self._held = bool(value)
 
     @property
     def personal(self) -> bool:
@@ -189,17 +207,21 @@ class Watch:
         tool, preview = str(tool or ""), str(preview or "")
         if not self.mine and personal_tool(tool, self.definition, preview):
             self.mine = True
-        if not self.private_ok and not self.held and private_tool(tool, self.definition, preview):
-            self.held = True
-        return self.held
+        if judged(tool, self.definition):
+            self._open += 1             # armed now; a completed result with nothing private in it clears it
+        if not self.private_ok and not self._held and private_tool(tool, self.definition, preview):
+            self._held = True
+        return self._held
 
     def result(self, tool: Any, preview: Any = "") -> bool:
         """Told each tool's result as it completes: held too when it names a private thing (:func:`private_result`)."""
+        if judged(str(tool or ""), self.definition) and self._open:
+            self._open -= 1
         named = private_result(str(tool or ""), str(preview or ""), self.definition)
         if named:
             self.mine = True
-        if not self.private_ok and not self.held and named:
-            self.held = True
+        if not self.private_ok and not self._held and named:
+            self._held = True
         return self.held
 
 

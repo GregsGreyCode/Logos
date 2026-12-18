@@ -24,7 +24,8 @@ derived in the gateway (`Origins.signing_key` in `gateway/turn_origin.py`); only
 check the household agent's `list_events` (`origin_key` in its config; `logos-rotate alert-key` brings it up to date).
 
 **A room with an outsider.** For a household agent's chat turn the gateway asks the chat server who is in the room
-(joined or invited). A member who is not one of the household's people nor the agent itself, or an answer it cannot get,
+(joined or invited). A member who is outside the household (not one of its people, the agent, or a household person's own agent: see
+[calendar.md](calendar.md), "Who makes a room outside"), or an answer it cannot get,
 puts `mixed` in the ticket (and in the turn's row of the observe log, never the room). Who is outside is in
 [calendar.md](calendar.md); a helper turn carries its parent's `mixed`. The key is read again whenever the alert key's
 file is replaced. The calendar service then gives that agent its people's calendars as busy times only

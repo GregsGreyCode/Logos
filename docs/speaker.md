@@ -907,7 +907,8 @@ is missing) the answer is held. The household agent's `list_events` is judged th
 Anniversaries, nor busy times). For a speaker turn the calendar service gives the household agent its people's calendars
 as busy times (n is 0) unless the call says `people: "full"`, which the short prompt tells the model to use for "what is
 <name> doing"; so "what's on today?" is spoken, and so is a day on which nobody has a personal event. A read in full that
-returns a person's event is held. Where a held household-agent answer goes: a recognised voice whose phone is away has it in their
+returns a person's event is held, and so is a call whose result never arrives (a failed call): the hold starts at the
+call and a completed result with no person's event clears it. `list_calendars` is judged the same way. Where a held household-agent answer goes: a recognised voice whose phone is away has it in their
 own chat with the household agent (a room of that person and the agent alone) when they have that chat and the switch is
 on; every other case, the household's shared room, which holds the household's people and the agent alone (Logos keeps
 its members to the household's people). An unrecognised voice hears only "That's private: it's in the chat.", whichever

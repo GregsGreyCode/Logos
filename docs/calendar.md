@@ -66,8 +66,8 @@ never given to it. Settings › Permissions › People's own calendars at No acc
 It reads them in full only for a call its origin ticket vouches for. The service holds the ticket key (`origin_key` in
 its config, derived from the alert key, renewed by `logos-rotate alert-key`); the household agent's `list_events` carries
 the turn's ticket. The ticket must be valid for that agent, from a person or the speaker, and not `mixed`: the gateway
-marks a household agent's chat turn `mixed` when its room has a member, joined or invited, who is not one of the
-household's people or the agent itself (or when the chat server cannot say). Anything else gets the people's calendars as
+marks a household agent's chat turn `mixed` when its room has a member, joined or invited, who is outside the household
+(see "Who makes a room outside" below; or when the chat server cannot say). Anything else gets the people's calendars as
 busy times only (each person's busy spans), with a note in fixed words that names the cause: this chat has someone from
 outside the household; this was not asked by a household person (a scheduled job, an agent, a routine, a noticeboard
 request); or Logos could not check who asked (no ticket, a bad or expired one, another agent's, an unknown start, or no
