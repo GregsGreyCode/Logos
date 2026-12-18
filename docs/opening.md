@@ -83,6 +83,71 @@ lit, went dark, and lit again only when the house had answered. What changed:
   is written afterwards, only when it changed (a file under a build's name never does; any other when its tag differs).
 - **The Agents screen's line along the top** ends once the agents are drawn, not once the chat has started.
 
+## Kept sealed, the chat kept, Send at once (18 Dec)
+
+- **The device's copies are encrypted.** Everything `cache.js` keeps (Home's and Notifications' last copies, the Calendar's
+  months, the agent list, the chats' last rows, messages waiting to be sent) is no longer in `localStorage` as plain text.
+  It is in IndexedDB (`logos-device`), each copy encrypted (AES-GCM, `seal.js`) with a key made in this browser that the
+  browser will not hand out (a non-extractable `CryptoKey`, stored in the same database). The page reads and decrypts
+  them all once as it opens, alongside its first questions, and hands them to the screens only after the server has
+  said who is signed in and that the session is not locked; screens read them from memory, so drawing from a copy
+  stays instant. The plain copies from before are deleted on the first opening,
+  not carried over.
+- **The chat's sync is kept between openings.** Every opening used to ask the chat server for everything (a full
+  sync). The chat library's own store (`IndexedDBStore`) now keeps what the syncs brought and where to go on from (the
+  sync token), sealed the same way under a key of its own (`mx-store.js`); an opening draws from it and asks only for
+  what is new. Off on one device with `localStorage['logos.chat.keep-sync'] = 'off'`.
+- **The chat library and its encryption run after the screen is drawn.** Running the library is one long stretch of the
+  phone's main thread (about 0.4 s with the CPU slowed 4x) and starting its encryption another (about 0.15 s; compiling
+  the encryption module itself happens off the main thread). On a page that opens on a chat they came just before the
+  chat's first drawing. Now the page only fetches them early (`mx.warm`: a module preload, and the encryption module's
+  file into the browser's cache) and runs them once the chat's copy is on the screen (`mx.screenDrawn`, or 2.5 s at
+  most). On Home the chat is started when the phone is idle (at most 4 s after Home is in), not 0.3 s after. The
+  library cannot run in a worker (its encryption and the screens share it), so the stretches remain; they no longer
+  sit between opening and the first drawing.
+- **Send works at once.** A message sent while the chat is still connecting waits under the messages, "Waiting to
+  send…", in order, and goes as soon as the chat is connected, one after the other. Once the chat library has it, it
+  is the library's (its "sending…", its ! and retry) and leaves the waiting list, so it is never sent twice. Until then
+  it is kept with the copies (sealed), so a page that starts over sends it after. If it cannot go (no chat with that
+  agent yet, this device cannot connect, not in the group any more) it says so, with Send again and Back to the box.
+  Files wait too, while the page is open.
+
+### What is kept on the device, and against what
+
+| What | Where | How |
+| --- | --- | --- |
+| Home's, Notifications' and the Calendar's last copies, the agent list, the last 40 rows of the last 8 chats, messages waiting to be sent | IndexedDB `logos-device`, store `copies` | each encrypted with the key `cache`; the name of each copy (an address such as `/api/v2/weather`, or `chatlog:<agent>:main`) is not |
+| The chat's sync: per chat its state (name, who is in it and their names, settings), its last 50 events as the server sent them (in an encrypted chat: still encrypted, never the words the page decrypts; in a chat without encryption: the words), read marks and unread counts; your chat account data (which chats are direct, notification rules, the secret-storage entries, which are themselves encrypted with your recovery key) | IndexedDB `logos-device`, store `sync` | one encrypted copy, with the key `sync`, and the version of the chat library it was made by |
+| The two keys | IndexedDB `logos-device`, store `keys` | non-extractable AES-GCM keys, each with whose it is (a hash of the account name) |
+| The chat's own encryption keys and its record of devices | IndexedDB `logos-<chat account>…` (the library's encryption store) | as before: not encrypted by Logos (see below) |
+| What is typed and not sent (drafts), which screen to open on, the phone's tabs, view settings | `localStorage` | as before, in plain text |
+
+**What it protects against:** someone reading the browser's stored data without running Logos in it: a copy of the
+phone's or computer's browser profile, a backup of it, a tool that lists a site's storage. The copies can only be
+read by code running in this browser, on this site, which the key never leaves. And deleting the key makes every
+copy made with it unreadable, also pieces of one left behind on the disk.
+
+**What it does not protect against:** someone using the app itself: anyone who can open Logos on the device, signed in
+and unlocked, sees what it shows. Code running in the page (a malicious browser extension with access to the site)
+could use the key as the page does. Someone who takes the whole browser profile while you are signed in holds the
+encrypted copies and the key together; how well a browser protects its stored keys on disk depends on the browser and
+the device (the phone's own lock and disk encryption are what stand in the way then).
+
+**The app lock:** nothing kept reaches a screen before the server has answered that the session is signed in and not
+locked (and that it is the same person's), so a locked app draws nothing from the device's copies. They are decrypted
+into the page's memory as it opens, and stay there until it is closed, also while the lock screen is over it.
+
+**Deleted:** at sign out (the keys and every copy, the chat's too; the chat stays connected unless you also disconnect
+it, and then syncs in full once); when someone else signs in on the browser (the last person's copies and key go
+before anything is drawn); when chat is disconnected on the device (the chats' rows and the chat's sync, with its
+key); a chat copy also when the server no longer takes its sync token (the chat starts over once nothing typed
+would be lost, with a full sync), and when the chat stalled for minutes and the page starts over.
+
+**Not done:** the chat library's own encryption store (`logos-<chat account>…`, holding this device's chat keys) is not
+encrypted by Logos. The library can encrypt it with a key given when it opens (`initRustCrypto({ storageKey })`), but
+a store made without one cannot be opened with one: adding it would mean every device connecting its chat again, so
+it is left as it is. Drafts and the "waiting for a reply" note stay in `localStorage` in plain text.
+
 ## Motion
 
 Two settings decide what moves, and nothing else does. Settings › Agent movement (Full, Calm, Still) governs the agents' circles
@@ -111,6 +176,33 @@ real chat library and its encryption starting (no server).
 
 The stand-in server answers the data at once, and the browser reaches it over HTTP/1.1; a real phone goes through
 the proxy over HTTP/2 and waits for real data, so its numbers differ. The proportions are what to read.
+
+`SCRIPT=mx_reopen.mjs` (or `node tests/ui/measure/mx_reopen.mjs` with `front.py` running, `PORT=…`) opens a chat with
+the real chat library against a stand-in chat server (`tests/ui/mx-standin.mjs`: 12 chats of 60 messages of 700
+bytes, the slowed connection applied by the stand-in; `SERVER_MS` makes it take that long to put a full sync
+together, as a real server with many chats does): a first opening, an opening again, and Home with taps while the
+chat starts behind it. It prints when the copy is drawn, when the chat is live, when the box takes typing, when a
+message typed at once reaches the server, the long tasks until live, and whether the opening synced in full.
+`KEEP=off` measures with the sync not kept.
+
+18 Dec, phone 412x915, CPU 4x, 150 ms, 9 Mbit/s, median of 3, on a busy machine (runs differ by a few hundred ms):
+
+| | before (v2 at 81264b8b) | after |
+| --- | --- | --- |
+| Opening again: chat copy drawn | 3.8 s | 4.2 s |
+| Opening again: chat live | 7.4 s (server answers a full sync at once); 8.8 s (in 1.5 s) | 7.8 s; 7.8 s |
+| Opening again: synced until live | full sync, 235 kB | 0 kB, no full sync |
+| Opening again: long tasks until live (blocking time) | 0.74 s | 0.69–0.86 s |
+| Message typed as the chat opens | lost: an error on Send (reaches the server never) | waits, reaches the server at 7.4–7.7 s, once |
+| Home: lights shown / slowest tap in the 6 s after | 2.3–2.8 s / 40–48 ms | 2.5–2.8 s / 32–48 ms |
+
+What it says: the kept sync saves the full sync and its time on the server (all of it with a server that takes a
+while to put one together; a stand-in that answers at once shows no gain in time). The copy is drawn about 0.3 s
+later (opening the encrypted copies; most of it is now read as the page starts, in the page itself). Running the
+chat library after the first drawing moved its long task out of the way of the first drawing, but the time to live
+is set by fetching and starting the library and its encryption (about 3 s of the 7 s), which the page still does.
+The stand-in is not the real chat server: with the real one, a full sync of a household with a few months of chats
+is larger and slower than this, so the gain there is expected to be larger, not measured.
 
 ## Not done
 

@@ -949,6 +949,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     requestAnimationFrame(() => { if (log.classList.contains('mx-kept')) log.scrollTop = log.scrollHeight; });
   }
   let c, room;
+  mx.screenDrawn();                          // the chat library runs once this is on the screen (mx.js warm)
   try {
     c = await mx.get();
   } catch (e) {

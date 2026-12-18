@@ -47,18 +47,31 @@ async function loadSdk() {
   }
 }
 export const sdk = () => (sdkP ||= loadSdk());
-// The chat library and its encryption module, loaded ahead (17 Dec: on a phone about 1.2 s for the library and 2.5 s for
-// the encryption, and only begun once a chat was on screen). For a page that opens on a chat in a browser that has a
-// chat session kept: asked for as the app starts, before it knows who is signed in (the library is the same for
+// The chat library and its encryption module, fetched ahead (17 Dec: on a phone about 1.2 s for the library and 2.5 s
+// for the encryption, and only begun once a chat was on screen). For a page that opens on a chat in a browser that has
+// a chat session kept: asked for as the app starts, before it knows who is signed in (the library is the same for
 // everyone; nothing is started with it). Once only.
+// 18 Dec: only fetched here (the library as a module preload, the encryption module's file into the browser's cache),
+// not run: running the library is a long stretch of the main thread (about 0.4 s on a slowed phone), and it came just
+// before the chat's first drawing. It runs once the screen is drawn (get, below).
 let warmed = false;
+const CRYPTO_WASM = '/ui/vendor/matrix/crypto/pkg/matrix_sdk_crypto_wasm_bg.wasm';
 export function warm() {
   if (warmed) return;
   warmed = true;
   try { if (!Object.keys(localStorage).some((k) => k.startsWith(`${LEGACY}:`))) return; } catch (e) { return; }
-  sdk().catch(() => {});
-  import('@matrix-org/matrix-sdk-crypto-wasm').then((m) => m.initAsync && m.initAsync()).catch(() => {});
+  try {
+    for (const href of [SDK, '/ui/vendor/matrix/crypto/index.mjs', '/ui/vendor/matrix/crypto/pkg/matrix_sdk_crypto_wasm_bg.js']) {
+      document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', href }));
+    }
+    fetch(CRYPTO_WASM, { credentials: 'same-origin' }).then((r) => r.arrayBuffer()).catch(() => {});
+  } catch (e) { /* loaded when needed */ }
 }
+// The first screen is on the page (a chat: its copy drawn; or at most DRAWN_WAIT_MS): the chat library may run now.
+const DRAWN_WAIT_MS = 2500;
+let drawnOk = null;
+const drawnP = new Promise((ok) => { drawnOk = ok; setTimeout(ok, DRAWN_WAIT_MS); });
+export function screenDrawn() { requestAnimationFrame(() => setTimeout(drawnOk, 0)); }
 const base = () => location.origin;
 // The Matrix library sends its requests without cookies; the pass-through needs the dashboard's
 // session cookie (same origin only), alongside the Matrix token in the Authorization header.
@@ -321,6 +334,7 @@ export async function get() {
       if (!lockHeld) { elsewhereNow = true; startP = null; toldElsewhere(s); askHolder(); return new Promise(() => {}); }
       tell();                                                    // the others now know where the chat is
     }
+    await drawnP;                                                // not before the first screen is drawn (warm, above)
     const m = await sdk();
     const c = await make(s);
     if (!lockHeld) return new Promise(() => {});                 // taken by another window meanwhile: not started

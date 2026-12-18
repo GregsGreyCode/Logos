@@ -76,6 +76,27 @@ try {
     else if (/^#\/home(\/|\?|$)/.test(hash)) { ask('/api/v2/home'); ask('/api/v2/noticeboard'); }
   }
 } catch (e) { /* the app asks for itself */ } })();
+// This device's sealed copies (cache.js, seal.js), read from IndexedDB now: opening the database took a slowed phone a
+// few hundred ms that the first screen waited for once the scripts were in. Only read here (still encrypted); cache.js
+// decrypts them and hands them out once the server has said whose they are.
+(function () { try {
+  if (!window.indexedDB || !window.isSecureContext) return;
+  window.__logosEarly = window.__logosEarly || {};
+  window.__logosEarly.sealed = new Promise(function (ok) {
+    var r = indexedDB.open('logos-device');
+    r.onupgradeneeded = function () { ['keys', 'copies', 'sync'].forEach(function (n) { if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n); }); };
+    r.onerror = function () { ok(null); };
+    r.onsuccess = function () {
+      var d = r.result;
+      try {
+        var t = d.transaction(['keys', 'copies']), k = t.objectStore('keys').get('cache'), c = t.objectStore('copies');
+        var names = c.getAllKeys(), boxes = c.getAll();
+        t.oncomplete = function () { d.close(); ok({ rec: k.result || null, names: names.result, boxes: boxes.result }); };
+        t.onerror = t.onabort = function () { d.close(); ok(null); };
+      } catch (e) { d.close(); ok(null); }
+    };
+  });
+} catch (e) { /* cache.js reads them itself */ } })();
 </script>
 </head>
 <body>

@@ -1303,7 +1303,10 @@ export async function homeView(root, rest, state) {
   fromLast();
   await load();
   // The Agents tab, ready before the swipe (its script too: it loads when first needed, app.js).
-  setTimeout(() => { if (alive) import('./chat.js').then((c) => c.warmAgents()).catch(() => {}); }, 300);
+  // 18 Dec: when the phone is idle (the chat library and its encryption are long stretches of the main thread; a tap on
+  // Home meanwhile waited for them), at most 4 s after Home is in.
+  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 1000));
+  idle(() => { if (alive) import('./chat.js').then((c) => c.warmAgents()).catch(() => {}); });
   timer = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
   if (ask.value) askGrow();
   return () => { alive = false; clearInterval(timer); editBtn.remove(); voice.destroy(); askDraft.stop(); document.removeEventListener('click', unpick); };

@@ -26,12 +26,26 @@ function dropLegacy() {
     localStorage.removeItem('logos-home-last');
   } catch (e) { /* no storage */ }
 }
-// Read as the page starts (alongside the page's first questions): the key and the sealed copies, not yet opened.
+// Read and opened as the page starts, alongside the page's first questions, into `opened` (not `mem`: nothing reaches a
+// screen before owner() has checked whose they are, after the server has said who is signed in and that the session
+// is not locked).
 const found = (async () => {
   dropLegacy();
   if (!seal.can()) return null;
-  try { const [rec, entries] = await Promise.all([seal.get('keys', KEY), seal.all('copies')]); return { rec, entries }; }
-  catch (e) { return null; }
+  try {
+    // Read by the page itself as it started (app.html), else here.
+    const early = await (globalThis.__logosEarly && globalThis.__logosEarly.sealed) || null;
+    const [rec, entries] = early ? [early.rec, early.names.map((n, i) => [n, early.boxes[i]])]
+      : await Promise.all([seal.get('keys', KEY), seal.all('copies')]);
+    const opened = new Map();
+    if (rec && rec.key) {
+      await Promise.all(entries.map(async ([name, box]) => {
+        try { const v = JSON.parse(await seal.unseal(rec.key, name, box)); if (v && typeof v.t === 'number') opened.set(name, v); }
+        catch (e) { seal.drop('copies', name).catch(() => {}); }
+      }));
+    }
+    return { rec, opened };
+  } catch (e) { return null; }
 })();
 
 export function peek(key) {
@@ -111,7 +125,7 @@ export function owner(username) {
     try {
       const tag = await seal.ownerTag(username);
       let rec = got.rec && got.rec.owner === tag && got.rec.key ? got.rec : null;
-      if (rec) await readAll(rec.key, got.entries);
+      if (rec) { for (const [name, v] of got.opened) if (!mem.has(name)) mem.set(name, v); }
       else {
         mem.clear();
         await seal.clear('copies', 'sync');                    // another person's (or a lost key's): unreadable, deleted
@@ -121,12 +135,4 @@ export function owner(username) {
     } catch (e) { keyReady(null); }
   })();
   return Promise.race([ownerP, new Promise((ok) => setTimeout(ok, OWNER_WAIT_MS))]);
-}
-async function readAll(key, entries) {
-  await Promise.all(entries.map(async ([name, box]) => {
-    try {
-      const v = JSON.parse(await seal.unseal(key, name, box));
-      if (v && typeof v.t === 'number' && !mem.has(name)) mem.set(name, v);
-    } catch (e) { seal.drop('copies', name).catch(() => {}); }
-  }));
 }
