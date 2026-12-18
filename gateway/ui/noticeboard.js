@@ -1,5 +1,6 @@
 // Noticeboard screen: Notifications (what needs you, and what happened), and the Agent conversations log.
-import { h, icon, ICONS, api, getJSON, when, none, loading, reveal, subpage } from './util.js';
+import { h, icon, ICONS, api, getJSON, when, none, loading, reveal, subpage, sheet } from './util.js';
+import { getPref, setPref } from './prefs.js';
 import { peek, keep } from './cache.js';
 import { keepDraft } from './drafts.js';
 
@@ -325,6 +326,40 @@ const dayWord = (ts) => {
 const KIND_LABEL = { network: 'Network', network_done: 'Network', rename: 'Agent', rename_done: 'Agent', homelab: 'Homelab', homelab_done: 'Homelab', widget: 'Home widget', chat: 'Message', brain: 'Brain', ai: 'AI computer', advisor: 'Claude Advisor',
   budget: 'Claude Advisor', conflict: 'Brain', agent_down: 'Agent', agent_restarting: 'Agent', agent_outage: 'Agent', permissions: 'Permissions', skill_share: 'Skills' };
 const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// Mute this kind (18 Dec), from the notification itself: the line of Settings › Notifications it belongs to, as a
+// sheet of that line's own choices (a kind that cannot be Off offers only what it allows, with the reason in view).
+// The server names the line of its own items (``group``); the page's own are named here. A shared change follows
+// Agent conversations' Shared changes switch.
+const SHARED = 'convo:shared_change';
+const CLEARED_KEY = 'logos-nb-cleared', CLEARED_MOST = 400;
+export const groupOf = (i) => i.group || (i.kind === 'chat' ? (i.speaker ? 'speaker_chat' : 'agent_messages')
+  : i.kind === 'advisor' || i.kind === 'budget' ? 'requests' : i.kind === 'shared' ? SHARED : null);
+async function muteSheet(i, reload) {
+  const gid = groupOf(i);
+  const [d, st] = await Promise.all([getJSON('/api/v2/notifications/settings').catch(() => null), import('./settings.js')]);
+  const convos = (d && d.conversations) || [];
+  const line = !d ? null : gid === SHARED ? convos.filter((c) => c.id === 'shared_change').map((c) => ({ ...c, levels: ['show', 'off'] }))[0]
+    : (d.groups || []).flatMap((g) => [g, ...(g.widgets || []).map((w) => ({ ...w, name: `${g.name}: ${w.name}` }))]).find((x) => x.id === gid);
+  if (!line) { location.hash = '#/settings/notifications'; return; }       // a line not offered here: the whole page
+  let close = null;
+  const note = h('p', { class: 'when nb-mute-note', role: 'status' });
+  const save = (v) => (gid === SHARED
+    ? setPref('conversations_off', [...new Set([...convos.filter((c) => c.level === 'off').map((c) => c.id).filter((id) => id !== 'shared_change'), ...(v === 'off' ? ['shared_change'] : [])])])
+    : setPref('notify_levels', { ...(getPref('notify_levels', {}) || {}), [gid]: v }));
+  const pick = async (v) => {
+    if (v === line.level) { close(); return; }
+    if (!(await save(v))) { note.textContent = 'That could not be saved just now.'; return; }
+    close();
+    reload();
+  };
+  const list = h('div', { class: 'settings-choices st-options nb-mute', role: 'radiogroup', 'aria-label': line.name },
+    line.levels.map((v) => h('label', { class: 'st-option', onclick: () => { if (v === line.level) setTimeout(close, 0); } },
+      h('input', { type: 'radio', name: 'nb-mute', value: v, checked: v === line.level ? '' : null, onchange: () => pick(v) }),
+      h('span', { class: 'st-option-text' }, h('strong', {}, st.LEVEL[v][0]), h('span', { class: 'when block' }, st.LEVEL[v][1])),
+      h('span', { class: 'st-tick', 'aria-hidden': 'true' }, '✓'))));
+  const locked = line.locked ? h('p', { class: 'st-keep nb-mute-locked' }, `Cannot be turned off: ${line.locked.charAt(0).toLowerCase()}${line.locked.slice(1)}`) : null;
+  close = sheet({ title: line.name, body: [list, locked, note].filter(Boolean) });
+}
 function feedRow(i, TYPES, onOpen, opens = null, reload = null) {
   // A message's title already says who wrote it, so its second line is just the words.
   const source = i.source || (i.kind === 'brain' ? `${i.who}'s brain` : i.kind === 'chat' ? '' : KIND_LABEL[i.kind] || '');
@@ -345,6 +380,7 @@ function feedRow(i, TYPES, onOpen, opens = null, reload = null) {
     await api('/api/v2/skills/share-offers/dismiss', { method: 'POST', body: i.dismiss }).catch(() => null);
     if (reload) reload();
   } }, 'Not now') : null;
+  const mute = groupOf(i) && reload ? h('button', { type: 'button', class: 'btn small quiet feed-mute', onclick: (e) => { e.stopPropagation(); muteSheet(i, reload); } }, 'Mute…') : null;
   const row = h('div', { class: `feed-item type-${type} kind-${i.kind}${i.fresh ? ' fresh' : ''}${i.kind === 'ai' ? (i.up ? ' up' : ' down') : ''}`,
     role: 'button', tabindex: '0', 'aria-expanded': 'false' },
     h('span', { class: 'feed-dot', 'aria-hidden': 'true' }),
@@ -353,7 +389,7 @@ function feedRow(i, TYPES, onOpen, opens = null, reload = null) {
       second ? h('span', { class: 'feed-text' }, second) : null,
       // The detail behind a summed line (16 Dec: the AI computer's off periods of the day), shown once opened.
       i.detail ? h('span', { class: 'feed-detail' }, i.detail) : null,
-      h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), go, notNow)),
+      h('span', { class: 'feed-more' }, i.dayOnly || !i.ts ? null : h('span', { class: 'when' }, when(i.ts)), h('span', { class: 'feed-acts' }, mute, notNow, go))),
     i.fresh ? h('span', { class: 'visually-hidden feed-new' }, ' (new)') : null);
   if (opens && opens.has(i.id)) { row.classList.add('open'); row.setAttribute('aria-expanded', 'true'); }     // still open after a refresh
   const toggle = (e) => {
@@ -587,6 +623,12 @@ export async function noticeboardView(root, rest, state) {
     return el;
   };
   let alive = true;
+  // Pulling down clears what was read (18 Dec): a notification that is no longer new leaves the list at the next
+  // pull, not while it is being looked at (the list refreshing by itself takes nothing away). What still needs the
+  // person stays. ⋯ › Show read brings them back for this visit.
+  // Kept on this device, so they stay away on coming back.
+  let cleared = new Set(), showRead = false, last = null;
+  try { cleared = new Set(JSON.parse(localStorage.getItem(CLEARED_KEY) || '[]')); } catch (e) { /* none kept */ }
   const doing = {};             // request id -> message shown while the agent acts on an acceptance
   const waitingBox = h('div', { class: 'cards' });
   const needsBox = h('div', { class: 'feed needs' });
@@ -599,7 +641,9 @@ export async function noticeboardView(root, rest, state) {
     countNew().then(setBadge).catch(() => {});             // the bell too (8 Dec: it kept its number)
     load();
   } }, 'Mark all read');
-  const more = moreMenu([allRead, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
+  const readToggle = h('button', { type: 'button', class: 'nb-more-item feed-showread', role: 'menuitem', hidden: true,
+    onclick: () => { showRead = !showRead; if (last) draw(last); } }, 'Show read');
+  const more = moreMenu([allRead, readToggle, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
   const days = h('div', { class: 'feed-days' }, loading('rows', 6));
   let shown = false, afterDraw = () => {};
   const error = h('div', { class: 'notice', hidden: true });
@@ -628,7 +672,12 @@ export async function noticeboardView(root, rest, state) {
       const items = raw.map((i) => (opened.has(i.id) ? { ...i, fresh: false } : i));
       error.hidden = true;
       for (const id of Object.keys(doing)) if (!waiting.some((w) => String(w.id) === id)) delete doing[id];
-      const needs = items.filter(urgent), rest = items.filter((i) => !urgent(i)).slice(0, 40);
+      last = { items: raw, waiting };
+      const needs = items.filter(urgent), others = items.filter((i) => !urgent(i));
+      const rest = others.filter((i) => showRead || i.fresh || !cleared.has(i.id)).slice(0, 40);
+      const hiddenRead = others.some((i) => !i.fresh && cleared.has(i.id));
+      readToggle.hidden = !hiddenRead;
+      readToggle.textContent = showRead ? 'Hide read' : 'Show read';
       isNew = fresh([...waiting.map((w) => `w${w.id}`), ...needs.map((i) => i.id), ...rest.map((i) => i.id)]);
       const toDo = waiting.length + needs.length;
       waitSec.hidden = !toDo;
@@ -649,7 +698,7 @@ export async function noticeboardView(root, rest, state) {
       }
       if (!shown) { shown = true; reveal(days); }
       days.replaceChildren(...(groups.length ? groups.map(([d, list]) => h('section', { 'aria-label': d },
-        h('div', { class: 'feed-day-head' }, h('h2', { class: 'label' }, d)), h('div', { class: 'feed' }, ...list.map(row)))) : [none('Nothing this week.')]));
+        h('div', { class: 'feed-day-head' }, h('h2', { class: 'label' }, d)), h('div', { class: 'feed' }, ...list.map(row)))) : [none(hiddenRead && !showRead ? 'Nothing new.' : 'Nothing this week.')]));
       afterDraw();
       setBadge({ needs: toDo, messages: items.filter((i) => !urgent(i) && i.type === 'message' && i.fresh).length });
     }
@@ -676,7 +725,15 @@ export async function noticeboardView(root, rest, state) {
   afterDraw = () => placeMore(false);
   placeMore();
   phone.addEventListener('change', placeMore);
-  if (state) state.refresh = load;                       // pulling down (app.js)
+  // Pulling down (app.js): the fresh list, without what has been read.
+  if (state) state.refresh = async () => {
+    await load();
+    if (!last) return;
+    cleared = new Set([...cleared, ...last.items.filter((i) => !urgent(i) && (!i.fresh || opened.has(i.id))).map((i) => i.id)]);
+    try { localStorage.setItem(CLEARED_KEY, JSON.stringify([...cleared].slice(-CLEARED_MOST))); } catch (e) { /* kept for this visit only */ }
+    showRead = false;
+    draw(last);
+  };
   const kept = peek('feed');
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);
   await load();

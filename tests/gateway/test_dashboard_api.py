@@ -862,3 +862,5 @@ def test_notifications_have_types_and_say_when_an_agent_is_not_running(run, monk
     assert all(i["type"] in ("needs", "problem", "update") for i in body["items"])
     down = [i for i in body["items"] if i["kind"] == "agent_down"]
     assert [d["agent"] for d in down] == ["household"] and down[0]["type"] == "problem"     # not running in this fake
+    # Each names the line of Settings › Notifications it belongs to, for Mute on the notification itself.
+    assert down[0]["group"] == "agent_problems"

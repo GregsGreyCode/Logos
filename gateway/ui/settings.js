@@ -914,7 +914,7 @@ function onScreen() {
 // only) or Off; and per kind of agent conversation, Show or Off. Kept with your login; the server filters.
 // A kind with only Show and Off is a switch; the others a choice (setting.js). A kind that cannot be Off offers only
 // what it allows, with the reason always in view.
-const LEVEL = { alert: ['Alert', 'In Notifications and on your phone'], quiet: ['Quiet', 'In Notifications only, no phone alert'],
+export const LEVEL = { alert: ['Alert', 'In Notifications and on your phone'], quiet: ['Quiet', 'In Notifications only, no phone alert'],
   show: ['Show', 'In Notifications'], off: ['Off', 'Not shown'] };
 export function levelControl(name, label, levels, value, onPick) {   // Settings › Backups' Alerts row too
   if (levels.length === 2 && levels.includes('show') && levels.includes('off')) {

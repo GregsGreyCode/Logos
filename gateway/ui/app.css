@@ -2215,6 +2215,9 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
 .notifications .feed-item.open .feed-text { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
 .notifications .feed-item.open .feed-top .feed-title { white-space: normal; }
 .notifications .feed-item.open .feed-more { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+/* Its buttons, at the right: Mute… and what opens it. */
+.feed-acts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.nb-mute-locked { margin: 10px 4px 0; }
 .notifications .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .notifications .feed-head:not(:has(> :not([hidden]))) { display: none; }   /* only when every part of it is hidden (not for one child) */
 /* Notifications' ⋯ menu (noticeboard.js moreMenu, 30 Nov): Mark all read, Notification settings. */
@@ -2230,6 +2233,7 @@ html.widget-moving, html.widget-moving * { cursor: grabbing !important; }
   color: var(--ink); font: inherit; font-size: var(--t-md); text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .nb-more-item:hover:not([disabled]), .nb-more-item:focus-visible { background: var(--chip); }
 .nb-more-item[disabled] { color: var(--muted); cursor: default; }
+.nb-more-item[hidden] { display: none; }
 /* In the phone's top bar it takes no room from the title, which stays centred (its own width and the bar's 10 px gap). */
 .topbar .nb-more { margin-left: -50px; }
 /* A wider screen: ⋯ at the right end of the first day's heading row ("Today"), its menu opening down and to the left

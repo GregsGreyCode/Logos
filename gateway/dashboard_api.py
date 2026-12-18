@@ -3227,6 +3227,8 @@ async def handle_notifications(request: web.Request) -> web.Response:
     from gateway import notify_prefs
     prefs = await asyncio.to_thread(prefs_of, user["id"])
     items = notify_prefs.filter_items(items, prefs)
+    # The line of Settings › Notifications each belongs to, for Mute on the notification itself (noticeboard.js).
+    items = [{**i, "group": g} if (g := notify_prefs.item_group(i)) else i for i in items]
     return web.json_response({"items": items[:60], "seen_until": seen, "read_ids": read,
                               "hidden": notify_prefs.hidden_groups(prefs)})
 

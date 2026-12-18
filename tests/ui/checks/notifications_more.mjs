@@ -35,7 +35,7 @@ for (const [w, hgt, mobile, tag] of [[1440, 900, false, 'desk'], [412, 915, true
   ok(!(await page.locator('.notifications > .page-band > .feed-allread').count()), `${tag}: no Mark all read in the band`);
   ok(await btn.getAttribute('aria-expanded') === 'false' && !(await page.locator('.nb-more-list').isVisible()), `${tag}: closed at first`);
   await btn.click(); await page.waitForTimeout(200);
-  const items = await page.locator('.nb-more-list [role=menuitem]').allTextContents();
+  const items = await page.locator('.nb-more-list [role=menuitem]:not([hidden])').allTextContents();
   ok(JSON.stringify(items) === JSON.stringify(['Mark all read', 'Notification settings']), `${tag}: Mark all read and Notification settings (${items})`);
   const list = await page.locator('.nb-more-list').boundingBox();
   ok(list.x >= 0 && list.x + list.width <= w + 1 && list.y >= b.y + b.height, `${tag}: the menu opens under ⋯, on screen`);

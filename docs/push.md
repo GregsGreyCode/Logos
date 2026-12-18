@@ -138,6 +138,14 @@ only a few seconds.
   the words. It is used only when the Matrix server says the message came from that same person.
   Notifications items, such as requests waiting on you, follow Settings › Notifications and not the
   chat's mute.
+- **Muting a kind from a notification.** A notification opened on the Notifications page has **Mute…**: a sheet
+  of the choices of the line of Settings › Notifications it belongs to (Alert, Quiet and Off, or Show and Off
+  for a kind that never alerts; a kind without Off offers only Alert and Quiet, with its reason when it has one). It saves the same choice as that page
+  (`notify_levels`; a shared change follows `conversations_off`). The cards under Needs you have no Mute.
+- **Pulling down clears what was read.** On the Notifications page of a phone, pulling down refreshes the list and
+  takes out the notifications that are no longer new (tapped, or marked read). What is still new stays, and so
+  does everything under Needs you. ⋯ › **Show read** brings them back. Which ones were cleared is kept on that
+  device (`noticeboard.js`), so another device still lists them.
 
 ## At the house speaker
 
