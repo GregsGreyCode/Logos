@@ -1,6 +1,6 @@
 // Notifications (18 Dec): an opened notification has Mute…, a sheet of its own kind's choices (the line of
-// Settings › Notifications it belongs to), saved with the login; and pulling down clears what was read (what is
-// still new, and what needs the person, stays), with ⋯ › Show read to bring it back.
+// Settings › Notifications it belongs to), saved with the login; and pulling down takes the rings off the updates
+// seen: they are marked read, and nothing leaves the list.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -62,11 +62,11 @@ ok((await sh.locator('.st-option strong').allTextContents()).join() === 'Alert,Q
 await sh.locator('.pick-close').tap(); await page.waitForTimeout(400);
 ok(puts.length === 1, 'closing it saves nothing');
 
-// Pulling down clears what was read
+// Pulling down: the rings go, nothing leaves
 ok(await days.count() === n0 - 1 && !(await perm.getAttribute('class')).includes('fresh'), 'the opened one is read, and still there');
 await page.waitForTimeout(300);
 await pull();
-ok(await row('may do changed').count() === 0, 'pulled down: the read one is gone');
+ok(await row('may do changed').count() === 1, 'pulled down: the read one stays in the list');
 ok(await row('skill worth').count() === 1 && !(await row('skill worth').getAttribute('class')).includes('fresh'), 'the one still new stays, without its ring: it has been seen');
 ok(await row('Two copies').count() === 1, 'and what needs you stays');
 ok(state.read.includes('skill:1') && !state.read.includes('conflict:1'), 'the update seen is marked read for every device; what needs you is not');
@@ -77,12 +77,9 @@ ok(state.read.includes('skill:1') && !state.read.includes('conflict:1'), 'the up
   ok(await lines.evaluateAll((els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1)), 'none of them cut');
 }
 await page.screenshot({ path: `${OUT}/nb-cleared.png` });
-await page.locator('.nb-more-btn').tap(); await page.waitForTimeout(200);
-ok(await page.locator('.feed-showread').isVisible(), '⋯ offers Show read');
-await page.locator('.feed-showread').tap(); await page.waitForTimeout(300);
-ok(await row('may do changed').count() === 1, 'which brings it back');
+ok(await page.locator('.notifications .feed-days .feed-item.fresh:not(.type-message)').count() === 0, 'no update keeps its ring');
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/home`); await page.waitForTimeout(800);
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/noticeboard`); await page.waitForTimeout(2000);
-ok(await row('may do changed').count() === 0 && await row('skill worth').count() === 1, 'coming back: it is still cleared');
+ok(await row('may do changed').count() === 1 && await row('skill worth').count() === 1 && !(await row('skill worth').getAttribute('class')).includes('fresh'), 'coming back: all still listed, and read');
 ok(errs.length === 0, `no page errors ${errs.join(' | ')}`);
 await browser.close();

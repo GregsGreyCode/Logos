@@ -142,11 +142,10 @@ only a few seconds.
   of the choices of the line of Settings › Notifications it belongs to (Alert, Quiet and Off, or Show and Off
   for a kind that never alerts; a kind without Off offers only Alert and Quiet, with its reason when it has one). It saves the same choice as that page
   (`notify_levels`; a shared change follows `conversations_off`). The cards under Needs you have no Mute.
-- **Pulling down clears what was read.** On the Notifications page of a phone, pulling down refreshes the list and
-  takes out the notifications that are no longer new (tapped, or marked read). An update that is still new stays
-  and is marked read, so its ring goes and the next pull takes it out; a message stays new until it is read.
-  Everything under Needs you stays. ⋯ › **Show read** brings them back. Which ones were cleared is kept on that
-  device (`noticeboard.js`), so another device still lists them.
+- **Pulling down marks what was seen.** On the Notifications page of a phone, pulling down refreshes the list and
+  marks the updates on the screen that are still new as read, so their rings go, on every device. Nothing leaves
+  the list: it shows the week, read or not. A message stays new until it is read, and everything under Needs you
+  stays until it is answered.
 
 ## At the house speaker
 

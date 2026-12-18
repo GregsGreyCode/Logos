@@ -331,7 +331,7 @@ const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit
 // The server names the line of its own items (``group``); the page's own are named here. A shared change follows
 // Agent conversations' Shared changes switch.
 const SHARED = 'convo:shared_change';
-const CLEARED_KEY = 'logos-nb-cleared', CLEARED_MOST = 400;
+const CLEARED_KEY = 'logos-nb-cleared';      // what an earlier version hid on this device: forgotten (below)
 export const groupOf = (i) => i.group || (i.kind === 'chat' ? (i.speaker ? 'speaker_chat' : 'agent_messages')
   : i.kind === 'advisor' || i.kind === 'budget' ? 'requests' : i.kind === 'shared' ? SHARED : null);
 async function muteSheet(i, reload) {
@@ -625,12 +625,10 @@ export async function noticeboardView(root, rest, state) {
     return el;
   };
   let alive = true;
-  // Pulling down clears what was read (18 Dec): a notification that is no longer new leaves the list at the next
-  // pull, not while it is being looked at (the list refreshing by itself takes nothing away). What still needs the
-  // person stays. ⋯ › Show read brings them back for this visit.
-  // Kept on this device, so they stay away on coming back.
-  let cleared = new Set(), showRead = false, last = null;
-  try { cleared = new Set(JSON.parse(localStorage.getItem(CLEARED_KEY) || '[]')); } catch (e) { /* none kept */ }
+  // What was read stays in the list, for the week it covers (the owner, 18 Dec: "always show read"): pulling down takes
+  // the rings off what was seen and removes nothing.
+  let last = null, shownIds = new Set();
+  try { localStorage.removeItem(CLEARED_KEY); } catch (e) { /* nothing kept */ }
   const doing = {};             // request id -> message shown while the agent acts on an acceptance
   const waitingBox = h('div', { class: 'cards' });
   const needsBox = h('div', { class: 'feed needs' });
@@ -643,9 +641,7 @@ export async function noticeboardView(root, rest, state) {
     countNew().then(setBadge).catch(() => {});             // the bell too (8 Dec: it kept its number)
     load();
   } }, 'Mark all read');
-  const readToggle = h('button', { type: 'button', class: 'nb-more-item feed-showread', role: 'menuitem', hidden: true,
-    onclick: () => { showRead = !showRead; if (last) draw(last); } }, 'Show read');
-  const more = moreMenu([allRead, readToggle, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
+  const more = moreMenu([allRead, h('a', { class: 'nb-more-item', role: 'menuitem', href: '#/settings/notifications' }, 'Notification settings')]);
   const days = h('div', { class: 'feed-days' }, loading('rows', 6));
   let shown = false, afterDraw = () => {};
   const error = h('div', { class: 'notice', hidden: true });
@@ -676,10 +672,7 @@ export async function noticeboardView(root, rest, state) {
       for (const id of Object.keys(doing)) if (!waiting.some((w) => String(w.id) === id)) delete doing[id];
       last = { items: raw, waiting };
       const needs = items.filter(urgent), others = items.filter((i) => !urgent(i));
-      const rest = others.filter((i) => showRead || i.fresh || !cleared.has(i.id)).slice(0, 40);
-      const hiddenRead = others.some((i) => !i.fresh && cleared.has(i.id));
-      readToggle.hidden = !hiddenRead;
-      readToggle.textContent = showRead ? 'Hide read' : 'Show read';
+      const rest = others.slice(0, 40);
       isNew = fresh([...waiting.map((w) => `w${w.id}`), ...needs.map((i) => i.id), ...rest.map((i) => i.id)]);
       const toDo = waiting.length + needs.length;
       waitSec.hidden = !toDo;
@@ -691,6 +684,7 @@ export async function noticeboardView(root, rest, state) {
       caught.hidden = !!toDo || rest.some((i) => i.fresh);
       allRead.disabled = !items.some((i) => i.fresh);        // nothing new: nothing to mark
       lastItems = items.filter((i) => i.fresh);
+      shownIds = new Set(rest.map((i) => i.id));
       // By day, newest first.
       const groups = [];
       for (const i of rest) {
@@ -700,7 +694,7 @@ export async function noticeboardView(root, rest, state) {
       }
       if (!shown) { shown = true; reveal(days); }
       days.replaceChildren(...(groups.length ? groups.map(([d, list]) => h('section', { 'aria-label': d },
-        h('div', { class: 'feed-day-head' }, h('h2', { class: 'label' }, d)), h('div', { class: 'feed' }, ...list.map(row)))) : [none(hiddenRead && !showRead ? 'Nothing new.' : 'Nothing this week.')]));
+        h('div', { class: 'feed-day-head' }, h('h2', { class: 'label' }, d)), h('div', { class: 'feed' }, ...list.map(row)))) : [none('Nothing this week.')]));
       afterDraw();
       setBadge({ needs: toDo, messages: items.filter((i) => !urgent(i) && i.type === 'message' && i.fresh).length });
     }
@@ -727,23 +721,18 @@ export async function noticeboardView(root, rest, state) {
   afterDraw = () => placeMore(false);
   placeMore();
   phone.addEventListener('change', placeMore);
-  // Pulling down (app.js): the fresh list, without what had been read; and the updates still new have now been seen,
-  // so their rings go (they leave at the next pull). A message stays new until it is read.
+  // Pulling down (app.js): the fresh list, and the updates still new have now been seen, so their rings go. A message
+  // stays new until it is read. Nothing leaves the list.
   if (state) state.refresh = async () => {
-    const wasRead = (i) => !urgent(i) && (!i.fresh || opened.has(i.id));
-    const gone = new Set(last ? last.items.filter(wasRead).map((i) => i.id) : []);
-    const seen = last ? last.items.filter((i) => !urgent(i) && !wasRead(i) && i.type !== 'message').slice(0, 100) : [];
+    // Only those on the screen (the list draws the newest 40), and only once the server has them as read.
+    const seen = last ? last.items.filter((i) => shownIds.has(i.id) && !urgent(i) && i.fresh && !opened.has(i.id) && i.type !== 'message') : [];
     if (seen.length) {
-      for (const i of seen) opened.add(i.id);
-      await api('/api/v2/notifications/read', { method: 'POST', body: { ids: seen.map((i) => i.id) } }).catch(() => {});
+      const ok = await api('/api/v2/notifications/read', { method: 'POST', body: { ids: seen.map((i) => i.id) } }).then((r) => !!(r && r.ok), () => false);
+      if (ok) for (const i of seen) opened.add(i.id);
       countNew().then(setBadge).catch(() => {});
     }
     await load();
-    if (!last) return;
-    cleared = new Set([...cleared, ...gone]);
-    try { localStorage.setItem(CLEARED_KEY, JSON.stringify([...cleared].slice(-CLEARED_MOST))); } catch (e) { /* kept for this visit only */ }
-    showRead = false;
-    draw(last);
+    if (last) draw(last);
   };
   const kept = peek('feed');
   if (kept && kept.v && Array.isArray(kept.v.items)) draw(kept.v);

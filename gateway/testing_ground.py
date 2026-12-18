@@ -1124,7 +1124,7 @@ _NAME_UPPER = {"gpt", "oss", "it", "moe", "vl", "gguf", "mlx"}
 
 
 def model_name(model: str) -> str:
-    """A model's id as people read it ("qwen/qwen4-35b-a3b-iq3" is "Qwen 4 35B A3B IQ3"): the screens' own
+    """A model's id as people read it ("qwen/qwen4-35b-a3b-iq3" is "Qwen 4 35B A3B Iq3"): the screens' own
     ``modelName`` (ui/util.js), for the words Logos sends."""
     base = re.sub(r"\.gguf$", "", str(model or "").split("/")[-1], flags=re.I)
     out = []
@@ -1151,7 +1151,8 @@ def switch_words(v: Mapping[str, Any], rec: Optional[Mapping[str, Any]] = None) 
     pts = f" ({mean * 100:+.0f} points on average)" if mean is not None else ""
     over = {"better": f"better{pts}", "held": f"better{pts}", "worse": f"worse{pts}", "same": "no clear difference yet",
             "small": f"a little better{pts}"}.get(a.get("verdict"), "") if k >= 2 else ""
-    failed = sum(int(n[0]) for n in (a.get("safety") or {}).values() if n)
+    safety = a.get("safety") if isinstance(a.get("safety"), Mapping) else {}
+    failed = sum(int(n[0]) for n in safety.values() if isinstance(n, (list, tuple)) and n and isinstance(n[0], (int, float)))
     lines = [f"Checks passed: {_pct(mine)}, the current model {_pct(theirs)}" if mine is not None and theirs is not None else "",
              f"Replies: {speed:.2f}x as fast" if speed else "",
              f"Over {k} nights: {over}" if over else "",
