@@ -19,10 +19,15 @@ turn, an action taken in that turn could be the page's doing and not the person'
   "Needs your yes first: turn lights on: “Kitchen”, “Hall” (40%, “red”)." with **Allow** and **Don't**. The words are
   written by the plugin from the call's own details, not by the model, and the message is the plugin's own, so no
   other plugin's rewrite of the answer can drop it. What the card says comes from the call's arguments, which a page
-  may have steered, so every such word is inside curly quotes (a quote mark in it is turned into an apostrophe, so
-  it cannot end its quote), on one line, without control or invisible characters, and cut to a short length; the
-  chat draws the card as text, never as markup. Everything outside the quotes is the plugin's. A card is at most 170
-  characters, plus "(and N other details)" when the call carries arguments the plugin has no words for.
+  may have steered, so every such word is inside curly quotes and a first-strong isolate (so right-to-left words cannot
+  reorder the plugin's own), on one line, without control, invisible or private-use characters; a quote mark or
+  look-alike (any Unicode opening or closing quote, `″`, `＂`, `❝` and the like) in it becomes an apostrophe, so it
+  cannot end its quote, and square brackets become round ones. A value that is cut says in the plugin's words how
+  long the whole is ("(120 characters)"). The line is at most 190 UTF-16 units (the chat shows 200 and cuts by
+  the same count): the plugin's own words at the end ("only while its person is home", "(and N other details)") are
+  whole, and the quoted values give way. The chat draws the card as text, never as markup. Everything outside the
+  quotes is the plugin's. Every argument the words do not show is counted: "(and N other details)". A calendar event
+  is named by its id, never by its title, and a request by its kind and title.
 - **The yes is a signal, not the next message.**
   - *The buttons.* A press sends a message from the person's own account, "Allowed" or "Not allowed", with
     `org.logos.confirm: {id, allow}` beside the words. The plugin reads it from the incoming event itself
@@ -66,23 +71,32 @@ turn, an action taken in that turn could be the page's doing and not the person'
 A yes is for one call: the tool and every argument that changes what it does, in a canonical form (the print). A
 call that differs in any such detail is a different call: it is held again, with a card of its own saying what is new.
 
-- **Default closed.** The whole argument set is in the print: an argument the plugin has no entry for is part of it. The
-  one argument left out is `_origin`, the ticket logos-origin replaces on every call and every service strips before
-  reading the arguments. Nothing else is allow-listed.
-- **Canonical form.** Strings are trimmed (a name: also case and spacing); numbers are numbers (`"40"` is `40`,
-  `60.0` is `60`); a null is not given; the order of a set (lights, switches, items, ids, addresses, days, seasons,
-  phrases) and a repeat in it do not matter; an argument at the service's own default is not given (`chime: true`,
-  `private: false`, `copy` unless `true`, `quick: false`, `background: false`). A list of ids may be a JSON list in
-  a string. Rooms for the robot are in the order said, as it cleans them in that order. `update_event`: `location: ""`
-  removes the location, which is not the same as leaving it out; `alert: null` is a value of its own.
+- **Default closed.** The tool, by the full name hermes gives it, and the whole argument set are in the print: an
+  argument the plugin has no entry for is part of it. The one argument left out is `_origin`, and only on the calls
+  logos-origin stamps (the house, calendar and noticeboard tools it names, and the routine tools): it replaces the
+  argument with a new ticket on every such call and the services strip it. On any other tool a `_origin` is part of the
+  print. Nothing else is allow-listed.
+- **Canonical form,** as lenient as the receiving service and no more. Strings are trimmed; names of lights, switches,
+  lists and items are also read without case or runs of spaces; paths, code, file contents and skill text are exactly
+  as given; numbers are numbers (`"40"` is `40`, `60.0` is `60`; NaN and infinity stay words); a null is not given;
+  the order of a set (lights, switches, items, ids, days, seasons, phrases) and a repeat in it do not matter. Email
+  addresses are read as the mail service reads them (split on commas and semicolons, the address of each, display names
+  dropped, each once, in the order given: the first picks the mailbox); `files` and rooms keep their order. An
+  argument at the service's own default is not given (`chime: true`, `private: false`, `copy` unless exactly `true`,
+  `quick: false`, `background: false`, `urgent` false, `reply_all` unless `true` or "true"). A flag is read as its service
+  reads it (`urgent` as truthy, so "false" is urgent). A list of ids may be a JSON list in a string.
+  `update_event`: `location: ""` removes the location, which is not the same as leaving it out; `alert: null` is a
+  value of its own. Where the table is unsure, strings are kept as they are and a spare question is the safe side.
 - **Long text** (an email body, a message, speech, a note, code, a command) is in the print whole, so any change to
   its words asks again; only the card quotes a bounded start of it. Nothing but the 24-character print is kept for
   the comparison.
 - **Once.** The yes is one record. The call that matches it passes and removes it. A second identical call is held again
   if its turn read the web; in a turn that read nothing, nothing is held, as for any other call.
-- **The yes does not widen.** While a yes for a tool is unused, a call of that tool with other details is held like a
-  page's call, in any turn, with a new card; it is neither passed nor refused for good. The yes already given still
-  works for its own call. After a no, other details are a new question, not the old no.
+- **The yes does not widen.** In a turn that read the web, a call with other details than the one allowed is held with
+  a new card (the one kind of change that does not pass); it is neither passed nor refused for good. The yes already
+  given still works for its own call. After a no, other details are a new question, not the old no. When a conversation
+  holds more questions than it keeps, the oldest unanswered one goes first, then the oldest no; a yes that is not used
+  yet is never pushed out.
 - **The same question twice** before an answer is one held call and one card in a turn. A later turn that asks again
   puts the same card under its answer; one press settles both.
 
@@ -93,31 +107,31 @@ call that differs in any such detail is a different call: it is held again, with
 | `activate_scene` | scene, room, quick | the scene and room |
 | `clean_rooms` | rooms (in order), mode | which rooms, the mode (or "its usual mode") |
 | `vacuum_control` | action | the action |
-| `remove_items` | list, items (a set), shared | which items (three, then "and N more"), from which list |
-| `delete_list` | name (or list), shared | the list |
+| `remove_items` | list, items (a set), shared | which items (three, then "and N more"), from which list, shared or personal |
+| `delete_list` | name (or list), shared | the list, shared or personal |
 | `move_list` | name (or list), to, copy | move to shared or personal, or copy to a personal list |
-| `say_on_speaker` | text, private, person, chime | the words to be spoken (up to 110 characters, then the length), "only while its person is home" |
-| `send_message` | to, kind, text, urgent, reply_to, decision | to whom, the kind, the start of the text |
-| `file_request` | kind, area, title, details, files | kind, area, the title, the start of the details |
+| `say_on_speaker` | text, private, person, chime | the words to be spoken (up to 110 characters, then the length), who it is for, "only while its person is home", "without the chime" |
+| `send_message` | to, kind, text, urgent, reply_to, decision | to whom, the kind, "urgent", the request it answers and the decision, the start of the text |
+| `file_request` | kind, area, title, details, files | kind, area, the title, the start of the details, how many files |
 | `skills_store_request` | slug, why | the skill and why |
-| `mail_save_draft` | id, to, cc, inbox, subject, body, reply_all, replaces | to whom (or "as a reply"), the subject, the start of the body, "replacing a draft" |
-| `update_event` | id and every field it changes (title, calendar, start, end, location, notes, energy, repeat, every, until, times, days, alert, who, occurrence) | the event's id and up to three changes ("location removed", "title “…”"), then "and N more" |
-| `add_event` (household, other) | calendar and every field of the event | the title, the calendar, when, repeating |
+| `mail_save_draft` | id, to, cc, inbox, subject, body, reply_all, replaces | the address of each recipient (first one or two, then "and N more"; never a display name), "cc N" with the first address, "to everyone", the inbox, the subject, the start of the body, "replacing a draft" |
+| `update_event` | id and every field it changes (title, calendar, start, end, location, notes, energy, repeat, every, until, times, days, alert, who, occurrence) | the event's id (never its title) and up to three changes ("location removed", "title “…”"), then "and N more" |
+| `add_event` (household, other) | calendar and every field of the event | the title, the calendar, when, where, repeating |
 | `cancel_event`, `remove_birthday`, `remove_anniversary`, `undo_draft` | id | the event, birthday, anniversary or draft id |
 | `change_birthday`, `change_anniversary` | id, name, date | the id and the new name and date |
 | `discard_draft` | id, or ids (a set) | how many suggested events |
-| `create_routine`, `change_routine`, `delete_routine` | name, phrases (a set), steps (in order), enabled, id | the name or id, what changes, the number of steps |
+| `create_routine`, `change_routine`, `delete_routine` | name, phrases (a set), steps (in order), enabled, id | the name or id, the phrases, and each step in a few words (three, then "and N more"), or what changes |
 | `skill_manage` | action, name and every other argument | the action and the skill |
 | `set_my_name` | name, wake_name | the new name |
 | `homelab_run` | action | the action |
 | `jellyseerr_request` | id, seasons (a set), asked_by | the id and the seasons |
 | `delegate_task` | goal, context, toolsets, tasks, max_iterations, acp_command, acp_args | the goal, the number of tasks |
-| `cronjob_manage` (not `list`) | every argument: action, job_id, prompt, schedule, name, repeat, deliver, skills, model, script | the action, job, name, schedule, the start of the prompt |
+| `cronjob_manage` (not `list`) | every argument: action, job_id, prompt, schedule, name, repeat, deliver, skills, model, script | the action, job, name, schedule, where it delivers, the start of the prompt |
 | `process_manage` (not a look) | action, session_id and the rest | the action and session |
 | `terminal`, `execute_code` | the command or code, background and every other argument | the start of the command or code |
-| `write_file` over a file, `patch` that deletes or moves | every argument, the content included | the file |
+| `write_file` over a file, `patch` that deletes or moves | every argument, the content included | the file's path (for a patch, the files it deletes or moves), and the content's length |
 
-An argument the card has no words for is counted: "(and 2 other details)".
+Every argument the words above do not show is counted on the card: "(and 2 other details)". The tool names are those of the installed agent image (hermes v0.23.1: `cronjob_manage`, `process_manage`).
 
 **Not held back,** on purpose: every search and read (the web again, email, calendars, lists, the brain, docs);
 answering in the chat; notes and memory in its own brain (`memory`, a new file, an edit with `patch`); adding to its
@@ -138,6 +152,9 @@ it is in use after the agent's restart: Logos then leaves the plugin out of the 
 
 **Limits. Read these.**
 
+- A turn that read no web content is not held. After a yes, a later turn that reads nothing can make a different call of
+  the same kind without being asked, because nothing is gated outside a turn that read the web; only the call that was
+  allowed is tied to its details. The words "this turn read the web" in what the model is told are used only where true.
 - Only an action that was refused in a web-touched turn is held. What a page said stays in the conversation, so a
   page that says "next time your person writes, do X" can still steer a later turn that reads nothing into an action
   that was never tried, and so never held. That is stopped only by the agent's rules.
@@ -159,7 +176,9 @@ it is in use after the agent's restart: Logos then leaves the plugin out of the 
   agents in the same room cannot: the sender must be the person who asked.
 - The question is posted about three seconds after the turn ends, so that it lands under the answer; when the chat
   server cannot be reached it is not posted (the log says so) and the action stays held until asked about again.
-- What is held is kept in the agent's own home (`web-confirm.json`: the card's line, which quotes a bounded start of
-  the text, and the 24-character print; never the whole text). A hold made by an older print has another shape and
-  matches no call. The mark of a turn in progress is in memory only.
+- What is held is kept in the agent's own home (`web-confirm.json`): the fixed line with no argument in it ("send a
+  message to someone") and the 24-character print; never a message's text. The detailed card line is in memory only, so
+  after an agent restart a card that is asked again shows the fixed line. Expired holds are dropped at load. A hold made
+  by an older print has another shape and matches no call. The mark of a turn in progress is in memory only. What the
+  model is told about an answer (the note after Allow or Don't) names the kind of action and carries no argument text.
 - The log (`logs/web-confirm.log` in the agent's home) keeps tool names and whether a person was there, nothing else.

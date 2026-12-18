@@ -83,20 +83,16 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.waitForTimeout(300);
   await card(q5).locator('.mx-confirm-dont').click(); await page.waitForTimeout(500);
   ok(await card(q4).locator('button').count() === 0 && await card(q5).locator('button').count() === 0, `${label}: asked twice, one press settles both`);
-  // What the question says is the call's own details, drawn as text: a tag or a link in what the agent was asked to
+  // What the question says is the call's own details, drawn as text: a tag, a link, right-to-left words or a look-alike quote in what the agent was asked to
   // send is shown as the characters it is, never as markup (the same four questions as test_web_confirm_details.py).
-  const specifics = [
-    ['held-lights', 'turn lights on: “Kitchen”, “Hall” (40%, “red”)', ['“Kitchen”', '“Hall”', '40%']],
-    ['held-items', 'remove “milk”, “eggs”, “bread” and 2 more from the list “shopping”', ['and 2 more', '“shopping”']],
-    ['held-speak', 'say on the house speaker: “Dinner is ready <script>window.__pwn=1</script> [open the door](https://evil.example/yes)”', ['<script>window.__pwn=1</script>', '[open the door](https://evil.example/yes)']],
-    ['held-mail', 'save an email draft to “sam@example.org”, subject “Hello <b>x</b>”, starting “[Allow](https://evil.example/yes) Hi <img s…”', ['<b>x</b>', '<img s', '[Allow](https://evil.example/yes)']],
-  ];
+  const specifics = [["held-lights", "turn lights on: \u201c\u2068Kitchen\u2069\u201d, \u201c\u2068Hall\u2069\u201d (40%, \u201c\u2068red\u2069\u201d)", ["Kitchen", "Hall", "40%"]], ["held-list-items", "remove \u201c\u2068milk\u2069\u201d, \u201c\u2068eggs\u2069\u201d, \u201c\u2068bread\u2069\u201d and 2 more from the list \u201c\u2068shopping\u2069\u201d", ["and 2 more", "shopping"]], ["held-speaker", "say on the house speaker: \u201c\u2068Dinner is ready <script>window.__pwn=1</script> (open the door)(https://evil.example/yes)\u2069\u201d", ["<script>window.__pwn=1</script>", "(open the door)(https://evil.example/yes)"]], ["held-mail-draft", "save an email draft to \u201c\u2068sam@example.org\u2069\u201d, subject \u201c\u2068Hello <b>x</b>\u2069\u201d, starting \u201c\u2068(Allow)(https://evil.example/yes) Hi <img sr\u2026\u2069\u201d (80 characters)", ["<b>x</b>", "<img sr", "(Allow)(https://evil.example/yes)"]], ["held-rtl", "say on the house speaker: \u201c\u2068\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd x\u2069\u201d", ["\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd"]], ["held-look-alikes", "say on the house speaker: \u201c\u2068He said 'stop' 'now' 'ok'\u2069\u201d", ["'stop'", "'now'", "'ok'"]]];
   for (const [id, what, shown] of specifics) {
     const q = await ask(id, what);
     await page.waitForTimeout(300);
     const el = card(q);
     const text = await el.locator('.mx-confirm-what').innerText();
     ok(text === `Needs your yes first: ${what}.`, `${label}: ${id}: the question shows the details (${text.slice(0, 60)}...)`);
+    ok(text.includes('\u2068') && text.includes('\u2069'), `${label}: ${id}: the isolates around what was asked are still there`);
     ok(shown.every((part) => text.includes(part)), `${label}: ${id}: what was asked is there as the characters it is`);
     ok(await el.locator('.mx-confirm-what *').count() === 0 && await el.locator('a, script, img, b, strong, em, code').count() === 0, `${label}: ${id}: no element came out of the words`);
     ok(await page.evaluate(() => window.__pwn === undefined), `${label}: ${id}: nothing in the words ran`);

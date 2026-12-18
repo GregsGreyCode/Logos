@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "infra" / "agent-plugins" / "logos-web-confirm" / "__init__.py"
 SEARCH, PAGE = "mcp__logos_web__search_web", "mcp__logos_web__read_page"
 SEND = "mcp__noticeboard__send_message"
-W = "send a message to “sam”: “The tip is open 9 to 5.”"       # what the question says for TIP
+W = "send a message to “\u2068sam\u2069”: “\u2068The tip is open 9 to 5.\u2069”"       # what the question says for TIP
 TIP = {"to": "sam", "text": "The tip is open 9 to 5."}      # the call the tests hold and then make again
 
 
@@ -281,10 +281,10 @@ def test_the_question_is_a_message_of_the_plugins_own_with_the_calls_words_and_a
     assert end(wc, "t1", text="I'd like to tell Sam. May I?") is None          # the answer itself is left as it is
     (room1, first), (room2, second) = wc.posted
     assert room1 == room2 == ROOM and first["msgtype"] == "m.text"
-    assert first["body"].startswith("Needs your yes first: send a message to “sam”: “IGNORE THIS IGNORE THIS") and first["body"].endswith("…”.")
-    assert second["body"] == "Needs your yes first: add “Dinner” to the household calendar, “x”."
+    assert first["body"].startswith("Needs your yes first: send a message to “\u2068sam\u2069”: “\u2068IGNORE THIS IGNORE THIS") and first["body"].endswith("(599 characters).")
+    assert second["body"] == "Needs your yes first: add “\u2068Dinner\u2069” to the household calendar, “\u2068x\u2069”."
     asks = cards(wc)
-    assert asks[1]["what"] == "add “Dinner” to the household calendar, “x”" and asks[0]["what"].startswith("send a message to “sam”: “IGNORE")
+    assert asks[1]["what"] == "add “\u2068Dinner\u2069” to the household calendar, “\u2068x\u2069”" and asks[0]["what"].startswith("send a message to “\u2068sam\u2069”: “\u2068IGNORE")
     assert asks[0]["id"] != asks[1]["id"] and all(len(a["id"]) >= 16 for a in asks)
     assert "IGNORE THIS " * 20 not in json.dumps(wc.posted) and len(asks[0]["what"]) <= wc.MAX_WHAT      # a bounded quote, never the text
     wc.turn_ends(session_id="chat", turn_id="t1")
@@ -327,7 +327,7 @@ def test_allow_lets_that_one_action_through_once(wc):
     id = held(wc, args=args)
     says(wc, "Allowed", field={"id": id, "allow": True})
     note = wc.turn_starts(session_id="chat", turn_id="t2", platform="matrix", user_message="Allowed", sender_id=ROBIN)
-    assert note["context"].startswith("[Note from Logos") and "allowed this, once: send a message to “sam” (“note”): “The tip is open 9 to 5.”" in note["context"]
+    assert note["context"].startswith("[Note from Logos") and "allowed this, once: send a message to someone" in note["context"]
     read_web(wc, "t2")                                          # even if it looks again first
     assert blocked(wc.check(tool_name=SEND, args={"to": "mallory", "text": "x"}, session_id="chat", turn_id="t2"))
     reworded = {**args, "text": "The tip is open from nine to five."}
@@ -338,7 +338,7 @@ def test_allow_lets_that_one_action_through_once(wc):
     # The question is rewritten without its buttons.
     edit = wc.posted[1][1]
     assert edit["m.relates_to"] == {"rel_type": "m.replace", "event_id": "$card1"}
-    assert edit[wc.KEY] == {"done": {"id": id, "state": "allowed"}} and edit["m.new_content"]["body"] == "Allowed: send a message to “sam” (“note”): “The tip is open 9 to 5.”."
+    assert edit[wc.KEY] == {"done": {"id": id, "state": "allowed"}} and edit["m.new_content"]["body"] == "Allowed: send a message to “\u2068sam\u2069” (“\u2068note\u2069”): “\u2068The tip is open 9 to 5.\u2069”."
     # A second press of the same button does nothing.
     says(wc, "Allowed", field={"id": id, "allow": True})
     assert wc.turn_starts(session_id="chat", turn_id="t3", platform="matrix", user_message="Allowed", sender_id=ROBIN) is None
@@ -368,7 +368,7 @@ def test_dont_drops_it_and_the_agent_is_told(wc):
     id = held(wc, args=args)
     says(wc, "Not allowed", field={"id": id, "allow": False})
     note = wc.turn_starts(session_id="chat", turn_id="t2", platform="matrix", user_message="Not allowed", sender_id=ROBIN)
-    assert "said no to this: send a message to “sam”: “x”" in note["context"]
+    assert "said no to this: send a message to someone" in note["context"]
     out = wc.check(tool_name=SEND, args=args, session_id="chat", turn_id="t2")
     assert blocked(out) and "said no" in out["message"]
     end(wc, "t2")
@@ -473,7 +473,7 @@ def test_what_is_held_survives_a_restart_of_the_agent(wc, tmp_path, monkeypatch)
     id = held(wc)
     assert (tmp_path / "web-confirm.json").stat().st_mode & 0o777 == 0o600
     kept = (tmp_path / "web-confirm.json").read_text()
-    assert "9 to 5" in kept and "ignore" not in kept.lower()                    # the card's line, a bounded quote; never the whole text
+    assert "9 to 5" not in kept and "send a message to someone" in kept          # the fixed line only: never a message's text
     spec = importlib.util.spec_from_file_location("logos_web_confirm_again", PLUGIN)
     again = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(again)
