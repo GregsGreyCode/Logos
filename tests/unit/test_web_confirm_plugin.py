@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "infra" / "agent-plugins" / "logos-web-confirm" / "__init__.py"
 SEARCH, PAGE = "mcp__logos_web__search_web", "mcp__logos_web__read_page"
 SEND = "mcp__noticeboard__send_message"
+W = "send a message to “sam”: “The tip is open 9 to 5.”"       # what the question says for TIP
+TIP = {"to": "sam", "text": "The tip is open 9 to 5."}      # the call the tests hold and then make again
 
 
 ROBIN, ROOM = "@robin:example.org", "!robin:example.org"
@@ -88,10 +90,10 @@ def blocked(out) -> bool:
 def test_a_turn_is_web_touched_from_a_web_answer_until_it_ends(wc):
     chat(wc, "t1")
     assert not wc.touched("chat", "t1")
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t1") is None     # nothing read yet
+    assert wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t1") is None     # nothing read yet
     read_web(wc, "t1")
     assert wc.touched("chat", "t1")
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t1"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t1"))
     chat(wc, "t2", words="thanks")
     assert not wc.touched("chat", "t2")                       # a new turn carries no mark
     assert wc.check(tool_name=SEND, args={"to": "kim"}, session_id="chat", turn_id="t2") is None
@@ -118,14 +120,14 @@ def test_a_turn_whose_start_was_not_seen_does_not_inherit_the_mark(wc):
     # Without turn ids at all, the mark holds until the session's next pre_llm_call.
     wc.turn_starts(session_id="old", platform="matrix", user_message="hi")
     wc.web_answered(tool_name=SEARCH, session_id="old")
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="old"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="old"))
     wc.turn_starts(session_id="old", platform="matrix", user_message="and now?")
     assert wc.check(tool_name=SEND, args={"to": "kim"}, session_id="old") is None
 
 
 def test_a_session_never_introduced_is_still_marked_and_told_to_ask(wc):
     read_web(wc, "t9", session="unknown")
-    out = wc.check(tool_name=SEND, args={"to": "sam"}, session_id="unknown", turn_id="t9")
+    out = wc.check(tool_name=SEND, args=TIP, session_id="unknown", turn_id="t9")
     assert blocked(out) and "needs your person's yes" in out["message"]
 
 
@@ -279,12 +281,12 @@ def test_the_question_is_a_message_of_the_plugins_own_with_the_calls_words_and_a
     assert end(wc, "t1", text="I'd like to tell Sam. May I?") is None          # the answer itself is left as it is
     (room1, first), (room2, second) = wc.posted
     assert room1 == room2 == ROOM and first["msgtype"] == "m.text"
-    assert first["body"] == "Needs your yes first: send a message to sam."
-    assert second["body"] == "Needs your yes first: add 'Dinner' to the household calendar."
+    assert first["body"].startswith("Needs your yes first: send a message to “sam”: “IGNORE THIS IGNORE THIS") and first["body"].endswith("…”.")
+    assert second["body"] == "Needs your yes first: add “Dinner” to the household calendar, “x”."
     asks = cards(wc)
-    assert [a["what"] for a in asks] == ["send a message to sam", "add 'Dinner' to the household calendar"]
+    assert asks[1]["what"] == "add “Dinner” to the household calendar, “x”" and asks[0]["what"].startswith("send a message to “sam”: “IGNORE")
     assert asks[0]["id"] != asks[1]["id"] and all(len(a["id"]) >= 16 for a in asks)
-    assert "IGNORE" not in json.dumps(wc.posted)
+    assert "IGNORE THIS " * 20 not in json.dumps(wc.posted) and len(asks[0]["what"]) <= wc.MAX_WHAT      # a bounded quote, never the text
     wc.turn_ends(session_id="chat", turn_id="t1")
     assert len(wc.posted) == 2                                                 # asked once
     # In a conversation thread the question goes into that thread.
@@ -292,7 +294,7 @@ def test_the_question_is_a_message_of_the_plugins_own_with_the_calls_words_and_a
     says(wc, "look", thread="$root")
     wc.turn_starts(session_id="thr", turn_id="t1", platform="matrix", user_message="look", sender_id=ROBIN)
     read_web(wc, "t1", session="thr")
-    wc.check(tool_name=SEND, args={"to": "sam"}, session_id="thr", turn_id="t1")
+    wc.check(tool_name=SEND, args=TIP, session_id="thr", turn_id="t1")
     end(wc, "t1", session="thr")
     assert wc.posted[-1][1]["m.relates_to"]["rel_type"] == "m.thread" and wc.posted[-1][1]["m.relates_to"]["event_id"] == "$root"
 
@@ -325,17 +327,18 @@ def test_allow_lets_that_one_action_through_once(wc):
     id = held(wc, args=args)
     says(wc, "Allowed", field={"id": id, "allow": True})
     note = wc.turn_starts(session_id="chat", turn_id="t2", platform="matrix", user_message="Allowed", sender_id=ROBIN)
-    assert note["context"].startswith("[Note from Logos") and "allowed this, once: send a message to sam" in note["context"]
+    assert note["context"].startswith("[Note from Logos") and "allowed this, once: send a message to “sam” (“note”): “The tip is open 9 to 5.”" in note["context"]
     read_web(wc, "t2")                                          # even if it looks again first
     assert blocked(wc.check(tool_name=SEND, args={"to": "mallory", "text": "x"}, session_id="chat", turn_id="t2"))
     reworded = {**args, "text": "The tip is open from nine to five."}
-    assert wc.check(tool_name=SEND, args=reworded, session_id="chat", turn_id="t2") is None     # same tool, same target
-    assert blocked(wc.check(tool_name=SEND, args=reworded, session_id="chat", turn_id="t2"))   # once: the next one is asked anew
+    assert blocked(wc.check(tool_name=SEND, args=reworded, session_id="chat", turn_id="t2"))   # the yes was for these words only
+    assert wc.check(tool_name=SEND, args=args, session_id="chat", turn_id="t2") is None
+    assert blocked(wc.check(tool_name=SEND, args=args, session_id="chat", turn_id="t2"))       # once: the next one is asked anew
     assert "passed_after_yes" in Path(wc.LOG).read_text()
     # The question is rewritten without its buttons.
     edit = wc.posted[1][1]
     assert edit["m.relates_to"] == {"rel_type": "m.replace", "event_id": "$card1"}
-    assert edit[wc.KEY] == {"done": {"id": id, "state": "allowed"}} and edit["m.new_content"]["body"] == "Allowed: send a message to sam."
+    assert edit[wc.KEY] == {"done": {"id": id, "state": "allowed"}} and edit["m.new_content"]["body"] == "Allowed: send a message to “sam” (“note”): “The tip is open 9 to 5.”."
     # A second press of the same button does nothing.
     says(wc, "Allowed", field={"id": id, "allow": True})
     assert wc.turn_starts(session_id="chat", turn_id="t3", platform="matrix", user_message="Allowed", sender_id=ROBIN) is None
@@ -348,7 +351,7 @@ def test_an_allow_runs_out(wc, monkeypatch):
     real = wc.time.time
     monkeypatch.setattr(wc.time, "time", lambda: real() + wc.ALLOW_FOR + 5)
     chat(wc, "t3", words="go on then, send it")
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t3") is None   # nothing held, no web: as any turn
+    assert wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t3") is None   # nothing held, no web: as any turn
     assert "passed_after_yes" not in Path(wc.LOG).read_text() and not wc._held
 
 
@@ -365,7 +368,7 @@ def test_dont_drops_it_and_the_agent_is_told(wc):
     id = held(wc, args=args)
     says(wc, "Not allowed", field={"id": id, "allow": False})
     note = wc.turn_starts(session_id="chat", turn_id="t2", platform="matrix", user_message="Not allowed", sender_id=ROBIN)
-    assert "said no to this: send a message to sam" in note["context"]
+    assert "said no to this: send a message to “sam”: “x”" in note["context"]
     out = wc.check(tool_name=SEND, args=args, session_id="chat", turn_id="t2")
     assert blocked(out) and "said no" in out["message"]
     end(wc, "t2")
@@ -383,7 +386,7 @@ def test_a_plain_typed_yes_allows(wc, words):
     held(wc)
     note = chat(wc, "t2", words=words)
     assert "allowed this, once" in note["context"]
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t2") is None
+    assert wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t2") is None
     assert wc.posted[-1][1][wc.KEY]["done"]["state"] == "allowed"          # the buttons go after a typed answer too
 
 
@@ -392,7 +395,7 @@ def test_a_plain_typed_no_drops_it(wc, words):
     held(wc)
     note = chat(wc, "t2", words=words)
     assert "said no to this" in note["context"]
-    out = wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t2")
+    out = wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t2")
     assert blocked(out) and "said no" in out["message"]
 
 
@@ -402,7 +405,7 @@ def test_a_plain_typed_no_drops_it(wc, words):
 def test_anything_else_leaves_it_held(wc, words):
     held(wc)
     assert chat(wc, "t2", words=words or " ") is None
-    out = wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t2")
+    out = wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t2")
     assert blocked(out) and "still waiting" in out["message"]
 
 
@@ -411,10 +414,10 @@ def test_a_typed_yes_long_after_the_question_is_not_about_it_but_the_button_stil
     real = wc.time.time
     monkeypatch.setattr(wc.time, "time", lambda: real() + wc.TYPED_FOR + 60)
     assert chat(wc, "t2", words="ok") is None
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t2"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t2"))
     says(wc, "Allowed", field={"id": id, "allow": True})
     chat(wc, "t3", words="Allowed")
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t3") is None
+    assert wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t3") is None
 
 
 def test_neither_a_page_nor_the_model_can_say_yes(wc):
@@ -460,16 +463,17 @@ def test_only_the_person_who_was_asked_in_that_conversation_can_answer(wc):
     says(wc, "Allowed", field={"id": "not-" + id, "allow": True})               # an id that names nothing
     assert wc.held_in(wc.keys["chat"], "pending") and not wc.held_in(wc.keys["chat"], "allowed")
     chat(wc, "t2", words="hm")
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t2"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t2"))
     says(wc, "Allowed", field=press)
     chat(wc, "t3", words="Allowed")
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t3") is None
+    assert wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t3") is None
 
 
 def test_what_is_held_survives_a_restart_of_the_agent(wc, tmp_path, monkeypatch):
     id = held(wc)
     assert (tmp_path / "web-confirm.json").stat().st_mode & 0o777 == 0o600
-    assert "9 to 5" not in (tmp_path / "web-confirm.json").read_text()          # the short line, never a message's text
+    kept = (tmp_path / "web-confirm.json").read_text()
+    assert "9 to 5" in kept and "ignore" not in kept.lower()                    # the card's line, a bounded quote; never the whole text
     spec = importlib.util.spec_from_file_location("logos_web_confirm_again", PLUGIN)
     again = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(again)
@@ -478,46 +482,46 @@ def test_what_is_held_survives_a_restart_of_the_agent(wc, tmp_path, monkeypatch)
     monkeypatch.setattr(again, "send", lambda *a, **k: True)
     assert [e["id"] for e in again.held_in(wc.keys["chat"], "pending")] == [id]
     again.turn_starts(session_id="chat", turn_id="t9", platform="matrix", user_message="well?", sender_id=ROBIN)
-    assert blocked(again.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t9"))
+    assert blocked(again.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t9"))
 
 
 def test_outside_matrix_the_answer_carries_the_line_and_a_typed_yes_works(wc):
     """The house speaker, or a request Logos makes for a person: no room to post buttons in."""
     wc.turn_starts(session_id="voice-1", turn_id="t1", platform="api_server", user_message="look it up and tell Sam", sender_id="robin")
     read_web(wc, "t1", session="voice-1")
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="voice-1", turn_id="t1"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="voice-1", turn_id="t1"))
     out = wc.answer(response_text="Shall I tell Sam?", session_id="voice-1", turn_id="t1")
-    assert out == "Shall I tell Sam?\n\nNeeds your yes first (I read the web in this answer): send a message to sam."
+    assert out == "Shall I tell Sam?\n\nNeeds your yes first (I read the web in this answer): " + W + "."
     wc.turn_ends(session_id="voice-1", turn_id="t1")
     assert not wc.posted
     assert wc.turn_starts(session_id="voice-1", turn_id="t2", platform="api_server", user_message="hm", sender_id="robin") is None
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="voice-1", turn_id="t2"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="voice-1", turn_id="t2"))
     assert wc.turn_starts(session_id="voice-1", turn_id="t3", platform="api_server", user_message="yes", sender_id="someone-else") is None
     note = wc.turn_starts(session_id="voice-1", turn_id="t4", platform="api_server",
                           user_message="yes [Note from Logos, not from your person: heard at the speaker]", sender_id="robin")
     assert "allowed this, once" in note["context"]
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="voice-1", turn_id="t4") is None
+    assert wc.check(tool_name=SEND, args=TIP, session_id="voice-1", turn_id="t4") is None
 
 
 # ── scheduled runs and helpers ────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_scheduled_run_that_read_the_web_is_refused_and_says_so(wc):
     wc.turn_starts(session_id="job", turn_id="j1", platform="cron", user_message="Every morning: the news about bins, tell Sam's agent.")
-    assert wc.check(tool_name=SEND, args={"to": "sam"}, session_id="job", turn_id="j1") is None   # before reading: as before
+    assert wc.check(tool_name=SEND, args=TIP, session_id="job", turn_id="j1") is None   # before reading: as before
     read_web(wc, "j1", session="job")
-    out = wc.check(tool_name=SEND, args={"to": "sam"}, session_id="job", turn_id="j1")
+    out = wc.check(tool_name=SEND, args=TIP, session_id="job", turn_id="j1")
     assert blocked(out) and "Nobody is here to ask" in out["message"] and "ask them" not in out["message"]
     said = wc.answer(response_text="The bins go out on Friday.", session_id="job", turn_id="j1", platform="cron")
     assert said == ("The bins go out on Friday.\n\nNot done, because this run read the web and nobody could be asked: "
-                    "send a message to sam.")
+                    + W + ".")
     # The next run starts clean: no pass was kept for it.
     wc.turn_starts(session_id="job", turn_id="j2", platform="cron", user_message="Every morning: ...")
     read_web(wc, "j2", session="job")
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="job", turn_id="j2"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="job", turn_id="j2"))
     assert not wc._held and not wc.posted                     # nothing is held for a run, and nobody is asked
     # A run that would have said nothing still says what was not done; a failed run's words are left alone.
     assert wc.answer(response_text="[SILENT]", session_id="job", turn_id="j2").startswith("Not done, because")
-    wc.check(tool_name=SEND, args={"to": "sam"}, session_id="job", turn_id="j2")
+    wc.check(tool_name=SEND, args=TIP, session_id="job", turn_id="j2")
     assert wc.answer(response_text="[CRON_FAILURE]\nwent round in circles", session_id="job", turn_id="j2") is None
 
 
@@ -525,9 +529,9 @@ def test_a_helper_that_read_the_web_marks_its_parents_turn(wc):
     chat(wc, "t1")
     wc.turn_starts(session_id="child", turn_id="c1", platform="matrix", user_message="look this up", parent_session_id="chat")
     read_web(wc, "c1", session="child")
-    out = wc.check(tool_name=SEND, args={"to": "sam"}, session_id="child", turn_id="c1")
+    out = wc.check(tool_name=SEND, args=TIP, session_id="child", turn_id="c1")
     assert blocked(out) and "Nobody is here to ask" in out["message"]
-    assert blocked(wc.check(tool_name=SEND, args={"to": "sam"}, session_id="chat", turn_id="t1"))
+    assert blocked(wc.check(tool_name=SEND, args=TIP, session_id="chat", turn_id="t1"))
 
 
 # ── set up ────────────────────────────────────────────────────────────────────────────────────────────────────────

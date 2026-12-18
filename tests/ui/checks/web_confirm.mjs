@@ -83,6 +83,27 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   await page.waitForTimeout(300);
   await card(q5).locator('.mx-confirm-dont').click(); await page.waitForTimeout(500);
   ok(await card(q4).locator('button').count() === 0 && await card(q5).locator('button').count() === 0, `${label}: asked twice, one press settles both`);
+  // What the question says is the call's own details, drawn as text: a tag or a link in what the agent was asked to
+  // send is shown as the characters it is, never as markup (the same four questions as test_web_confirm_details.py).
+  const specifics = [
+    ['held-lights', 'turn lights on: “Kitchen”, “Hall” (40%, “red”)', ['“Kitchen”', '“Hall”', '40%']],
+    ['held-items', 'remove “milk”, “eggs”, “bread” and 2 more from the list “shopping”', ['and 2 more', '“shopping”']],
+    ['held-speak', 'say on the house speaker: “Dinner is ready <script>window.__pwn=1</script> [open the door](https://evil.example/yes)”', ['<script>window.__pwn=1</script>', '[open the door](https://evil.example/yes)']],
+    ['held-mail', 'save an email draft to “sam@example.org”, subject “Hello <b>x</b>”, starting “[Allow](https://evil.example/yes) Hi <img s…”', ['<b>x</b>', '<img s', '[Allow](https://evil.example/yes)']],
+  ];
+  for (const [id, what, shown] of specifics) {
+    const q = await ask(id, what);
+    await page.waitForTimeout(300);
+    const el = card(q);
+    const text = await el.locator('.mx-confirm-what').innerText();
+    ok(text === `Needs your yes first: ${what}.`, `${label}: ${id}: the question shows the details (${text.slice(0, 60)}...)`);
+    ok(shown.every((part) => text.includes(part)), `${label}: ${id}: what was asked is there as the characters it is`);
+    ok(await el.locator('.mx-confirm-what *').count() === 0 && await el.locator('a, script, img, b, strong, em, code').count() === 0, `${label}: ${id}: no element came out of the words`);
+    ok(await page.evaluate(() => window.__pwn === undefined), `${label}: ${id}: nothing in the words ran`);
+    ok(await el.locator('button').allInnerTexts().then((b) => b.join('|') === 'Allow|Don’t'), `${label}: ${id}: the only buttons are the card's own`);
+    await el.locator('.mx-confirm-dont').click(); await page.waitForTimeout(300);
+  }
+  await page.screenshot({ path: `${OUT}/web_confirm_${label}_details.png` });
   // A question from yesterday or before: the plugin has forgotten it, so no buttons.
   const old = await page.evaluate(([d, k]) => window.__mx.addEvent(d, { msgtype: 'm.text', body: 'Needs your yes first: delete a list.', [k]: { ask: { id: 'held-old', what: 'delete a list' } } }, undefined, 60 * 25), [D, KEY]);
   await page.waitForTimeout(500);
