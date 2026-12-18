@@ -445,6 +445,9 @@ def test_the_real_server_takes_the_very_lock_a_rebuild_from_outside_takes(radica
     assert srv.call("gary", "PROPFIND", "/gary/", PROPFIND, Depth="0")[0] == 207
     free = time.time() - t0
     assert free < 5
+    # The server made the lock file as its own user: this test's user (a CI runner's) must be let open it too.
+    subprocess.run(["docker", "exec", srv.name, ch.PYTHON, "-c", "import os, sys; os.chmod(sys.argv[1], 0o666)",
+                    f"{ch.ROOT}/collections/.Radicale.lock"], check=True, capture_output=True)
     held, release, answered = threading.Event(), threading.Event(), {}
 
     def hold():
