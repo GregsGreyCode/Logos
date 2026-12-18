@@ -232,6 +232,7 @@ def radicale(tmp_path_factory):
         pytest.skip("Docker and the calendar server's image are needed")
     long_test()
     vol = tmp_path_factory.mktemp("vol")
+    vol.chmod(0o777)                                      # the image's own user writes here, whoever owns the folder (a CI runner)
     worker = os.environ.get("PYTEST_XDIST_WORKER", "gw0")                    # one port per parallel worker
     port = int(os.environ.get("PORT", "9531")) + (int(worker[2:]) if worker[2:].isdigit() else 0)
     name = f"logos-test-radicale-{os.getpid()}"
