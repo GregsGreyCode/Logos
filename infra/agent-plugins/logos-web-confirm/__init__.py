@@ -829,6 +829,8 @@ def _w_draft(a, w):
         if to and showable:
             w.use("to")
             out += " to " + ", ".join(w.address(x) for x in to[:2 - min(lv, 1)]) + (f" and {len(to) - (2 - min(lv, 1))} more" if len(to) > 2 - min(lv, 1) else "")
+        elif to:                       # said in the card's own words: the count alone would hide that it goes to someone
+            out += f" to {len(to)} recipient{'s' if len(to) != 1 else ''} (not shown)"
         if cc:
             if all(SHOWABLE.fullmatch(x) for x in cc):
                 w.use("cc")

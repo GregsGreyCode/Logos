@@ -741,3 +741,10 @@ def test_the_stamped_lists_are_logos_origins(wc):
 def test_more_look_alike_quotes_are_neutralised(wc):
     for c in "\u05f4\u02dd\u2036\u2035\u2037\u2032\u2034\u3003\u2760\u275b\u275c\u275f":
         assert c not in wc._plain(f"a{c}b") and wc._plain(f"a{c}b") == "a'b", hex(ord(c))
+
+
+def test_a_mail_card_that_cannot_show_its_recipients_says_how_many_it_hides(wc):
+    odd = wc.describe(M + "mail_save_draft", {"to": "sam@localhost, kim@example.org", "subject": "Hello", "body": "Hi"})
+    assert "to 2 recipients (not shown)" in odd[0] and "localhost" not in odd[0] and "kim@" not in odd[0]
+    one = wc.describe(M + "mail_save_draft", {"to": "a@" + "x" * 170 + ".example", "subject": "Hello", "body": "Hi"})
+    assert "to 1 recipient (not shown)" in one[0]

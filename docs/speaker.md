@@ -664,7 +664,7 @@ The household agent's exchanges go to the shared room. A request that was **priv
   `Watch.personal`): any tool the [privacy rule](#privacy) treats as private, and the tools that act for the one person
   asking: their energy budget and calendar suggestions (`energy_load`, `energy_check`, `protect_rest`,
   `suggest_energy_rules`, `untagged_events`, `set_kind`, `propose_event`, the drafts) and reminders (hermes's
-  `cronjob`). The lights, the shared lists, the household calendar, birthdays, timers, the time and the weather stay in
+  `cronjob_manage`, or `cronjob`). The lights, the shared lists, the household calendar, birthdays, timers, the time and the weather stay in
   the shared room.
 - **Their switch is on**: Settings › Speaker › Private requests › "Private requests go to my chat with Home" (the
   `speaker_private` option; on unless they switch it off).

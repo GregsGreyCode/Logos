@@ -45,7 +45,7 @@ person's own chat with Home instead (gateway/speaker_private.py finds or makes i
 - the turn was **personal** (:meth:`Watch.personal`): a tool :func:`private_tool` treats as someone's private things,
   a ``list_calendars`` result naming a private calendar, a turn held as private, or, for the household agent (whose
   calendar is the household's), one of the tools that act for the one person asking (:func:`personal_tool`: their
-  energy budget and calendar drafts, their reminders: hermes's ``cronjob``);
+  energy budget and calendar drafts, their reminders: hermes's ``cronjob_manage``, or ``cronjob``);
 - the person's switch, Settings › Speaker › "Private requests go to my chat with Home", is on (the default);
 - they have joined that chat (until then, the shared room as before; Settings › Speaker offers to join it).
 
