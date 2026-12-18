@@ -434,3 +434,73 @@ def test_the_ai_computer_off_alerts_once_it_has_been_off_a_while_and_once_a_day(
     assert len(sent) == 2
     day = {"id": "ai-day:d2", "kind": "ai", "type": "update", "up": True, "title": "AI computer was off 3 times"}
     assert nw.watched(day) is None                                          # the day's line never alerts
+
+
+def test_every_kind_of_alert_is_taken_back_once_it_is_over(watch, monkeypatch):
+    """18 Dec: not only drafts. A suggestion answered, a problem gone: the alert leaves the phone."""
+    app, feed, sent = watch
+    app["push_store"] = Devices(app["push_store"].folder, ["https://fcm.googleapis.com/fcm/send/a"])
+    app["push_session"] = object()
+    cleared = []
+
+    async def send(session, sub, message, key):
+        cleared.append(message)
+        return 201
+    monkeypatch.setattr(push, "send", send)
+    run(app)
+    draft = {"id": "draft:d1", "kind": "calendar_draft", "type": "needs", "title": "Calendar suggestion: Dentist"}
+    down = {"id": "down:alex", "kind": "agent_down", "type": "problem", "title": "Alex agent is not running"}
+    feed["items"] = [draft, down]
+    app["calendar_answered"] = {"alex": {"draft:": True, "birthday:": True}}
+    run(app)
+    assert len(sent) == 2 and cleared == []
+    feed["items"] = [down]
+    app["calendar_answered"] = {"alex": {}}                                 # the calendar did not answer: kept
+    run(app)
+    assert cleared == []
+    app["calendar_answered"] = {"alex": {"draft:": True, "birthday:": True}}   # it did: the suggestion is answered
+    run(app)
+    assert cleared == [{"clear": "n-draft:d1"}]
+    feed["items"] = []                                                      # the agent is back
+    run(app)
+    assert cleared == [{"clear": "n-draft:d1"}, {"clear": "n-down:alex"}]
+    run(app)
+    assert len(cleared) == 2
+
+
+def test_looking_at_notifications_takes_back_every_alert_on_every_phone(tmp_path, monkeypatch):
+    from gateway import notify_prefs
+    monkeypatch.setattr(notify_prefs, "wants_push", lambda username, group: True)
+    monkeypatch.setattr(push, "alerts_private", lambda username: False)
+    app = {"push_store": Devices(tmp_path, ["https://fcm.googleapis.com/fcm/send/a", "https://web.push.apple.com/b"]),
+           "push_session": object(), "push_folder": str(tmp_path)}
+    out = []
+
+    async def send(session, sub, message, key):
+        out.append((sub["endpoint"][8:11], message.get("clear") or message.get("room")))
+        return 201
+    monkeypatch.setattr(push, "send", send)
+
+    first = []
+
+    async def go():
+        await push.send_to(app, "alex", "requests", {"title": "A", "room": "homelab-r1"})
+        await push.send_to(app, "alex", "timers", {"title": "B", "room": "timer-t1"})
+        await push.send_to(app, "kim", "requests", {"title": "A", "room": "homelab-r1"})
+        out.clear()
+        again = {**app}                                                     # a restart: what is out is remembered
+        again.pop("push_shown")
+        assert await push.take_back(again, None, ["homelab-r1"]) == 2       # answered: off every approver's phone
+        assert await push.take_back(again, "alex") == 1                     # looked at: the rest of theirs
+        assert await push.take_back(again, "alex") == 0
+        first.extend(out)
+        app.pop("push_shown")                                               # as the file has it now: none out
+        for n in range(30):                                                 # many out: few pushes take them back
+            await push.send_to(app, "alex", "requests", {"title": "A", "room": f"homelab-x{n}"})
+        out.clear()
+        assert await push.take_back(app, "alex") == 2 and [len(c) for _, c in out] == [25, 5]
+        out.clear()
+    asyncio.run(go())
+    # Never to Apple's push service (a push that shows nothing ends the subscription there).
+    assert first == [("fcm", "homelab-r1"), ("fcm", "homelab-r1"), ("fcm", "timer-t1")]
+    assert json.loads((tmp_path / "push-shown.json").read_text()) == {}

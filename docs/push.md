@@ -116,7 +116,19 @@ only a few seconds.
   (tag `user_visible_auto_notification`), the page closes it along with the chat's own.
 - **Opening a chat clears it.** Notifications are tagged by room, so a newer one replaces the last one.
   Opening a chat, or coming back to it, closes that room's notifications. Opening Notifications
-  closes the ones that link there. No app badge is set.
+  closes the ones that link there on that device, and takes back the rest (below). No app badge is set.
+- **An alert is taken back when what it was about is over**, on every phone of the person. `push.send_to` notes
+  each alert it sends by its tag (`push-shown.json` beside `push.db`, the newest 200 for each person), and
+  `push.take_back` sends `{"clear": <tag>}` for it, which the service worker answers by closing that
+  notification. This happens when a request is answered (a homelab or rename request for all its approvers, a
+  site request for the person who answered, and for everyone once no agent's part of it still waits), a calendar suggestion is added or discarded, a ringing timer is
+  stopped, and when anything the two-minute watch alerted for is gone (`notify_watch.withdraw`: a problem over, a
+  suggestion or a draft no longer waiting, once its service has answered). Looking at Notifications takes back
+  every alert still out for that person (`POST /api/v2/push/looked`), several tags to a push. Chat messages are
+  not among these: their alert goes when the chat is opened on that device. None of this reaches Apple's push
+  service, which ends a subscription whose pushes show nothing: on an iPhone only the page closes alerts (a chat's
+  when it is opened, those that link to Notifications when it is opened, a draft's with its draft), and any other
+  stays until it is swiped away or tapped.
 - **Muting one chat** (**Mute this chat** in the ⋯ menu of an agent's chat (on its row in the chats column from 1100 px), a group's ⋯ menu, or a long press on it in the Chats list; a muted chat shows a struck-through bell in its header): for 1 or 8
   hours, until your morning, until you turn it back on, or only when you are mentioned. This is kept
   with your login (`chat_mutes`, `gateway/notify_prefs.py`), and `handle_notify` follows it. Messages are

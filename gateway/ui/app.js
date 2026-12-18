@@ -562,7 +562,7 @@ else if (can('people_view')) for (const el of document.querySelectorAll('.admin-
 drawTabs(isAdmin());
 rememberTabs(isAdmin());
 rememberOpensOn(isAdmin());
-window.addEventListener('logos:phone-tabs', () => { drawTabs(isAdmin()); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
+window.addEventListener('logos:phone-tabs', () => { drawTabs(isAdmin()); badge(); lightTabs(location.hash.split('?')[0].split('/')[1] || 'home'); });
 // The side menu (3 Dec): your order, the rest under More; again when Settings changes it.
 drawSide();
 rememberSide();

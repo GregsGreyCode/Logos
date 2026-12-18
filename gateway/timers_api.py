@@ -125,6 +125,16 @@ class Timers:
         self.word_stop: Optional[Tuple[float, str]] = None
         self.word_stop_how = ""              # what stopped it then (one of STOPPED_BY), 7 Dec
 
+    def alert_word(self, tid: str) -> str:
+        """The word a ringing timer's phone alert carries, so a tap on it can stop that ring (handle_alert_stop)."""
+        import secrets
+        words = self.__dict__.setdefault("alert_words", {})
+        if len(words) > 200:
+            for k in list(words)[:100]:
+                words.pop(k, None)
+        words[tid] = secrets.token_urlsafe(18)
+        return words[tid]
+
     def _changed(self) -> None:
         for fn in [self.changed, *self.listeners]:
             if fn is None:
@@ -523,7 +533,10 @@ async def ring(app: Any, t: tm.Timer, first: bool) -> None:
                 lab = t.said or t.label
                 await push.send_to(app, t.who, GROUP, {
                     "title": "Alarm" if t.kind == "alarm" else (f"{lab[:1].upper()}{lab[1:]} timer" if lab else "Timer"),
-                    "body": "Time's up. Open Notifications to stop it.", "link": "#/noticeboard", "room": f"timer-{t.id}"})
+                    "body": "Time's up. Tap to stop it.", "link": "#/noticeboard", "room": f"timer-{t.id}",
+                    # A tap on the alert stops it from the phone, without waiting for Logos to open (sw.js): the
+                    # word below is this ring's own, and goes with the person's sign-in on that phone.
+                    "stop": {"path": f"{PATH}/{t.id}/stop-from-alert", "word": svc.alert_word(t.id)}})
             except Exception as e:
                 logger.warning("timers: phone alert failed (%s)", type(e).__name__)
     if not svc.on_speaker.get(t.id, True):
@@ -579,11 +592,12 @@ async def _ring_on_speakers(svc: "Timers", pusher: Any, t: tm.Timer, entity: str
 
 
 async def _stopped(app: Any, t: tm.Timer) -> None:
-    """A ringing timer stopped: its phone alert taken away."""
+    """A ringing timer stopped: its phone alert taken away, and the alert's word with it."""
+    app["timers"].__dict__.get("alert_words", {}).pop(t.id, None)
     if t.who:
         try:
             from gateway import push
-            await push.send_to(app, t.who, GROUP, {"clear": f"timer-{t.id}"})
+            await push.take_back(app, t.who, [f"timer-{t.id}"])
         except Exception:
             pass
 
@@ -1039,12 +1053,40 @@ async def handle_op(request: Any) -> Any:
     return web.json_response(await listing_for(request))
 
 
+async def handle_alert_stop(request: Any) -> Any:
+    """POST /api/v2/timers/{id}/stop-from-alert {"word"}: the tap on a ringing timer's phone alert (sw.js). The
+    service worker cannot send the page's CSRF token, so the alert's own word stands in for it: this ring's, sent
+    only inside the encrypted push to that person's phones. Still a timer the signed-in person may stop on Home
+    (their own or their household's), only while it rings, and only Stop."""
+    import hmac
+    from aiohttp import web
+    svc, hid, user = await _person(request)
+    tid = request.match_info["id"]
+    try:
+        word = str((await request.json()).get("word") or "")
+    except (ValueError, AttributeError, TypeError):
+        word = ""
+    want = svc.__dict__.get("alert_words", {}).get(tid) or ""
+    if not word or not want or not hmac.compare_digest(word.encode(), want.encode()):
+        return web.json_response({"error": "forbidden"}, status=403)
+    t = svc.mine(tid, hid, user["username"])
+    if t is None:
+        raise web.HTTPNotFound()
+    svc.__dict__["alert_words"].pop(tid, None)
+    # Only what the alert was about: a timer that rings. One given more time since (the alert may still be on a
+    # phone the take-back did not reach) is left running.
+    if t.state != tm.RINGING or svc.change(tid, "stop", 0) is None:
+        return web.json_response({"stopped": False}, status=409)
+    return web.json_response({"stopped": True})
+
+
 def register(app: Any) -> None:
     from gateway.auth.middleware import require_csrf
     if "timers" not in app:
         app["timers"] = Timers(os.environ)
     app.router.add_get(PATH, handle_list)
     app.router.add_post(PATH, require_csrf(handle_new))
+    app.router.add_post(PATH + "/{id}/stop-from-alert", handle_alert_stop)       # before {op}: its own check, no CSRF
     app.router.add_post(PATH + "/{id}/{op}", require_csrf(handle_op))
     app.on_startup.append(_start)
     app.on_cleanup.append(_stop)

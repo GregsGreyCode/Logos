@@ -220,6 +220,13 @@ async def handle_decide(request: web.Request) -> web.Response:
     # agents in it is decided; the other agents' people still decide theirs.
     status, body = await asyncio.to_thread(net.decide_group, request.match_info["rid"], request.match_info["decision"],
                                            user["username"], user["id"] or None)
+    if status == 200:
+        # Answered: its alert leaves this person's phones; and everyone's once nothing of that question still waits
+        # (several agents may have asked at once: the other agents' people still decide theirs).
+        from gateway import push
+        rid = request.match_info["rid"]
+        left = [r for r in await asyncio.to_thread(net.pending) if rid in (str(r.get("group") or ""), str(r.get("id") or ""))]
+        await push.take_back(request.app, user["username"].lower() if left else None, [f"net-{rid}"[:120]])
     return web.json_response(body, status=status)
 
 

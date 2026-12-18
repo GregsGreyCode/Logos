@@ -82,6 +82,26 @@ const ASK_MS = 450;
 const tagOf = (m) => String((m && m.room) || 'logos');
 // Pure: whether to show `m`, given what the windows on screen answered ({ showing: true|false } each, or null for
 // a window that did not answer in time). Shown unless one says it is showing exactly that chat, in front.
+// A ringing timer's alert (18 Dec): a tap stops it from here, before any page opens. `stop` is where to say so and
+// this ring's own word (gateway/timers_api.py handle_alert_stop); only a timers address of this site is ever called.
+const STOP_MS = 3500;
+const STOP_PATH = /^\/api\/v2\/timers\/[\w-]{1,80}\/stop-from-alert$/;
+function stopOf(m) {
+  const s = m && m.stop;
+  return s && typeof s.path === 'string' && STOP_PATH.test(s.path) && typeof s.word === 'string' && s.word ? { path: s.path, word: s.word } : null;
+}
+async function stopFromAlert(stop) {
+  try {
+    // Within STOP_MS in all: a browser lets a tap open a window only for a few seconds, and that is the fallback.
+    const stopAt = new AbortController();
+    setTimeout(() => stopAt.abort(), STOP_MS);
+    const say = () => fetch(stop.path, { method: 'POST', credentials: 'same-origin', signal: stopAt.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ word: stop.word }) });
+    let r = await say();
+    // The short sign-in has run out (it lasts minutes; the page renews it as it goes): renewed here the same way, once.
+    if (r.status === 401 && (await fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin', signal: stopAt.signal })).ok) r = await say();
+    return r.ok || r.status === 409;          // 409: stopped already (the speaker, another phone)
+  } catch (err) { return false; }
+}
 function shouldShow(m, answers) {
   if (!m || m.clear) return false;
   return !(answers || []).some((a) => a && a.showing === true);
@@ -101,9 +121,10 @@ function ask(win, m) {
 // A push that takes an alert back (14 Dec: a draft sent from the mail app is no longer "ready to send"):
 // `clear` is the tag of the notification to close. Nothing is shown.
 async function onClear(m) {
-  const tag = String(m.clear || '');
-  if (!tag) return false;
-  for (const n of await self.registration.getNotifications({ tag }).catch(() => [])) n.close();
+  // One tag, or several in one push (looking at Notifications takes back all that are out).
+  for (const tag of (Array.isArray(m.clear) ? m.clear : [m.clear]).map((t) => String(t || '')).filter(Boolean)) {
+    for (const n of await self.registration.getNotifications({ tag }).catch(() => [])) n.close();
+  }
   return false;
 }
 // This chat's latest alert: when, and which conversation it is in ("main", a thread's id, or none when not told), kept for the
@@ -174,12 +195,12 @@ async function onPush(m) {
     // The small status-bar icon: Android draws it from the alpha of a one-colour image; without it Chrome
     // shows a plain bell (22 Nov).
     badge: '/static/badge-96.png',
-    data: { link: m.link || '#/home', room: m.room || '' },
+    data: { link: m.link || '#/home', room: m.room || '', stop: stopOf(m) },
   });
   await noted;
   return true;
 }
-self.__logosPush = { shouldShow, tagOf, onPush, onClear, noteAlert };          // for the checks (tests/ui/checks/sw_push.mjs)
+self.__logosPush = { shouldShow, tagOf, onPush, onClear, noteAlert, stopOf, stopFromAlert };          // for the checks (tests/ui/checks/sw_push.mjs)
 
 self.addEventListener('push', (e) => {
   let m = {};
@@ -190,7 +211,11 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const link = (e.notification.data && e.notification.data.link) || '#/home';
+  const stop = e.notification.data && e.notification.data.stop;
   e.waitUntil((async () => {
+    // A ringing timer: the tap stops it, and that is all. Only when that could not be done (signed out, no network)
+    // does Logos open on Notifications, where its Stop button is.
+    if (stop && await stopFromAlert(stop)) return;
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // An open Logos is brought forward and told where to go (push.js 'logos-open': its hash, e.g. the chat at that
     // message, #/chat/room/<room>?event=<id>), not a second window: the one in front first, then any.

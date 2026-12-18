@@ -300,7 +300,8 @@ How it is kept safe:
   mailboxes only. Private senders are not in that copy, so they are not here either.
 - **The side menu's dots**: a screen has a small dot while something there waits for you: Email (what Needs you
   counts), Agents (an unread message from an agent), and any screen a counted notification points to (Claude
-  Advisor's questions, a Calendar suggestion). Notifications keeps its number.
+  Advisor's questions, a Calendar suggestion). Notifications keeps its number. On a phone the same dot sits
+  under the screen's icon in the bottom bar; the Chats tab shows the one for Agents.
 - **Not built**: archive and delete.
 
 The inboxes and their switches stay in Settings › Email.

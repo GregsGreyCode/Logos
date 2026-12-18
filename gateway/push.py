@@ -254,7 +254,7 @@ PRIVATE_WORDS = {
     "account": "A change to your account",
 }
 PRIVATE_DEFAULT = "Something on the noticeboard"
-PRIVATE_KEEP = ("link", "room", "clear", "unread", "event", "conv")       # where a tap goes, and what to clear: never shown
+PRIVATE_KEEP = ("link", "room", "clear", "unread", "event", "conv", "stop")       # where a tap goes, and what to clear: never shown
 
 
 def private_message(group: str, message: Mapping[str, Any]) -> Dict[str, Any]:
@@ -284,7 +284,85 @@ async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) 
         if sub:
             await send(session, sub, message, key)
             sent += 1
+    if sent and not message.get("clear"):
+        _note_shown(app, username, str(message.get("room") or "logos")[:120])
     return sent
+
+
+# ── alerts taken back ────────────────────────────────────────────────────────────────
+# Which alerts send_to put on each person's phones and nothing has taken back yet: {login: [tag, …]}, the newest
+# SHOWN_MOST of them, kept in push-shown.json beside push.db so a restart does not forget them. An alert is taken
+# back (take_back: clear_on for its tag) when what it was about is over (a request answered, a suggestion added or
+# discarded, a timer stopped, a problem gone) and, all of a person's at once, when they look at Notifications.
+# Chat messages are not here: they do not come through send_to, and the page takes theirs away when the chat is read.
+SHOWN_MOST = 200
+CLEAR_TOGETHER = 25
+
+
+def _shown(app: Any) -> Dict[str, list]:
+    if "push_shown" not in app:
+        got: Any = {}
+        try:
+            got = json.loads((Path(app["push_folder"]) / "push-shown.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError, TypeError):
+            got = {}
+        app["push_shown"] = {str(k): [str(t) for t in v][-SHOWN_MOST:] for k, v in got.items() if isinstance(v, list)} \
+            if isinstance(got, dict) else {}
+    return app["push_shown"]
+
+
+def _save_shown(app: Any) -> None:
+    try:
+        path = Path(app["push_folder"]) / "push-shown.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(app["push_shown"]), encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except (OSError, KeyError, TypeError):
+        pass                                           # kept in memory only
+
+
+def _note_shown(app: Any, username: str, tag: str) -> None:
+    tags = _shown(app).setdefault(username, [])
+    if tag in tags:
+        tags.remove(tag)
+    tags.append(tag)
+    del tags[:-SHOWN_MOST]
+    _save_shown(app)
+
+
+async def take_back(app: Any, username: Optional[str], tags: Optional[Any] = None) -> int:
+    """Take alerts off the phone: those with ``tags`` (sent even when not noted: a tag costs nothing to clear), or with
+    none given every alert noted for the person. ``username`` None: everyone who was sent one of ``tags`` (a request
+    answered by one of its approvers is over for all of them). Never raises. Returns how many clears were sent."""
+    shown, sent = _shown(app), 0
+    people = [username] if username else [u for u, have in shown.items() if set(have) & set(tags or ())]
+    for who in people:
+        have = shown.get(who) or []
+        todo = list(tags) if tags is not None else list(have)
+        # One tag: a push of its own. Several: CLEAR_TOGETHER to a push (a push holds about 4 kB), so a phone with
+        # no Logos open gets few pushes that show nothing.
+        for part in ([todo] if len(todo) == 1 else [todo[i:i + CLEAR_TOGETHER] for i in range(0, len(todo), CLEAR_TOGETHER)]):
+            try:
+                sent += await clear_on(app, who, part[0] if len(part) == 1 else part)
+            except Exception as e:
+                logger.info("push: an alert was not taken back (%s)", type(e).__name__)
+        for tag in todo:
+            if tag in have:
+                have.remove(tag)
+        if who in shown and not shown[who]:
+            shown.pop(who, None)
+    if people:
+        _save_shown(app)
+    return sent
+
+
+async def handle_looked(request: web.Request) -> web.Response:
+    """POST /api/v2/push/looked: the person is looking at Notifications (noticeboard.js), so the alerts still on
+    their phones are taken back: every phone of theirs, not only the one in their hand."""
+    from gateway.dashboard_api import _user
+    user = _user(request)
+    return web.json_response({"taken_back": await take_back(request.app, user["username"])})
 
 
 def _apple(endpoint: str) -> bool:
@@ -293,7 +371,7 @@ def _apple(endpoint: str) -> bool:
     return host == "push.apple.com" or host.endswith(".push.apple.com")
 
 
-async def clear_on(app: Any, username: str, tag: str) -> int:
+async def clear_on(app: Any, username: str, tag: Any) -> int:
     """Take an alert back (14 Dec: a draft no longer waiting): a push that shows nothing, ``{"clear": tag}``, which the
     service worker answers by closing the notification with that tag (sw.js). It carries no words, so it goes
     whatever the person muted or paused (it never buzzes), private alerts or not; never to Apple's push service (see
@@ -305,7 +383,7 @@ async def clear_on(app: Any, username: str, tag: str) -> int:
     for d in store.devices(username):
         sub = store.get(d["pushkey"])
         if sub and not _apple(sub.get("endpoint") or ""):
-            await send(session, sub, {"clear": str(tag)[:120]}, key)
+            await send(session, sub, {"clear": [str(t)[:120] for t in tag] if isinstance(tag, (list, tuple)) else str(tag)[:120]}, key)
             sent += 1
     return sent
 
@@ -575,6 +653,7 @@ def register(app: web.Application, folder: Path) -> None:
     """Routes; call before the Matrix pass-through's catch-all /_matrix/ route."""
     from gateway.auth.middleware import require_csrf
     app["push_store"] = Store(folder)
+    app["push_folder"] = str(folder)
     from gateway.alert_text import Kept
     app["push_held"] = set()                        # alerts held while an agent writes its answer
     app["push_mentions"] = Kept()                   # event id -> (sender's login, who it mentions), two minutes
@@ -584,4 +663,5 @@ def register(app: web.Application, folder: Path) -> None:
     app.router.add_post("/api/v2/push/subscribe", require_csrf(handle_subscribe))
     app.router.add_post("/api/v2/push/unsubscribe", require_csrf(handle_unsubscribe))
     app.router.add_post("/api/v2/push/test", require_csrf(handle_test))
+    app.router.add_post("/api/v2/push/looked", require_csrf(handle_looked))
     app.router.add_post("/api/v2/push/mentions", require_csrf(handle_mentions))

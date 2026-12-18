@@ -18,9 +18,10 @@ Two parts:
   only once an outage has lasted half an hour, and once a day at most (16 Dec: it is often off on purpose).
   The Backups widget is looked at here too, hourly (widgets.check_in_background), so a failed or late backup alerts though nobody opens Home.
 
-* ``withdraw`` (14 Dec): a draft's alert ("A reply to X is ready to send") is taken off the phone once the draft no
-  longer waits (sent or deleted in the mail app, sent, discarded, replaced): a push that shows nothing, which the
-  service worker answers by closing the notification with that tag. Not to Apple's push service (push.clear_on).
+* ``withdraw``: an alert this watch sent is taken off the phone once what it was about is over (a draft sent or
+  discarded, a suggestion answered, a problem gone, a birthday past): a push that shows nothing, which the service
+  worker answers by closing the notification with that tag. A draft, a suggestion or a birthday only once its
+  service has answered. Not to Apple's push service (push.clear_on).
 """
 from __future__ import annotations
 
@@ -108,11 +109,15 @@ def _when(start: str) -> str:
 
 
 def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], username: str,
-                       prefs: Mapping[str, Any], now: float, seen=lambda key: 0.0) -> List[Dict[str, Any]]:
-    """Blocking: the person's calendar suggestions, and birthdays/anniversaries today and tomorrow."""
+                       prefs: Mapping[str, Any], now: float, seen=lambda key: 0.0,
+                       note: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Blocking: the person's calendar suggestions, and birthdays/anniversaries today and tomorrow. ``note`` is told
+    whether the suggestions could be read (``drafts_ok``): none listed is then none waiting."""
     from gateway import home, notify_prefs
     items: List[Dict[str, Any]] = []
     d = home.drafts(runtime, username)
+    if note is not None:
+        note["drafts_ok"] = not d.get("error")
     from gateway.calendar_service import same_thing as same_title
     shown: List[Mapping[str, Any]] = []
     for x in d.get("drafts") or [] if not d.get("error") else []:
@@ -142,6 +147,8 @@ def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], us
     tomorrow = today + dt.timedelta(days=1)
     hidden = set(prefs.get("calendar_hidden") or [])
     out = home.calendar_range(runtime, name, definition, username, today.isoformat(), tomorrow.isoformat())
+    if note is not None:
+        note["range_ok"] = not out.get("error")
     midnight = dt.datetime.combine(today, dt.time(0), tz).timestamp()
     hh, mm = (int(p) for p in notify_prefs.morning_on(prefs, today).split(":"))     # a weekday's or the weekend's
     morning = dt.datetime.combine(today, dt.time(hh, mm), tz).timestamp()
@@ -161,7 +168,9 @@ def calendar_items_now(runtime: Any, agents: Mapping[str, Mapping[str, Any]], us
 async def calendar_items(app: Any, runtime: Any, agents: Mapping[str, Mapping[str, Any]], user: Mapping[str, Any],
                          now: float) -> List[Dict[str, Any]]:
     """For the feed; kept a minute per person. [] when there is no calendar or it cannot be reached."""
+    answered = app.setdefault("calendar_answered", {})       # per person: {"draft:": bool, "birthday:": bool}
     if runtime is None or not agents:
+        answered[user["username"]] = {}
         return []
     from gateway.dashboard_api import prefs_of
     cache = app.setdefault("notify_calendar_cache", {})
@@ -170,10 +179,13 @@ async def calendar_items(app: Any, runtime: Any, agents: Mapping[str, Mapping[st
         return [dict(i) for i in hit[1]]
     try:
         prefs = await asyncio.to_thread(prefs_of, str(user.get("id") or ""))
+        note: Dict[str, Any] = {}
         items = await asyncio.to_thread(calendar_items_now, runtime, agents, user["username"], prefs, now,
-                                        lambda key: first_seen(app, key, now))
+                                        lambda key: first_seen(app, key, now), note)
+        answered[user["username"]] = {"draft:": bool(note.get("drafts_ok")), "birthday:": bool(note.get("range_ok"))}
     except Exception as e:                      # the rest of the feed still shows
         logger.info("notifications: calendar not read for %s (%s)", user["username"], type(e).__name__)
+        answered[user["username"]] = {}
         return []
     cache[user["username"]] = (now, items)
     return [dict(i) for i in items]
@@ -254,15 +266,21 @@ async def watch_once(app: Any, now: Optional[float] = None) -> int:
                 sent += n
                 if n and cool:
                     last[cool] = now
-                if n and key.startswith(WITHDRAWN):
+                if n:
                     state(app)["pushed"].setdefault(username, {})[key] = group
             except Exception as e:                                 # one failed alert never stops the others
                 logger.warning("notifications: phone alert failed: %s", type(e).__name__)
         alerted[username] = sorted(done)
         # 14 Dec: a draft's alert whose draft no longer waits (sent or deleted in the mail app, sent, discarded or
         # replaced) is taken off the phone, once the mail service has said so (not when it did not answer).
-        left = [k for k in (state(app)["pushed"].get(username) or {}) if k not in current]
-        if left and (app.get("mail_drafts_answered") or {}).get(username):
+        # 18 Dec: every kind this watch alerts for, not only drafts: a suggestion answered, a problem over, a birthday
+        # past. A suggestion or a draft only once its service has answered: none listed is then none waiting.
+        cal = (app.get("calendar_answered") or {}).get(username) or {}
+        heard = {WITHDRAWN: (app.get("mail_drafts_answered") or {}).get(username),
+                 "draft:": cal.get("draft:"), "birthday:": cal.get("birthday:")}
+        left = [k for k in (state(app)["pushed"].get(username) or {}) if k not in current
+                and all(ok for prefix, ok in heard.items() if k.startswith(prefix))]
+        if left:
             await withdraw(app, username, left)
         if username in cooling:
             cooling[username] = {k: t for k, t in cooling[username].items() if now - float(t) < cool_seconds(k)}
@@ -279,7 +297,7 @@ async def withdraw(app: Any, username: str, keys: List[str]) -> int:
     for key in [k for k in keys if k in mine]:
         mine.pop(key)
         try:
-            sent += await push.clear_on(app, username, f"n-{key}"[:120])
+            sent += await push.take_back(app, username, [f"n-{key}"[:120]])
         except Exception as e:                           # one failed withdrawal never stops the others
             logger.info("notifications: an alert was not taken back (%s)", type(e).__name__)
     if not mine:

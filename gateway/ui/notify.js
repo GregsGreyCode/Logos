@@ -194,6 +194,7 @@ export async function countNew() {
   // The menu's dots (11 Dec): the screens where what the bell counts is waiting (an unread message from an agent is on
   // Agents, a question for Claude on Claude Advisor…). Notifications itself has the number.
   const screens = [...new Set([...items.filter(urgent), ...fresh].map((i) => (String(i.link || '').match(/^#\/([a-z-]+)/) || [])[1]).filter((s) => s && s !== 'noticeboard' && s !== 'notifications'))];
+  if (screens.includes('chat')) screens.push('agents');        // an agent's unread answer: on Agents too, where its chat opens from
   return { needs, messages: fresh.length, total: needs + fresh.length, screens };
 }
 

@@ -513,6 +513,9 @@ async def handle_decide(request: "Any") -> "Any":
     if runtime is None:
         return web.json_response({"error": "no_backend"}, status=503)
     status, body = await decide(request.app, runtime, request.match_info["rid"], request.match_info["decision"], user)
+    if status == 200:                       # answered: its alert leaves every approver's phone
+        from gateway import push
+        await push.take_back(request.app, None, [f"rename-{request.match_info['rid']}"[:120]])
     return web.json_response(body, status=status)
 
 

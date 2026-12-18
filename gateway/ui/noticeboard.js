@@ -17,10 +17,13 @@ export function outcome(m) {
 
 // The menu's dots (11 Dec): a small dot on each screen in the side menu where something waits for you (`screens`: their
 // names, as in the links' data-view). Notifications keeps its number. Under More, the More button shows one too (CSS).
+// On a phone the same dot sits under the icon in the bottom bar (18 Dec); a tab that stands for other screens too
+// (data-also: Chats for Agents and Brain) shows theirs.
 export function setDots(screens) {
   const want = new Set(screens || []);
-  for (const a of document.querySelectorAll('.nav-links a[data-view]')) {
-    const has = a.querySelector('.nav-dot'), on = want.has(a.dataset.view) && a.dataset.view !== 'noticeboard';
+  for (const a of document.querySelectorAll('.nav-links a[data-view], .tabbar a[data-view]')) {
+    const names = [a.dataset.view, ...String(a.dataset.also || '').split(' ').filter(Boolean)];
+    const has = a.querySelector('.nav-dot'), on = a.dataset.view !== 'noticeboard' && names.some((n) => want.has(n));
     if (on && !has) a.append(Object.assign(document.createElement('span'), { className: 'nav-dot', role: 'img', ariaLabel: 'Something to look at', title: 'Something to look at' }));
     if (!on && has) has.remove();
   }
@@ -679,7 +682,10 @@ export async function noticeboardView(root, rest, state) {
   await load();
   const stop = live(load);
   // Looking at Notifications takes away the phone notifications that lead here (1 Dec), now and on coming back.
-  const clearPhone = () => { if (document.visibilityState === 'visible') import('./push.js').then((p) => p.clearLinked('#/noticeboard')).catch(() => {}); };
+  // And on the person's other phones (18 Dec): the server takes back every alert it still has out for them.
+  const clearPhone = () => { if (document.visibilityState !== 'visible') return;
+    import('./push.js').then((p) => p.clearLinked('#/noticeboard')).catch(() => {});
+    api('/api/v2/push/looked', { method: 'POST' }).catch(() => {}); };
   clearPhone();
   document.addEventListener('visibilitychange', clearPhone);
   return () => { alive = false; stop(); document.removeEventListener('visibilitychange', clearPhone); phone.removeEventListener('change', placeMore); more.drop(); };

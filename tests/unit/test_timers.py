@@ -712,3 +712,46 @@ def test_how_each_ringing_ended_is_counted(tmp_path, caplog):
         assert api.note_ended(t, t.store.get(x.id)) == how
     assert t.stop_counts == {"app": 1, "agent": 1, "rang out": 1}
     assert "(stop word: 0 hits, 2 stopped another way)" in caplog.text
+
+
+def test_a_tap_on_a_ringing_timers_phone_alert_stops_it(tmp_path, monkeypatch):
+    """The service worker has no CSRF token: the alert's own word stands in for it, for that ring, for its person."""
+    import gateway.dashboard_api as dash
+    from gateway import fast_home_api
+    t, clock = svc(tmp_path)
+    mine = t.store.add(60, "tea", household="household", who="sam")
+    other = t.store.add(60, "secret", household="elsewhere", who="kim")
+    clock.t += 61
+    t.store.tick()
+    assert {x.id for x in t.store.ringing()} == {mine.id, other.id}
+    who = {"u": {"id": "u1", "username": "sam", "display_name": "Sam", "role": "user"}}
+    monkeypatch.setattr(dash, "_user", lambda r: who["u"])
+    monkeypatch.setattr(fast_home_api, "person_household",
+                        lambda rt, env, username: ("household" if username == "sam" else None, True))
+    word, theirs = t.alert_word(mine.id), t.alert_word(other.id)
+
+    async def run():
+        app = web.Application()
+        app["timers"] = t
+        app.router.add_post(api.PATH + "/{id}/stop-from-alert", api.handle_alert_stop)
+        async with TestClient(TestServer(app)) as c:
+            post = lambda tid, w: c.post(f"{api.PATH}/{tid}/stop-from-alert", json={"word": w})
+            out = [(await post(mine.id, "guess")).status, (await post(mine.id, "")).status,
+                   (await post(mine.id, theirs)).status,              # another ring's word
+                   (await post(other.id, theirs)).status]             # the right word, not this person's timer
+            still = {x.id for x in t.store.ringing()}
+            t.store.extend(mine.id, 60)                               # given more time: it runs again, the alert is stale
+            late = (await post(mine.id, word)).status
+            running = t.store.get(mine.id).state
+            clock.t += 61
+            t.store.tick()
+            word2 = t.alert_word(mine.id)
+            r = await post(mine.id, word2)                            # no CSRF header, no cookie for it: the word is enough
+            out += [r.status, (await r.json())["stopped"], (await post(mine.id, word2)).status]       # once
+            who["u"] = {"id": "", "username": "", "display_name": "", "role": "user"}
+            out.append((await post(other.id, theirs)).status)
+            return out, still, late, running
+    out, still, late, running = asyncio.run(run())
+    assert out == [403, 403, 403, 404, 200, True, 403, 401] and still == {mine.id, other.id}
+    assert late == 409 and running == "running"                     # a stale alert never cancels a running timer
+    assert {x.id for x in t.store.ringing()} == {other.id}

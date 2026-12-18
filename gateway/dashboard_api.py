@@ -3737,6 +3737,9 @@ async def handle_calendar_drafts(request: web.Request) -> web.Response:
     out = await asyncio.to_thread(home.draft_action, runtime, user["username"], action, target,
                                   str(body.get("calendar") or "")[:40])
     _calendar_changed(request.app)
+    if not out.get("error") and action in ("accept", "discard"):     # answered: its alert leaves the phone at once
+        from gateway import push
+        await push.take_back(request.app, user["username"], [f"n-draft:{target}"[:120]])
     return web.json_response(out, status=200 if not out.get("error") else 409 if out["error"] == "refused" else 503)
 
 

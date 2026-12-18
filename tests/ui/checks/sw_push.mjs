@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 const src = readFileSync(fileURLToPath(new URL('../../../gateway/ui/sw.js', import.meta.url)), 'utf8');
 
-function worker(wins) {
+function worker(wins, fetch = () => {}) {
   const shown = [], listeners = {}, opened = [];
   const self = {
     addEventListener: (t, f) => { listeners[t] = f; }, skipWaiting: () => {}, location: { origin: 'https://logos.test' },
@@ -18,7 +18,7 @@ function worker(wins) {
     registration: { showNotification: async (title, o) => { shown.push({ title, ...o }); },
       getNotifications: async (q) => shown.filter((n) => !n.closed && (!q || !q.tag || n.tag === q.tag)).map((n) => ({ tag: n.tag, close: () => { n.closed = true; } })) },
   };
-  vm.runInNewContext(src, { self, caches: {}, Response, fetch: () => {}, URL, MessageChannel, setTimeout, Promise, console, TextEncoder, TextDecoder });
+  vm.runInNewContext(src, { self, caches: {}, Response, fetch, AbortController, URL, MessageChannel, setTimeout, Promise, console, TextEncoder, TextDecoder });
   return { api: self.__logosPush, shown, opened, click: async (data) => { let p = null, closed = false;
     listeners.notificationclick({ notification: { data, close: () => { closed = true; } }, waitUntil: (x) => { p = x; } }); await p; return closed; } };
 }
@@ -169,3 +169,36 @@ ok(F.shown === 1 && F.made === false, 'with no sealed store on the device: the n
 ok(R.broken === 1, 'a note that cannot be kept (no sealed store) never holds back the notification');
 ok(errs.length === 0, `no page errors ${errs.join('|')}`);
 await browser.close();
+
+// A ringing timer's alert (18 Dec): a tap stops it from the service worker; Logos opens only when that fails.
+{ const calls = [];
+  const net = (answers) => async (url, o) => { calls.push([url, o && o.body]); const st = answers.shift(); return { ok: st >= 200 && st < 300, status: st }; };
+  const stop = { path: '/api/v2/timers/t1/stop-from-alert', word: 'w0rd' };
+  const timer = { title: 'Tea timer', body: "Time's up. Tap to stop it.", room: 'timer-t1', link: '#/noticeboard', stop };
+  { const { api, shown, opened, click } = worker([], net([200]));
+    await api.onPush(timer);
+    ok(JSON.stringify(shown[0].data.stop) === JSON.stringify(stop), 'a timer alert keeps where to stop it');
+    ok(await click(shown[0].data) === true && opened.length === 0 && calls.length === 1 && calls[0][0] === stop.path && JSON.parse(calls[0][1]).word === 'w0rd',
+      `a tap stops the timer and opens nothing (${JSON.stringify(calls)})`); }
+  calls.length = 0;
+  { const { opened, click } = worker([], net([401, 200, 200]));
+    await click({ link: '#/noticeboard', room: 'timer-t1', stop });
+    ok(calls.map((c) => c[0]).join(' ') === `${stop.path} /auth/refresh ${stop.path}` && opened.length === 0, `a sign-in that ran out is renewed, then it stops (${calls.map((c) => c[0]).join(' ')})`); }
+  calls.length = 0;
+  { const { opened, click } = worker([], net([409]));
+    await click({ link: '#/noticeboard', room: 'timer-t1', stop });
+    ok(opened.length === 0, 'stopped already elsewhere: nothing opens'); }
+  { const { opened, click } = worker([], net([401, 401]));
+    await click({ link: '#/noticeboard', room: 'timer-t1', stop });
+    ok(opened.length === 1 && opened[0] === '/#/noticeboard', `it could not be stopped from here: Logos opens on Notifications (${opened})`); }
+  { const { api } = worker([]);
+    ok(api.stopOf({ stop: { path: 'https://elsewhere.example/x', word: 'w' } }) === null && api.stopOf({ stop: { path: '/api/v2/people/x', word: 'w' } }) === null
+      && api.stopOf({ stop: { path: stop.path, word: '' } }) === null && api.stopOf({}) === null, 'only a timers address of this site, with its word, is ever called'); }
+}
+
+// Several alerts taken back in one push (18 Dec: looking at Notifications).
+{ const { api, shown } = worker([]);
+  await api.onPush({ title: 'A', room: 'homelab-1' }); await api.onPush({ title: 'B', room: 'timer-2' }); await api.onPush({ title: 'C', room: 'n-draft:3' });
+  await api.onPush({ clear: ['homelab-1', 'n-draft:3'] });
+  ok(shown.filter((n) => !n.closed).map((n) => n.tag).join() === 'timer-2', 'a clear with several tags closes each of them and nothing else');
+}

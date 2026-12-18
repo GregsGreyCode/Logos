@@ -756,7 +756,11 @@ Without the speakers ringing by themselves, Logos asks Home Assistant to announc
 It rings on the speaker it was set at when `TIMER_SPEAKERS` names it, else on `ANNOUNCE_ENTITY`. A timer set elsewhere
 (a chat, an agent, Home) rings on the speaker only while its person's phone is home (`gateway/presence.py`), or when
 Logos cannot tell. Quiet hours do not apply. Whoever set it gets a phone alert, once, when it starts ringing: Settings ›
-Notifications › **Timers**. How each ringing timer ended is logged as counts only (the stop word heard by Logos or by
+Notifications › **Timers**. A tap on that alert stops the timer from the phone without opening Logos: the service
+worker posts the alert's own word to `POST /api/v2/timers/{id}/stop-from-alert`, which takes it in place of the page's
+CSRF token (the word is made for that ring, travels only inside the encrypted push, and stops only a timer the signed-in
+person may stop on Home, their own or their household's, and only while it rings). If that cannot be done within a few
+seconds, the tap opens Notifications, where its Stop button is. How each ringing timer ended is logged as counts only (the stop word heard by Logos or by
 the speaker, words after the name, the button, Home or Notifications, an agent, or rang out).
 
 ### In the chat, and for agents

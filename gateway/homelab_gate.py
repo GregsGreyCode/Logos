@@ -881,6 +881,9 @@ async def handle_decide(request: "Any") -> "Any":
                                                  request.match_info["decision"], user, where=where)
     if line:
         _audit(user.get("id") or None, line)
+    if status == 200:                       # answered: its alert leaves every approver's phone
+        from gateway import push
+        await push.take_back(request.app, None, [f"homelab-{request.match_info['rid']}"[:120]])
     return web.json_response(body, status=status)
 
 

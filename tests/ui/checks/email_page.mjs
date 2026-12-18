@@ -66,6 +66,15 @@ for (const [label, opts] of sizes) {
   ok(await page.locator('.em-item').count() === 4 && await page.locator('.em-tab[aria-selected="true"] .em-count').textContent() === '4', `${label}: Needs you: three drafts and one email to answer, counted`);
   ok(!phone ? await page.locator('.email-page h1 .beta-tag').isVisible() : true, `${label}: marked Beta`);
   // The menu's dot (11 Dec): Email has one while something there needs you; Notifications keeps its number.
+  if (phone) {          // 18 Dec: the bottom bar too, under the icon; Chats stands for Agents (an agent's unread answer)
+    const at = await page.evaluate(async () => { (await import('/ui/noticeboard.js')).setDots(['calendar', 'agents']);
+      const of = (v) => { const a = document.querySelector(`.tabbar a[data-view="${v}"]`), d = a && a.querySelector('.nav-dot'), i = a && a.querySelector('svg');
+        if (!d) return null; const r = d.getBoundingClientRect(), ir = i.getBoundingClientRect(), ar = a.getBoundingClientRect();
+        return { under: r.top >= ir.bottom - 1, inside: r.bottom <= ar.bottom, mid: Math.abs((r.left + r.right) / 2 - (ir.left + ir.right) / 2) < 2, w: r.width }; };
+      return { calendar: of('calendar'), chat: of('chat'), lists: !!document.querySelector('.tabbar a[data-view="lists"] .nav-dot') }; });
+    ok(at.calendar && at.calendar.under && at.calendar.inside && at.calendar.mid && at.calendar.w >= 6, `${label}: the bottom bar has a dot under Calendar's icon when something waits there (${JSON.stringify(at.calendar)})`);
+    ok(!!at.chat && !at.lists, `${label}: Chats shows one for an agent's unread answer; Lists, where nothing waits, has none`);
+  }
   if (!phone) { await page.waitForSelector('.nav-links a[data-view="email"] .nav-dot');
     ok(await page.locator('.nav-links a[data-view="noticeboard"] .nav-dot').count() === 0 && await page.locator('.nav-links a[data-view="lists"] .nav-dot').count() === 0, `${label}: the menu has a dot on Email, none where nothing waits`); }
   const first = page.locator('.em-item').first();
