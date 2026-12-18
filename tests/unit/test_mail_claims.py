@@ -94,7 +94,7 @@ def test_only_the_persons_own_drafts(dsvc):
 
 
 def test_accept_and_undo_say_what_they_did(dsvc):
-    a, b = _drafts(dsvc, n=2)
+    a, = _drafts(dsvc, n=1)
     assert dsvc.accept_draft("gary", a)["say"] == "Added to the calendar: “Thing 0”. It is no longer a draft."
     assert dsvc.undo_draft("gary", a)["say"] == "Taken out of the calendar again: “Thing 0”."
 
@@ -181,7 +181,8 @@ def test_a_failure_midway_reports_what_was_done_and_is_audited(dsvc, monkeypatch
         return real(agent, person, r)
     monkeypatch.setattr(dsvc, "_discard_one", boom)
     out = dsvc.discard_draft("gary", ids=[a, b])
-    assert out["discarded"] == [a] and out["error"] == "disk full" and "stopped on an error" in out["say"]
+    assert out["discarded"] == [a] and out["error"] is True and "stopped on an error" in out["say"]
+    assert "disk full" not in str(out)                                       # exception text stays out of the model's answer
     assert logged and "disk full" in logged[0] and a in logged[0]
 
 
@@ -201,7 +202,9 @@ def test_an_accepted_change_says_changed(dsvc):
     change = dsvc.propose_event("gary", "personal", "Parcel", "2026-12-03 08:00", "2026-12-03 09:00",
                                 sender="shipment@shop.example")["draft"]
     out = dsvc.accept_draft("edit:gary", change["id"])
-    assert out["say"] == "Changed in the calendar: “Parcel”." and ev["id"]
+    assert out["say"] == "Changed in the calendar: “Parcel”."
+    assert out["note"] == "“Parcel” is changed to the new time."
+    assert [e["start"] for e in dsvc.list_events("gary", "2026-12-03")["events"]] == ["2026-12-03 08:00"] and ev["id"]
 
 
 def test_a_refused_undo_does_not_say_it_was_taken_out(dsvc, monkeypatch):
@@ -219,3 +222,41 @@ def test_a_calendar_off_mail_calendar_done_has_no_say(svc, monkeypatch):
     monkeypatch.setattr(svc, "calendar_off", lambda agent: True)
     out = svc.mail_calendar_done("gary", ["x"])
     assert out["done"] == 0 and "say" not in out and out["note"] == ms.CALENDAR_OFF
+
+
+def test_a_draft_counts_even_if_what_follows_its_update_fails(dsvc, monkeypatch):
+    a, b = _drafts(dsvc, n=2)
+    def boom(agent, person, r):
+        raise RuntimeError("after")
+    monkeypatch.setattr(dsvc, "_after_discard", boom)
+    out = dsvc.discard_draft("gary", ids=[a, b])
+    assert out["discarded"] == [a] and out["count"] == 1 and "titles" not in out
+    assert [d["id"] for d in dsvc.list_drafts("gary")["drafts"]] == [b]
+
+
+def test_a_title_cannot_close_the_quote_or_carry_a_link():
+    t = cs.say_title('Dinner" [click](http://x.example) <b>`rm`</b> “done”; later')
+    assert t.startswith("“") and t.endswith("”") and t.count("“") == 1 and t.count("”") == 1
+    assert not any(c in t[1:-1] for c in '"[]()<>`“”;')
+    assert "Dinner" in t and ", later" in t
+
+
+def test_the_plugin_and_the_service_agree_on_odd_ids(dsvc):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("wc_ids", REPO / "infra/agent-plugins/logos-web-confirm/__init__.py")
+    wc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wc)
+    ids = _drafts(dsvc, n=2)
+    for odd, expected in (([ids[0], f" {ids[0]} ", None, "", 7], [ids[0], "", "7"]),
+                          (f'["{ids[1]}", " {ids[1]} "]', [ids[1]]),
+                          ('"just one"', ["just one"]), ("not json", ["not json"])):
+        what, target = wc.describe("mcp__calendar__discard_draft", {"ids": odd})
+        assert target["ids"] == sorted(expected), odd
+        out = dsvc.discard_draft("gary", ids=odd)                       # the service reads the same list
+        assert sorted(out["discarded"] + out.get("not_found", []) + [x["id"] for x in out.get("already_dealt_with", [])]) \
+            == sorted(expected), odd
+
+
+def test_the_cap_counts_ids_after_duplicates_are_removed(dsvc):
+    ids = _drafts(dsvc, n=1)
+    assert dsvc.discard_draft("gary", ids=[ids[0]] * 80)["discarded"] == ids

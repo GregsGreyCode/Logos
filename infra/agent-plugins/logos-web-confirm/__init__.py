@@ -210,7 +210,7 @@ def _id_list(value) -> list:
             value = json.loads(value)
         except ValueError:
             value = [value]
-    return [str(i) for i in value] if isinstance(value, list) else [str(value)]
+    return [str(i if i is not None else "").strip() for i in value] if isinstance(value, list) else [str(value).strip()]
 
 
 def _short(value, most: int = 60) -> str:

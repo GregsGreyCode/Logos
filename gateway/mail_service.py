@@ -2526,7 +2526,7 @@ class Service:
         return {"done": True, "needs_reply": back, "inbox": self.address(newest["box"]),
                 "say": ("No longer set aside. Nothing in the mailbox changed." if back else
                         "Set aside: off the needs-a-reply list. Nothing in the mailbox changed."),
-                "note": ("It counts as needing a reply again." if back else
+                "note": ("It is weighed again like any other email, and may be offered as needing a reply." if back else
                          "Set aside: it is off the needs-a-reply list and the morning briefing. Nothing in the mailbox "
                          "changed, and a new email in that conversation is looked at afresh. Your person can take it "
                          "back in Logos, Email (Mark as needing a reply), or by telling you.")}

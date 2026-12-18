@@ -404,9 +404,12 @@ def parse_repeat(repeat: Any, start: Any, all_day: bool, tz: ZoneInfo, every: An
 MAX_DISCARD = 50          # drafts discarded in one call
 
 
+_QUOTE_FREE = {ord(c): " " for c in "“”\"[]()<>`"}      # a title cannot close the quote or carry a link
+
+
 def say_title(title: Any) -> str:
     """A draft's title inside words for the person: whitespace collapsed, cut at 80, in quotes."""
-    t = " ".join(str(title or "").split())
+    t = " ".join(str(title or "").translate(_QUOTE_FREE).replace("; ", ", ").split())
     return "“" + (t if len(t) <= 80 else t[:79] + "…") + "”"
 
 
@@ -2175,7 +2178,7 @@ class Service:
         out["say"] = (f"Changed in the calendar: {say_title(r['title'])}." if r["replaces"]
                       else f"Added to the calendar: {say_title(r['title'])}. It is no longer a draft.")
         if r["replaces"]:
-            out["note"] = f"“{r['title']}” is changed to the new time."
+            out["note"] = f"{say_title(r['title'])} is changed to the new time."
             self.log(f"{agent} accept_draft {draft_id} (a change)")
             return out
         # Only the person's own tap counts towards trusting a sender (their editor key), never an agent's call. A change
@@ -2192,9 +2195,11 @@ class Service:
         if not self.drafts.run_count("UPDATE drafts SET status = 'discarded', decided = ? WHERE id = ? AND person = ? "
                                      "AND status = 'open'", (self.clock().timestamp(), r["id"], person)):
             return False
+        return True
+
+    def _after_discard(self, agent: str, person: str, r: Any) -> None:
         if self.agents[agent].get("editor") and r["sender"] and not r["replaces"]:
             self.drafts.forget(person, r["sender"])          # a No starts that sender's count again
-        return True
 
     def discard_draft(self, agent: str, draft_id: Any = "", ids: Any = None) -> Dict[str, Any]:
         """Throw away draft events: one (``draft_id``) or several (``ids``, at most MAX_DISCARD), never both. Only the
@@ -2210,6 +2215,7 @@ class Service:
             r = self.drafts.get(person, draft_id)
             if r["status"] != "open" or not self._discard_one(agent, person, r):
                 raise Refused(f"That draft is {self.drafts.get(person, draft_id)['status']} already.")
+            self._after_discard(agent, person, r)
             self.log(f"{agent} discard_draft {draft_id}")
             return {"discarded": draft_id, "say": f"Discarded 1 draft event: {say_title(r['title'])}. Nothing was added "
                                                   "to the calendar and no email changed."}
@@ -2227,7 +2233,8 @@ class Service:
         titles: List[str] = []
         not_found: List[str] = []
         not_open: List[Dict[str, str]] = []
-        failed = ""
+        failed = False
+        why = ""
         try:
             for raw in wanted:
                 rows = self.drafts.run("SELECT * FROM drafts WHERE id = ? AND person = ?", (raw, person)) if raw else []
@@ -2236,11 +2243,12 @@ class Service:
                 elif rows[0]["status"] != "open" or not self._discard_one(agent, person, rows[0]):
                     not_open.append({"id": raw, "status": self.drafts.get(person, raw)["status"]})
                 else:
-                    gone.append(raw)
+                    gone.append(raw)                          # counted at once: what follows may fail
                     titles.append(rows[0]["title"])
+                    self._after_discard(agent, person, rows[0])
         except Exception as exc:                              # report what was done before it
-            failed = str(exc) or type(exc).__name__
-        self.log(f"{agent} discard_draft {' '.join(gone) or 'none'} (of {len(wanted)})" + (f", stopped: {failed}" if failed else ""))
+            failed, why = True, type(exc).__name__ + (f": {exc}" if str(exc) else "")
+        self.log(f"{agent} discard_draft {' '.join(gone) or 'none'} (of {len(wanted)})" + (f", stopped: {why}" if failed else ""))
         say = (f"Discarded {len(gone)} draft event{'' if len(gone) == 1 else 's'}"
                + (": " + say_titles(titles) if titles else "") + ". Nothing was added to the calendar and no email changed.")
         if not_open:
@@ -2249,14 +2257,14 @@ class Service:
             say += f" {len(not_found)} not found."
         if failed:
             say += " It stopped on an error; the rest were left as they were."
-        out: Dict[str, Any] = {"discarded": gone, "count": len(gone), "titles": titles, "say": say}
+        out: Dict[str, Any] = {"discarded": gone, "count": len(gone), "say": say}
         if not_open:
             out["already_dealt_with"] = not_open
         if not_found:
             out["not_found"] = not_found
             out["note"] = "An id that was not found is no draft of your person's: use the ids list_drafts gives."
         if failed:
-            out["error"] = failed
+            out["error"] = True
         return out
 
     def undo_draft(self, agent: str, draft_id: str) -> Dict[str, Any]:
