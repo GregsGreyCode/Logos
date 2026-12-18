@@ -71,7 +71,6 @@ _RRULE_PARTS = {
     "BYSETPOS": r"[+-]?\d{1,3}(?:,[+-]?\d{1,3})*", "WKST": rf"(?:{_DAYS})"}
 _OFFSET = re.compile(r"^[+-]\d{4}(?:\d{2})?$")
 _ZONE = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z][A-Za-z0-9_+\-]*){0,2}$")   # an IANA name: America/New_York, Etc/GMT+5, UTC
-_SAFE_UID = re.compile(r"[A-Za-z0-9@._=+\-]{1,100}")
 _PARAM_RANGE = "THISANDFUTURE"
 _TZ_PROPS = ("DTSTART", "TZOFFSETFROM", "TZOFFSETTO", "RRULE", "RDATE")
 _TZ_NEUTRAL = "tz-"
@@ -276,22 +275,53 @@ def _uid_of(ev: Comp) -> str:
     return ln.value.strip() if ln else ""
 
 
+def _utc_of(value: str, tzid: str) -> Optional[str]:
+    """A local date-time (``20261110T100000``) in the zone ``tzid`` as UTC (``20261110T090000Z``), by the system's own zone
+    data; None when it cannot be told (no such zone, or no data)."""
+    try:
+        import datetime as dt
+        import zoneinfo
+        if not _ZONE.fullmatch(tzid) or not re.fullmatch(r"\d{8}T\d{6}", value):
+            return None
+        local = dt.datetime.strptime(value, "%Y%m%dT%H%M%S").replace(tzinfo=zoneinfo.ZoneInfo(tzid))
+        return local.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    except Exception:
+        return None
+
+
+def uses_zone(ev: Comp, names: frozenset) -> bool:
+    return any(k == "TZID" and (v or "").strip().strip('"') in names for ln in ev.lines for k, v in ln.params)
+
+
 def busy_event(ev: Comp, key: bytes, owner: str = "", real_uid: bool = False,
-               zones: Optional[Dict[str, str]] = None, defined: frozenset = frozenset()) -> Optional[List[str]]:
+               zones: Optional[Dict[str, str]] = None, defined: frozenset = frozenset(),
+               broken: frozenset = frozenset()) -> Optional[List[str]]:
     """The title-less copy of one private VEVENT, or None when it is no block of busy time (all-day, free, cancelled) or
     its times cannot be copied safely. ``real_uid``: a change to one occurrence of a public series keeps the series' UID."""
     zones = {} if zones is None else zones
     uid = _uid_of(ev)
-    shown = uid if real_uid and _SAFE_UID.fullmatch(uid) else keyed(key, f"uid:{owner}:{uid}")[:32] + UID_SUFFIX
+    # A change to one date of a public series carries the series' UID exactly as its (public, copied) main event has it,
+    # whatever it looks like (Exchange's are long): two UIDs in one object would split the series. Else a keyed hash.
+    shown = uid if real_uid and uid and "\r" not in uid and "\n" not in uid else keyed(key, f"uid:{owner}:{uid}")[:32] + UID_SUFFIX
     out = ["BEGIN:VEVENT", f"UID:{shown}", f"DTSTAMP:{STAMP}"]
     tr, st = first(ev, "TRANSP"), first(ev, "STATUS")
     if (tr and tr.value.strip().upper() == "TRANSPARENT") or (st and st.value.strip().upper() == "CANCELLED") or _is_all_day(ev):
         return None
+    in_broken = uses_zone(ev, broken)
+    if in_broken and (first(ev, "RRULE") or first(ev, "RDATE") or first(ev, "RECURRENCE-ID")):
+        return None                                  # a zone whose rules cannot be copied: a repeating event is left out
     got = {}
     for name in ("DTSTART", "DTEND", "DURATION", "RRULE", "RDATE", "EXDATE", "RECURRENCE-ID"):
         for ln in (x for x in ev.lines if x.name == name):
             value = clean_value(name, ln.value)
             if value is None:
+                continue
+            tzid = next(((v or "").strip().strip('"') for k, v in ln.params if k == "TZID"), "")
+            if tzid in broken:                       # one time, said in UTC; or left out when that cannot be told
+                utc = _utc_of(value, tzid) if name in ("DTSTART", "DTEND") else None
+                if utc is None:
+                    return None
+                got.setdefault(name, []).append(Line(name, [], utc).text())
                 continue
             got.setdefault(name, []).append(Line(name, _params(ln, name, zones, key, owner, defined), value).text())
     if "DTSTART" not in got:
@@ -304,7 +334,9 @@ def busy_event(ev: Comp, key: bytes, owner: str = "", real_uid: bool = False,
 
 
 def clean_timezone(tz: Comp, name: str) -> Optional[List[str]]:
-    """A VTIMEZONE rebuilt from its offsets and rules under ``name``: no names, comments or other text."""
+    """A VTIMEZONE rebuilt from its offsets and rules under ``name``: no names, comments or other text. None when any of its
+    observances cannot be copied whole (a rule that does not fit the grammar, a missing offset): half a zone would put a
+    time an hour out, so the whole zone is dropped."""
     out = ["BEGIN:VTIMEZONE", f"TZID:{name}"]
     parts = 0
     for sub in tz.children:
@@ -317,13 +349,18 @@ def clean_timezone(tz: Comp, name: str) -> Optional[List[str]]:
                 lines.append(f"DTSTART:{v}")
             elif ln.name in ("TZOFFSETFROM", "TZOFFSETTO") and _OFFSET.fullmatch(v):
                 lines.append(f"{ln.name}:{v}")
-            elif ln.name == "RRULE" and clean_rrule(v):
+            elif ln.name == "RRULE":
+                if not clean_rrule(v):
+                    return None
                 lines.append(f"RRULE:{clean_rrule(v)}")
-            elif ln.name == "RDATE" and _date_list(v):
+            elif ln.name == "RDATE":
+                if not _date_list(v):
+                    return None
                 lines.append(f"RDATE:{_date_list(v)}")
-        if {x.split(":")[0] for x in lines} >= {"DTSTART", "TZOFFSETFROM", "TZOFFSETTO"}:
-            out += [f"BEGIN:{sub.name}"] + lines + [f"END:{sub.name}"]
-            parts += 1
+        if not {x.split(":")[0] for x in lines} >= {"DTSTART", "TZOFFSETFROM", "TZOFFSETTO"}:
+            return None
+        out += [f"BEGIN:{sub.name}"] + lines + [f"END:{sub.name}"]
+        parts += 1
     return out + ["END:VTIMEZONE"] if parts else None
 
 
@@ -344,37 +381,53 @@ def strip_item(data: bytes, key: bytes, owner: str = "") -> Optional[bytes]:
         return data
     zones: Dict[str, str] = {}
     defined = frozenset((first(c, "TZID").value.strip().strip('"') if first(c, "TZID") else "") for c in cal.children if c.name == "VTIMEZONE")
+    # a zone whose rules cannot all be copied is dropped whole: what uses it is said in UTC, or left out (never an hour out)
+    broken = frozenset(n for n in defined if n and not any(
+        clean_timezone(c, "x") for c in cal.children if c.name == "VTIMEZONE" and first(c, "TZID")
+        and first(c, "TZID").value.strip().strip('"') == n))
     body: List[List[str]] = []
-    skipped: Dict[str, List[str]] = {}               # public series -> the EXDATE lines for private changes not copied
+    masters: Dict[str, List[str]] = {}               # a series' own event in the copy, by its real UID
+    skipped: Dict[str, List[str]] = {}               # a series -> the EXDATE lines for changed dates that are not copied
     used_raw: set = set()
     for c in cal.children:
         if c.name == "VEVENT":
+            rid = first(c, "RECURRENCE-ID")
+            uid = _uid_of(c)
             if hidden(c):
-                lines = busy_event(c, key, owner, real_uid=bool(first(c, "RECURRENCE-ID")) and _uid_of(c) in public_series
-                                   and _uid_of(c) not in private_series, zones=zones, defined=defined)
+                lines = busy_event(c, key, owner, real_uid=bool(rid) and uid in public_series and uid not in private_series,
+                                   zones=zones, defined=defined, broken=broken)
                 if lines:
                     body.append(lines)
-                elif first(c, "RECURRENCE-ID") and _uid_of(c) in public_series and _uid_of(c) not in private_series:
-                    rid = first(c, "RECURRENCE-ID")
+                    if not rid:
+                        masters[uid] = lines
+                elif rid and (uid in public_series or uid in private_series) and not uses_zone(c, broken):
+                    # a changed date that is no block (cancelled, free, all day): its date is taken out of the series
                     value = clean_value("RECURRENCE-ID", rid.value)
                     if value:
-                        params = [(k, (v or "").strip().strip('"')) for k, v in rid.params if k in ("TZID", "VALUE") and
-                                  re.fullmatch(r"[A-Za-z0-9_+\-/ .]{1,60}", (v or "").strip().strip('"'))]
-                        skipped.setdefault(_uid_of(c), []).append(Line("EXDATE", params, value).text())
+                        if uid in private_series:
+                            params = _params(rid, "EXDATE", zones, key, owner, defined)
+                        else:
+                            params = [(k, (v or "").strip().strip('"')) for k, v in rid.params if k in ("TZID", "VALUE") and
+                                      re.fullmatch(r"[A-Za-z0-9_+\-/ .]{1,60}", (v or "").strip().strip('"'))]
+                        skipped.setdefault(uid, []).append(Line("EXDATE", [(k, v) for k, v in params if k != "RANGE"], value).text())
+            elif uses_zone(c, broken):
+                continue                             # in a zone that cannot be copied whole, and not in UTC: left out
             else:
-                body.append(_raw_lines(c))
+                lines = _raw_lines(c)
+                body.append(lines)
+                if not rid:
+                    masters[uid] = lines
                 for ln in c.lines:
                     for k, v in ln.params:
                         if k == "TZID":
                             used_raw.add((v or "").strip().strip('"'))
         elif c.name != "VTIMEZONE" and not is_private(c):
             body.append(_raw_lines(c))
-    for lines in body:                               # a private change not copied: its date is not shown twice
-        if lines[0] == "BEGIN:VEVENT" and not any(ln.startswith("RECURRENCE-ID") for ln in lines):
-            uid = next((ln[4:] for ln in lines if ln.startswith("UID:")), "")
-            if uid in skipped:                       # properties come before any component inside the event
-                at = next((i for i, ln in enumerate(lines[1:], 1) if ln.startswith("BEGIN:")), len(lines) - 1)
-                lines[at:at] = skipped[uid]
+    for uid, extra in skipped.items():               # properties come before any component inside the event
+        lines = masters.get(uid)
+        if lines is not None:
+            at = next((i for i, ln in enumerate(lines[1:], 1) if ln.startswith("BEGIN:")), len(lines) - 1)
+            lines[at:at] = extra
     out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Logos//busy view//EN"]
     for c in cal.children:
         if c.name != "VTIMEZONE":
@@ -457,17 +510,24 @@ def _state(views: str, owner: str) -> dict:
         return {}
 
 
+def _dirty_path(views: str, owner: str) -> str:
+    return os.path.join(views, f".dirty.{owner}")
+
+
 def _drop(views: str, owner: str) -> None:
-    """Nothing is served for ``owner``: no copy (and so nothing for a link to reach), no state."""
+    """Nothing is served for ``owner``: no copy (and so nothing for a link to reach), no state, no dirty mark."""
     path = os.path.join(views, owner)
     if os.path.islink(path):
         os.remove(path)
     else:
         shutil.rmtree(path, ignore_errors=True)
-    try:
-        os.remove(_state_path(views, owner))
-    except OSError:
-        pass
+    if os.path.lexists(path):
+        return                                       # not all gone: the dirty mark stays, the next run empties it again
+    for gone in (_state_path(views, owner), _dirty_path(views, owner)):
+        try:
+            os.remove(gone)
+        except OSError:
+            pass
 
 
 def _sig(path: str) -> list:
@@ -483,9 +543,40 @@ def _write(path: str, data: bytes) -> None:
     os.replace(tmp, path)
 
 
+#: Tests set this to a function called between the steps of a rebuild (it may raise, as a kill would stop it there).
+STEP = None
+
+
+def _step(label: str) -> None:
+    if STEP is not None:
+        STEP(label)
+
+
+def _unlink(path: str) -> None:
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def _unlink_item(dest: str, name: str) -> None:
+    """An item of the copy gone, and the server's cache entry of it with it."""
+    _unlink(os.path.join(dest, name))
+    _unlink(os.path.join(dest, ".Radicale.cache", "item", name))
+
+
 def _rebuild_owner(top: str, owner: str, key: bytes) -> bool:
     """Brings ``busyviews/<owner>`` (a plain folder: Radicale's own cache of it, and so its sync tokens, stay warm) up to
-    date, changing only what changed. The storage lock is held, so no reader sees it half way."""
+    date, changing only what changed. The storage lock is held, so no reader sees it half way. A kill at any step leaves
+    it safe and the next run finishes it:
+
+    1. read what changed (nothing is touched);
+    2. take away the full copy of every item that is private now or gone (before anything else is written);
+    3. write ``.dirty.<owner>``;
+    4. write the busy copies, then the public ones, and take out what no item of this run made (what an earlier run left);
+    5. save the state, then remove the dirty mark.
+
+    A dirty mark left behind (a run that did not reach 5) means the folder is emptied and made whole again."""
     views = os.path.join(top, VIEWS)
     dest = os.path.join(views, owner)
     src = os.path.join(top, owner, PERSONAL)
@@ -496,9 +587,14 @@ def _rebuild_owner(top: str, owner: str, key: bytes) -> bool:
     os.makedirs(views, exist_ok=True)
     fp = _fingerprint(key)
     state = _state(views, owner)
-    usable = state.get("fingerprint") == fp and os.path.isdir(dest) and not os.path.islink(dest) and isinstance(state.get("items"), dict)
+    dirty = _dirty_path(views, owner)
+    usable = (state.get("fingerprint") == fp and os.path.isdir(dest) and not os.path.islink(dest)
+              and isinstance(state.get("items"), dict) and not os.path.lexists(dirty))
     if not usable:
-        _drop(views, owner)                          # another script or key (or none yet): everything again
+        with open(dirty, "w"):
+            pass
+        _step("marked")
+        _drop_folder(views, owner)                   # another script or key, none yet, or a run that did not finish: all again
         os.mkdir(dest)
     old: Dict[str, list] = state["items"] if usable else {}
     try:
@@ -507,30 +603,70 @@ def _rebuild_owner(top: str, owner: str, key: bytes) -> bool:
                 os.remove(os.path.join(dest, name))
         props_path = os.path.join(src, ".Radicale.props")
         props_sig = _sig(props_path) if os.path.exists(props_path) else None
-        made: Dict[str, list] = {}
-        changed = 0
+        # 1. what changed, and which of it is private now
+        sources: Dict[str, list] = {}
         for name in sorted(os.listdir(src)):
             path = os.path.join(src, name)
             if name.startswith(".") or os.path.islink(path) or not os.path.isfile(path):
                 continue
-            sig, was = _sig(path), old.get(name)
+            sources[name] = _sig(path)
+        made: Dict[str, list] = {}
+        todo: List[str] = []
+        for name, sig in sources.items():
+            was = old.get(name)
             if was and was[0] == sig and (was[1] is None or os.path.exists(os.path.join(dest, was[1]))):
                 made[name] = was
-                continue
-            changed += 1
-            with open(path, "rb") as f:
+            else:
+                todo.append(name)
+        gone = [n for n in old if n not in sources]
+        busy: Dict[str, Tuple[list, Optional[str], Optional[bytes]]] = {}
+        plain: List[str] = []
+        for name in todo:
+            with open(os.path.join(src, name), "rb") as f:
                 data = f.read()
             copy = strip_item(data, key, owner)
-            target = out_name(name, key, copy is not data, owner) if copy is not None else None
-            if target is not None:
-                _write(os.path.join(dest, target), copy)
+            if copy is not data:
+                target = out_name(name, key, True, owner) if copy is not None else None
+                busy[name] = (sources[name], target, copy)
+            else:
+                plain.append(name)
+        # 2. the full copy of what is private now, or gone, is taken away first
+        for name in gone:
+            if old[name][1]:
+                _unlink_item(dest, old[name][1])
+                _step("unlinked")
+        for name, (sig, target, copy) in busy.items():
+            was = old.get(name)
             if was and was[1] and was[1] != target:
-                _unlink(os.path.join(dest, was[1]))       # it was public and is private now, or the other way
+                _unlink_item(dest, was[1])
+                _step("unlinked")
+        # 3. from here a kill is finished by emptying the folder
+        changed = len(todo) + len(gone)
+        if changed and not os.path.lexists(dirty):
+            with open(dirty, "w"):
+                pass
+            _step("marked")
+        # 4. the busy copies, then the others
+        for name, (sig, target, copy) in busy.items():
+            if target is not None and copy is not None:
+                _write(os.path.join(dest, target), copy)
+                _step("written")
             made[name] = [sig, target]
-        for name, was in old.items():
-            if name not in made and was[1]:
+        for name in plain:
+            with open(os.path.join(src, name), "rb") as f:
+                data = f.read()
+            _write(os.path.join(dest, name), data)       # a public item is copied as it is
+            _step("written")
+            was = old.get(name)
+            if was and was[1] and was[1] != name:
+                _unlink_item(dest, was[1])
+            made[name] = [sources[name], name]
+        targets = {v[1] for v in made.values() if v[1]}
+        for name in os.listdir(dest):                # what no item made: left by a run that stopped
+            if not name.startswith(".") and name not in targets:
+                _unlink_item(dest, name)
                 changed += 1
-                _unlink(os.path.join(dest, was[1]))      # taken out of the calendar
+        _step("swept")
         if not usable or state.get("props") != props_sig or not os.path.exists(os.path.join(dest, ".Radicale.props")):
             props = {}
             try:
@@ -547,16 +683,24 @@ def _rebuild_owner(top: str, owner: str, key: bytes) -> bool:
         with open(tmp_state, "w") as f:
             json.dump({"fingerprint": fp, "items": made, "props": props_sig}, f)
         os.replace(tmp_state, _state_path(views, owner))
+        _step("saved")
+        _unlink(dirty)
     except BaseException:
         _drop(views, owner)                          # this owner's copy only: nothing is served for them
         raise
     return True
 
 
-def _unlink(path: str) -> None:
-    try:
+def _drop_folder(views: str, owner: str) -> None:
+    """The copy's folder and state emptied for a whole rebuild; the dirty mark stays until that is done."""
+    path = os.path.join(views, owner)
+    if os.path.islink(path):
         os.remove(path)
-    except FileNotFoundError:
+    else:
+        shutil.rmtree(path, ignore_errors=True)
+    try:
+        os.remove(_state_path(views, owner))
+    except OSError:
         pass
 
 
@@ -588,7 +732,8 @@ def rebuild_all(top: str, key: bytes, locked: bool = False) -> Dict[str, bool]:
         if os.path.isdir(views):
             known = set(owners)
             for d in os.listdir(views):
-                who = d[len(".state."):].split(".json")[0] if d.startswith(".state.") else d
+                who = (d[len(".state."):].split(".json")[0] if d.startswith(".state.")
+                       else d[len(".dirty."):] if d.startswith(".dirty.") else d)
                 if who not in known and not d.startswith(".tmp-"):
                     p = os.path.join(views, d)
                     if os.path.islink(p) or os.path.isfile(p):

@@ -40,6 +40,36 @@ jobs:
           OPENAI_API_KEY: ""
           NOUS_API_KEY: ""
 
+  # The calendar server's own tests (private events: tests/unit/test_calendar_busyview_host.py): they run the pinned
+  # Radicale image (the digest in IMAGE, gateway/calendar_host.py) for real. Elsewhere they skip when Docker or the
+  # image is missing; here LOGOS_REQUIRE_DOCKER_TESTS=1 makes that a failure, so they cannot go unrun.
+  calendar-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: |
+          uv venv .venv --python 3.11
+          source .venv/bin/activate
+          uv pip install -e ".[dev]"
+
+      - name: Pull the pinned calendar server image
+        run: docker pull "$(sed -n 's/^IMAGE = "\(.*\)"$/\1/p' gateway/calendar_host.py)"
+
+      - name: Calendar server tests
+        run: |
+          source .venv/bin/activate
+          python -m pytest tests/unit/test_calendar_busyview_host.py tests/unit/test_calendar_busyview.py -q --tb=short -n0
+        env:
+          LOGOS_REQUIRE_DOCKER_TESTS: "1"
+          PORT: "9531"
+
   # Screen checks (tests/ui): the dashboard in a real Chrome at phone, foldable and desktop sizes against
   # a fake server. Screenshots are kept for a week as the run's "ui-screenshots".
   ui:

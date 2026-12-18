@@ -58,7 +58,7 @@ def test_the_rights_give_the_others_calendars_read_only_and_their_own_read_and_c
 def test_the_server_runs_the_copy_after_every_change_before_the_history():
     hook = ch.HOOK
     assert hook.index("busyview.py") < hook.index("git add -A") and "%(path)s" in hook and "%(to_path)s" in hook
-    assert "-type l -delete" in hook                      # a hook that fails takes the copies away
+    assert "-mindepth 1 -delete" in hook                  # a hook that fails takes the copies away (see the shell tests below)
     assert "busyviews/" in ch.GITIGNORE                   # and the copies are not part of the history
     assert "view-" not in ch.GITIGNORE
 
@@ -114,8 +114,10 @@ def test_set_up_counts_what_a_phone_already_marked_and_tells_each_person_once(tm
     top = lay_out(tmp_path)
     for i, cls in enumerate(["CLASS:PRIVATE", "CLASS:CONFIDENTIAL", "CLASS:X-ODD", "", "CLASS:PUBLIC"]):
         (top / "gary" / "personal" / f"{i}.ics").write_text(ics(event(uid=f"u{i}", cls=cls)))
-    out = json.loads(run_setup(tmp_path).stdout.strip().splitlines()[-1])
+    out = json.loads(run_setup(tmp_path, count_private=True).stdout.strip().splitlines()[-1])
     assert out["private"] == {"gary": 3} and out["odd_class"] == 1
+    again = json.loads(run_setup(tmp_path).stdout.strip().splitlines()[-1])         # not the first time: nothing is read to count
+    assert again["private"] == {} and again["odd_class"] == 0
     # the host tells them, once, on their Notifications (account_notices), and keeps that it did
     from gateway import account_notices
     home = tmp_path / "home"
@@ -124,22 +126,66 @@ def test_set_up_counts_what_a_phone_already_marked_and_tells_each_person_once(tm
     class RT:
         env = {"LOGOS_HOME": str(home)}
     host = ch.CalendarHost(RT())
-    host._tell_private(out["private"], out["odd_class"])
-    host._tell_private(out["private"], out["odd_class"])                      # the next `up` says nothing more
+    host._tell_private(out["private"], out["odd_class"], ["gary", "bela", "sam"])
+    host._tell_private(out["private"], out["odd_class"], ["gary", "bela", "sam"])                      # the next `up` says nothing more
+    assert sorted(json.loads((home / "calendar-private-told.json").read_text())) == ["bela", "gary", "sam"]    # everyone is marked told
     got = account_notices.notifications_for("gary", env=RT.env)
     assert len(got) == 1 and got[0]["title"] == "3 events are marked Private by a calendar app: others see only Busy"
     assert got[0]["link"] == "#/calendar" and got[0]["text"] == "" and account_notices.notifications_for("bela", env=RT.env) == []
-    host._tell_private({"gary": 5, "bela": 1}, 0)
-    assert len(account_notices.notifications_for("gary", env=RT.env)) == 1     # never again for the same person
-    assert [n["title"] for n in account_notices.notifications_for("bela", env=RT.env)] == ["1 event is marked Private by a calendar app: others see only Busy"]
+    host._tell_private({"gary": 5, "bela": 1}, 0, ["gary", "bela"])
+    assert len(account_notices.notifications_for("gary", env=RT.env)) == 1     # the first run was the only one
+    assert account_notices.notifications_for("bela", env=RT.env) == []
     assert "Surprise" not in json.dumps(got)
 
 
-def test_the_hook_text_takes_no_lock_and_removes_every_link_only_for_a_failure_to_run():
+def test_the_hook_text_takes_no_lock_and_names_the_exit_code_the_script_handles_itself():
     assert "--locked" in ch.BUSYVIEW and f"-eq {ch.BUSYVIEW_HANDLED}" in ch.BUSYVIEW and "rc=$?" in ch.BUSYVIEW
     assert ch.BUSYVIEW_HANDLED == bv_handled()
     placeholders = set(re.findall(r"%\((\w+)\)s", ch.HOOK))
     assert placeholders == {"path", "to_path", "user"}                         # all three are ones Radicale 3.9 fills in
+
+
+def run_hook_line(tmp_path, script_body, interpreter=None):
+    """The real BUSYVIEW shell line, run by a shell with the copies in a folder of ours and a stand-in for the script."""
+    root = tmp_path / "var"
+    top = root / "collections" / "collection-root"
+    views = top / "busyviews"
+    for who in ("gary", "bela"):
+        (views / who).mkdir(parents=True)
+        (views / who / "item.ics").write_text("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+        (views / who / ".Radicale.cache" / "item").mkdir(parents=True)
+        (views / who / ".Radicale.cache" / "item" / "item.ics").write_text("cache")
+        (views / f".state.{who}.json").write_text("{}")
+    (views / f".dirty.gary").write_text("")
+    (root / "etc").mkdir()
+    (root / "etc" / "busyview.py").write_text(script_body)
+    (root / "etc" / "busyview.key").write_text("k")
+    py = tmp_path / "py"
+    py.write_text("#!/bin/sh\nexec " + sys.executable + ' "$@"\n')
+    py.chmod(0o755)
+    line = ch.BUSYVIEW.replace(ch.ROOT, str(root)).replace(ch.PYTHON, interpreter or str(py)) % {"path": "'x'", "to_path": "''"}
+    done = subprocess.run(["/bin/sh", "-c", line + " true"], capture_output=True, text=True, timeout=30)
+    return done, views
+
+
+@pytest.mark.parametrize("name, body, interpreter, removed", [
+    ("exit 1", "import sys\nsys.exit(1)\n", None, True),
+    ("uncaught error", "raise RuntimeError('x')\n", None, True),
+    ("syntax error", "def (:\n", None, True),
+    ("killed", "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n", None, True),
+    ("no interpreter", "pass\n", "/nonexistent/python", True),
+    ("done", "import sys\nsys.exit(0)\n", None, False),
+    ("handled failure", "import sys\nsys.exit(10)\n", None, False),
+])
+def test_the_real_hook_line_takes_every_copy_away_unless_the_script_ended_well_or_dealt_with_it(tmp_path, name, body, interpreter, removed):
+    done, views = run_hook_line(tmp_path, body, interpreter)
+    assert done.returncode == 0, done.stderr
+    left = sorted(p.name for p in views.rglob("*"))
+    if removed:
+        assert left == [], (name, left)                            # folders, the items in them, caches, state and marks
+        assert views.is_dir()
+    else:
+        assert "item.ics" in left and ".state.gary.json" in left
 
 
 def bv_handled():
@@ -162,7 +208,10 @@ def long_test(seconds=280):
     signal.alarm(seconds)
 
 
-NEEDS_DOCKER = pytest.mark.skipif(not _docker_ready(), reason="Docker and the calendar server's image are needed")
+#: LOGOS_REQUIRE_DOCKER_TESTS=1 (the CI job that pulls the server's image) turns the skip into a failure: a real-server test
+#: that did not run is not a pass.
+REQUIRED = os.environ.get("LOGOS_REQUIRE_DOCKER_TESTS") == "1"
+NEEDS_DOCKER = pytest.mark.skipif(not REQUIRED and not _docker_ready(), reason="Docker and the calendar server's image are needed")
 PROPFIND = '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:displayname/></D:prop></D:propfind>'
 QUERY = ('<?xml version="1.0"?><C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop>'
          '<C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="VEVENT"/></C:comp-filter></C:filter></C:calendar-query>')
@@ -178,10 +227,13 @@ def wire(uid="pub", title="Dentist", start="20261110T100000Z", end="20261110T110
 def radicale(tmp_path_factory):
     """A real Radicale (the pinned image) on a temporary folder and its own port, with the real set-up and hook, debug-logged."""
     if not _docker_ready():
+        if REQUIRED:
+            pytest.fail("LOGOS_REQUIRE_DOCKER_TESTS is set but Docker or the calendar server's image is missing")
         pytest.skip("Docker and the calendar server's image are needed")
     long_test()
     vol = tmp_path_factory.mktemp("vol")
-    port = int(os.environ.get("PORT", "9531"))
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "gw0")                    # one port per parallel worker
+    port = int(os.environ.get("PORT", "9531")) + (int(worker[2:]) if worker[2:].isdigit() else 0)
     name = f"logos-test-radicale-{os.getpid()}"
     pw = {"gary": "pw-gary", "bela": "pw-bela"}
 
@@ -245,7 +297,7 @@ def test_a_second_person_reads_busy_on_a_real_server_and_cannot_write(radicale):
     assert srv.put("gary", "/gary/personal/party.ics", ics(event())) == 201
     status, body = report(srv, "bela", "gary")
     assert status == 207 and "Dentist" in body and "SUMMARY:Busy" in body        # the public one as it is, the private one as busy
-    for secret in ("Surprise party", "Hillside Hall", "hide the cake", "secret@example.invalid", "uid-private", "party.ics", "CLASS"):
+    for secret in ("Surprise party", "Example Clinic", "hide the cake", "secret@example.invalid", "uid-private", "party.ics", "CLASS"):
         assert secret not in body, secret
     assert srv.call("bela", "PROPFIND", "/bela/view-gary/", PROPFIND, Depth="1")[0] == 207
     # read only
@@ -269,10 +321,10 @@ def test_a_private_change_to_one_date_of_a_public_series_is_served_as_busy_in_it
     srv = radicale
     master = wire(uid="choir", title="Choir", start="20261201T180000Z", end="20261201T190000Z", more="RRULE:FREQ=WEEKLY;COUNT=3\r\n",
                   extra=("BEGIN:VEVENT\r\nUID:choir\r\nDTSTAMP:20261101T000000Z\r\nRECURRENCE-ID:20261208T180000Z\r\nDTSTART:20261208T200000Z\r\n"
-                         "DTEND:20261208T210000Z\r\nSUMMARY:Therapy instead\r\nLOCATION:Hillside Hall\r\nCLASS:PRIVATE\r\nEND:VEVENT\r\n"))
+                         "DTEND:20261208T210000Z\r\nSUMMARY:Therapy instead\r\nLOCATION:Example Clinic\r\nCLASS:PRIVATE\r\nEND:VEVENT\r\n"))
     assert srv.put("gary", "/gary/personal/choir.ics", master) == 201
     status, body = report(srv, "bela", "gary")
-    assert status == 207 and "Choir" in body and "Therapy" not in body and "Hillside" not in body
+    assert status == 207 and "Choir" in body and "Therapy" not in body and "Example Clinic" not in body
     item = [x for x in body.split("<response>") if "RECURRENCE-ID" in x]
     assert len(item) == 1 and item[0].count("UID:choir") == 2                      # one UID in the item: the series'
     assert "SUMMARY:Busy" in item[0] and "RECURRENCE-ID:20261208T180000Z" in item[0] and "DTSTART:20261208T200000Z" in item[0]
@@ -349,14 +401,14 @@ def test_a_viewer_reads_a_large_calendar_after_one_change_and_syncs_only_the_cha
         (base / f"bulk{i}.ics").write_text(ics(event(uid=f"bulk{i}", cls="CLASS:PRIVATE" if i % 4 == 0 else "", start=f"DTSTART:2027{i % 12 + 1:02d}{i % 27 + 1:02d}T100000Z",
                                                   end=f"DTEND:2027{i % 12 + 1:02d}{i % 27 + 1:02d}T110000Z"))
                                            .replace("Surprise party for Bela", "Surprise party for Bela" if i % 4 == 0 else f"Public {i}")
-                                           .replace("Hillside Hall", "Hillside Hall" if i % 4 == 0 else "Town Hall").replace("hide the cake", "hide the cake" if i % 4 == 0 else "bring a plate"))
+                                           .replace("Example Clinic", "Example Clinic" if i % 4 == 0 else "Town Hall").replace("hide the cake", "hide the cake" if i % 4 == 0 else "bring a plate"))
     t0 = time.time()
     assert srv.put("gary", "/gary/personal/trigger.ics", wire(uid="trig")) in (201, 204)     # one change: the hook builds the copy
     first = time.time() - t0
     t0 = time.time()
     status, body = report(srv, "bela", "gary")
     cold = time.time() - t0
-    assert status == 207 and body.count("SUMMARY:Busy") >= 750 and "Surprise party" not in body and "Hillside" not in body and "Public 1" in body
+    assert status == 207 and body.count("SUMMARY:Busy") >= 750 and "Surprise party" not in body and "Example Clinic" not in body and "Public 1" in body
     t0 = time.time()
     assert report(srv, "bela", "gary")[0] == 207
     warm = time.time() - t0
@@ -376,3 +428,75 @@ def test_a_viewer_reads_a_large_calendar_after_one_change_and_syncs_only_the_cha
           f"the owner's own full REPORT {owner:.2f}s")
     assert status == 207 and delta.count("<response>") <= 3 and "trigger.ics" in delta, delta[:500]
     assert change < 8 and sync < 10 and warm < cold
+
+
+@NEEDS_DOCKER
+def test_the_real_server_takes_the_very_lock_a_rebuild_from_outside_takes(radicale):
+    """Radicale 3.9.2 (storage/multifilesystem/lock.py:58, pathutils.py:142): ``flock`` on ``<storage>/.Radicale.lock``. A
+    rebuild from outside (the command line, set-up) holds it through the script's own ``storage_lock``; a real request made
+    meanwhile must wait for it, and a request made when it is free must not."""
+    import threading
+    long_test()
+    srv = radicale
+    top = str(srv.vol / "collections" / "collection-root")
+    assert srv.put("gary", "/gary/personal/lockprobe.ics", wire(uid="lp")) in (201, 204)
+    t0 = time.time()
+    assert srv.call("gary", "PROPFIND", "/gary/", PROPFIND, Depth="0")[0] == 207
+    free = time.time() - t0
+    assert free < 5
+    held, release, answered = threading.Event(), threading.Event(), {}
+
+    def hold():
+        with bv.storage_lock(top):
+            held.set()
+            release.wait(60)
+    holder = threading.Thread(target=hold)
+    holder.start()
+    assert held.wait(10)
+
+    def ask():
+        t = time.time()
+        answered["status"] = srv.call("gary", "PROPFIND", "/gary/", PROPFIND, Depth="0")[0]
+        answered["took"] = time.time() - t
+    asker = threading.Thread(target=ask)
+    asker.start()
+    time.sleep(4)
+    assert "status" not in answered, "the server answered while the lock was held"          # it is waiting for the lock
+    release.set()
+    holder.join(10)
+    asker.join(60)
+    assert answered["status"] == 207 and answered["took"] >= 4
+
+
+def test_a_person_who_had_nothing_a_phone_marked_is_never_told_later_about_what_they_made_private_here(tmp_path):
+    from gateway import account_notices
+    home = tmp_path / "home"
+    home.mkdir()
+
+    class RT:
+        env = {"LOGOS_HOME": str(home)}
+    host = ch.CalendarHost(RT())
+    assert not host._told_file().exists()
+    host._tell_private({}, 0, ["gary", "bela"])                                   # the first set-up: no one had any
+    assert sorted(json.loads(host._told_file().read_text())) == ["bela", "gary"]
+    host._tell_private({"gary": 2}, 0, ["gary", "bela"])                          # a later count (it would be of Logos's own ticks)
+    assert account_notices.notifications_for("gary", env=RT.env) == []
+
+
+@NEEDS_DOCKER
+def test_a_public_series_with_a_200_character_uid_and_a_private_date_stays_one_series_on_a_real_server(radicale):
+    long_test()
+    srv = radicale
+    uid = "040000008200E00074C5B7101A82E008" + "0123456789abcdef" * 11 + "@exchange.example"
+    assert len(uid) > 200
+    master = wire(uid=uid, title="Choir", start="20261201T180000Z", end="20261201T190000Z", more="RRULE:FREQ=WEEKLY;COUNT=3\r\n",
+                  extra=(f"BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20261101T000000Z\r\nRECURRENCE-ID:20261208T180000Z\r\nDTSTART:20261208T200000Z\r\n"
+                         "DTEND:20261208T210000Z\r\nSUMMARY:Therapy instead\r\nLOCATION:Example Clinic\r\nCLASS:PRIVATE\r\nEND:VEVENT\r\n"))
+    assert srv.put("gary", "/gary/personal/exchange.ics", master) == 201
+    status, body = report(srv, "bela", "gary")
+    assert status == 207 and "Choir" in body and "Therapy" not in body and "Example Clinic" not in body
+    item = [x for x in body.split("<response>") if "RECURRENCE-ID" in x and uid[:40] in re.sub(r"\r?\n[ \t]|&#13;\n ", "", x)]
+    assert len(item) == 1
+    text = re.sub(r"\r?\n[ \t]", "", item[0].replace("&#13;", "\r"))
+    assert re.findall(r"UID:(\S+)", text) == [uid, uid], re.findall(r"UID:(\S+)", text)      # the series' own, twice: one series
+    assert "SUMMARY:Busy" in text and "DTSTART:20261208T200000Z" in text

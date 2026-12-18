@@ -581,6 +581,8 @@ def hidden_event(ev: Dict[str, Any]) -> Dict[str, Any]:
                            for k, v in ev.items() if k not in HIDDEN_KEEP}
     out.update({k: ev[k] for k in HIDDEN_KEEP if k in ev})
     out.update({"title": "", "name": "", "private": True, "hidden": True})
+    if "alert" in ev:
+        out["alert"] = None                          # never a number: 0 is "at the start", and it is not theirs to be told
     return out
 
 
@@ -1548,15 +1550,20 @@ class Service:
         m = PERSONAL_PATH.match(str(path or ""))
         return m.group(1) if m else None
 
+    def _sole_me(self, agent: str) -> Optional[str]:
+        """The person whose private events this agent may have in full: its person, but only when no one else owns the
+        agent too (a shared agent, ``shared`` in its config, is no one's: private events are busy time for it)."""
+        return None if self.agents[agent].get("shared") else self._me(agent)
+
     def _hides(self, agent: str, path: str) -> bool:
         """Whether this agent (or key) sees the private events in this calendar only as busy time: it is another
         person's own calendar. The household agent has no person, so it is every person's."""
         owner = self._personal_of(path)
-        return owner is not None and owner != self._me(agent)
+        return owner is not None and owner != self._sole_me(agent)
 
     def _own_personal(self, agent: str, path: str) -> bool:
         owner = self._personal_of(path)
-        return owner is not None and owner == self._me(agent)
+        return owner is not None and owner == self._sole_me(agent)
 
     def _hidden_object(self, agent: str, path: str, events: List[Any]) -> bool:
         """Whether this object is, for this agent, an event it knows only as busy time: it is in another person's own
@@ -1566,12 +1573,14 @@ class Service:
         masters = [e for e in events if "recurrence-id" not in e.contents] or events
         return any(comp_private(e) for e in masters)
 
-    def _private_ok(self, agent: str, path: str, private: Any) -> Optional[bool]:
-        """``private`` as given: True or False, or None when not said. A tick is only for the person's own calendar."""
+    def _private_ok(self, agent: str, path: str, private: Any, new: bool = False) -> Optional[bool]:
+        """``private`` as given: True or False, or None when not said. Saying it at all (either way) is only for the
+        person's own calendar: for anyone else, ticking and unticking both are refused. A new event has nothing to
+        untick, so ``new`` lets a plain False through anywhere."""
         if private is None or private == "":
             return None
         on = private is True or str(private).strip().lower() in ("1", "true", "yes", "on")
-        if on and not self._own_personal(agent, path):
+        if not self._own_personal(agent, path) and (on or not new):
             raise Refused("Only an event in your own calendar ('personal') can be private; Household, Other, Birthdays and "
                           "event types are for everyone who sees them.")
         return on
@@ -1738,7 +1747,7 @@ class Service:
                   reminder: Any = False, private: Any = None) -> Dict[str, Any]:
         cal = self._full(agent, calendar)
         reminder = str(reminder).strip().lower() in ("1", "true", "yes")
-        make_private = bool(self._private_ok(agent, cal["path"], private))
+        make_private = bool(self._private_ok(agent, cal["path"], private, new=True))
         if reminder and make_private:
             raise Refused("A reminder cannot be private: it is for your person to be told, and nobody else sees it as an "
                           "event. Add it without private, or add an event with private.")
@@ -1857,13 +1866,19 @@ class Service:
         dest = self._full(agent, calendar) if calendar and calendar != key else None
         if dest is not None:
             self._not_birthdays(calendar)
-        make_private = self._private_ok(agent, dest["path"] if dest is not None else path.rsplit("/", 1)[0] + "/", private)
         cal, ev, etag = self._load_single(agent, path, series=bool(self.agents[agent].get("editor")))
         self._may_change(agent, key, ev)
+        src_folder = path.rsplit("/", 1)[0] + "/"
+        make_private = self._private_ok(agent, src_folder, private)          # said at all: only on one's own calendar's event
+        if make_private and dest is not None:
+            self._private_ok(agent, dest["path"], True)
         had_class = any(comp_private(x) for x in cal.contents.get("vevent", []))     # private as it is now, wherever it is
         was_private = had_class and self._own_personal(agent, path.rsplit("/", 1)[0] + "/")
-        if had_class and dest is not None and self._hides(agent, path.rsplit("/", 1)[0] + "/"):
-            raise Refused(REPEATING_WORDS)           # a public series with a private date in another person's calendar: it stays
+        foreign_private = had_class and self._hides(agent, path.rsplit("/", 1)[0] + "/")
+        if foreign_private and (dest is not None or start or any(x not in (None, "") for x in (repeat, every, until, times, days))):
+            # A public series with a private date in another person's calendar: its name, place and notes may change;
+            # anything that would move, stop or re-rule the series (and so drop its changed dates) is its person's.
+            raise Refused(REPEATING_WORDS)
         if dest is not None and key == "personal" and BY_MARK not in ev.contents and self._me(agent):
             ev.add(BY_MARK).value = self._me(agent)   # from its person's own calendar, unstamped (a phone's): theirs
         tz = self.tz(agent)
@@ -2294,7 +2309,7 @@ class Service:
         person to confirm, unless it came by email from a sender they trust (three of their own Yes taps). A calendar
         marked Suggest only ever gets drafts. Checked exactly like add_event first."""
         person = self._owner(agent)
-        want_private = bool(self._private_ok(agent, self._full(agent, calendar, draft=True)["path"], private))   # only when the person said so
+        want_private = bool(self._private_ok(agent, self._full(agent, calendar, draft=True)["path"], private, new=True))   # only when the person said so
         self._not_birthdays(calendar)
         title = str(title or "").strip()[:MAX_TEXT]
         if not title:

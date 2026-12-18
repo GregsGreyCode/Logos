@@ -18,7 +18,7 @@ sys.modules[spec.name] = bv
 spec.loader.exec_module(bv)
 
 KEY = b"k" * 32
-SECRETS = ("Surprise", "Hillside", "hide the cake", "secret@example.invalid", "mailto:", "attach.example", "X-SECRET", "Bela", "SECRETCAT", "uid-private")
+SECRETS = ("Surprise", "Example Clinic", "hide the cake", "secret@example.invalid", "mailto:", "attach.example", "X-SECRET", "Bela", "SECRETCAT", "uid-private")
 
 
 def ics(*events, extra="", tz=""):
@@ -27,7 +27,7 @@ def ics(*events, extra="", tz=""):
 
 def event(uid="uid-private", cls="CLASS:PRIVATE", start="DTSTART:20261110T100000Z", end="DTEND:20261110T110000Z", more=()):
     return "\r\n".join(["BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:20261101T000000Z", start, end, "SUMMARY:Surprise party for Bela",
-                        "LOCATION:Hillside Hall", "DESCRIPTION:hide the cake",
+                        "LOCATION:Example Clinic", "DESCRIPTION:hide the cake",
                         "ATTENDEE;CN=Sam:mailto:secret@example.invalid", "ORGANIZER:mailto:secret@example.invalid", "URL:https://attach.example/x",
                         "ATTACH:https://attach.example/file", "CATEGORIES:SECRETCAT", "X-SECRET:one", "SEQUENCE:3", *([cls] if cls else []), *more,
                         "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT15M", "DESCRIPTION:Surprise alarm", "END:VALARM", "END:VEVENT"])
@@ -140,13 +140,13 @@ def test_values_are_checked_by_their_own_grammar_not_by_their_characters():
     out = strip(ics(event(start="DTSTART:20261110T100000Z", more=("RRULE:FREQ=WEEKLY;BYDAY=MO,TU;COUNT=3", "EXDATE:20261117T100000Z,20261124T100000Z")))).decode()
     assert "RRULE:FREQ=WEEKLY;BYDAY=MO,TU;COUNT=3" in out and "EXDATE:20261117T100000Z,20261124T100000Z" in out
     for bad in ("RRULE:FREQ=WEEKLY;BYDAY=Surprise", "RRULE:FREQ=WEEKLY;X-NOTE=hide the cake", "RRULE:COUNT=3", "RRULE:FREQ=WEEKLY;COUNT=3;COUNT=4",
-                "RRULE:FREQ=Hillside;COUNT=3", "RRULE:FREQ=WEEKLY;UNTIL=Surprise"):
+                "RRULE:FREQ=Example Clinic;COUNT=3", "RRULE:FREQ=WEEKLY;UNTIL=Surprise"):
         out = strip(ics(event(more=(bad,)))).decode()
-        assert "RRULE" not in out and "Surprise" not in out and "Hillside" not in out and "cake" not in out, bad
-    for bad in ("EXDATE:Surprise,party", "EXDATE:20261117T100000Z,hide", "RDATE:2026-11-17", "DURATION:Hillside", "DURATION:PT"):
+        assert "RRULE" not in out and "Surprise" not in out and "Example Clinic" not in out and "cake" not in out, bad
+    for bad in ("EXDATE:Surprise,party", "EXDATE:20261117T100000Z,hide", "RDATE:2026-11-17", "DURATION:Example Clinic", "DURATION:PT"):
         out = strip(ics(event(end="X-NONE:1", more=(bad,)))).decode()
-        assert bad.split(":")[0] not in out.replace("DTSTART", "") or "Hillside" not in out
-        assert "Surprise" not in out and "Hillside" not in out and "hide" not in out
+        assert bad.split(":")[0] not in out.replace("DTSTART", "") or "Example Clinic" not in out
+        assert "Surprise" not in out and "Example Clinic" not in out and "hide" not in out
     out = strip(ics(event(more=("RDATE;VALUE=PERIOD:20261201T100000Z/PT1H", "DURATION:PT2H")))).decode()
     assert "RDATE;VALUE=PERIOD:20261201T100000Z/PT1H" in out
 
@@ -242,8 +242,8 @@ def test_odd_and_hostile_files():
     # not UTF-8 text: a public one is copied byte for byte, a private one is stripped
     raw = ics(event(cls="")).encode("utf-8").replace(b"Surprise", b"Surpr\xe9se")
     assert strip(raw) == raw
-    out = strip(ics(event()).encode().replace(b"Surprise", b"Surpr\xe9se").replace(b"Hillside", b"Hill\xffside"))
-    assert b"Surpr" not in out and b"Hill" not in out and b"SUMMARY:Busy" in out
+    out = strip(ics(event()).encode().replace(b"Surprise", b"Surpr\xe9se").replace(b"Example Clinic", b"Clin\xffic"))
+    assert b"Surpr" not in out and b"Clin" not in out and b"SUMMARY:Busy" in out
     # junk in a time property is dropped, and an event with no usable start is not copied at all
     junk = event(start="DTSTART:20261110T100000Z\r\nX-A:1", more=("DTEND:2026\x00", "RRULE:FREQ=WEEKLY;X=<script>"))
     out = strip(ics(junk)).decode()
@@ -587,13 +587,14 @@ def test_two_processes_rebuilding_at_once_never_break_each_others_copy(tmp_path)
     assert sorted(d.name for d in (top / "busyviews").iterdir()) == [".state.bela.json", ".state.gary.json", "bela", "gary"]
 
 
-def test_the_lock_is_the_one_the_server_takes(tmp_path):
+def test_the_rebuild_waits_for_a_flock_on_the_storage_lock_file_and_the_hook_does_not(tmp_path):
+    """The primitive: ``flock`` on ``<storage>/.Radicale.lock``. That the SERVER takes this same lock on this same file is
+    proved against the real server (test_calendar_busyview_host.py: a real request waits while a rebuild holds it)."""
     import fcntl
     top = make_top(tmp_path)
     put(top, "gary", "p.ics", ics(event()))
-    lock = open(tmp_path / ".Radicale.lock", "a+")                # the server's write lock, held
+    lock = open(tmp_path / ".Radicale.lock", "a+")                # the file next to collection-root, as the server's
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-    import subprocess
     script = tmp_path / "worker.py"
     script.write_text(WORKER)
     p = subprocess.Popen([sys.executable, str(script), str(REPO / "gateway"), str(top), "gary", "1"], stdout=subprocess.PIPE, text=True)
@@ -615,3 +616,188 @@ def test_what_set_up_says_to_a_person_is_only_a_count(tmp_path):
     put(top, "gary", "c.ics", ics(event(uid="c", cls="CLASS:X-ODD")))
     put(top, "gary", "d.ics", ics(event(uid="d", cls="")))
     assert bv.count_private(str(top)) == {"bela": (0, 0), "gary": (3, 1)}
+
+
+# ── a rebuild that is stopped at any step ──────────────────────────────────────────────────────────────────
+
+class Killed(BaseException):
+    """What a SIGKILL does to the run: nothing after it runs, and no handler of the script's own (so not an Exception)."""
+
+
+def kill_at(monkeypatch, index):
+    """The rebuild stopped as a kill would, at its ``index``-th step; the script's own clean-up does not run."""
+    count = [0]
+
+    def step(label):
+        if count[0] == index:
+            count[0] += 1
+            raise Killed(label)
+        count[0] += 1
+    monkeypatch.setattr(bv, "STEP", step)
+    monkeypatch.setattr(bv, "_drop", lambda *a, **k: None)
+    return count
+
+
+def count_steps(top, owner):
+    seen = []
+    bv.STEP = lambda label: seen.append(label)
+    try:
+        bv.rebuild_owner(str(top), owner, KEY)
+    finally:
+        bv.STEP = None
+    return len(seen)
+
+
+def no_full_private_copy(top, owner):
+    got = served(top, owner) or {}
+    return not any(b"Private thing" in v for v in got.values())
+
+
+def scene(tmp_path):
+    top = make_top(tmp_path)
+    for i in range(4):
+        put(top, "gary", f"p{i}.ics", ics(event(uid=f"p{i}", cls="")))
+    put(top, "gary", "gone.ics", ics(event(uid="gone", cls="")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    # one event is ticked, one is deleted, one is changed and one is new
+    put(top, "gary", "p0.ics", ics(event(uid="p0", cls="CLASS:PRIVATE").replace("Surprise party for Bela", "Private thing")))
+    (top / "gary" / "personal" / "gone.ics").unlink()
+    put(top, "gary", "p1.ics", ics(event(uid="p1", cls="", start="DTSTART:20261112T100000Z", end="DTEND:20261112T110000Z")))
+    put(top, "gary", "new.ics", ics(event(uid="new", cls="CLASS:PRIVATE").replace("Surprise party for Bela", "Private thing")))
+    later = time.time_ns() + 10_000_000_000
+    for n in ("p0.ics", "p1.ics"):                       # a clock too coarse to tell two writes apart must not matter here
+        os.utime(top / "gary" / "personal" / n, ns=(later, later))
+    return top
+
+
+def test_a_rebuild_stopped_at_any_step_leaves_no_full_copy_of_a_private_event_and_the_next_run_finishes(tmp_path, monkeypatch):
+    probe = scene(tmp_path / "probe")
+    steps = count_steps(probe, "gary")
+    assert steps >= 8, steps
+    for i in range(steps):
+        top = scene(tmp_path / f"k{i}")
+        kill_at(monkeypatch, i)
+        with pytest.raises(Killed):
+            bv.rebuild_owner(str(top), "gary", KEY)
+        monkeypatch.undo()
+        left = served(top, "gary") or {}
+        # the full copy of what was ticked is the first thing taken away: once past that, nothing private is served in full
+        if i >= 2:
+            assert no_full_private_copy(top, "gary"), i
+            assert "p0.ics" not in left, i
+        # the next run, from any stop, gives the same as a clean one
+        assert bv.rebuild_owner(str(top), "gary", KEY)
+        assert no_full_private_copy(top, "gary"), i
+        got = served(top, "gary")
+        clean = served(probe, "gary")
+        assert got.keys() == clean.keys() and all(got[k] == clean[k] for k in got), i
+        assert not any(p.name.startswith(".dirty") for p in (top / "busyviews").iterdir()), i
+
+
+def test_the_full_copy_of_the_event_just_ticked_is_gone_before_anything_is_written(tmp_path, monkeypatch):
+    top = make_top(tmp_path)
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert b"Example Clinic" in served(top, "gary")["x.ics"]
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="CLASS:PRIVATE")))
+    seen = []
+
+    def step(label):
+        seen.append(label)
+        if label == "unlinked":
+            raise Killed(label)                      # stopped as soon as the first thing is done
+    monkeypatch.setattr(bv, "STEP", step)
+    monkeypatch.setattr(bv, "_drop", lambda *a, **k: None)
+    with pytest.raises(Killed):
+        bv.rebuild_owner(str(top), "gary", KEY)
+    assert served(top, "gary") == {}                                           # not served in full; the busy one is not written yet
+
+
+def test_a_run_that_left_a_dirty_mark_empties_the_folder_and_makes_it_whole_even_for_set_up_and_the_command_line(tmp_path):
+    top = make_top(tmp_path)
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    (top / "busyviews" / "gary" / "orphan-of-a-killed-run.ics").write_text(ics(event(uid="o")))     # a full copy no item makes
+    (top / "busyviews" / ".dirty.gary").write_text("")
+    assert bv.rebuild_all(str(top), KEY) == {"bela": True, "gary": True}
+    assert set(served(top, "gary")) == {"x.ics"} and not (top / "busyviews" / ".dirty.gary").exists()
+    # an orphan with no dirty mark is swept too, and so is its cache entry
+    cache = top / "busyviews" / "gary" / ".Radicale.cache" / "item"
+    cache.mkdir(parents=True)
+    (top / "busyviews" / "gary" / "orphan.ics").write_text("x")
+    (cache / "orphan.ics").write_text("x")
+    (cache / "x.ics").write_text("keep")
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert set(served(top, "gary")) == {"x.ics"} and not (cache / "orphan.ics").exists() and (cache / "x.ics").exists()
+
+
+def test_the_cache_entry_of_an_item_taken_away_goes_with_it(tmp_path):
+    top = make_top(tmp_path)
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    cache = top / "busyviews" / "gary" / ".Radicale.cache" / "item"
+    cache.mkdir(parents=True)
+    (cache / "x.ics").write_text("the full event, as the server read it")
+    put(top, "gary", "x.ics", ics(event(uid="x", cls="CLASS:PRIVATE")))
+    bv.rebuild_owner(str(top), "gary", KEY)
+    assert not (cache / "x.ics").exists()
+
+
+# ── long UIDs, cancelled dates of a private series, zones that cannot be copied ──────────────────────────────
+
+def vevent(*lines):
+    return "\r\n".join(["BEGIN:VEVENT", "DTSTAMP:20261101T000000Z", *lines, "END:VEVENT"])
+
+
+def unfolded(data):
+    return data.decode().replace("\r\n ", "").split("\r\n")
+
+
+@pytest.mark.parametrize("uid", ["x" * 200, "a/b c#d%e" + "y" * 150, "ünï-" + "z" * 120 + "@exchange.example"])
+def test_a_private_change_to_a_date_of_a_public_series_carries_the_series_uid_exactly_however_long_or_odd(uid):
+    master = vevent(f"UID:{uid}", "DTSTART:20261201T180000Z", "DTEND:20261201T190000Z", "SUMMARY:Choir", "RRULE:FREQ=WEEKLY;COUNT=3")
+    change = vevent(f"UID:{uid}", "RECURRENCE-ID:20261208T180000Z", "DTSTART:20261208T200000Z", "DTEND:20261208T210000Z",
+                    "SUMMARY:Therapy", "CLASS:PRIVATE")
+    out = unfolded(strip(ics(master, change)))
+    uids = [l for l in out if l.startswith("UID:")]
+    assert uids == [f"UID:{uid}", f"UID:{uid}"], uids                         # one UID in the object: the series'
+    assert "Therapy" not in "".join(out)
+
+
+def test_a_cancelled_or_free_date_of_a_private_series_is_taken_out_of_its_busy_blocks():
+    master = vevent("UID:s", "DTSTART:20261201T180000Z", "DTEND:20261201T190000Z", "SUMMARY:Therapy", "CLASS:PRIVATE", "RRULE:FREQ=WEEKLY;COUNT=3")
+    off = vevent("UID:s", "RECURRENCE-ID:20261208T180000Z", "DTSTART:20261208T180000Z", "DTEND:20261208T190000Z", "STATUS:CANCELLED", "CLASS:PRIVATE")
+    free = vevent("UID:s", "RECURRENCE-ID:20261215T180000Z", "DTSTART:20261215T180000Z", "DTEND:20261215T190000Z", "TRANSP:TRANSPARENT", "CLASS:PRIVATE")
+    out = unfolded(strip(ics(master, off, free)))
+    assert out.count("BEGIN:VEVENT") == 1 and "EXDATE:20261208T180000Z" in out and "EXDATE:20261215T180000Z" in out
+    assert "Therapy" not in "".join(out) and "STATUS" not in "".join(out)
+
+
+BAD_ZONE = ("BEGIN:VTIMEZONE\r\nTZID:{name}\r\nBEGIN:STANDARD\r\nDTSTART:19701025T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0000\r\n"
+            "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU\r\nEND:STANDARD\r\nBEGIN:DAYLIGHT\r\nDTSTART:19700329T010000\r\nTZOFFSETFROM:+0000\r\n"
+            "TZOFFSETTO:+0100\r\nRRULE:FREQ=Surprise;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE")
+
+
+def test_a_zone_with_a_rule_that_does_not_fit_is_dropped_whole_not_copied_half():
+    tz = BAD_ZONE.format(name="Europe/London")
+    once = vevent("UID:o", "DTSTART;TZID=Europe/London:20260710T100000", "DTEND;TZID=Europe/London:20260710T110000", "SUMMARY:Private thing", "CLASS:PRIVATE")
+    weekly = vevent("UID:w", "DTSTART;TZID=Europe/London:20260710T100000", "DTEND;TZID=Europe/London:20260710T110000",
+                    "SUMMARY:Private thing", "CLASS:PRIVATE", "RRULE:FREQ=WEEKLY")
+    out = unfolded(strip(ics(once, weekly, tz=tz)))
+    text = "\r\n".join(out)
+    assert "VTIMEZONE" not in text and "Surprise" not in text and "TZID" not in text
+    assert out.count("BEGIN:VEVENT") == 1                                          # the repeating one is left out
+    assert "DTSTART:20260710T090000Z" in out and "DTEND:20260710T100000Z" in out   # July: one hour ahead of UTC, the real time
+
+
+def test_a_zone_of_another_name_that_cannot_be_copied_leaves_no_undefined_zone_behind():
+    tz = BAD_ZONE.format(name="Custom Zone (Office)")
+    once = vevent("UID:o", "DTSTART;TZID=Custom Zone (Office):20260710T100000", "DTEND;TZID=Custom Zone (Office):20260710T110000",
+                  "SUMMARY:Private thing", "CLASS:PRIVATE")
+    public = vevent("UID:p", "DTSTART;TZID=Custom Zone (Office):20260711T100000", "DTEND;TZID=Custom Zone (Office):20260711T110000", "SUMMARY:Dentist")
+    other = vevent("UID:q", "DTSTART:20260712T100000Z", "DTEND:20260712T110000Z", "SUMMARY:Choir", "CLASS:PRIVATE")
+    out = strip(ics(once, public, other, tz=tz))
+    text = out.decode()
+    assert "tz-" not in text and "TZID" not in text and "Custom Zone" not in text and "Dentist" not in text
+    assert text.count("BEGIN:VEVENT") == 1 and "DTSTART:20260712T100000Z" in text
+    assert strip(ics(once, tz=tz)) is None                                         # nothing left to show: the item is left out

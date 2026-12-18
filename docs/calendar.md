@@ -45,18 +45,19 @@ household: no one outside sees any of it.
   line, one with parameters, one inside the event). Unticking removes the property. A repeating event is private as a whole
   series, every occurrence; a change to one date of a series keeps the series' state, and one date made private by itself on a
   public series is a busy block alone.
-- **Events a phone already marked** are private from the next `up`, and each person who has some is told once on their
-  Notifications ("3 events are marked Private by a calendar app: others see only Busy", opening the Calendar). Every other event
-  is unchanged.
+- **Events a phone already marked** are private, and each person who had some when this was first set up is told once on
+  their Notifications ("3 events are marked Private by a calendar app: others see only Busy", opening the Calendar).
 - **Moving it:** an event that is private never lands in a calendar others see without a decision: the pop-up asks ("This
   makes it visible to everyone who sees Household"), and an agent has to say `private: false` (a draft too, when it is accepted
   into another calendar). A reminder cannot be private (the refusal says so).
-- **An agent shared by two people:** an agent with `calendar.person` reads that person's whole calendar, private events included,
-  for everyone who chats with it; a person's own agent has that person as its only owner.
+- **An agent shared by two people:** an agent with `calendar.person` reads that person's whole calendar, private events
+  included, only when that person is its only owner; an agent with another owner too sees a private event as busy time, like
+  anyone else.
 - **Changing it:** only the person's own agent (and the person on the screen) ticks and unticks. Another person's change to
   an event of theirs is refused as an event that is not there, before anything else is looked at. A public series with one
-  private date can be renamed by another person with the right to change it; the private date is left as it is and stays
-  hidden, and cancelling or moving the series is refused (only its person can).
+  private date can be renamed, or its place and notes changed, by another person with the right to change it; the private
+  date is left as it is and stays hidden. Ticking or unticking is refused for anyone but its person, and so are cancelling,
+  moving, stopping or changing the repeat of such a series, or moving it to another calendar (only its person can).
 
 | Who | Calendar screen, Home, widgets | Agents | Phone's calendar app |
 | --- | --- | --- | --- |
@@ -109,8 +110,7 @@ phone copy leaves it out.
     together; the hook, which runs with the lock held, does not;
   - a rebuild that fails removes that owner's copy only: their viewers' phones read nothing, never the real calendar, and the
     others' copies stay as they were. A hook that cannot run at all removes every copy. The next change or `up` makes them again;
-  - the copies are not in the volume's git history; `up` makes them and points every `view-<name>` link at them, with no one
-    an account added for it: a phone's address does not change;
+  - the copies are not in the volume's git history; `up` makes them and points every `view-<name>` link at them, with no account added for it: a phone's address does not change;
   - `view-<name>` is read only in the rights file (`[others]`); a person's own calendar stays read and write. A calendar app
     typically shows another person's calendar as read only and cannot save an event there (the server answers 403, and an app may
     keep or drop an edit made before); change someone else's event on the Calendar screen instead.

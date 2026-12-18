@@ -27,7 +27,7 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
     d.can_change = [...d.can_change, 'birthdays', 'training'];
     if (d.today >= d.start && d.today <= d.end) {
       if (who === 'owner') d.events.push({ id: 'personal/party.ics', calendar: 'personal', title: TITLE, start: `${d.today} 19:00`, end: `${d.today} 20:00`,
-        all_day: false, location: 'Hillside Hall', notes: 'Hide the cake', repeats: false, private: true });
+        all_day: false, location: 'Example Clinic', notes: 'Hide the cake', repeats: false, private: true });
       else d.busy = [{ who: 'Béla', busy_from: `${d.today} 19:00`, busy_until: `${d.today} 20:00` }];
     }
     r.fulfill({ json: d });
@@ -50,7 +50,7 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
     await tap(row); await page.waitForTimeout(300);
     const dlg = page.locator('.cal-panel:not(.cal-day-popup)');
     const text = await dlg.textContent();
-    ok(/Private/.test(text) && text.includes(TITLE) && text.includes('Hillside Hall'), `${tag}: it opens in full and says it is private`);
+    ok(/Private/.test(text) && text.includes(TITLE) && text.includes('Example Clinic'), `${tag}: it opens in full and says it is private`);
     ok(await dlg.locator('button', { hasText: 'Change' }).count() === 1 && await dlg.locator('button', { hasText: 'Cancel event' }).count() === 1, `${tag}: its owner can change and cancel it`);
     await dlg.locator('button', { hasText: 'Change' }).click(); await page.waitForTimeout(400);
     const ed = page.locator('.cal-editor');
@@ -127,15 +127,15 @@ for (const who of ['owner', 'other']) for (const [n, vp, touch] of [['phone', { 
     await tap(row); await page.waitForTimeout(300);
     const dlg = page.locator('.cal-panel:not(.cal-day-popup)');
     const text = await dlg.textContent();
-    ok(/Busy/.test(text) && !/Surprise|Hillside|cake/.test(text), `${tag}: it opens to the time only`);
+    ok(/Busy/.test(text) && !/Surprise|Example Clinic|cake/.test(text), `${tag}: it opens to the time only`);
     ok(await dlg.locator('button', { hasText: /Change|Cancel event|Share|Directions/ }).count() === 0, `${tag}: no Change, Cancel, Share or Directions`);
     await dlg.locator('.cal-x').click(); await page.waitForTimeout(200);
-    ok(!/Surprise|Hillside|cake/.test(await page.locator('body').innerText()), `${tag}: the screen has no title, place or note anywhere`);
-    ok(answers.every((a) => !/Surprise|Hillside|cake/.test(a)), `${tag}: the answers the screen got hold none either`);
+    ok(!/Surprise|Example Clinic|cake/.test(await page.locator('body').innerText()), `${tag}: the screen has no title, place or note anywhere`);
+    ok(answers.every((a) => !/Surprise|Example Clinic|cake/.test(a)), `${tag}: the answers the screen got hold none either`);
     // Home
     await page.route('**/api/v2/home/coming', (r) => r.fulfill({ json: { date: '2026-01-01', from: '2026-01-02', events: [], calendars: {}, listed: [] } }));
     await page.goto(`${BASE}/#/home`); await page.waitForTimeout(1500);
-    ok(!/Surprise|Hillside|cake/.test(await page.locator('body').innerText()), `${tag}: Home shows no title`);
+    ok(!/Surprise|Example Clinic|cake/.test(await page.locator('body').innerText()), `${tag}: Home shows no title`);
     await page.screenshot({ path: `${OUT}/private-other-home-${n}.png` });
   }
   ok(!errs.length, `${tag}: no page errors (${errs.join('; ')})`);

@@ -15,7 +15,7 @@ GARY = {"path": "/gary/personal/", "label": "Gary's own calendar"}
 BELA = {"path": "/bela/personal/", "label": "Béla's own calendar"}
 HOUSE = {"path": "/household/calendar/", "label": "Household"}
 TITLE = "Surprise party for Bela"
-PLACE = "Hillside Hall"
+PLACE = "Example Clinic"
 NOTE = "Hide the cake"
 BUSY_KEYS = {"who", "busy_from", "busy_until"}
 LAZY = dict(timezone="Europe/London", busy={})
@@ -425,13 +425,13 @@ def test_home_the_calendar_screen_and_the_widgets_get_no_title_for_another_perso
 def test_nothing_a_widget_or_the_voice_words_get_from_the_calendar_has_a_private_word(svc, monkeypatch):
     from gateway import household_words_api as hwa
     add_private(svc, start="2026-11-19 19:00")
-    svc.add_event("gary", "personal", "Dentist", "2026-11-20 10:00", location="Marlow Surgery")
+    svc.add_event("gary", "personal", "Dentist", "2026-11-20 10:00", location="Zorbel Surgery")
     Bridge(svc, monkeypatch)
     got = hwa.calendar_events(object(), ["gary", "bela"], today=dt.date(2026, 11, 18))
     assert [(u, e["title"]) for u, e in got if u == "gary"] == [("gary", "Dentist")]            # gary's own read: the public one only
     names = [n for _, e in got for n in hwa.event_names(e)]
-    assert ("Marlow", "place") in names or ("Surgery", "place") in names                         # a public place still counts
-    assert not any(w in ("Hillside", "Hall") for w, _ in names)
+    assert ("Zorbel", "place") in names or ("Surgery", "place") in names                         # a public place still counts
+    assert not any(w in ("Example", "Clinic", "Hall") for w, _ in names)
     assert PLACE not in json.dumps([e for _, e in got])
     # bela reads gary's calendar too, and only ever sees the block
     assert all(TITLE not in json.dumps(e) for u, e in got if u == "bela")
@@ -490,6 +490,58 @@ def test_a_series_with_one_private_date_is_changed_by_another_editor_without_tou
     assert "Therapy" not in json.dumps(svc.list_events("bela", "2026-11-20", "2026-12-10"))
     # its owner still sees and may cancel all of it
     assert "Therapy instead" in json.dumps(svc.list_events("gary", "2026-11-20", "2026-12-10"))
+
+
+def series_with_private_date(svc):
+    svc.add_event("gary", "personal", "Choir", "2026-11-20 18:00", repeat="weekly", times=3)
+    name = urllib.parse.unquote(next(iter(svc.dav.cals["/gary/personal/"])))
+    k = urllib.parse.quote(name)
+    master = svc.dav.cals["/gary/personal/"][k][0]
+    part = ("BEGIN:VEVENT\r\nUID:" + master.split("UID:")[1].split("\r\n")[0] + "\r\nDTSTAMP:20261101T000000Z\r\n"
+            "DTSTART:20261127T200000Z\r\nDTEND:20261127T210000Z\r\nRECURRENCE-ID:20261127T180000Z\r\nSUMMARY:Therapy instead\r\n"
+            "CLASS:PRIVATE\r\nEND:VEVENT\r\n")
+    svc.dav.cals["/gary/personal/"][k] = (master.replace("END:VCALENDAR", part + "END:VCALENDAR"), '"2"')
+    return "gary/" + name, k, part
+
+
+@pytest.mark.parametrize("change", [
+    dict(private=False), dict(private="false"), dict(private=True),
+    dict(start="2026-11-21 18:00"), dict(repeat="none"), dict(repeat="daily"), dict(every=2), dict(until="2026-12-01"),
+    dict(times=2), dict(days="mon"), dict(calendar="household"), dict(calendar="household", private=False),
+], ids=lambda c: ",".join(f"{k}={v}" for k, v in c.items()))
+def test_another_editor_cannot_untick_move_stop_or_re_rule_a_series_with_a_private_date(svc, change):
+    eid, k, part = series_with_private_date(svc)
+    before = svc.dav.cals["/gary/personal/"][k]
+    with pytest.raises(cs.Refused) as r:
+        svc.update_event("edit:bela", eid, **change)
+    assert "Therapy" not in str(r.value)
+    assert svc.dav.cals["/gary/personal/"][k] == before                       # not a byte of it changed
+    assert part in svc.dav.cals["/gary/personal/"][k][0]
+    assert "Therapy" not in json.dumps(svc.list_events("bela", "2026-11-20", "2026-12-10"))
+
+
+def test_another_editor_can_rename_the_series_and_the_private_date_stays_byte_for_byte_and_hidden(svc):
+    eid, k, part = series_with_private_date(svc)
+    svc.update_event("edit:bela", eid, title="Choir (new hall)", location="Hall", notes="bring music")
+    after = svc.dav.cals["/gary/personal/"][k][0]
+    blocks = [b for b in after.split("BEGIN:VEVENT")[1:] if "CLASS:PRIVATE" in b]
+    assert len(blocks) == 1 and "Choir (new hall)" in after
+    # the file is written again, so the lines may be in another order; the private date has the very same lines
+    assert sorted(blocks[0].split("END:VEVENT")[0].split("\r\n")) == sorted(part.split("BEGIN:VEVENT")[1].split("END:VEVENT")[0].split("\r\n"))
+    assert "Therapy" not in json.dumps(svc.list_events("bela", "2026-11-20", "2026-12-10"))
+
+
+def test_another_editor_cannot_cancel_a_series_with_a_private_date(svc):
+    eid, k, part = series_with_private_date(svc)
+    with pytest.raises(cs.Refused) as r:
+        svc.cancel_event("edit:bela", eid)
+    assert str(r.value) == cs.REPEATING_WORDS and part in svc.dav.cals["/gary/personal/"][k][0]
+
+
+def test_the_owner_still_changes_all_of_it(svc):
+    eid, k, part = series_with_private_date(svc)
+    svc.update_event("edit:gary", "personal/" + eid.split("/", 1)[1], repeat="none")
+    assert "Therapy" not in svc.dav.cals["/gary/personal/"][k][0]
 
 
 def test_a_hidden_event_is_refused_before_anything_else_is_looked_at(svc):
@@ -556,3 +608,33 @@ def test_the_owners_own_lists_say_private_too(svc):
     load = svc.energy_load("edit:gary", "2026-11-19")
     counted = {c["title"]: c.get("private", False) for p in load["people"] for c in p.get("counted", [])}
     assert counted == {TITLE: True, "Dentist": False}
+
+
+def test_a_hidden_event_never_has_an_alert_of_any_number_not_even_zero():
+    ev = {"title": "x", "start": "2026-11-21T19:00", "end": "2026-11-21T20:00", "all_day": False, "alert": 10, "location": "Example Clinic",
+          "cancelled": False, "transparent": False}
+    got = cs.hidden_event(ev)
+    assert got["alert"] is None and got["title"] == "" and got["location"] == ""
+    assert cs.hidden_event({**ev, "alert": 0})["alert"] is None
+
+
+def test_an_agent_shared_by_two_people_gets_its_persons_private_events_only_as_busy_time(svc):
+    from gateway import calendar_host as ch
+    own = ch.calendars_for({"calendar": {"person": "gary"}, "owners": ["gary"]}, ["gary", "bela"])
+    shared = ch.calendars_for({"calendar": {"person": "gary"}, "owners": ["gary", "bela"]}, ["gary", "bela"])
+    unknown = ch.calendars_for({"calendar": {"person": "gary"}}, ["gary", "bela"])
+    assert "shared" not in own and shared["shared"] is True and unknown["shared"] is True
+    added = add_private(svc)
+    mine = {"person": "gary", "full": {"personal": GARY}, "read": {}}
+    svc.agents["family"] = {"token": "tf", **LAZY, **mine, "shared": shared["shared"]}
+    svc.agents["gary-alone"] = {"token": "tg2", **LAZY, **mine}
+    seen = svc.list_events("gary-alone", "2026-11-20", "2026-11-22")
+    assert TITLE in json.dumps(seen)                                           # theirs alone: in full
+    seen = svc.list_events("family", "2026-11-20", "2026-11-22")
+    assert TITLE not in json.dumps(seen) and PLACE not in json.dumps(seen) and len(seen["busy"]) == 1
+    eid = added["id"]
+    with pytest.raises(cs.Refused):
+        svc.update_event("family", eid, title="Gone")
+    with pytest.raises(cs.Refused):
+        svc.add_event("family", "personal", "Another", "2026-11-22 10:00", private=True)
+    assert TITLE in json.dumps(svc.list_events("gary", "2026-11-20", "2026-11-22"))
