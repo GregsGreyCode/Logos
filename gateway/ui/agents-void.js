@@ -6,6 +6,7 @@
 // its name and state are its aria-label and tooltip, and the state is in the agent's row of the chats list. Motion follows
 // Settings: Full, Calm or Still.
 import { createRecorder } from './voice.js';
+import { bounceFeel } from './bounce-feel.js';
 import { roomsList } from './rooms-list.js';
 import * as rail from './rail.js';
 import { handOver } from './home.js';
@@ -236,6 +237,10 @@ export async function voidView(root, agents, others = []) {
   // press section below). Circles are placed with `transform` on the mark (so its hit area moves with it), from sizes measured
   // outside the frame (measure()). Nothing moves with motion Still, while a tip points at a circle, or while
   // a finger or button is down on a mark that has not been slid; the circle recorded for holds still.
+  // A bounce is felt (sound and buzz, bounce-feel.js) only when a hand is in it: a circle held, or one still flying faster than
+  // twice its drift speed (a throw or a knock) hitting at 80 px/s or more. A held circle is felt from 40 px/s. Drift speeds are 8 to 14 px/s
+  // (21 at Full), so the idle bounces of a day never reach it.
+  const FEEL_HAND = 40, FEEL_FLYING = 80, FEEL_RATIO = 2;
   const EDGE = 8, GIVE = 0.05, GIVE_MS = 300, PULSE_MS = 500;
   const THROW_CAP = 1600, SETTLE_S = 0.75, SETTLE_STOP_S = 0.3, RESTITUTION = 0.85, SQUASH_MAX = 0.12, FLICK_WINDOW = 100, FLICK_MIN = 60;
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -336,11 +341,12 @@ export async function voidView(root, agents, others = []) {
       const [ax, ay] = vOf(a), [bx, by] = vOf(b), vn = (ax - bx) * nx + (ay - by) * ny;
       if (vn <= 0) continue;
       const k = gain(), e = 1 - (1 - RESTITUTION) * Math.max(fa ? excess(a) : 0, fb ? excess(b) : 0, !fa || !fb ? clamp01(vn * k / 60) : 0);
+      const flying = (fa && Math.hypot(a.vx, a.vy) > FEEL_RATIO * a.sp) || (fb && Math.hypot(b.vx, b.vy) > FEEL_RATIO * b.sp);   // a throw or a knock, before the speeds are traded
       if (fa && fb) { const j2 = (1 + e) * vn / 2; a.vx -= j2 * nx; a.vy -= j2 * ny; b.vx += j2 * nx; b.vy += j2 * ny; }
       else if (fa) { a.vx -= (1 + e) * vn * nx; a.vy -= (1 + e) * vn * ny; }
       else { b.vx += (1 + e) * vn * nx; b.vy += (1 + e) * vn * ny; }
-      if (fa) { capSpeed(a); give(a, nx, ny, now, vn * k); }
-      if (fb) { capSpeed(b); give(b, -nx, -ny, now, vn * k); }
+      const gave = [fa && (capSpeed(a), give(a, nx, ny, now, vn * k)), fb && (capSpeed(b), give(b, -nx, -ny, now, vn * k))];
+      if ((gave[0] || gave[1]) && (a.grab || b.grab ? vn * k >= FEEL_HAND : flying && vn * k >= FEEL_FLYING)) bounceFeel(vn * k);
     }
     if (!hit) break;
     }
@@ -358,17 +364,20 @@ export async function voidView(root, agents, others = []) {
   // The give: a squash along the line of impact (nx, ny) that springs back, and a ring that fades out. Both grow with the
   // impact speed (px/s): a drift touch is the small give, a hard hit the squash of up to SQUASH_MAX.
   function give(c, nx, ny, now, impact = 0) {
-    if (now - c.pulsedAt < GIVE_MS) return;
+    if (now - c.pulsedAt < GIVE_MS) return false;
     c.pulsedAt = now; c.bounceUntil = now + GIVE_MS + 20;
     c.el.classList.add('bounce');
     const t = clamp01((impact - 30) / 600), amt = GIVE + (SQUASH_MAX - GIVE) * t;
     const a = Math.atan2(ny, nx), pose = (sx, sy) => `rotate(${a}rad) scale(${sx}, ${sy}) rotate(${-a}rad)`;
-    if (!c.top.animate) return;
+    if (!c.top.animate) return true;
     c.top.animate([{ transform: pose(1, 1) }, { transform: pose(1 - amt, 1 + amt * 0.6), offset: 0.25 }, { transform: pose(1, 1) }], { duration: GIVE_MS, easing: 'cubic-bezier(.2, .8, .2, 1)' });
     const ring = h('span', { class: 'mark-pulse', 'aria-hidden': 'true' });
     c.top.append(ring);
     ring.animate([{ transform: 'scale(1)', opacity: 0.5 + 0.2 * t }, { transform: `scale(${1.5 + 0.4 * t})`, opacity: 0 }], { duration: PULSE_MS, easing: 'ease-out' }).onfinish = () => ring.remove();
+    return true;
   }
+  // A wall bounce of circle c at impact speed `impact`: felt when it is a flying one's (not a held circle, which the walls only stop).
+  const wallFeel = (c, impact) => { if (impact >= FEEL_FLYING && Math.hypot(c.vx, c.vy) > FEEL_RATIO * c.sp) bounceFeel(impact); };
   const isDown = (el) => el.classList.contains('mood-unplugged') || el.classList.contains('mood-off');
   // The speed of a hand's circle: the pointer's travel over its last FLICK_WINDOW ms (stage px/s), 0 once it has rested that long.
   function pointerVelocity(hist, t) {
@@ -400,10 +409,10 @@ export async function voidView(root, agents, others = []) {
         if (!c.ok || Number.isNaN(c.x) || fixed(c)) continue;
         c.x += c.vx * sub; c.y += c.vy * sub;
         const k = gain(), e = 1 - (1 - RESTITUTION) * excess(c);
-        if (c.x < c.loX && !c.fixX) { c.x = c.loX; give(c, -1, 0, now, Math.abs(c.vx) * k); c.vx = Math.abs(c.vx) * e; }
-        else if (c.x > c.hiX && !c.fixX) { c.x = c.hiX; give(c, 1, 0, now, Math.abs(c.vx) * k); c.vx = -Math.abs(c.vx) * e; }
-        if (c.y < c.loY && !c.fixY) { c.y = c.loY; give(c, 0, -1, now, Math.abs(c.vy) * k); c.vy = Math.abs(c.vy) * e; }
-        else if (c.y > c.hiY && !c.fixY) { c.y = c.hiY; give(c, 0, 1, now, Math.abs(c.vy) * k); c.vy = -Math.abs(c.vy) * e; }
+        if (c.x < c.loX && !c.fixX) { c.x = c.loX; if (give(c, -1, 0, now, Math.abs(c.vx) * k)) wallFeel(c, Math.abs(c.vx) * k); c.vx = Math.abs(c.vx) * e; }
+        else if (c.x > c.hiX && !c.fixX) { c.x = c.hiX; if (give(c, 1, 0, now, Math.abs(c.vx) * k)) wallFeel(c, Math.abs(c.vx) * k); c.vx = -Math.abs(c.vx) * e; }
+        if (c.y < c.loY && !c.fixY) { c.y = c.loY; if (give(c, 0, -1, now, Math.abs(c.vy) * k)) wallFeel(c, Math.abs(c.vy) * k); c.vy = Math.abs(c.vy) * e; }
+        else if (c.y > c.hiY && !c.fixY) { c.y = c.hiY; if (give(c, 0, 1, now, Math.abs(c.vy) * k)) wallFeel(c, Math.abs(c.vy) * k); c.vy = -Math.abs(c.vy) * e; }
         clampIn(c);
         ease(c, sub);
         if (c.down && Math.hypot(c.vx, c.vy) < 0.5) { c.vx = 0; c.vy = 0; c.parked = true; }   // a down circle has come to rest: now a fixed object

@@ -161,7 +161,9 @@ quiets the Agents page's own slides (the Agents and Groups panes, the stage's he
 logo's busy colour cycle. Settings › Animations
 (on or off) governs everything else: slides, swipes, fades, spinners, loading placeholders, and the header logo's busy colour cycle.
 A device's own reduce-motion setting (battery saver, Remove animations) changes none of this: with Calm or Full the circles move,
-with Animations on the screens slide. The defaults are Calm and Animations on. Only the sign-in page and the first splash, shown
+with Animations on the screens slide. The defaults are Calm and Animations on.
+
+A bounce the person made also has a soft sound and a short buzz, growing with the impact (`gateway/ui/bounce-feel.js`): a bounce of a circle that was thrown or knocked and is still flying at more than twice its drift speed, or one involving a circle held in the hand. The idle drift bounces make neither. Settings › Appearance › Agents screen has a switch for each (Bounce sound, Bounce vibration, saved as `bounce_sound` and `bounce_buzz`, on unless off; the vibration row is drawn only where the browser can vibrate). Both are silent with Still movement and while the page is hidden; at most 12 a second. Only the sign-in page and the first splash, shown
 before any setting is known, follow the device.
 
 ## Measuring

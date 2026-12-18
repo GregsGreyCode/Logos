@@ -147,6 +147,8 @@ PREFS = {"panel": ("slide", "open"), "thinking": (True, False), "jobs": (True, F
          "side_nav_skills": (True, False), "side_nav_email": (True, False),
          # Animations of the screens (slides, swipes, fades, loading), apart from the agents' movement (motion)
          "animations": ("on", "off"),
+         # A sound and a buzz when a thrown agent bounces on the Agents screen (on unless off)
+         "bounce_sound": ("on", "off"), "bounce_buzz": ("on", "off"),
          # How an agent's answer is laid out in its chat (9 Dec, a preview): in a bubble, or as a page (full width,
          # headings, wide tables, code to copy; never folded)
          "chat_style": ("bubbles", "page"),

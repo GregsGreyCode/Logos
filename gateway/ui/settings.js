@@ -237,7 +237,12 @@ function appearance() {
       setRow({ title: 'Agent names on their marks', cls: 'wide-only',
         more: optionWords({ 'on hover': 'Shown when you point at a mark (always shown on a phone).', always: 'Each mark has its name and mood under it.' }),
         control: choice({ name: 'names', label: 'Agent names', value: names, onPick: pickNames,
-          options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) })),
+          options: [{ value: 'hover', label: 'On hover', short: 'When you point at a mark' }, { value: 'always', label: 'Always', short: 'Name and mood under each mark' }] }) }),
+      // A soft tock and a short buzz when you throw an agent against a wall or another (bounce-feel.js); off with Still movement either way.
+      setRow({ title: 'Bounce sound', more: 'A soft tock when a thrown agent bounces.', labelFor: 'set-bounce-sound',
+        control: toggle({ id: 'set-bounce-sound', label: 'Bounce sound', checked: getPref('bounce_sound', 'on') !== 'off', onChange: (on) => say(mNote, setPref('bounce_sound', on ? 'on' : 'off')) }) }),
+      ...(navigator.vibrate ? [setRow({ title: 'Bounce vibration', more: 'A short buzz when a thrown agent bounces.', labelFor: 'set-bounce-buzz',
+        control: toggle({ id: 'set-bounce-buzz', label: 'Bounce vibration', checked: getPref('bounce_buzz', 'on') !== 'off', onChange: (on) => say(mNote, setPref('bounce_buzz', on ? 'on' : 'off')) }) })] : [])),
   ];
 }
 // A phone's round + (Calendar, Routines, Lists; add-move.js), in Settings › Layout: Put back (everywhere), then "A place
