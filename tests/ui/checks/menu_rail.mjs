@@ -62,7 +62,9 @@ const closed = await page.evaluate(() => {
   const grp = [...nav.querySelectorAll('.nav-group:not([hidden]) .nav-group-name')].map((t) => { const b = t.getBoundingClientRect(); return b.height > 2; });
   const hs = nav.querySelectorAll('.nav-links a'); 
   return { n: vis.length, wordsShown: wordsShown.length, cut: cut.map((a) => a.textContent.trim()), names, tips, icons,
-    badge: { text: badge.textContent, w: bb.width, h: bb.height, inside: bb.left >= nr.left && bb.right <= nr.right + 0.5 && bb.top >= bl.top - 4 && bb.width > 4 },
+    badge: { text: badge.textContent, w: bb.width, h: bb.height, inside: bb.left >= nr.left && bb.right <= nr.right + 0.5 && bb.top >= bl.top - 4 && bb.width > 4,
+      // whole: nothing from the count up to the rail clips it (its item's rounded corner cut the count's own corner off)
+      clippedBy: (() => { for (let e = badge.parentElement; e && e !== nav; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.overflow !== 'visible' && !(cs.overflow === 'clip' && parseFloat(cs.overflowClipMargin) >= 8)) return e.tagName; } return ''; })() },
     dot: { inside: db.left >= nr.left && db.right <= nr.right + 0.5 && db.width > 4 },
     cur: cur && cur.getAttribute('data-view'), curBg: cur && getComputedStyle(cur).backgroundColor, tags, grp, ovx: nav.scrollWidth > nav.clientWidth + 1, over: [...nav.querySelectorAll('*')].filter((e) => (e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > nr.right - 1.5) && !e.closest('.nav-links a')).slice(0, 6).map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`).join(' '), sw: nav.scrollWidth };
 });
@@ -72,6 +74,7 @@ ok(closed.names.every((t) => t.length > 1) && closed.names.includes('Home') && c
 ok(closed.tips.every((t, i) => t && closed.names[i].startsWith(t)), `closed: each icon has its name as a tooltip (${closed.tips.join(', ')})`);
 ok(closed.cut.length === 0 && !closed.ovx, `closed: nothing cut off or half visible (${closed.cut}; ${closed.sw}px; ${closed.over})`);
 ok(closed.badge.inside && closed.badge.text === '12', `closed: the count shows on the icon (${JSON.stringify(closed.badge)})`);
+ok(closed.badge.clippedBy === '', `closed: the count is whole, not cut by its item's corner (${closed.badge.clippedBy || 'nothing clips it'})`);
 ok(closed.dot.inside, 'closed: a dot shows on the icon');
 ok(closed.cur === 'home' && closed.curBg !== 'rgba(0, 0, 0, 0)', `closed: the current page is still marked (${closed.cur}, ${closed.curBg})`);
 ok(closed.tags.every((v) => !v) && closed.grp.every((v) => !v), 'closed: Beta tags and the Manage heading are hidden');

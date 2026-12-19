@@ -4943,6 +4943,9 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   /* An unread count or a dot sits on the icon's corner. */
   html.nav-icons .nav:not(.open) .nav-links a .nb-badge { position: absolute; top: 2px; right: 0; margin: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
   html.nav-icons .nav:not(.open) .nav-links a .nav-dot { position: absolute; top: 6px; right: 6px; margin: 0; }
+  /* … and is whole there: the closed item clips a little outside its box (its rounded corner cut the count's own corner
+     off); the name is still cut, a few pixels further out, where it has faded to nothing. */
+  html.nav-icons .nav:not(.open) .nav-links a { overflow: clip; overflow-clip-margin: 8px; }
   html.nav-icons .nav:not(.open) .nav-group:not([hidden]) { display: block; margin: 8px 0 0; height: 1px; overflow: hidden; font-size: 0; color: transparent; background: var(--line); }
   html.nav-icons .nav:not(.open) .nav-group .beta-tag { display: none; }
   html.nav-icons .nav:not(.open) .nav-more-btn { position: relative; justify-content: center; gap: 0; padding: 0; }
