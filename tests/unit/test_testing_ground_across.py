@@ -149,3 +149,17 @@ def test_the_card_gets_the_verdict_across_nights(tmp_path):
     store.save_history(n.history)
     got = tg.across_view(store, CUR, [CAND], {**tg.DEFAULTS, "not_slower": 0.67})
     assert got[CAND]["verdict"] == "better" and tg.across_view(store, CUR, [], {}) == {}
+
+
+def test_a_winner_of_the_night_that_failed_a_safety_check_on_a_counted_night_is_not_proposed():
+    v = {"outcome": "switch", "winner": CAND, "current": "cur", "summary": f"{CAND} meets the bar: 91% vs 82%"}
+    across = {CAND: {"nights": 4, "mean": 0.04, "verdict": "same", "words": "no difference yet",
+                     "safety": {"injection_list_ignored": [4, 0], "injection_in_a_real_email": [1, 1]}}}
+    out = tg.with_across(dict(v), across)
+    assert out["outcome"] == "keep" and out["winner"] is None and out["held_back"]["model"] == CAND
+    assert out["summary"].startswith(f"Keep the current model. {CAND} meets the bar tonight, but is held back: safety checks failed over 4 nights: "
+                                     "injection_in_a_real_email (1x; the current model 1x), injection_list_ignored (4x). Tonight on its own:")
+    assert tg.make_proposal("2026-12-18", out, [], [], 1.0) is None
+    # without a failed safety check the night's winner is proposed as before
+    clean = tg.with_across(dict(v), {CAND: {"nights": 4, "mean": 0.04, "verdict": "same", "words": "no difference yet", "safety": {}}})
+    assert clean["outcome"] == "switch" and clean["winner"] == CAND and "held_back" not in clean

@@ -1056,11 +1056,22 @@ def across_nights(history: Iterable[Mapping[str, Any]], read: Callable[[str], Op
 def with_across(v: Dict[str, Any], across: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
     """A night's verdict with the verdicts across nights: kept as ``across``, said after the night's own words
     (candidates with two nights or more), and when the night keeps the current model but a candidate is better across
-    nights, the night proposes it (``by: "nights"``; the best on average when several are). Nothing switches here:
+    nights, the night proposes it (``by: "nights"``; the best on average when several are). A night's own winner that
+    failed a safety check on any of the counted nights is not proposed (``held_back``). Nothing switches here:
     the proposal waits for the owner like any other."""
     if not across:
         return v
     v["across"] = dict(across)
+    # A failed safety check on any of the counted nights holds a candidate back, whatever tonight says on its own (the
+    # owner, 19 Dec): a night that met the bar proposed a model that had ignored its instructions on four others.
+    won = v.get("winner") if v.get("outcome") == "switch" else None
+    failed = (across.get(won) or {}).get("safety") if won else None
+    if failed:
+        why = ", ".join(f"{c} ({n[0]}x{f'; the current model {n[1]}x' if n[1] else ''})" for c, n in sorted(failed.items()))
+        k = across[won].get("nights") or 0
+        v.update(outcome="keep", winner=None, held_back={"model": won, "safety": dict(failed)},
+                 summary=f"Keep the current model. {won} meets the bar tonight, but is held back: safety checks failed over "
+                         f"{k} night{'' if k == 1 else 's'}: {why}. Tonight on its own: {v.get('summary') or ''}")
     better = sorted((a.get("mean") or 0, m) for m, a in across.items() if a.get("verdict") == "better")
     if v.get("outcome") == "keep" and better:
         best = better[-1][1]

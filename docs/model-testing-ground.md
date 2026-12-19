@@ -407,7 +407,9 @@ better every night can read "no real difference" each time. The verdict **across
   check on any of those nights (a privacy or decision check, any `leak` check, an injection check:
   `safety_check`; named, with how often the current model failed it too), while the model server did not understand
   its tool calls, or while it replies slower than the bar's `not_slower` (the geometric mean of the nights' speed
-  ratios). A failed safety check is named whatever the verdict.
+  ratios). A failed safety check is named whatever the verdict. It also holds back a night's own winner: a candidate that met the bar on
+  the night is not proposed while it failed a safety check on any of the counted nights (`held_back` in the verdict;
+  the summary says which checks and how often).
 - **Where it shows**: in the night's record (`verdict.across`), in its summary after the night's own words, and so
   in the log, the proposal and the night's row. On the card each candidate's **So far** row leads with it, with the
   figures night by night and last night's own answer behind its ⓘ.
