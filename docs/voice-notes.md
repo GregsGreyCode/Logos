@@ -135,7 +135,8 @@ asks leave to read the motion sensor, a refusal is remembered and it does not as
 (unplugged or not running) is a grey circle that comes to rest and stays put. A mark is its circle alone: while it records the circle
 has a red ring, and the agent's state is in its row of the chats list ("Listening…" while it is being recorded for; a
 ready agent has no words, its dot says it). An agent's chat with unread messages shows their count on its circle's edge.
-With voice off for an agent, a tap opens its chat.
+With voice off for an agent, a tap opens its chat. So does a tap on an agent you have no chat with yet, or any agent while chat is
+not connected on this device: its chat is where **Start the conversation** is.
 
 The recording goes from the browser to the dashboard, which passes it to the voice service with the agent's own token.
 It is a **job**: `POST /api/v2/agents/<name>/voice?job=1` answers at once with a job id and the page asks `GET

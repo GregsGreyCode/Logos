@@ -137,6 +137,18 @@ export async function voidView(root, agents, others = []) {
   const field = h('div', { class: 'void-field' });
   // No question or how-to above the agents. The line is there only while it says something: sending, or what went wrong.
   const ask = h('p', { class: 'void-ask', role: 'status', hidden: true });
+  // The agents this person has no chat with yet (a new install, a new agent), or all of them while chat is not connected on
+  // this device: a tap on one opens its chat, where Start the conversation is, and records nothing (19 Dec: on a new install
+  // a click on the one circle only asked for the microphone, and no row led to the chat). Looked up with the moods.
+  const roomless = new Set();
+  const findRoomless = async () => {
+    let c = null;
+    try { c = mx.saved() ? await mx.get() : null; } catch (e) { return; }      // not known just now: as it was
+    const without = agents.filter((a) => !c || !a.matrix_id || !c.getRooms().some((r) => r.getMyMembership() === 'join'
+      && ['join', 'invite'].includes(r.getMember(a.matrix_id)?.membership)));
+    roomless.clear(); for (const a of without) roomless.add(a.name);
+    for (const el of field.querySelectorAll(':scope > .agent-mark[data-voice]')) el.dataset.voice = roomless.has(el.dataset.agent) ? '0' : '1';
+  };
   // Speaking to an agent: a tap on its mark starts, the arrow sends: its words go to its chat as a voice message.
   const dock = h('div', { class: 'void-rec-dock' });
   const recorders = {};
@@ -178,7 +190,7 @@ export async function voidView(root, agents, others = []) {
     el.className = el.className.replace(/\bmood-[\w-]+/, `mood-${mood}`);
     if (mine) {
       el.title = `${a.display_name} · ${MOODS[mood]}`;
-      el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. ${a.voice ? 'Tap to speak to it' : 'Talk to it'}`);
+      el.setAttribute('aria-label', `${a.display_name}: ${MOODS[mood]}. ${a.voice && !roomless.has(a.name) ? 'Tap to speak to it' : 'Talk to it'}`);
     }
     unreadOn(el, a.name);
     const [x, y] = spot(i, all.length);
@@ -213,7 +225,7 @@ export async function voidView(root, agents, others = []) {
       // speaks to it, or opens the chat with voice off (speakOrOpen below); Enter opens the chat.
       const el = mark(a, { size: 'big', mood: moodOf(a, mine, m), label: false });
       if (mine) { el.dataset.href = `#/chat/${a.name}`; el.setAttribute('role', 'link'); el.tabIndex = 0; }
-      if (mine && a.voice) el.dataset.voice = '1';              // a tap speaks to it (no microphone button on the mark)
+      if (mine && a.voice) el.dataset.voice = roomless.has(a.name) ? '0' : '1';   // 1: a tap speaks to it (no microphone button on the mark)
       if (!mine) {
         el.classList.add('private');
         el.title = `${a.display_name} · private to its owner`;
@@ -648,9 +660,9 @@ export async function voidView(root, agents, others = []) {
   // The press already acted on release: the click after it does nothing.
   field.addEventListener('click', (e) => { if (swallowClick) { e.preventDefault(); e.stopPropagation(); swallowClick = false; } }, true);
   // A tap on one of your agents speaks to it: the recording strip, then its chat with the voice message sent. With voice
-  // off for that agent a tap opens its chat. Enter always opens the chat (the keyboard has the chat's own microphone).
+  // off for that agent, or no chat with it yet, a tap opens its chat. Enter always opens the chat (the keyboard has the chat's own microphone).
   function speakOrOpen(el) {
-    const it = el.dataset.voice ? all.find((x) => x.a.name === el.dataset.agent) : null;
+    const it = el.dataset.voice === '1' ? all.find((x) => x.a.name === el.dataset.agent) : null;
     if (!it) { if (el.dataset.href) location.hash = el.dataset.href; return; }
     if (!recording()) recorderFor(it.a).start();
   }
@@ -699,7 +711,7 @@ export async function voidView(root, agents, others = []) {
   const onUnread = () => { for (const el of field.querySelectorAll(':scope > .agent-mark')) unreadOn(el, el.dataset.agent); };
   window.addEventListener('logos:unread', onUnread);
   draw(lastMoods);
-  const tick = async () => { const m = await moods(agents); if (alive) draw(m); };
+  const tick = async () => { findRoomless().catch(() => {}); const m = await moods(agents); if (alive) draw(m); };
   tick().catch(() => {});                // the marks are drawn: their moods follow (the chat may still be starting, 17 Dec)
   const t = setInterval(tick, 8000);
   return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); window.removeEventListener('resize', fit); fitWatch?.disconnect(); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
