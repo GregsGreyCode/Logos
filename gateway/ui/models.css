@@ -425,6 +425,12 @@ button.pc-chip { cursor: pointer; }
 .tg-earlier[open] .tg-show { background: var(--chip); }
 
 /* Who answers: a grid of cells. */
+/* Every agent's model in one go (19 Dec): one row over the agents, each agent's state under it while they switch. */
+.am-list { margin-top: 4px; }
+.am-said:empty { display: none; }
+.am-said { margin: 6px 0 0; }
+.am-agents { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
+.am-agents b { font-weight: 600; color: var(--text); }
 .m-agents { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-small, 8px); overflow: hidden; }
 .m-agent { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 8px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); font-size: 13px; }
 .m-agent .mk-grow { flex: 1 1 auto; min-width: 0; }

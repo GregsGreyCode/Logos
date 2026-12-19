@@ -211,6 +211,30 @@ summarised early" (on a phone's sheet; a computer's list shows it as the option'
 picking a size under the least has to be agreed to, with a warning that names the figure (`agent_settings.check_model`,
 `floor`). `GET /api/v2/agents/{name}/settings` gives it as `model.floor`.
 
+### Every agent at once
+
+**Models › Manage › Who answers** has one row, **All agents' model**, for whoever manages Logos
+(`gateway/agents_model.py`, `gateway/ui/agents-model.js`). Picking a model there asks first, then makes the same
+change as the Model row above for every agent that answers on the model server (the tests' agent is left out), with
+the window on Automatic where the agent is offered it. Each agent whose model changed is restarted when it is idle,
+one at a time, with the restart its own page shows; a stopped agent stays stopped and has the model when it is
+started. The row says what each agent is at while they switch, and for ten minutes after.
+
+- Because it is each agent's own setting, one agent can be given another model afterwards on its page.
+- A model line in `agents/all.local.yaml` would win over it, so that line is taken out first (the file's other
+  lines are kept). An agent whose own `agents/<name>.local.yaml` fixes its model is left as it is: its line under
+  the row says why.
+- The model picked is taken off the testing ground's candidates (with none left its nightly test stops), and an
+  open proposal to switch to that model is closed.
+
+```
+GET  /api/v2/models/agents-model     {current, mixed, server_up, choices, agents, job}
+POST /api/v2/models/agents-model     {model}: 202 with the same view; 400 when the model cannot be used (none picked,
+                                     not on the server, the server not answering); 409 while a switch is running
+```
+
+Tests: `tests/unit/test_agents_model.py`, `tests/ui/checks/agents_model.mjs`.
+
 Every agent's hermes config (`config.yaml`, written by `agent_runtime.config_text`) holds `compression: {threshold: 0.8}`
 (`agent_runtime.COMPRESS_AT`): a conversation is summarised when a request passes 80 % of its context, and never under
 64,000 tokens. hermes's own default is 0.5; see `docs/models-page.md`, "Fixed prompt size".

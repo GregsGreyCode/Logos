@@ -635,6 +635,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _model_pc.register(app)
     from gateway import testing_ground as _testing_ground  # Models › Testing ground: candidates tested weekly at night
     _testing_ground.register(app)
+    from gateway import agents_model as _agents_model    # Models › Manage: every agent's model in one go (19 Dec)
+    _agents_model.register(app)
     from gateway import model_profiles as _model_profiles  # Models › Manage › Model fixes: the profiles' switches (15 Dec)
     _model_profiles.register(app)
     from gateway import model_improvement as _model_improvement  # Model improvement: reviews, proposed fixes (15 Dec)

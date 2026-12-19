@@ -114,7 +114,8 @@ _CAPS = (
     Capability("metrics", LOGOS, "Switch the Prometheus /metrics page on or off and make its token.",
                ("GET /api/v2/metrics", "PUT /api/v2/metrics")),
     Capability("models", LOGOS, "Reload or unload models on the model server, set its hardware, see every "
-               "agent's model spend and the power cost, and run the weekly model tests and approve a switch they propose.",
+               "agent's model spend and the power cost, run the weekly model tests and approve a switch they propose, "
+               "and switch every agent to another model.",
                ("POST /api/v2/models/local/{action}", "POST /api/v2/models/queue/stop", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
                 "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}",
                 "GET /api/v2/models/pc/find", "POST /api/v2/models/pc/find", "POST /api/v2/models/pc/try",
@@ -122,6 +123,7 @@ _CAPS = (
                 "POST /api/v2/models/testing-ground/proposal/{action}", "POST /api/v2/models/testing-ground/tonight",
                 "POST /api/v2/models/testing-ground/now", "POST /api/v2/models/testing-ground/stop",
                 "GET /api/v2/models/testing-ground/results/{name}",
+                "GET /api/v2/models/agents-model", "POST /api/v2/models/agents-model",
                 "GET /api/v2/models/profiles", "PUT /api/v2/models/profiles/{profile}/fixes/{fix}",
                 "GET /api/v2/models/improvement", "PUT /api/v2/models/improvement", "POST /api/v2/models/proposals/{id}",
                 "POST /api/v2/models/profiles/{profile}/fixes/{fix}/reprove")),

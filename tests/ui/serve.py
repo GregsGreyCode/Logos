@@ -504,6 +504,35 @@ def model_find_api(query, v):
     return 200, {'results': _FOUND}
 MODEL_PC = {'v': None, 'asked': []}
 # Models › Testing ground (7 Dec, gateway/testing_ground.py view): off, no candidate, one night in the history.
+# Models › Manage, "All agents' model" (gateway/agents_model.py): three agents on Model A; a POST switches them, and
+# each GET after it moves the restarts one step on. checks/agents_model.mjs: /__agents_model {set} puts it back.
+import time
+def _agents_model():
+    return {'current': 'example/model-a', 'mixed': False, 'server_up': True,
+            'choices': [{'id': 'example/model-a', 'loaded': True, 'vision': True}, {'id': 'example/model-b', 'loaded': False, 'vision': True}],
+            'agents': [{'name': 'gary', 'display_name': "Gary's agent", 'model': 'example/model-a', 'fixed': ''},
+                       {'name': 'bela', 'display_name': "Béla's agent", 'model': 'example/model-a', 'fixed': ''},
+                       {'name': 'household', 'display_name': 'Household agent', 'model': 'example/model-a', 'fixed': ''}],
+            'job': None}
+AM = {'v': _agents_model(), 'asked': []}
+def agents_model_api(method, body):
+    v = AM['v']
+    if method == 'POST':
+        AM['asked'].append(body)
+        if body.get('model') not in [c['id'] for c in v['choices']]:
+            return 400, {'error': 'That model is not on the model server. Pick one from the list.'}
+        v['current'] = body['model']
+        for a in v['agents']: a['model'] = body['model']
+        v['job'] = {'state': 'restarting', 'to': body['model'], 'by': 'gary', 'started': time.time(), 'finished': None,
+                    'agents': {a['name']: 'waiting until idle' for a in v['agents']}}
+        return 202, v
+    job = v.get('job')
+    if job and job['state'] != 'done':
+        left = [n for n, st in job['agents'].items() if st != 'switched']
+        if left: job['agents'][left[0]] = 'switched' if job['agents'][left[0]] == 'restarting' else 'restarting'
+        if all(st == 'switched' for st in job['agents'].values()): job.update(state='done', finished=time.time())
+    return 200, v
+
 # checks/testing_ground.mjs changes it: /__testing_ground {set} puts it back with fields set (a proposal, say).
 def _testing_ground():
     night = {'id': 'n1', 'night': '2026-11-29', 'started': '2026-11-30T01:00', 'ended': '2026-11-30T05:40', 'outcome': 'ran',
@@ -2077,6 +2106,10 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = testing_ground_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__testing_ground':
             return self.send(200, json.dumps(TG['asked']).encode(), 'application/json')
+        if p == '/api/v2/models/agents-model':
+            code, out = agents_model_api('GET', {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/__agents_model':
+            return self.send(200, json.dumps(AM['asked']).encode(), 'application/json')
         if p == '/api/v2/models/profiles':
             code, out = model_fixes_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_fixes':
@@ -2437,6 +2470,10 @@ class H(http.server.BaseHTTPRequestHandler):
             code, out = reprove_api(p); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__model_improvement':
             MI.update(v=_mi(), asked=[]); MI['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
+        if p == '/__agents_model':
+            AM.update(v=_agents_model(), asked=[]); AM['v'].update(body.get('set') or {}); return self.send(200, b'{}', 'application/json')
+        if p == '/api/v2/models/agents-model':
+            code, out = agents_model_api('POST', body); return self.send(code, json.dumps(out).encode(), 'application/json')
         if p == '/__testing_ground':
             TG.update(v=_testing_ground(), asked=[])
             st = body.get('set') or {}

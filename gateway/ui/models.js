@@ -10,6 +10,7 @@ import { weekBlocks } from './models-week.js';
 import { costPanels, usd } from './models-cost.js';
 import { panel, group } from './models-ui.js';
 import { improvementRows } from './model-improvement.js';
+import { agentsModel } from './agents-model.js';
 
 function ago(iso) {
   if (!iso) return '';
@@ -28,7 +29,7 @@ function meter(used, limit) {
 
 // "Who answers" (13 Dec): a fixed grid of agent cells (name, the model and when, a tag); the household's own agents only (the model
 // tests' agent stood in it too). With a paid provider it is the spend table, admin-only and in full.
-function whoPanel(d, sub) {
+function whoPanel(d, sub, top = null) {
   const paidOn = d.paid_providers.length > 0;
   if (!paidOn) {
     const own = d.agents.filter((a) => !a.test);
@@ -42,7 +43,7 @@ function whoPanel(d, sub) {
         local ? null : h('span', { class: `m-tag ${a.now.kind === 'none' ? 'bad' : ''}`, title: a.now.label }, a.now.label));
     };
     return panel({ id: 'who', title: 'Who answers', cols: 12, sub, label: 'Agents', why: 'Every agent answers on the home server: nothing is sent out or spent.',
-      body: [own.length ? h('ul', { class: 'm-agents' }, own.map(cell)) : h('p', { class: 'when' }, 'No agents yet.')] });
+      body: [top, own.length ? h('ul', { class: 'm-agents' }, own.map(cell)) : h('p', { class: 'when' }, 'No agents yet.')] });
   }
   const rows = d.agents.map((a) => {
     const last = a.current
@@ -63,7 +64,7 @@ function whoPanel(d, sub) {
         a.over ? h('div', { class: 'bad' }, 'Over the limit: paid answers would stop before month end') : null));
   });
   return panel({ id: 'who', title: 'Who answers', cols: 12, sub: `and spend in ${d.month}`, label: 'Agents', why: 'The projection carries on the last 7 days, hour by hour, since paid answers cluster when the local model is off.',
-    body: [h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
+    body: [top, h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
       h('thead', {}, h('tr', {}, ['Agent', 'Answering now', 'Paid fallback', 'Spent this month', 'Projected month end'].map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
       h('tbody', {}, rows)))] });
 }
@@ -148,7 +149,9 @@ export async function modelsView(root, rest = []) {
     if (!alive) return null;
     const own = d.agents.filter((a) => !a.test), local_n = own.filter((a) => a.now.kind === 'local').length;
     const whoSub = !own.length ? 'no agents yet' : local_n === own.length ? `all ${own.length} on the local model` : `${local_n} of ${own.length} on the local model`;
-    const who = whoPanel(d, whoSub);
+    const allModel = await agentsModel(() => paint());       // 19 Dec: every agent's model, in one go
+    if (!alive) return null;
+    const who = whoPanel(d, whoSub, allModel);
     return h('div', { class: 'md md-manage' }, h('div', { class: 'md-groups' },
       group('manage-pc', 'Model PC', pc.panels, { label: 'Model PC' }),
       group('manage-pause', 'Pausing and testing', [pc.pause, ground,

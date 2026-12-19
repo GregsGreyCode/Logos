@@ -1245,6 +1245,22 @@ def decide(store: Store, action: str, by: str, now: float) -> Dict[str, Any]:
     return p
 
 
+def made_current(store: Store, model_id: str, by: str = "", now: Optional[float] = None) -> None:
+    """The agents were switched to ``model_id`` by hand (Models › Manage, gateway/agents_model.py): it is no longer
+    a candidate (with none left the nightly test stops, as after an approval), and a proposal to switch to it has
+    its answer."""
+    s = store.settings()
+    if model_id in (s.get("candidates") or []):
+        s["candidates"] = [c for c in s["candidates"] if c != model_id]
+        if not s["candidates"]:
+            s["on"] = False
+        store.save_settings(s)
+    p = store.proposal()
+    if p and p.get("state") == "open" and p.get("candidate") == model_id:
+        p.update(state="by_hand", by=by, at=time.time() if now is None else now)
+        store.save_proposal(p)
+
+
 # ── history ──────────────────────────────────────────────────────────────────────────────────
 
 def prune(store: Store, now: float, keep_days: int = KEEP_DAYS) -> List[Dict[str, Any]]:
