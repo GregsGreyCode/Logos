@@ -275,6 +275,10 @@ Whoever manages Logos may stop or start any agent, a household admin any agent o
 anyone else only an agent whose `owners` name them; an agent with no owner list is for admins only. A stopped agent
 stays stopped, through restarts and updates, until someone starts it. Nothing is deleted.
 
+An agent that is down although nobody stopped it (it crashed, or did not come back after an update) has **Start** at
+the top of the page, where its "is not running" notification leads; someone who may not start it reads who can. While
+Logos itself is recreating it (`restarting` in `GET /api/v2/agents`) the page says that instead, and a start is refused.
+
 ## Code
 
 `gateway/agent_settings.py` (the folder, checks, history), `gateway/agent_settings_api.py`

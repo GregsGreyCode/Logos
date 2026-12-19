@@ -332,6 +332,27 @@ for (const phone of [true, false]) {
   await page.close();
 }
 
+// Down with nobody having stopped it (19 Dec): where "is not running" leads, Start is the first thing on the page.
+for (const [n, width] of [['phone', 412], ['desktop', 1440]]) {
+  const page = await browser.newPage({ viewport: { width, height: 915 } });
+  const posts = []; page.on('request', (r) => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+  let set = { running: false, state: 'error', stopped: false, can_power: true, restarting: false };
+  await page.route('**/api/v2/agents', async (r) => { const d = await (await r.fetch()).json(); for (const a of d.agents) Object.assign(a, set); await r.fulfill({ json: d }); });
+  await page.route('**/api/v2/agents/gary/start', (r) => { set = { ...set, running: true }; return r.fulfill({ json: { state: 'done', message: "Gary's agent is running again." } }); });
+  const open = async () => { await page.goto('about:blank'); await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForSelector('.agent-settings .agent-name', { timeout: 10000 }); };
+  set.restarting = true; await open();
+  ok(await page.locator('.agent-power').count() === 0 && /is restarting/.test(await page.locator('.agent-down').innerText()), `${n}: while Logos restarts it, it says so and offers no Start`);
+  set.restarting = false; set.can_power = false; await open();
+  ok(await page.locator('.agent-power').count() === 0 && /Household Admin can start it/.test(await page.locator('.agent-down').innerText()), `${n}: someone who may not start it reads who can`);
+  set.can_power = true; await open();
+  const at = await page.locator('.agent-power button').boundingBox(), nameAt = await page.locator('.agent-name').boundingBox();
+  ok(/Start Gary's agent/.test(await page.locator('.agent-power').innerText()) && at.y < nameAt.y && at.y < 915, `${n}: a crashed agent has Start at the top`);
+  await page.screenshot({ path: `${OUT}/agent-down-${n}.png` });
+  await page.locator('.agent-power button').click(); await page.waitForFunction(() => /Stop Gary/.test((document.querySelector('.agent-power') || {}).innerText || ''));
+  ok(posts.some((p) => p.endsWith('/agents/gary/start')) && /running again/.test(await page.locator('.agent-power-group').innerText()), `${n}: Start starts it without asking, and says it is back`);
+  await page.close();
+}
+
 // The narrowest phone: nothing wider than the screen.
 const small = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true });
 await small.goto(`${BASE}/#/agents`); await small.waitForSelector('.rc-card', { timeout: 10000 }); await small.waitForTimeout(300);

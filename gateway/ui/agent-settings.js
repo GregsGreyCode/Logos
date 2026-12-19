@@ -221,18 +221,23 @@ export async function agentSettingsView(root, name) {
   // Stopping keeps the agent (nothing is deleted) and it stays stopped, through restarts and updates, until someone
   // starts it. Admins for any agent, each person for their own; the server checks this too (can_power).
   const stopped = !!(agent.stopped || agent.state === 'stopped');
+  // Down with nobody having stopped it (19 Dec: the "is not running" notification led here, to a page with no Start).
+  const down = !stopped && agent.running === false;
+  const startIt = stopped || down;
   const powerNote = h('p', { class: 'when', role: 'status' });
-  const powerRow = agent.can_power && (stopped || agent.running) ? actionRow({
-    title: stopped ? `Start ${v.display_name}` : `Stop ${v.display_name}`, cls: 'agent-power',
-    short: stopped ? 'Stopped: it does not answer or run its routines.' : 'It answers and runs its routines. Stopped, it does neither until started; nothing is deleted.',
-    label: stopped ? 'Start' : 'Stop', danger: !stopped, onClick: async (e) => {
-      const btn = e.currentTarget, action = stopped ? 'start' : 'stop';
+  const powerRow = agent.can_power && (startIt ? !agent.restarting : agent.running) ? actionRow({
+    title: startIt ? `Start ${v.display_name}` : `Stop ${v.display_name}`, cls: 'agent-power',
+    short: stopped ? 'Stopped: it does not answer or run its routines.'
+      : down ? 'Not running: it cannot answer or run its routines. Starting it takes about a minute.'
+      : 'It answers and runs its routines. Stopped, it does neither until started; nothing is deleted.',
+    label: startIt ? 'Start' : 'Stop', danger: !startIt, onClick: async (e) => {
+      const btn = e.currentTarget, action = startIt ? 'start' : 'stop';
       if (action === 'stop' && !await ask({ title: `Stop ${v.display_name}?`, yes: 'Stop', danger: true,
         text: `${v.display_name} will not answer or run its routines until it is started again. Nothing is deleted.` })) return;
       btn.disabled = true; btn.textContent = action === 'stop' ? 'Stopping…' : 'Starting…';
       const r = await api(`/api/v2/agents/${name}/${action}`, { method: 'POST' }).catch(() => null);
       let job = r ? await r.json().catch(() => ({})) : {};
-      if (!r || !r.ok) { powerNote.textContent = job.message || 'That did not work just now.'; btn.disabled = false; btn.textContent = stopped ? 'Start' : 'Stop'; return; }
+      if (!r || !r.ok) { powerNote.textContent = job.message || 'That did not work just now.'; btn.disabled = false; btn.textContent = startIt ? 'Start' : 'Stop'; return; }
       for (let i = 0; i < 150 && alive && job.state === 'restarting'; i++) {     // up to five minutes
         await new Promise((ok) => setTimeout(ok, 2000));
         job = await getJSON(`/api/v2/agents/${name}/power`).catch(() => job);
@@ -243,7 +248,11 @@ export async function agentSettingsView(root, name) {
       const shown = root.querySelector('.agent-power-group [role="status"]');
       if (shown && job.message) shown.textContent = job.message;
     } }) : null;
-  const power = powerRow ? group('Running', { label: 'Running', cls: 'agent-power-group', after: powerNote }, powerRow) : null;
+  const power = powerRow ? group(startIt ? 'Not running' : 'Running', { label: 'Running', cls: 'agent-power-group', after: powerNote }, powerRow) : null;
+  // No button to show: say what happens next instead.
+  const downNote = down && !power ? h('div', { class: 'notice agent-down' }, agent.restarting
+    ? `${v.display_name} is restarting. It answers again in a minute or so.`
+    : `${v.display_name} is not running, so it can't answer. The Household Admin can start it again.`) : null;
 
   // ── Model ─────────────────────────────────────────────────────────────────────────────────
   const m = v.model;
@@ -531,9 +540,9 @@ export async function agentSettingsView(root, name) {
   drawSoul();
   drawChanges();
   const title = h('h1', { class: 'agents-title visually-hidden' }, `${v.display_name}: settings`);   // the agent bar says it (UI review, 28 Nov)
-  root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl,
+  root.replaceChildren(h('div', { class: 'page agents-page agent-settings' }, agentBar(agent, 'settings', agents), title, bannerEl, downNote,
     h('div', { class: 'st-layout' }, h('div', { class: 'settings-cards' }, blocks(
-      h('div', { class: 'agent-col' }, nameGroup, personality, model, day, history, power),
+      h('div', { class: 'agent-col' }, startIt ? power : null, nameGroup, personality, model, day, history, startIt ? null : power),
       h('div', { class: 'agent-col' }, voice, behaviour, look, isAdmin() ? block('agent-glance', glanceRow(name).el) : null))))));     // disk and prompt figures: whoever manages Logos only (13 Dec)
   // The longer words of the row pointed at or focused, beside the page on a desktop (setting.js).
   const lay = root.querySelector('.st-layout');

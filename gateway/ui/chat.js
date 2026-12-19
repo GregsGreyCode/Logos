@@ -123,7 +123,7 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
   // Drawn from the device's copy: if the fresh list differs in what the chat is built from (an agent added, renamed,
   // a household's agent), the screen is drawn again from it, unless something typed would be lost.
   if (fromDevice && agents) {
-    const VOLATILE = ['running', 'state', 'stopped', 'model_up', 'model_loaded', 'has_backup', 'can_power'];
+    const VOLATILE = ['running', 'state', 'stopped', 'model_up', 'model_loaded', 'has_backup', 'can_power', 'restarting'];
     const sig = (list) => JSON.stringify((list || []).map((a) => Object.fromEntries(Object.entries(a).filter(([k]) => !VOLATILE.includes(k)).sort())));
     const here = location.hash, was = sig(agents);
     fresh.then((list) => { if (list && sig(list) !== was && location.hash === here && !wouldLose()) window.dispatchEvent(new HashChangeEvent('hashchange')); });
@@ -711,7 +711,9 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     h('h2', { class: 'label' }, 'Earlier chats'), convs);
 
   emptyState();
-  if (!agent.running) log.replaceChildren(h('div', { class: 'notice' }, `${agent.display_name} is not running right now, so it can't answer. The Household Admin can start it again.`));
+  if (!agent.running) log.replaceChildren(h('div', { class: 'notice' }, `${agent.display_name} is not running right now, so it can't answer. `,
+    agent.restarting ? 'It is restarting: give it a minute or so.'
+      : agent.can_power ? h('a', { href: `#/agents/${encodeURIComponent(agent.name)}/settings` }, 'Start it again') : 'The Household Admin can start it again.'));
   setBusy(false);
   const conversations = await loadConversations();
   if (chatArg && conversations) await openConversation(conversations);

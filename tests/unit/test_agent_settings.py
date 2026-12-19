@@ -775,3 +775,18 @@ def test_the_activity_figures_say_the_fixed_prompt_and_the_window_it_needs(tmp_p
     assert p == {"fixed": 50_000, "estimated": False, "window_min": model_fit.window_need(50_000)["window_min"]}
     assert p["window_min"] == 84_992
     assert agent_figures.fixed_prompt({}, Runtime(), "gary") is None
+
+
+def test_a_crashed_agent_starts_from_the_dashboard_but_not_while_logos_is_on_it(client, monkeypatch):
+    """19 Dec: down with nobody having stopped it (its sandbox in Error). Start recreates it; while a deploy or another
+    page is recreating it already, a second start is refused."""
+    from gateway import agent_outages
+    make, r, who, owners, audits, busy, ups, runner = client
+    runner.listing = "NAME  CREATED  PHASE\nalpha  openshell  now  Error\n"
+    agent_outages.begin(r.env, "alpha", "update")
+    (s, o), = call(make, ("POST", "/api/v2/agents/alpha/start"))
+    assert s == 409 and "restarting already" in o["message"] and ups == []
+    agent_outages.finish(r.env, "alpha", ok=True)
+    monkeypatch.setattr(r, "up", lambda name, **kw: ups.append((name, kw.get("reason"))) or 0)
+    out = call(make, ("POST", "/api/v2/agents/alpha/start"), _settle, ("GET", "/api/v2/agents/alpha/power"))
+    assert out[0][0] == 202 and out[1][1]["state"] == "done" and ups == [("alpha", "start")]

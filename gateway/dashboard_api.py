@@ -823,6 +823,9 @@ async def handle_agents(request: web.Request) -> web.Response:
     runtime = agent_chat.runtime_of(backend)
     from gateway import households_api
     from gateway.agent_settings_api import may_power
+    from gateway import agent_outages
+    env = getattr(runtime, "env", None)
+    env = env if isinstance(env, Mapping) else os.environ
     stopped = await asyncio.to_thread(_stopped, runtime)
     where = await households_api.where_for(request.app, user)
     hnames = await asyncio.to_thread(households_api.names_of, runtime)
@@ -836,6 +839,8 @@ async def handle_agents(request: web.Request) -> web.Response:
             "name": name, "id": row.get("id"),
             "display_name": str(definition.get("display_name") or name),
             "running": bool(st and st.running), "state": st.state if st else "missing",
+            # Logos is recreating it now (a deploy, a settings change, a start): no Start is offered meanwhile
+            "restarting": not (st and st.running) and agent_outages.planned(env, name) is not None,
             # F12: stopped on purpose (it stays stopped), and whether this person may stop or start it
             "stopped": name in stopped, "can_power": may_power(owners, user, households_api.agent_household(where, name)),
             "shared": owners is None or len(owners) > 1,

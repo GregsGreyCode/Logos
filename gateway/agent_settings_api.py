@@ -33,7 +33,7 @@ import yaml
 from aiohttp import web
 
 import gateway.auth.db as auth_db
-from gateway import agent_chat
+from gateway import agent_chat, agent_outages
 from gateway.auth import rbac
 from gateway import agent_settings as S
 from gateway.lib.redact import redact_sensitive_text
@@ -895,6 +895,8 @@ async def handle_power(request: web.Request) -> web.Response:
                  if j.get("state") in RUNNING), None)
     if busy:
         return _err(409, "busy", "An agent is stopping, starting or restarting already. Try again in a minute.", agent=busy)
+    if action == "start" and agent_outages.planned(runtime.env, name):      # a deploy or another page is on it
+        return _err(409, "busy", "It is restarting already. Give it a minute or so.", agent=name)
     job = {"state": "restarting", "message": "Stopping…" if action == "stop" else "Starting…", "started": time.time(),
            "finished": None, "lines": [], "by": user["username"], "action": action}
     jobs[name] = job
