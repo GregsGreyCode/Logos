@@ -53,6 +53,6 @@ export function bounceFeel(impact) {
   recent.push(now);
   const w = weight(impact);
   if (sound) tock(w);
-  // 25 ms for a light hit to 60 for a hard one: a phone hardly renders a buzz shorter than about 20 ms.
-  if (buzz && navigator.vibrate) { try { navigator.vibrate(Math.round(25 + 35 * w)); } catch (e) { /* not allowed */ } }
+  // 15 ms for a light hit to 40 for a hard one: felt as a tap with the phone's haptics on, without rattling.
+  if (buzz && navigator.vibrate) { try { navigator.vibrate(Math.round(15 + 25 * w)); } catch (e) { /* not allowed */ } }
 }

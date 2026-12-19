@@ -65,7 +65,7 @@ async function scenario(page, kind) {
   const hard = await scenario(page, 'throw');
   ok(hard.tock >= 1 && hard.buzz.length >= 1, `a thrown circle's bounce: sound ${hard.tock}, buzz ${hard.buzz.length}`);
   ok(hard.tock === hard.buzz.length && hard.ctx === 1, `one sound and one buzz per bounce, one shared audio context (${hard.tock}, ${hard.buzz.length}, ${hard.ctx})`);
-  ok(hard.buzz.every((ms) => ms >= 25 && ms <= 60), `buzz lengths within 25 to 60 ms (${hard.buzz.join(', ')})`);
+  ok(hard.buzz.every((ms) => ms >= 15 && ms <= 40), `buzz lengths within 15 to 40 ms (${hard.buzz.join(', ')})`);
   ok(hard.buzz.length <= 6, `no more than the rate limit allows in 0.7 s (${hard.buzz.length})`);
   ok(errs.length === 0, 'no page errors'); await ctx.close(); }
 
