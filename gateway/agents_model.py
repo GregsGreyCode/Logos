@@ -1,4 +1,4 @@
-"""Every agent's model, changed in one go (Models › Manage, "Who answers").
+"""Every agent's model, changed in one go (Models › Manage › Model PC, "Model in use").
 
 ``GET  /api/v2/models/agents-model``  what the agents use now, the models on offer, and a switch in progress
 ``POST /api/v2/models/agents-model``  ``{"model": id}``: every agent that answers on the local model server is set to

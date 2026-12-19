@@ -119,7 +119,6 @@
 .pc-sheet .pc-system { margin: 10px 0 2px; justify-items: start; }
 .pc-sheet .pc-about:empty { display: none; }
 
-/* Who answers (11 Dec): the model and when, in one quiet line under the name. */
 /* Lately, on a phone (11 Dec: a long "18 s, 18 s of it reading · waited 55 s" squeezed the name to "B… a… · a m…"):
    the name keeps its room, and a long figure goes under it, at the right. */
 @media (max-width: 599px) {
@@ -424,21 +423,12 @@ button.pc-chip { cursor: pointer; }
 .tg-rows .st-row .st-control > .btn.ghost, .tg-show { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r-ctl); font-size: 13px; color: var(--accent-text); }
 .tg-earlier[open] .tg-show { background: var(--chip); }
 
-/* Who answers: a grid of cells. */
-/* Every agent's model in one go (19 Dec): one row over the agents, each agent's state under it while they switch. */
+/* Every agent's model in one go (19 Dec): one row in the Model PC group, each agent's state under it while they switch. */
 .am-list { margin-top: 4px; }
 .am-said:empty { display: none; }
 .am-said { margin: 6px 0 0; }
 .am-agents { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
 .am-agents b { font-weight: 600; color: var(--text); }
-.m-agents { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-small, 8px); overflow: hidden; }
-.m-agent { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 8px 12px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); font-size: 13px; }
-.m-agent .mk-grow { flex: 1 1 auto; min-width: 0; }
-.m-agent b { display: block; font-weight: 600; }
-.m-agent-last { display: block; font-size: 11px; overflow-wrap: anywhere; }
-.m-agent b { overflow-wrap: anywhere; }
-.m-agent b .m-dot { display: inline-block; margin-right: 6px; vertical-align: 1px; }
-.m-agent .m-tag { flex: 0 1 auto; }
 
 /* Cost: the stat strip beside the Claude table; the prices in one line. */
 .m-cost-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; align-items: start; }

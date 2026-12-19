@@ -261,11 +261,12 @@ Last hour, the loaded model's facts grid, Services) and **Manage** (`#/models/ma
 opens it gets Overview).
 
 All three draw with `gateway/ui/models-ui.js`: `panel()` (title, sub-line beside it, ⓘ and actions at the right, `md-cN` columns on a
-12-column grid), `group()` (a row of panels that folds), `fact()` (a facts-grid cell) and `alertRow()`. Manage has four rows:
-**Model PC** (a strip, then Models on the PC as a table, cards when the panel is under 860 px), **Pausing and testing** (Pause the
-model, Testing ground), **Agents and their windows** (Who answers, Fixed prompt size as stacked bars, Largest tool descriptions) and
-**Cost** (Local vs cloud with its period, prices and Change prices; `models-cost.js`; the paid totals and per-day columns only when a
-paid provider answers). Nothing is dragged, resized, added or taken off. Each row folds, kept with the login as `models_folded` (ids
-`dash-replies`, `dash-gpu`, `dash-use` on Overview; `manage-pc`, `manage-pause`, `manage-agents`, `manage-cost` on Manage), and the
+12-column grid), `group()` (a row of panels that folds), `fact()` (a facts-grid cell) and `alertRow()`. Manage has five rows:
+**Model PC** (a strip, then Models on the PC as a table, cards when the panel is under 860 px, then Model in use: the model every
+agent uses), **Pausing and testing** (Pause the model, Testing ground, and Speaker for whoever may open its tests), **Model fixes** (Model
+improvement, then each model profile's fixes), **Agents' windows** (Fixed prompt size as stacked bars, with the largest tool
+descriptions) and **Cost** (Local vs cloud with its period, prices and Change prices; `models-cost.js`; the paid totals,
+per-day columns and Paid spend by agent only when a paid provider answers). Nothing is dragged, resized, added or taken off. Each row folds, kept with the login as `models_folded` (ids
+`dash-replies`, `dash-gpu`, `dash-use` on Overview; `manage-pc`, `manage-pause`, `manage-fixes`, `manage-agents`, `manage-cost` on Manage), and the
 range (1h, 24h, 7d, 30d) is kept as `models_range`. Checked by `tests/ui/checks/models_dash.mjs`. `arrangeable` and the `arr-*`
 fold styles in `board.js` are Home's.

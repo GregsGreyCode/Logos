@@ -1,4 +1,4 @@
-// Models › Manage › Who answers, "All agents' model" (19 Dec, gateway/ui/agents-model.js): one row with the model the
+// Models › Manage › Model PC › Model in use, "All agents' model" (19 Dec, gateway/ui/agents-model.js): one row with the model the
 // agents use; picking another asks first, then switches every agent and says what each is at until all are back.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -11,7 +11,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const reset = (set = {}) => fetch(`${BASE}/__agents_model`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ set }) });
 const asked = async () => (await fetch(`${BASE}/__agents_model`)).json();
 const sees = async (fn) => !!(await until(fn));
-const WHO = 'section[data-panel="who"]';
+const WHO = 'section[data-group="manage-pc"] section[data-panel="agents-model"]';
 
 for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'desktop']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, isMobile: mob, hasTouch: mob });
@@ -31,7 +31,7 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   await open();
   const row = page.locator(`${WHO} .am-row`);
   ok(/All agents' model/.test(await row.innerText()) && /Model A/.test(await shown()), `${n}: the row shows the model the agents use (${(await shown()).trim()})`);
-  ok(await row.evaluate((r) => r.getBoundingClientRect().top < document.querySelector('section[data-panel="who"] .m-agents').getBoundingClientRect().top), `${n}: it stands over the agents`);
+  ok(await page.locator('section[data-panel="who"], .m-agents').count() === 0 && /Agents' windows/.test(await page.locator('section[data-group="manage-agents"] > h2').innerText()), `${n}: it stands in the Model PC group; no cell per agent, and the agents' group is their windows`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${n}: no sideways scroll`);
   await page.locator(WHO).screenshot({ path: `${OUT}/agents-model-${n}.png` });
 

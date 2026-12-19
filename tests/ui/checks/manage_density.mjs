@@ -1,5 +1,5 @@
 // Models › Manage, tightened (15 Dec): nothing cut off by its pill or box, and the page short. Three agents on the local model (the fixture's),
-// then the same page with long model, agent and program names. At 1440, 760 and 390: no sideways scroll; "Who answers" lines read in full;
+// then the same page with long model, agent and program names. At 1440, 760 and 390: no sideways scroll; the model in use is one row in the Model PC group;
 // no pill wider than its card or holding cut text; Model fixes rows are one line at 1440; Copy and Remove sit in a ⋯ menu a keyboard opens.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -51,12 +51,8 @@ for (const stress of [false, true]) for (const [w, hgt, mob, n] of [[1440, 900, 
   const bad = await cuts(page);
   ok(!bad.length, `${tag}: no text cut by its box or pill, no pill past its card${bad.length ? ` (${[...new Set(bad)].slice(0, 6).join('; ')})` : ''}`);
   if (!stress) {
-    // Who answers: three agents, the model line in full, no pill per agent
-    const cells = page.locator('.m-agent');
-    ok(await cells.count() === 3, `${tag}: Who answers has its three agents`);
-    const lines = await page.$$eval('.m-agent-last', (els) => els.map((e) => ({ clipped: e.scrollWidth > e.clientWidth + 1 || getComputedStyle(e).textOverflow === 'ellipsis', words: e.textContent })));
-    ok(lines.length === 3 && lines.every((l) => !l.clipped && /Qwen 3\.6 35B A3B · (\d+ minutes|\d+ hours) ago/.test(l.words)), `${tag}: the line under each agent's name is whole (${lines[0].words})`);
-    ok(await page.locator('.m-agent .m-tag').count() === 0 && await page.locator('.m-agent [role="img"][aria-label="Local model"]').count() === 3, `${tag}: on the local model it is a dot with the words, not a pill each`);
+    // The model the agents use is one row in the Model PC group; no cell per agent
+    ok(await page.locator('.m-agent, section[data-panel="who"]').count() === 0 && await page.locator('section[data-group="manage-pc"] section[data-panel="agents-model"] .am-row').count() === 1, `${tag}: Model in use is one row in the Model PC group, with no cell per agent`);
   }
   if (!stress && n === 'desk') {
     // Model fixes: a row is one line

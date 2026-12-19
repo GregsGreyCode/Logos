@@ -1,4 +1,4 @@
-// Models › Manage, "Who answers": every agent's model, changed in one go (19 Dec; gateway/agents_model.py). One row:
+// Models › Manage › Model PC, "Model in use": every agent's model, changed in one go (19 Dec; gateway/agents_model.py). One row:
 // the model the agents use, as a choice of those the model server has. A pick is asked about first (each agent restarts,
 // one at a time, when it has finished its reply), then each agent's state is said under the row until all are back.
 import { h, api, getJSON, ask, modelName } from './util.js';
@@ -46,7 +46,9 @@ export async function agentsModel(onDone = () => {}) {
     const lines = job ? h('ul', { class: 'am-agents', 'aria-label': `Switching to ${modelName(job.to)}` },
       Object.entries(job.agents || {}).map(([name, state]) => h('li', { class: `when${state === 'switched' || state === 'already on it' ? ' ok' : ''}`, 'data-agent': name },
         h('b', {}, names()[name] || name), ` ${state}`))) : null;
-    node.replaceChildren(setRow({ title: 'All agents\' model', short: v.mixed ? 'The agents are on different models' : 'Writes their answers',
+    // An agent on another model than the rest is named here (the cell per agent that showed it is gone, 19 Dec).
+    const apart = v.agents.filter((a) => a.model && a.model !== v.current).map((a) => `${a.display_name} is on ${modelName(a.model)}`);
+    node.replaceChildren(setRow({ title: 'All agents\' model', short: v.mixed && apart.length ? apart.join(' · ') : v.mixed ? 'The agents are on different models' : 'Writes their answers',
       keep: why ? [why] : [], control: pick, cls: 'am-row', after: [said, lines],
       more: ['Every agent that answers on the AI computer is given this model and restarted when it is idle, one at a time.',
         'One agent can be given another model in its own settings.'].map((t) => h('p', {}, t)) }));

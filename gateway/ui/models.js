@@ -1,4 +1,4 @@
-// Models screen (13 Dec: Overview, Live, Manage): is everything that answers up, who answers each agent right now, and what
+// Models screen (13 Dec: Overview, Live, Manage): is everything that answers up, which model the agents use, and what
 // the paid fallbacks have cost this month. All figures come from the model gateway's records. This file builds the header and
 // the Manage page; Overview is models-dash.js, Live models-live.js, the cost row models-cost.js.
 import { h, getJSON, loading, modelName } from './util.js';
@@ -27,24 +27,12 @@ function meter(used, limit) {
     h('div', { class: `meter-fill ${pct >= 100 ? 'full' : ''}`, style: `width:${pct}%` }));
 }
 
-// "Who answers" (13 Dec): a fixed grid of agent cells (name, the model and when, a tag); the household's own agents only (the model
-// tests' agent stood in it too). With a paid provider it is the spend table, admin-only and in full.
-function whoPanel(d, sub, top = null) {
-  const paidOn = d.paid_providers.length > 0;
-  if (!paidOn) {
-    const own = d.agents.filter((a) => !a.test);
-    const cell = (a) => {
-      const c = a.current;
-      const local = a.now.kind === 'local';
-      // Local is the usual case and the panel's sub-line already says how many: a dot with the words in its title, not a pill per agent.
-      return h('li', { class: 'm-agent', 'data-agent': a.name || '' },
-        h('div', { class: 'mk-grow' }, h('b', {}, local ? h('span', { class: 'm-dot', role: 'img', 'aria-label': a.now.label, title: a.now.label }) : null, a.display_name),
-          h('span', { class: 'when m-agent-last', title: c ? c.model : '' }, c ? `${modelName(c.model)} · ${ago(c.last_call)}` : 'No answers yet')),
-        local ? null : h('span', { class: `m-tag ${a.now.kind === 'none' ? 'bad' : ''}`, title: a.now.label }, a.now.label));
-    };
-    return panel({ id: 'who', title: 'Who answers', cols: 12, sub, label: 'Agents', why: 'Every agent answers on the home server: nothing is sent out or spent.',
-      body: [top, own.length ? h('ul', { class: 'm-agents' }, own.map(cell)) : h('p', { class: 'when' }, 'No agents yet.')] });
-  }
+// Paid spend by agent (Cost, only with a paid provider set up): who answers each agent now, its paid fallbacks, the month's
+// spend against its limit and where the month is heading. Admin-only and in full. (Until 19 Dec this was "Who answers", which
+// with no paid provider was a cell per agent repeating the one local model: the model is chosen on the Model PC row, and
+// what each agent used is on Overview.)
+function spendByAgent(d) {
+  if (!d.paid_providers.length) return null;
   const rows = d.agents.map((a) => {
     const last = a.current
       ? `${a.current.kind === 'local' ? 'Local' : a.current.provider} · ${modelName(a.current.model)}, ${ago(a.current.last_call)}`
@@ -63,8 +51,8 @@ function whoPanel(d, sub, top = null) {
       h('td', { class: 'num' }, h('span', { class: a.over ? 'bad strong' : '' }, usd(a.projected_usd)),
         a.over ? h('div', { class: 'bad' }, 'Over the limit: paid answers would stop before month end') : null));
   });
-  return panel({ id: 'who', title: 'Who answers', cols: 12, sub: `and spend in ${d.month}`, label: 'Agents', why: 'The projection carries on the last 7 days, hour by hour, since paid answers cluster when the local model is off.',
-    body: [top, h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
+  return panel({ id: 'spend-agents', title: 'Paid spend by agent', cols: 12, sub: d.month, label: 'Paid spend by agent', why: 'The projection carries on the last 7 days, hour by hour, since paid answers cluster when the local model is off.',
+    body: [h('div', { class: 'table-box' }, h('table', { class: 'plain wide' },
       h('thead', {}, h('tr', {}, ['Agent', 'Answering now', 'Paid fallback', 'Spent this month', 'Projected month end'].map((t, i) => h('th', { class: i > 2 ? 'num' : '' }, t)))),
       h('tbody', {}, rows)))] });
 }
@@ -147,20 +135,19 @@ export async function modelsView(root, rest = []) {
     let c = null;
     try { c = await getJSON('/api/v2/models/local-cost'); } catch (e) { c = null; }
     if (!alive) return null;
-    const own = d.agents.filter((a) => !a.test), local_n = own.filter((a) => a.now.kind === 'local').length;
-    const whoSub = !own.length ? 'no agents yet' : local_n === own.length ? `all ${own.length} on the local model` : `${local_n} of ${own.length} on the local model`;
     const allModel = await agentsModel(() => paint());       // 19 Dec: every agent's model, in one go
     if (!alive) return null;
-    const who = whoPanel(d, whoSub, allModel);
+    // The model the agents use is a choice among the models the PC serves: it stands with them.
+    const inUse = allModel && panel({ id: 'agents-model', title: 'Model in use', cols: 12, label: 'Model in use', body: [allModel] });
     return h('div', { class: 'md md-manage' }, h('div', { class: 'md-groups' },
-      group('manage-pc', 'Model PC', pc.panels, { label: 'Model PC' }),
+      group('manage-pc', 'Model PC', [...pc.panels, inUse], { label: 'Model PC' }),
       group('manage-pause', 'Pausing and testing', [pc.pause, ground,
         speaker && panel({ id: 'speaker', title: 'Speaker', cols: 5, cls: 'm-speaker', body: [speaker.querySelector('.st-list')] })]),
       // Model improvement (the reviewer that proposes fixes) heads the fixes it proposes: its switch was a Settings page.
       group('manage-fixes', 'Model fixes', [panel({ id: 'fixes', title: 'Model improvement', cols: 12, label: 'Model improvement panel', cls: 'mi-panel',
         body: improvementRows({ onChange: () => paint() }) }), ...fixes], { label: 'Model fixes' }),
-      group('manage-agents', 'Agents and their windows', [who, ...weekBlocks(week, names)]),
-      group('manage-cost', 'Cost', costPanels({ c, d, state: costState }))));
+      group('manage-agents', 'Agents\' windows', weekBlocks(week, names)),
+      group('manage-cost', 'Cost', [...costPanels({ c, d, state: costState }), spendByAgent(d)])));
   }
 
   // The title band holds the name and the Beta tag; the tool row under it, the pages and (right) the range or the Live mark.

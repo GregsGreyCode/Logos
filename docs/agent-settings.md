@@ -213,12 +213,13 @@ picking a size under the least has to be agreed to, with a warning that names th
 
 ### Every agent at once
 
-**Models › Manage › Who answers** has one row, **All agents' model**, for whoever manages Logos
+**Models › Manage › Model PC › Model in use** has one row, **All agents' model**, for whoever manages Logos
 (`gateway/agents_model.py`, `gateway/ui/agents-model.js`). Picking a model there asks first, then makes the same
 change as the Model row above for every agent that answers on the model server (the tests' agent is left out), with
 the window on Automatic where the agent is offered it. Each agent whose model changed is restarted when it is idle,
 one at a time, with the restart its own page shows; a stopped agent stays stopped and has the model when it is
-started. The row says what each agent is at while they switch, and for ten minutes after.
+started. The row says what each agent is at while they switch, and for ten minutes after. An agent on another model than the
+rest is named on the row.
 
 - Because it is each agent's own setting, one agent can be given another model afterwards on its page.
 - A model line in `agents/all.local.yaml` would win over it, so that line is taken out first (the file's other

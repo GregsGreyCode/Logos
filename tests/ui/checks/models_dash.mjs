@@ -125,8 +125,8 @@ for (const size of ['desktop', 'phone']) {
   ok(await page.locator('.m-tab.on').innerText() === 'Live' && await page.locator('[data-panel="now"]').count() === 1 && await page.locator('.ml-loaded-box').count() >= 1, 'live: Working on and the loaded model');
   ok(await page.locator('.md:not(.ml)').count() === 0 && await page.locator('[data-panel="pc"]').count() === 0, 'live: nothing of Overview or Manage');
   await page.evaluate(() => { location.hash = '#/models/manage'; }); await page.waitForSelector('[data-panel="pc"]', { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(800);
-  ok(await page.locator('.m-tab.on').innerText() === 'Manage' && await page.locator('[data-panel="ground"]').count() === 1 && await page.locator('[data-panel="pause"]').count() === 1 && await page.locator('[data-panel="who"]').count() === 1
-    && await page.locator('[data-panel="pc-models"]').count() === 1 && await page.locator('[data-panel="prompt"]').count() === 1 && await page.locator('[data-panel="cost"]').count() === 1, 'manage: Model PC, Models on the PC, Pause, Testing ground, Who answers, Fixed prompt size, Local vs cloud');
+  ok(await page.locator('.m-tab.on').innerText() === 'Manage' && await page.locator('[data-panel="ground"]').count() === 1 && await page.locator('[data-panel="pause"]').count() === 1 && await page.locator('[data-panel="who"]').count() === 0 && await page.locator('[data-group="manage-pc"] [data-panel="agents-model"]').count() === 1
+    && await page.locator('[data-panel="pc-models"]').count() === 1 && await page.locator('[data-panel="prompt"]').count() === 1 && await page.locator('[data-panel="cost"]').count() === 1, 'manage: Model PC, Models on the PC, Model in use (no Who answers), Pause, Testing ground, Fixed prompt size, Local vs cloud');
   ok(await page.locator('.board-edit, .home-edit-link, .widget-handle, .arr-tools').count() === 0, 'manage: nothing to drag or resize');
   // a row folds (kept with the login) and opens again
   const grp = page.locator('[data-group="manage-pause"]');
