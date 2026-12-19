@@ -1533,7 +1533,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       // The message answered may be further back than the page holds (10 Dec: in a long conversation the quote read
       // "an earlier message"): then it is among the conversation's own messages from the server, or asked for by itself.
       const orig = room.findEventById(inReplyTo) || farReplies.find((e) => e.getId() === inReplyTo) || rootOf(inReplyTo);
-      const what = orig ? snippet((edits.get(inReplyTo) || orig.getContent()).body) : 'an earlier message';
+      const partOf = typeof content['org.logos.quote'] === 'string' ? snippet(content['org.logos.quote']) : '';
+      const what = partOf || (orig ? snippet((edits.get(inReplyTo) || orig.getContent()).body) : 'an earlier message');
       body.unshift(h('button', { type: 'button', class: 'mx-quote', title: 'Show that message', onclick: (e) => {
         e.stopPropagation();
         const el = log.querySelector(`[data-ev="${CSS.escape(inReplyTo)}"]`);
@@ -1686,6 +1687,43 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const escape = (e) => { if (e.key === 'Escape') closePicker(); };
   document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape);
   off.push(() => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); });
+  // 19 Dec ("select a specific section in their agent's message to reply to it"): words selected inside one message
+  // have Reply under them. The reply quotes those words alone (to the agent too), so "this" needs no explaining.
+  const partBtn = h('button', { type: 'button', class: 'btn small mx-part-reply', hidden: true }, 'Reply');
+  let part = null, partGone = null;
+  const partMsg = (n) => (n && (n.nodeType === 1 ? n : n.parentElement))?.closest?.('.msg[data-ev]') || null;
+  function partLook() {
+    const sel = window.getSelection?.();
+    const words = sel && sel.rangeCount && !sel.isCollapsed ? String(sel).trim() : '';
+    const msg = words ? partMsg(sel.anchorNode) : null;
+    const id = msg && msg === partMsg(sel.focusNode) && log.contains(msg) ? msg.dataset.ev : '';
+    const ev = id && !id.startsWith('~') ? room?.findEventById(id) : null;
+    if (!ev) {                                 // a moment's grace: on a phone the tap on Reply can drop the selection first
+      clearTimeout(partGone); partGone = setTimeout(() => { part = null; partBtn.hidden = true; }, 250);
+      return;
+    }
+    clearTimeout(partGone);
+    part = { id, sender: ev.getSender(), name: nameOf(ev.getSender()) || 'them', words };
+    partBtn.hidden = false;
+    const rects = sel.getRangeAt(0).getClientRects(), end = rects[rects.length - 1] || sel.getRangeAt(0).getBoundingClientRect();
+    const box = log.getBoundingClientRect(), w = partBtn.offsetWidth, hgt = partBtn.offsetHeight;
+    const gap = matchMedia('(pointer: coarse)').matches ? 30 : 8;      // clear of a phone's selection handles
+    partBtn.style.top = `${Math.round(Math.max(box.top + 4, Math.min(end.bottom + gap, box.bottom - hgt - 4)))}px`;
+    partBtn.style.left = `${Math.round(Math.max(8, Math.min(end.right - w, innerWidth - w - 8)))}px`;
+  }
+  let partDue = 0;
+  const partSoon = () => { cancelAnimationFrame(partDue); partDue = requestAnimationFrame(partLook); };
+  partBtn.addEventListener('pointerdown', (e) => e.preventDefault());       // the selection and the focus stay as they are
+  partBtn.addEventListener('click', () => {
+    if (!part) return;
+    const p = part; part = null; partBtn.hidden = true; clearTimeout(partGone);
+    window.getSelection?.().removeAllRanges();
+    closePicker();
+    setReply({ id: p.id, sender: p.sender, name: p.name, text: snippet(p.words) || 'a message', full: p.words.slice(0, 1000), part: true });
+  });
+  document.body.append(partBtn);
+  document.addEventListener('selectionchange', partSoon); log.addEventListener('scroll', partSoon, { passive: true });
+  off.push(() => { document.removeEventListener('selectionchange', partSoon); cancelAnimationFrame(partDue); clearTimeout(partGone); partBtn.remove(); });
   function longPress(el, fire) {
     let t = null, x = 0, y = 0, held = 0;
     const stop = () => { clearTimeout(t); t = null; };
@@ -2447,6 +2485,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (quoting) {
       extra['m.relates_to'] = { 'm.in_reply_to': { event_id: quoting.id } };
       text = `${fallback(quoting)}\n\n${text}`;
+      if (quoting.part) extra['org.logos.quote'] = quoting.full;   // a reply to part of a message: the part, to show as its quote
       setReply(null);
     }
     if (fromBox) { input.value = ''; grow(); draft.clear(); }

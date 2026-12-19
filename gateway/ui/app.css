@@ -4299,6 +4299,9 @@ a.skill-row:hover strong { text-decoration: underline; }
 .mx-reply-bar { display: flex; align-items: center; gap: 10px; margin: 0 auto; padding: 8px 12px; border-left: 3px solid var(--accent);
   background: var(--surface-2, var(--surface)); border-radius: 8px; max-width: 100%; box-sizing: border-box; }
 .mx-reply-bar[hidden] { display: none; }
+.mx-part-reply { position: fixed; z-index: 40; min-height: 32px; padding: 0 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.mx-part-reply[hidden] { display: none; }
+@media (pointer: coarse) { .mx-part-reply { min-height: 40px; padding: 0 18px; } }
 .mx-reply-what { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .mx-reply-label { font-size: var(--t-xs); font-weight: 700; color: var(--accent-text, var(--accent)); }
 .mx-reply-text { font-size: var(--t-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

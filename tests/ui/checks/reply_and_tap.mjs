@@ -49,6 +49,36 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
       `${tag}: Shift+Enter and Alt+Enter make new lines, nothing sent (${JSON.stringify(await box.inputValue())})`);
     await box.fill('');
   }
+  // 19 Dec: words selected inside one message have Reply under them; the reply quotes those words alone.
+  {
+    const before = await page.evaluate(() => window.__mx.sent.length);
+    await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Two things.\n\nFirst, the plumber can come on Tuesday morning.\n\nSecond, the invoice for the roof is still open.' }));
+    await page.waitForTimeout(800);
+    const pick = (text) => page.evaluate((t) => { const ps = [...document.querySelectorAll('.log .msg.assistant p')].filter((p) => p.textContent.includes(t)); const p = ps[ps.length - 1];
+      const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }, text);
+    ok(await page.locator('.mx-part-reply').isHidden(), `${tag}: nothing selected, no Reply floating`);
+    await pick('the invoice for the roof'); await page.waitForTimeout(300);
+    const pb = page.locator('.mx-part-reply');
+    const place = await page.evaluate(() => { const b = document.querySelector('.mx-part-reply').getBoundingClientRect(), r = getSelection().getRangeAt(0).getBoundingClientRect(), l = document.querySelector('.log').getBoundingClientRect();
+      return { shown: b.width > 0, under: b.top >= r.bottom, inLog: b.bottom <= l.bottom + 1 && b.top >= l.top, inScreen: b.left >= 0 && b.right <= innerWidth }; });
+    ok(place.shown && place.inLog && place.inScreen, `${tag}: selected words in a message have Reply by them, on screen (${JSON.stringify(place)})`);
+    await page.screenshot({ path: `${out}/reply-part-${tag}.png` });
+    if (tag === 'phone') await pb.tap(); else await pb.click();
+    await page.waitForTimeout(300);
+    ok(await bar.isVisible() && (await bar.innerText()).includes('Second, the invoice for the roof is still open.') && !(await bar.innerText()).includes('plumber'), `${tag}: Replying to … shows the selected words alone`);
+    ok(await pb.isHidden() && await page.evaluate(() => String(getSelection()) === '' && document.activeElement?.id?.startsWith('chat-input')), `${tag}: the button goes, the box has the focus`);
+    await page.locator('.composer textarea').first().fill('paid it yesterday');
+    await sendIt(); await page.waitForTimeout(1200);
+    const [, c] = await page.evaluate((n) => window.__mx.sent[n], before);
+    ok(/^> [^\n:]+: Second, the invoice for the roof is still open\.\n\npaid it yesterday$/.test(c.body) && c['m.relates_to']?.['m.in_reply_to']?.event_id, `${tag}: the agent gets that part as the quote, as a reply to the message (${JSON.stringify(c.body)})`);
+    const q = page.locator('.log .msg.user').last().locator('.mx-quote-text');
+    ok(await q.innerText() === 'Second, the invoice for the roof is still open.', `${tag}: the reply shows the part it answers as its quote`);
+    // Words selected across two messages, or none: no button.
+    await page.evaluate(() => { const ms = document.querySelectorAll('.log .msg[data-ev]'); const r = document.createRange(); r.setStart(ms[0], 0); r.setEnd(ms[ms.length - 1], 1); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+    await page.waitForTimeout(500);
+    ok(await pb.isHidden(), `${tag}: a selection across messages has no Reply`);
+    await page.evaluate(() => getSelection().removeAllRanges()); await page.waitForTimeout(400);
+  }
   // Send a reply to an earlier message (not the one just above) and see its quote.
   const earlier = page.locator('.log .msg.user').first();
   await earlier.click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
