@@ -36,6 +36,9 @@ GRACE_S = 5 * 60                    # an agent back this soon after its deploy e
 DEPLOY_MAX_S = 3600                 # a deploy that never wrote its end counts as over this long after it began
 DEPLOY_SLACK_S = 60                 # a look that saw the agent down just before the deploy wrote its start
 UPDATE = "update"
+CRASH = "crash"                     # Logos started it again by itself (gateway/agent_revive.py)
+RETRY_AFTER_S = 3600                # one that crashes again this soon after a try is left for a person
+REVIVE_S = 3 * 60                   # a crash says "is being restarted" this long before it is a problem
 FAILED_KEEP_S = 86400               # a restart that failed explains the agent being down this long at most
 ENV_REASON = "LOGOS_RESTART_REASON"
 DEFAULT = "restart"
@@ -50,6 +53,7 @@ REASONS = {
     "rename": "a new name",
     "reboot": "a reboot",
     "start": "a start",
+    CRASH: "a crash",
     DEFAULT: "a restart",
 }
 
@@ -67,6 +71,7 @@ def _load(env: Mapping[str, str]) -> Dict[str, Any]:
     data = data if isinstance(data, dict) else {}
     data["restarting"] = data["restarting"] if isinstance(data.get("restarting"), dict) else {}
     data["failed"] = data["failed"] if isinstance(data.get("failed"), dict) else {}
+    data["tried"] = data["tried"] if isinstance(data.get("tried"), dict) else {}
     data["history"] = [h for h in data.get("history") or [] if isinstance(h, dict) and "agent" in h and "start" in h and "end" in h]
     return data
 
@@ -133,6 +138,46 @@ def failed(env: Mapping[str, str], agent: str, now: Optional[float] = None) -> O
     if not isinstance(mark, dict) or now - float(mark.get("since") or 0) > FAILED_KEEP_S:
         return None
     return {"reason": reason_key(mark.get("reason")), "since": float(mark.get("since") or 0)}
+
+
+def any_planned(env: Mapping[str, str], now: Optional[float] = None) -> bool:
+    """Logos is restarting some agent now."""
+    return any(planned(env, name, now) for name in _load(env)["restarting"])
+
+
+def deploying(env: Mapping[str, str], now: Optional[float] = None) -> bool:
+    """A deploy is running now."""
+    try:
+        status = json.loads((path(env).parent / "deploy-status.json").read_text())
+    except (OSError, ValueError):
+        return False
+    start = _utc(status.get("started")) if isinstance(status, dict) and status.get("state") == "running" else None
+    return start is not None and (now if now is not None else time.time()) - start < DEPLOY_MAX_S
+
+
+def tried(env: Mapping[str, str], agent: str, now: Optional[float] = None) -> None:
+    """Logos starts a crashed agent again by itself: noted before it does, so it is done once."""
+    data = _load(env)
+    data["tried"][agent] = {"ts": now if now is not None else time.time(), "back": False}
+    _save(env, data)
+
+
+def came_back(env: Mapping[str, str], agent: str) -> None:
+    """The agent runs: a later crash is a new one."""
+    data = _load(env)
+    t = data["tried"].get(agent)
+    if isinstance(t, dict) and not t.get("back"):
+        t["back"] = True
+        _save(env, data)
+
+
+def may_try(env: Mapping[str, str], agent: str, now: Optional[float] = None) -> bool:
+    """Whether Logos may start this crashed agent again by itself (gateway/agent_revive.py)."""
+    now = now if now is not None else time.time()
+    if failed(env, agent, now):
+        return False
+    t = _load(env)["tried"].get(agent)
+    return not isinstance(t, dict) or (bool(t.get("back")) and now - float(t.get("ts") or 0) >= RETRY_AFTER_S)
 
 
 def history(env: Mapping[str, str], now: Optional[float] = None) -> List[Dict[str, Any]]:

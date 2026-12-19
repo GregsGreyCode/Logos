@@ -3312,8 +3312,20 @@ def _agent_down_items(app: Any, runtime: Any, agents: Mapping[str, Any], states:
                         "link": f"#/agents/{name}/settings"})
         elif mark:
             out.append({"id": f"restarting:{name}", "kind": "agent_restarting", "type": "update", "ts": mark["since"],
-                        "agent": name, "title": f"{shown} is restarting for {ao.REASONS[mark['reason']]}",
+                        "agent": name, "title": f"{shown} is restarting {'after' if mark['reason'] == ao.CRASH else 'for'} "
+                                                f"{ao.REASONS[mark['reason']]}",
                         "text": "It answers again in a minute or so.", "link": f"#/agents/{name}/settings"})
+        elif (getattr(states.get(name), "state", "") == "error" and now - since < ao.REVIVE_S
+              and ao.may_try(env, name, now)):
+            # 19 Dec: Logos starts it again by itself (gateway/agent_revive.py); a problem only if that does not work.
+            out.append({"id": f"restarting:{name}", "kind": "agent_restarting", "type": "update", "ts": since,
+                        "agent": name, "title": f"{shown} is restarting after a crash",
+                        "text": "It answers again in a minute or so.", "link": f"#/agents/{name}/settings"})
+        elif reason == ao.CRASH:
+            out.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
+                        "title": f"{shown} is not running",
+                        "text": "It crashed, and Logos could not start it again. The Household Admin can try once more.",
+                        "link": f"#/agents/{name}/settings"})
         else:
             out.append({"id": f"down:{name}", "kind": "agent_down", "type": "problem", "ts": now, "agent": name,
                         "title": f"{shown} is not running",
@@ -3328,7 +3340,7 @@ def _agent_down_items(app: Any, runtime: Any, agents: Mapping[str, Any], states:
         out.append({"id": f"outage:{h['agent']}:{int(h['start'])}", "kind": "agent_outage", "type": "update",
                     "ts": float(h["end"]), "agent": h["agent"],
                     "title": f"{names[h['agent']]} was not running {ao.clock(h['start'], tz)}\u2013{ao.clock(h['end'], tz)} ({why})",
-                    "text": "It is back.", "link": f"#/agents/{h['agent']}/settings"})
+                    "text": "Logos started it again." if h["reason"] == ao.CRASH else "It is back.", "link": f"#/agents/{h['agent']}/settings"})
     return out
 
 
@@ -4067,6 +4079,8 @@ def register(app: web.Application) -> None:
     app.on_startup.append(_watch_ai)
     from gateway import notify_watch          # phone alerts for calendar suggestions, birthdays, problems (30 Nov)
     app.on_startup.append(notify_watch.start)
+    from gateway import agent_revive          # a crashed agent is started again, once (19 Dec)
+    app.on_startup.append(agent_revive.start)
     from gateway import skills_share_offers   # Logos suggests sharing a skill an agent keeps using (16 Dec)
     app.on_startup.append(skills_share_offers.start)
     from gateway import calendar_alerts       # event alerts and reminders, at their time (2 Dec)

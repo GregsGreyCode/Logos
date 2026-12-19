@@ -182,13 +182,20 @@ every outage leaves a line of history. An update says nothing at all unless an a
   sets `{agent: {reason, since}}` as it starts to recreate a sandbox and clears it when it ends, so every path that
   recreates an agent is covered: the deploy (`scripts/logos-deploy` calls `up` with `update`), Apply on the
   agent's settings (`settings`), Settings › Permissions restart (`permissions`), the testing ground's model switch
-  (`model`), the revive after a reboot (`reboot`), Start of a stopped agent (`start`), and `household` and `rename`
+  (`model`), the revive after a reboot (`reboot`), Start of a stopped agent (`start`), a crash (`crash`, below), and `household` and `rename`
   (`REASONS`); anything else is `restart`. An `up` given no reason reads it from the `LOGOS_RESTART_REASON`
   environment variable (the dashboard's own runs of `scripts/logos-agent up` set it). A marker expires after 10 minutes: an
   agent still down then is a problem again, and alerts, so a crashed deploy cannot hide a real outage.
 - **In Notifications.** While the marker holds: "Alex's agent is restarting for an update" (`agent_restarting`,
   type `update`, id `restarting:<agent>`): not a problem, not under Needs you, no phone alert (the watch alerts only
   for type `problem`). Otherwise: "is not running", `agent_down`, a problem, alerted.
+- **A crash (19 Dec).** `gateway/agent_revive.py` looks every 30 seconds. An agent whose sandbox is in Error at two
+  looks in a row is recreated once (`logos-agent up`, reason `crash`), about two minutes in all. Notifications says
+  "is restarting after a crash" (no phone alert), then the history line; "is not running" comes only if the try failed
+  or has not begun within `REVIVE_S` (3 minutes). Not done for an agent stopped on purpose, one with no sandbox, a test
+  agent, one a Logos restart just failed to bring back, or one that crashed again within an hour of the last try
+  (`RETRY_AFTER_S`); nor during a deploy, another agent's restart, or the first 15 minutes after a reboot (the revive
+  service's). The tries are in `tried` in the same file, and each is in the audit log as `agent_revive`.
 - **History.** When a restart Logos made works, `up` writes the line itself (start = marker time, end = Ready).
   An outage nobody explained is written by the gateway when it sees the agent back. Notifications then shows one
   `update` item, id `outage:<agent>:<start>`, linking to the agent's settings: "Alex's agent was not running
@@ -204,7 +211,7 @@ every outage leaves a line of history. An update says nothing at all unless an a
   `problem`, alerted as any agent problem) and, once back, its history line shows "(update)". A recreate that
   failed keeps why in `failed` in the same file (a day at most), so the agent is still timed from its restart. An
   agent seen down during a deploy with no marker (the dashboard was restarting meanwhile) counts as the update's.
-  Crashes and other stops outside a deploy are unchanged: a problem at once. Older "(update)" lines already in the
+  Other stops outside a deploy are unchanged: a problem at once (a crash: above). Older "(update)" lines already in the
   history that fall within the grace are hidden too; the rest show as before.
 - **Resolution.** An unexplained outage is timed by looks (the feed when it is open, the phone-alert watch every two
   minutes): its start and end are good to about two minutes. A planned one has the runtime's own times.
