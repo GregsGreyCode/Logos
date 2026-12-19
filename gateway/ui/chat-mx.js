@@ -1645,6 +1645,26 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     return turn;
   }
 
+  // 19 Dec ("I received these 3 separate messages"): an agent that writes its answer before each step of the work has
+  // each copy sent as a message of its own (a tool call ends the message, docs/streaming.md). Of an agent's messages
+  // one after another within two minutes, one whose words the next one starts with is not drawn, and neither is one
+  // still being written that so far only repeats the one before it.
+  const SAME_GAP = 2 * 60000;
+  function onceEach(evs, edits) {
+    const words = (ev) => { const c = edits.get(ev.getId()) || ev.getContent(); return c.msgtype === 'm.text' ? stripReplyFallback(String(c.body || '')).trim().replace(/[.!…\s]+$/, '') : ''; };
+    const pair = (a, b) => a && b && agentIds.has(a.getSender()) && a.getSender() === b.getSender() && b.getTs() - a.getTs() <= SAME_GAP && b.getTs() >= a.getTs();
+    const out = [];
+    for (const ev of evs) {
+      const prev = out[out.length - 1], w = words(ev), pw = prev ? words(prev) : '';
+      if (w && pw && pair(prev, ev)) {
+        if (pw.length >= 12 && w.startsWith(pw)) out.pop();                 // said again, whole or with more after it
+        else if (pw.startsWith(w)) continue;                                // so far only the same words again
+      }
+      out.push(ev);
+    }
+    return out;
+  }
+
   // ── reactions (F35, 22 Nov): a long press on a message (a phone) or its ☺ button (a mouse)
   // opens a row of emoji; a tap sends it as a Matrix reaction, tapping your own again takes it back.
   // Agents only act on reactions to their own approval prompts, so a reaction never starts a reply.
@@ -2171,9 +2191,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       }
     }
     const inMain = !threadId;
-    const shown = events.filter((ev) => (ev.getType() === 'm.room.message' || (ev.isEncrypted() && ev.isDecryptionFailure()))
+    const said = events.filter((ev) => (ev.getType() === 'm.room.message' || (ev.isEncrypted() && ev.isDecryptionFailure()))
       && !(ev.getContent()['m.relates_to']?.rel_type === 'm.replace') && !ev.isRedacted()
       && (!inMain || group || !ev.threadRootId || ev.threadRootId === ev.getId()));
+    const shown = onceEach(said, edits);
     if (isNew) { drawn = null; log.replaceChildren(none('A new chat.')); return; }
     if (threadId) { const t = rootOf(threadId); convTitle.textContent = readable(t) ? titleOf(t) : keptTitles[threadId] || 'Conversation'; }
     latestShown = shown[shown.length - 1] || null;

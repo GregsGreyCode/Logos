@@ -103,7 +103,8 @@ for (const [label, opts] of SIZES) {
   ok(doneAt(s) < 520 && grown(s) >= 3 && (await text(id)).includes('Part 9.8'), `${label}: the agent stops: the last words are there in ${doneAt(s)} ms, still in steps (${grown(s)})`);
   const hEnd = s[s.length - 1].h;
   // The same answer arriving whole (as from an agent that does not write as it goes): shown at once, and the same.
-  const wholeId = await page.evaluate(([d, b]) => window.__mx.addEvent(d, { msgtype: 'm.text', body: b }), [D, A4 + '\n\n' + para(9, 8)]);
+  // (after a message of the person's: the same words from the agent twice running are shown once, 19 Dec)
+  const wholeId = await page.evaluate(([d, b]) => { window.__mx.addEvent(d, { msgtype: 'm.text', body: 'Say that again' }, '@gary:test'); return window.__mx.addEvent(d, { msgtype: 'm.text', body: b }); }, [D, A4 + '\n\n' + para(9, 8)]);
   await page.waitForTimeout(150);
   const twin = page.locator(`.log .msg.assistant[data-ev="${wholeId}"]`);
   ok((await twin.innerText()).includes('Part 9.8'), `${label}: an answer that arrives whole is shown at once`);

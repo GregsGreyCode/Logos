@@ -79,6 +79,24 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     ok(await pb.isHidden(), `${tag}: a selection across messages has no Reply`);
     await page.evaluate(() => getSelection().removeAllRanges()); await page.waitForTimeout(400);
   }
+  // 19 Dec: an agent's answer written before each step of its work arrives as several messages: shown once.
+  {
+    const A = "I've added the link for the hoop earrings to the page in my brain.";
+    const count = () => page.locator('.log .msg.assistant', { hasText: "I've added the link for the hoop earrings" }).count();
+    await page.evaluate((a) => { const m = window.__mx; m.addEvent('!dm:test', { msgtype: 'm.text', body: 'add this link please' }, '@gary:test'); m.addEvent('!dm:test', { msgtype: 'm.text', body: a }); }, A);
+    await page.waitForTimeout(600);
+    const second = await page.evaluate(() => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: "I've added" }));
+    await page.waitForTimeout(600);
+    ok(await count() === 1 && (await page.locator('.log .msg.assistant').last().locator('p').last().innerText()) === A, `${tag}: a message that so far only repeats the one before is not drawn`);
+    await page.evaluate(([id, a]) => window.__mx.editEvent('!dm:test', id, a), [second, A]); await page.waitForTimeout(600);
+    ok(await count() === 1, `${tag}: the same words twice are shown once`);
+    await page.evaluate((a) => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: a.replace('brain.', "brain, and logged it in today's inbox.") }), A);
+    await page.waitForTimeout(600);
+    ok(await count() === 1 && /and logged it in today's inbox\.$/.test(await page.locator('.log .msg.assistant').last().locator('p').last().innerText()), `${tag}: said again with more after it: only the fuller one is shown`);
+    await page.evaluate(() => { const m = window.__mx; m.addEvent('!dm:test', { msgtype: 'm.text', body: 'Let me look at the calendar first.' }); m.addEvent('!dm:test', { msgtype: 'm.text', body: 'You are free on Thursday afternoon.' }); });
+    await page.waitForTimeout(600);
+    ok(await page.locator('.log .msg.assistant', { hasText: 'Let me look at the calendar first.' }).count() === 1 && await page.locator('.log .msg.assistant', { hasText: 'You are free on Thursday' }).count() === 1, `${tag}: two different messages in a row are both shown`);
+  }
   // Send a reply to an earlier message (not the one just above) and see its quote.
   const earlier = page.locator('.log .msg.user').first();
   await earlier.click({ position: { x: 10, y: 10 } }); await page.waitForTimeout(300);
