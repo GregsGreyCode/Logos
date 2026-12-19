@@ -30,6 +30,8 @@ def runtime(tmp_path):
                                  "presets": {"After dinner": {"rooms": ["Kitchen", "Hall"], "mode": "hoover",
                                                               "description": "Crumbs after a meal."}}}))
     os.chmod(robot, 0o600)
+    (cfg / "house-devices.json").write_text('{"devices": "all"}')
+    os.chmod(cfg / "house-devices.json", 0o600)
     (cfg / "house-notes.md").write_text("The hall light is the one by the front door. " * 10)
     people_agents = tmp_path / ".logos" / "people" / "agents"     # a person's own agent, kept outside the repo
     people_agents.mkdir(parents=True)
@@ -57,6 +59,6 @@ def test_every_agents_soul_is_well_under_the_limit(runtime):
 def test_the_longest_souls_have_every_part(runtime):
     """The measurement is of the full soul: the docs, the robot vacuum and the home's notes are in it."""
     sam = runtime.soul_text(runtime.load("sam"))
-    for part in ("## The homelab docs", "## The hoover", "### This home's robot vacuum presets",
+    for part in ("## The homelab docs", "## The hoover", "### This home's robot vacuum presets", "## The home's other devices",
                  "### About this home's lights", "## Your person's email", "## The calendar"):
         assert part in sam, part

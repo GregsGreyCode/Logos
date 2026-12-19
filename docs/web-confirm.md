@@ -60,7 +60,7 @@ turn, an action taken in that turn could be the page's doing and not the person'
 | Other people and agents hear from it | `send_message` (noticeboard), `say_on_speaker`, `file_request`, `skills_store_request`, `mail_save_draft` | Words leave for someone else, or land in the real mailbox ready to send. No tool sends email at all. |
 | Calendar: changing, cancelling, shared calendars | `update_event`, `cancel_event`, `add_event` to `household` or `other`, changing or removing birthdays and anniversaries, `discard_draft` (one `id`, or `ids`: the card says how many and the yes covers exactly that list), `undo_draft` | Others see it, or something is lost. |
 | Lists: removing | `remove_items`, `delete_list`, `move_list` | Something is lost. |
-| The house | `set_lights`, `activate_scene`, `set_switches`, `clean_rooms`, `vacuum_control` | Real things move. |
+| The house | `set_lights`, `activate_scene`, `set_switches`, `clean_rooms`, `vacuum_control`, `control_device` | Real things move. |
 | What runs later | `cronjob_manage` (all but `list`), `create_routine`, `change_routine`, `delete_routine` | A job runs with nobody watching, and starts turns of its own. |
 | What it does from now on | `skill_manage`, `set_my_name`, `delegate_task` | A skill is instructions it will follow later; a helper starts without the mark. |
 | The homelab | `homelab_run`, `jellyseerr_request` | Outside Logos. |
@@ -108,6 +108,7 @@ call that differs in any such detail is a different call: it is held again, with
 | `activate_scene` | scene, room, quick | the scene and room |
 | `clean_rooms` | rooms (in order), mode | which rooms, the mode (or "its usual mode") |
 | `vacuum_control` | action | the action |
+| `control_device` | device, control, value, room | which control, to what, on which device, the room |
 | `remove_items` | list, items (a set), shared | which items (three, then "and N more"), from which list, shared or personal |
 | `delete_list` | name (or list), shared | the list, shared or personal |
 | `move_list` | name (or list), to, copy | move to shared or personal, or copy to a personal list |

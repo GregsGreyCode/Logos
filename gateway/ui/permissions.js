@@ -75,6 +75,8 @@ function levelWords(d, ab, id) {
     tell: 'Turns the chosen ones on or off (Settings › Switches and plugs).' });
   if (ab.id === 'devices.vacuum') return pick({ none: 'It cannot see or start the robot vacuum.',
     read: 'Sees what it is doing; it cannot start, stop or send it anywhere.', tell: 'Sends the robot vacuum to rooms, pauses and docks it.' });
+  if (ab.id === 'devices.other') return pick({ none: 'It cannot see or change the home’s other devices.',
+    read: 'Sees what they are doing; it cannot change any.', tell: 'Sets dehumidifiers, fans, TVs and speakers, then says so.' });
   if (ab.id.startsWith('lists.')) {
     const own = ab.id === 'lists.personal';
     return pick({ none: own ? 'It cannot see or change its own lists. Lists screen untouched.' : 'It cannot see or change shared lists. Lists screen untouched.',

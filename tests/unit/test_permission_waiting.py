@@ -95,7 +95,7 @@ def test_every_tool_and_plugin_named_exists_where_it_is_served():
     assert set(pt.LIST_READ_TOOLS + pt.LIST_WRITE_TOOLS) <= served["house"]
     assert served["house"] - set(pt.LIST_READ_TOOLS + pt.LIST_WRITE_TOOLS) == {
         "list_lights", "set_lights", "list_scenes", "activate_scene", "list_switches", "set_switches",
-        "vacuum_status", "clean_rooms", "vacuum_control"}
+        "vacuum_status", "clean_rooms", "vacuum_control", "list_devices", "control_device"}
     assert {plugin for _c, _at, plugin in pt.PLUGINS_OFF} <= set(art.LOGOS_PLUGINS)
     assert all(cell in p.EDITABLE for cell, _at, _p in pt.PLUGINS_OFF)
     assert set(pt.SANDBOX_CELLS) <= set(p.EDITABLE)

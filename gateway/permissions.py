@@ -718,6 +718,9 @@ EDITABLE = {
     # The robot vacuum (4 Dec): the house service refuses a lowered agent. Read is looking only (what it is doing).
     # Whether there is a robot at all is the machine's own config (docs/house.md), not this cell.
     "devices.vacuum": ("none", "read", "tell"),
+    # Other devices (19 Dec): the house service refuses a lowered agent. Read is looking only. Whether there are any at
+    # all is the machine's own config (docs/house.md), not this cell.
+    "devices.other": ("none", "read", "tell"),
     # Lists (4 Dec): the house service refuses a lowered agent, each kind on its own. Read is looking only (what is on
     # the lists); Act and tell is adding, ticking, changing, removing and making lists, as its definition gives.
     "lists.household": ("none", "read", "tell"),
@@ -826,7 +829,7 @@ APPLIES_BY_AREA = {"email": "Applies at once: Logos rewrites the mail service's 
                    "devices": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                               "only (a few seconds); the agents keep running. Which switches and plugs there are for "
                               "any agent is chosen in Settings › Switches and plugs, not here; whether there is a "
-                              "robot vacuum is set up on the Logos machine.",
+                              "robot vacuum, and whether the other devices are on, is set up on the Logos machine.",
                    "lists": "Applies at once: Logos rewrites the house service's settings and restarts that service "
                             "only (a few seconds); the agents keep running, and the Lists screen stays the person's.",
                    "web": "Applies at once: Logos rewrites the web reader's settings and restarts that service only (a "
@@ -1022,6 +1025,48 @@ def _vacuum(g: Agent, f: Facts) -> dict:
                             VACUUM_PLACE),
                        part("Only when its person asks it directly; never from a page, a message, a calendar entry or a "
                             "routine.", "told", "the agent's own instructions (its soul)"), told_tell()])
+
+
+DEVICES_PLACE = "the Logos machine's own settings (docs/house.md, Other devices)"
+
+
+@devices("other", "Other devices")
+def _other_devices(g: Agent, f: Facts) -> dict:
+    """Dehumidifiers, fans, TVs and speakers, one checked control at a time: only when the machine's private config turns
+    them on (gateway/house_host.devices_config), and then at this cell's level, held by the house service."""
+    from gateway import house_host
+    d = _domains(g)
+    if not d or "device" not in d:
+        return cell("none", "Cannot see or change the home's other devices.", HOUSE_SERVICE,
+                    g.src("house.enabled", "house.domains"),
+                    parts=[setting_off(g, "`device` is not among the house domains it is given.",
+                                       "house.enabled", "house.domains")])
+    try:
+        cfg = house_host.devices_config(f.env)
+    except Exception:
+        cfg = None
+    if not cfg:
+        return cell("none", "Cannot see or change other devices: they are not turned on for Logos on this machine.",
+                    HOUSE_SERVICE + " (none in its settings, so no such tools)", DEVICES_PLACE, note="not set up",
+                    parts=[part(f"They are not turned on: that is done in {DEVICES_PLACE}.", "setting", DEVICES_PLACE)])
+    lowered = (f.levels.get(g.name) or {}).get("devices.other")
+    if lowered == "none":
+        return cell("none", "Cannot see or change the home's other devices. Turned off in Settings › Permissions.",
+                    HOUSE_SERVICE + " (refused)", TABLE, note="turned off here",
+                    parts=[part("The house service refuses it, and says where that is set.", "checked", HOUSE_CHECKED)])
+    if lowered == "read":
+        return cell("read", "Sees what the home's other devices are doing and can say so. It cannot change any: set in "
+                    "Settings › Permissions.", HOUSE_SERVICE + " (`list_devices` only)", TABLE, note="look only",
+                    parts=[part("Looks only: the house service refuses every change it tries.", "checked", HOUSE_CHECKED)])
+    return cell("tell", "Looks at and sets the home's dehumidifiers, fans, TVs and speakers, when asked, and says what it "
+                "did. Never locks, alarms, heating, covers or cameras.",
+                HOUSE_SERVICE + " (a non-admin Home Assistant login; one control at a time)",
+                g.src("house.enabled", "house.domains") + f"; {DEVICES_PLACE}",
+                parts=[part("Only controls Home Assistant says the device has, and only values it takes: nothing it "
+                            "writes is passed on as a command.", "checked", HOUSE_SERVICE + " (`device_controls`)"),
+                       part(f"Which devices is set in {DEVICES_PLACE}.", "setting", DEVICES_PLACE),
+                       part("Only when its person asks it directly; never from a page, a message or a calendar entry.",
+                            "told", "the agent's own instructions (its soul)"), told_tell()])
 
 
 @devices("never", "Locks, alarms, heating, covers, cameras")

@@ -15,10 +15,14 @@ be limited to some devices):
     it (``vacuum`` in the config; none to start with, so no agent has it until the household's admin
     sets it up). Rooms by the names the config and the robot give, three fixed ways of cleaning, and
     pause, resume, stop and back to its dock. See "The robot vacuum" below.
+  * Other devices (``device``, 19 Dec): humidifiers and dehumidifiers, fans, TVs and speakers, with their own settings,
+    and only when this machine's private config turns them on (``devices`` in the config; none to start with). See
+    "Other devices" below.
   * Only these Home Assistant services can ever be called to change something (``SERVICES``):
     ``light.turn_on``, ``light.turn_off``, ``scene.turn_on``, ``switch.turn_on``, ``switch.turn_off``,
     for the robot ``vacuum.send_command`` (with the one command ``room_clean``), ``vacuum.pause``,
     ``vacuum.stop``, ``vacuum.return_to_base`` and ``vacuum.start`` (only to resume a paused clean),
+    for the other devices those in ``DEVICE_SERVICES``,
     and for the shared lists ``todo.add_item``, ``todo.update_item`` and ``todo.remove_item``;
     ``todo.get_items`` (a read) is called by the service itself to show a list. Nothing the agent
     sends is passed through as a service name or as raw service data.
@@ -69,6 +73,13 @@ parameter value. Rooms the config hides are never offered and never cleaned, "ev
 A clean is refused while the robot is cleaning or paused. ``vacuum.start`` is sent only to a paused
 robot: on any other it would start a clean of the whole home.
 
+Other devices (19 Dec). A device is one Home Assistant device with a humidifier, a fan or a media player on it. Its
+controls (``device_controls``) are built from what Home Assistant says it can do, each with the values it takes; an agent
+names a device, one control and a value, and the service checks the value and makes the one call itself. Never here: a
+device with anything of ``NEVER`` or a robot vacuum on it, one the machine's config leaves out, entities hidden in Home
+Assistant, "diagnostic" ones, and buttons. A voice speaker gives only its player, never its microphone or wake word. A
+plug or switch with nothing else on it stays with Settings › Switches and plugs.
+
 It runs in a plain Python image with no DNS (``ha_url`` is an address, not a name).
 Run:  python house_service.py  (config from $HOUSE_CONFIG, personal lists in $HOUSE_LISTS)
 """
@@ -77,6 +88,7 @@ from __future__ import annotations
 
 import base64
 import hmac
+import html
 import json
 import os
 import re
@@ -94,12 +106,20 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PROTOCOL_VERSION = "2025-06-18"
 #: Domains an agent may be given. Anything else is refused even if a definition names it.
-SUPPORTED_DOMAINS = ("light", "scene", "todo", "switch", "vacuum")
+SUPPORTED_DOMAINS = ("light", "scene", "todo", "switch", "vacuum", "device")
+#: What ``control_device`` may call (19 Dec), besides switch.turn_on and turn_off.
+DEVICE_SERVICES = {("humidifier", "turn_on"), ("humidifier", "turn_off"), ("humidifier", "set_humidity"),
+                   ("humidifier", "set_mode"), ("fan", "turn_on"), ("fan", "turn_off"), ("fan", "set_percentage"),
+                   ("fan", "set_preset_mode"), ("fan", "oscillate"), ("media_player", "turn_on"),
+                   ("media_player", "turn_off"), ("media_player", "volume_set"), ("media_player", "volume_mute"),
+                   ("media_player", "media_play"), ("media_player", "media_pause"), ("media_player", "media_stop"),
+                   ("media_player", "media_next_track"), ("media_player", "media_previous_track"),
+                   ("media_player", "select_source"), ("select", "select_option"), ("number", "set_value")}
 SERVICES = {("light", "turn_on"), ("light", "turn_off"), ("scene", "turn_on"),
             ("switch", "turn_on"), ("switch", "turn_off"),
             ("vacuum", "send_command"), ("vacuum", "pause"), ("vacuum", "stop"), ("vacuum", "return_to_base"),
             ("vacuum", "start"),
-            ("todo", "add_item"), ("todo", "update_item"), ("todo", "remove_item")}
+            ("todo", "add_item"), ("todo", "update_item"), ("todo", "remove_item")} | DEVICE_SERVICES
 MAX_ITEMS = 30                  # items in one call
 TITLE_MAX = 60                  # the Home Assistant app cuts longer titles in the list; the rest goes in details
 MOVE_ITEM, SET_DUE_DATE, SET_DESCRIPTION = 8, 16, 64   # Home Assistant TodoListEntityFeature bits
@@ -135,6 +155,15 @@ VACUUM_EVERYWHERE = {"everywhere", "all", "everything", "whole house", "whole ho
                      "every room"}
 VACUUM_NOT_SET_UP = ("No robot vacuum is set up for Logos on this machine. The Household Admin sets one up in the "
                      "machine's own settings (docs/house.md, The robot vacuum).")
+# Other devices (19 Dec)
+DEVICE_MAIN = ("humidifier", "fan", "media_player")     # a device is one with at least one of these
+DEVICE_PARTS = DEVICE_MAIN + ("switch", "select", "number")      # what its controls are made from
+DEVICE_READINGS = ("sensor", "binary_sensor")
+DEVICE_CONFIG_MAX = 200         # names in the machine's lists
+DEVICE_OPTIONS_MAX = 40         # values offered for one control
+DEVICE_TRIES = 4                # looks at the device after a change (cloud devices take a few seconds)
+DEVICES_NOT_SET_UP = ("Other devices are not turned on for Logos on this machine. The Household Admin turns them on in "
+                      "the machine's own settings (docs/house.md, Other devices).")
 AREAS_FOR = 60.0                # seconds the areas are kept before being read again
 SETTLE_SECONDS = 1.5            # Hue reports the new state about a second after the command
 EVERYWHERE = {"all", "everything", "everywhere", "whole house", "house", "home", "all lights"}
@@ -169,6 +198,10 @@ VACUUM_OFF = (f"The robot vacuum is turned off for you in Settings › Permissio
               f"{_THERE}")
 VACUUM_LOOK_ONLY = (f"You may look at what the robot vacuum is doing but not start, stop or send it anywhere: that is "
                     f"set in Settings › Permissions. {_THERE}")
+DEVICES_OFF = (f"The home's other devices are turned off for you in Settings › Permissions: you can neither see nor change "
+               f"them. {_THERE}")
+DEVICES_LOOK_ONLY = (f"You may look at the home's other devices but not change them: that is set in Settings › "
+                     f"Permissions. {_THERE}")
 LISTS_OFF = f"The lists are turned off for you in Settings › Permissions: you can neither see nor change them. {_THERE}"
 LISTS_LOOK_ONLY = f"You may look at the lists but not change them: that is set in Settings › Permissions. {_THERE}"
 SHARED_OFF = (f"The shared lists are turned off for you in Settings › Permissions: you can neither see nor change "
@@ -295,6 +328,7 @@ class HomeAssistant:
         self.clock, self.log = clock, log
         self._areas: Optional[Dict[str, Dict[str, Any]]] = None
         self._areas_at: Optional[float] = None
+        self.device_names: Dict[str, str] = {}       # Home Assistant device id -> its name (19 Dec)
 
     def registry(self) -> Optional[Dict[str, Dict[str, Any]]]:
         """Where each entity is (:func:`entity_areas`), or None when Home Assistant has never said."""
@@ -304,8 +338,11 @@ class HomeAssistant:
         if self._areas_at is None or now - self._areas_at >= AREAS_FOR:
             self._areas_at = now
             try:
-                self._areas = entity_areas(*self.ws(self.url, self.token, [
-                    "config/area_registry/list", "config/entity_registry/list", "config/device_registry/list"]))
+                got = self.ws(self.url, self.token, [
+                    "config/area_registry/list", "config/entity_registry/list", "config/device_registry/list"])
+                self._areas = entity_areas(*got)
+                self.device_names = {str(d.get("id")): html.unescape(str(d.get("name_by_user") or d.get("name") or ""))
+                                     for d in got[2]}   # some integrations leave &quot; in a name
             except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
                 self.log(f"areas could not be read ({e}); "
                          + ("using the last ones" if self._areas is not None else "light groups are the rooms"))
@@ -1074,6 +1111,217 @@ def light_view(s: Dict[str, Any]) -> Dict[str, Any]:
 
 # ── the service ──────────────────────────────────────────────────────────────
 
+# ── the other devices (19 Dec) ────────────────────────────────────────────────
+
+def device_settings(raw: Any) -> Optional[Dict[str, Any]]:
+    """The machine's ``devices`` config, checked: ``{"devices": "all" | [names], "exclude": [names or entity ids]}``.
+    None when there is none; ValueError for one with a mistake (then no agent has any)."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) - {"devices", "exclude"}:
+        raise ValueError("it must hold devices and exclude, nothing else")
+    which, out = raw.get("devices"), raw.get("exclude", [])
+    for label, names in (("devices", [] if which == "all" else which), ("exclude", out)):
+        if not isinstance(names, list) or len(names) > DEVICE_CONFIG_MAX \
+                or any(not isinstance(n, str) or not n.strip() for n in names):
+            raise ValueError(f"{label} must be a list of names" + (' or "all"' if label == "devices" else ""))
+    return {"devices": "all" if which == "all" else sorted(set(which)), "exclude": sorted(set(out))}
+
+
+def device_norm(text: Any) -> str:
+    return re.sub(r"^the ", "", re.sub(r"\s+", " ", re.sub(r"[\W_]+", " ", str(text or "").lower())).strip())
+
+
+def home_devices(states: List[Dict[str, Any]], where: Dict[str, Dict[str, Any]], names: Dict[str, str],
+                 cfg: Dict[str, Any], exclude: Any = ()) -> List[Dict[str, Any]]:
+    """The devices an agent may have: ``[{"name", "room", "parts": {entity id: state}, "readings": {...}}]``."""
+    barred = {device_norm(n) for n in cfg["exclude"]}
+    barred_ids = {n.strip().lower() for n in cfg["exclude"]} | {str(e).lower() for e in exclude or ()}
+    only = None if cfg["devices"] == "all" else {device_norm(n) for n in cfg["devices"]}
+    by_id = {str(s.get("entity_id") or ""): s for s in states}
+    kinds: Dict[str, set] = {}                          # device -> every domain on it, hidden or not
+    for eid, r in where.items():
+        if r.get("device"):
+            kinds.setdefault(r["device"], set()).add(eid.split(".", 1)[0])
+    found: Dict[str, Dict[str, Any]] = {}
+    for eid, r in sorted(where.items()):
+        dev, domain = r.get("device"), eid.split(".", 1)[0]
+        if not dev or eid not in by_id or r.get("hidden") or r.get("category") == "diagnostic" or eid in barred_ids:
+            continue
+        if kinds[dev] & (set(NEVER) | {"vacuum"}) or ("assist_satellite" in kinds[dev] and domain != "media_player"):
+            continue
+        name = names.get(dev) or ""
+        if not name or device_norm(name) in barred or (only is not None and device_norm(name) not in only):
+            continue
+        d = found.setdefault(dev, {"name": name, "room": "", "parts": {}, "readings": {}})
+        if domain in DEVICE_PARTS:
+            d["parts"][eid] = by_id[eid]
+        elif domain in DEVICE_READINGS:
+            d["readings"][eid] = by_id[eid]
+        if domain in DEVICE_MAIN and not d["room"]:
+            d["room"] = str(r.get("area") or "")
+    return sorted((d for d in found.values() if any(e.split(".", 1)[0] in DEVICE_MAIN for e in d["parts"])),
+                  key=lambda d: (d["name"].lower(), d["room"].lower()))
+
+
+def part_name(s: Dict[str, Any], device: str) -> str:
+    """'Dehumidifier Child lock' on the device Dehumidifier -> 'child lock'."""
+    name = House.name(s)
+    if name.lower().startswith(device.lower()):
+        name = name[len(device):]
+    return name.strip().lower() or "power"
+
+
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        n = float(str(value).strip().rstrip("%").strip())
+    except ValueError:
+        return None
+    return n if abs(n) < 1e9 else None                   # never nan or infinity
+
+
+def _tidy(n: Any) -> Any:
+    return int(n) if isinstance(n, float) and n == int(n) else n
+
+
+def device_controls(d: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """What can be set on a device, from what Home Assistant says each part can do: ``{"control", "value", "takes"}`` for
+    the agent, and ``part`` and ``call`` (value -> service, data) for the service alone. ``takes`` is "on or off", a
+    ``[low, high]`` range or a list of the values. A part that is not reachable gives none."""
+    out: List[Dict[str, Any]] = []
+    have = {e.split(".", 1)[0] for e in d["parts"]}
+    taken: set = set()
+
+    def add(eid: str, control: str, value: Any, takes: Any, call: Callable[[Any], Tuple[str, Dict[str, Any]]]) -> None:
+        name, n = control, 2
+        while name in taken:
+            name, n = f"{control} {n}", n + 1
+        taken.add(name)
+        out.append({"control": name, "value": value, "takes": takes, "part": eid, "call": call})
+
+    def on_off(v: bool) -> Tuple[str, Dict[str, Any]]:
+        return ("turn_on" if v else "turn_off"), {}
+
+    order = {k: i for i, k in enumerate(DEVICE_PARTS)}
+    for eid, s in sorted(d["parts"].items(), key=lambda kv: (order[kv[0].split(".", 1)[0]], kv[0])):
+        domain, a, state = eid.split(".", 1)[0], s.get("attributes") or {}, str(s.get("state") or "")
+        if state in ("unavailable", ""):
+            continue
+        can = a.get("supported_features") if isinstance(a.get("supported_features"), int) else 0
+        onoff = "on" if state not in ("off", "standby") else "off"
+        if domain == "humidifier":
+            add(eid, "power", onoff, "on or off", on_off)
+            low, high = _number(a.get("min_humidity")), _number(a.get("max_humidity"))
+            if low is not None and high is not None:
+                add(eid, "target humidity", a.get("humidity"), [_tidy(low), _tidy(high)],
+                    lambda v: ("set_humidity", {"humidity": int(round(v))}))
+            if can & 1 and a.get("available_modes"):
+                add(eid, "mode", a.get("mode"), list(a["available_modes"]), lambda v: ("set_mode", {"mode": v}))
+        elif domain == "fan":
+            if "humidifier" not in have:                 # on those the fan is the machine's own: power is the machine's
+                add(eid, "power", onoff, "on or off", on_off)
+            if can & 1:
+                # 0 would turn the fan off (and on some the whole machine): that is what power is for
+                add(eid, "fan speed", a.get("percentage"), [1, 100],
+                    lambda v: ("set_percentage", {"percentage": int(round(v))}))
+            if can & 8 and a.get("preset_modes"):
+                add(eid, "fan mode", a.get("preset_mode"), list(a["preset_modes"]),
+                    lambda v: ("set_preset_mode", {"preset_mode": v}))
+            if can & 2:
+                add(eid, "swing", "on" if a.get("oscillating") else "off", "on or off",
+                    lambda v: ("oscillate", {"oscillating": v}))
+        elif domain == "media_player":
+            powers = (["on"] if can & 128 else []) + (["off"] if can & 256 else [])
+            if powers:
+                add(eid, "power", onoff, "on or off" if len(powers) == 2 else powers,
+                    lambda v: ("turn_on" if v in (True, "on") else "turn_off", {}))
+            if can & 4:
+                level = _number(a.get("volume_level"))
+                add(eid, "volume", None if level is None else int(round(level * 100)), [0, 100],
+                    lambda v: ("volume_set", {"volume_level": round(v / 100, 2)}))
+            if can & 8:
+                add(eid, "mute", "on" if a.get("is_volume_muted") else "off", "on or off",
+                    lambda v: ("volume_mute", {"is_volume_muted": v}))
+            plays = {"play": "media_play", "pause": "media_pause", "stop": "media_stop", "next": "media_next_track",
+                     "previous": "media_previous_track"}
+            bits = {"play": 16384, "pause": 1, "stop": 4096, "next": 32, "previous": 16}
+            offered = [k for k in plays if can & bits[k]]
+            if offered:
+                add(eid, "playback", state, offered, lambda v: (plays[v], {}))
+            if can & 2048 and a.get("source_list"):
+                add(eid, "source", a.get("source"), list(a["source_list"]), lambda v: ("select_source", {"source": v}))
+        elif domain == "switch":
+            add(eid, part_name(s, d["name"]), onoff, "on or off", on_off)
+        elif domain == "select" and a.get("options"):
+            add(eid, part_name(s, d["name"]), state, list(a["options"]), lambda v: ("select_option", {"option": v}))
+        elif domain == "number":
+            low, high = _number(a.get("min")), _number(a.get("max"))
+            if low is not None and high is not None:
+                add(eid, part_name(s, d["name"]), _tidy(_number(state)), [_tidy(low), _tidy(high)],
+                    lambda v: ("set_value", {"value": v}))
+    return out
+
+
+def control_value(c: Dict[str, Any], said: Any) -> Any:
+    """What the agent said, as the control takes it, or Refused with what it does take."""
+    takes = c["takes"]
+    if takes == "on or off":
+        got = {"on": True, "true": True, "off": False, "false": False}.get(str(said).strip().lower())
+        if got is None:
+            raise Refused(f"'{c['control']}' takes on or off.")
+        return got
+    if len(takes) == 2 and all(isinstance(t, (int, float)) for t in takes):
+        n = _number(said)
+        if n is None or not takes[0] <= n <= takes[1]:
+            raise Refused(f"'{c['control']}' takes a number from {takes[0]} to {takes[1]}.")
+        return _tidy(n)
+    text = "on" if said is True else "off" if said is False else str(said).strip()
+    for t in takes:
+        if text == str(t):
+            return t
+    hits = [t for t in takes if device_norm(t) == device_norm(text)]
+    if len(hits) != 1:
+        raise Refused(f"'{c['control']}' takes one of: {', '.join(map(str, takes[:DEVICE_OPTIONS_MAX]))}.")
+    return hits[0]
+
+
+def device_view(d: Dict[str, Any], full: bool = False) -> Dict[str, Any]:
+    """One device for an agent: what it is doing, its readings, and (``full``) every control with what it takes."""
+    controls = device_controls(d)
+    out: Dict[str, Any] = {"name": d["name"], "room": d["room"]}
+    if not controls:
+        out["state"] = "not reachable"
+        return out
+    readings, problems = {}, []
+    for eid, s in sorted(d["readings"].items()):
+        state, a = str(s.get("state") or ""), s.get("attributes") or {}
+        if state in ("unavailable", "unknown", "") or len(state) > 100:
+            continue
+        name = part_name(s, d["name"])
+        if eid.startswith("sensor."):
+            readings[name] = (state + " " + str(a.get("unit_of_measurement") or "")).strip()
+        elif a.get("device_class") == "problem":
+            if state == "on":
+                problems.append(name)
+        else:
+            readings[name] = state
+    if readings:
+        out["readings"] = readings
+    if problems:
+        out["problems"] = problems
+    if full:
+        out["controls"] = [{"control": c["control"], "now": c["value"],
+                            "takes": f"{c['takes'][0]} to {c['takes'][1]}" if len(c["takes"]) == 2 and all(
+                                isinstance(t, (int, float)) for t in c["takes"]) else
+                            c["takes"] if isinstance(c["takes"], str) else c["takes"][:DEVICE_OPTIONS_MAX]}
+                           for c in controls]
+    else:
+        out["now"] = {c["control"]: c["value"] for c in controls if c["value"] is not None}
+    return out
+
+
 class Service:
     """``agents``: name -> {"token", "domains": [...], "exclude": [entity ids]}, and for an agent lowered in
     Settings › Permissions also "levels" ({"light": "none" | "read", "scene": "none", "todo": "none" | "read",
@@ -1087,8 +1335,9 @@ class Service:
                  sleep: Callable[[float], None] = time.sleep, lists_admin: Optional[ListMaker] = None,
                  clock: Callable[[], float] = time.time, personal: Optional[PersonalLists] = None,
                  switches: Any = (), settings_token: str = "", vacuum: Any = None,
-                 recent: Optional[RecentScenes] = None):
-        """``switches``: the entity ids ticked in Settings › Switches and plugs (the config's ``switches``).
+                 recent: Optional[RecentScenes] = None, devices: Any = None):
+        """``devices``: the machine's other-devices config (the config's ``devices``); with none, or one that cannot be
+        used, there are none for any agent. ``switches``: the entity ids ticked in Settings › Switches and plugs (the config's ``switches``).
         ``settings_token``: Logos's own, for that screen's list of every switch (never an agent's).
         ``vacuum``: the machine's robot vacuum config (the config's ``vacuum``); with none, or one that cannot be
         used, there is no robot for any agent."""
@@ -1098,6 +1347,11 @@ class Service:
         except ValueError as e:
             log(f"the robot vacuum is off: its config cannot be used ({e})")
             self.vacuum = None
+        try:
+            self.devices = device_settings(devices)
+        except ValueError as e:
+            log(f"the other devices are off: their config cannot be used ({e})")
+            self.devices = None
         self.switches = sorted({str(e) for e in switches or () if SWITCH_ID_RE.fullmatch(str(e))})[:SWITCHES_MAX]
         self.settings_token = str(settings_token or "")
         self.lists_admin, self.clock = lists_admin, clock
@@ -1200,6 +1454,8 @@ class Service:
             raise Refused(SWITCHES_OFF if lv == "none" else SWITCHES_LOOK_ONLY)
         if domain == "vacuum" and (lv == "none" or (change and lv == "read")):
             raise Refused(VACUUM_OFF if lv == "none" else VACUUM_LOOK_ONLY)
+        if domain == "device" and (lv == "none" or (change and lv == "read")):
+            raise Refused(DEVICES_OFF if lv == "none" else DEVICES_LOOK_ONLY)
         if domain == "scene":
             if lv != "tell":
                 raise Refused(SCENES_OFF)
@@ -1424,6 +1680,73 @@ class Service:
         unavailable = [v["name"] for v in now if v["state"] == "unavailable"]
         if unavailable:
             out["not_reachable"] = unavailable
+        return out
+
+    # the other devices (19 Dec): one device, one control, one checked value
+
+    def _devices(self, agent: str, change: bool = False, person: bool = False) -> List[Dict[str, Any]]:
+        self._need(agent, "device", change=change, person=person)
+        if self.devices is None:
+            raise Refused(DEVICES_NOT_SET_UP)
+        where = self.ha.registry()
+        if where is None:
+            raise Refused("Home Assistant did not say which devices there are, so nothing was changed. Say so.")
+        return home_devices(self.ha.states(), where, self.ha.device_names, self.devices,
+                            self.agents[agent].get("exclude"))
+
+    @staticmethod
+    def _one_device(devices: List[Dict[str, Any]], said: Any, room: Any = "") -> Dict[str, Any]:
+        want = device_norm(said)
+        if not want:
+            raise Refused("Say which device, by its name.")
+        hits = [d for d in devices if device_norm(d["name"]) == want] or \
+               [d for d in devices if device_norm(f"{d['room']} {d['name']}") == want]
+        if room:
+            hits = [d for d in hits if norm(d["room"]) == norm(room)]
+        if len(hits) > 1:
+            raise Refused(f"'{said}' is the name of several devices "
+                          f"({', '.join(d['room'] or 'no room' for d in hits)}). Say which room.")
+        if not hits:
+            raise Refused(f"There is no device called '{said}'{f' in {room}' if room else ''}. Yours: "
+                          f"{', '.join(d['name'] for d in devices) or 'none'}.")
+        return hits[0]
+
+    def list_devices(self, agent: str, device: Any = "", room: Any = "", person: bool = False) -> Dict[str, Any]:
+        devices = self._devices(agent, person=person)
+        if device:
+            out: Dict[str, Any] = device_view(self._one_device(devices, device, room), full=True)
+        else:
+            out = {"devices": [device_view(d) for d in devices if not room or norm(d["room"]) == norm(room)]}
+        self.log(f"{agent} list_devices{' ' + str(device)[:60] if device else ''}")
+        return out
+
+    def control_device(self, agent: str, device: Any, control: Any, value: Any, room: Any = "",
+                       person: bool = False) -> Dict[str, Any]:
+        d = self._one_device(self._devices(agent, change=True, person=person), device, room)
+        controls = device_controls(d)
+        if not controls:
+            raise Refused(f"{d['name']} is not reachable just now, so nothing was changed. Say so.")
+        c = next((c for c in controls if device_norm(c["control"]) == device_norm(control)), None)
+        if c is None:
+            raise Refused(f"{d['name']} has no '{control}'. It has: {', '.join(c['control'] for c in controls)}.")
+        wanted = control_value(c, value)
+        service, data = c["call"](wanted)
+        self.ha.service(c["part"].split(".", 1)[0], service, {"entity_id": c["part"], **data})
+        shown = "on" if wanted is True else "off" if wanted is False else wanted
+        self.log(f"{agent} control_device {c['part']} {service} {shown}")
+        now = None
+        for _ in range(DEVICE_TRIES):                    # a cloud device says so a few seconds later
+            self.sleep(SETTLE_SECONDS)
+            try:
+                after = self._one_device(self._devices(agent, person=person), d["name"], d["room"])
+            except Refused:                              # it was sent all the same: never answered as "Not done"
+                continue
+            now = next((x["value"] for x in device_controls(after) if x["control"] == c["control"]), None)
+            if now == shown or c["control"] == "playback":
+                break
+        out = {"done": f"{d['name']}: {c['control']} {shown}", "now": now}
+        if now != shown and c["control"] != "playback":
+            out["note"] = "It was sent, but the device does not show it yet. Say it was sent, not that it is done."
         return out
 
     # the robot vacuum (4 Dec): rooms by name, three ways of cleaning, pause, resume, stop, dock
@@ -2370,6 +2693,23 @@ TOOLS = [
          "on": {"type": "boolean", "description": "true to turn on, false to turn off."},
          "room": {"type": "string", "description": "The room, when two switches have the same name."}},
          "required": ["targets", "on"]}},
+    {"name": "list_devices",
+     "description": ("The home's other devices (dehumidifier, fans, TV, speakers): what each is doing, its readings and "
+                     "any problem (a full tank). With device: every control it has and the values each takes. Call it "
+                     "before answering any question about one; never answer from memory."),
+     "inputSchema": {"type": "object", "properties": {
+         "device": {"type": "string", "description": "One device, e.g. 'Dehumidifier', for all its controls."},
+         "room": {"type": "string", "description": "Only this room. Default: every room."}}}},
+    {"name": "control_device",
+     "description": ("Set one control of one of the home's other devices, as list_devices (with device) gives them: "
+                     "power, target humidity, fan speed, volume, source and so on. Only when asked. Not for lights, "
+                     "plugs or the robot vacuum: they have their own tools."),
+     "inputSchema": {"type": "object", "properties": {
+         "device": {"type": "string", "description": "The device's name, e.g. 'Dehumidifier'."},
+         "control": {"type": "string", "description": "e.g. 'power', 'target humidity', 'volume'."},
+         "value": {"type": "string", "description": "on, off, a number, or one of the values it takes."},
+         "room": {"type": "string", "description": "The room, when two devices have the same name."}},
+         "required": ["device", "control", "value"]}},
     {"name": "vacuum_status",
      "description": ("What the robot vacuum is doing now: its state, battery, the rooms it is cleaning, its dock, any "
                      "problem it reports, the rooms it can be sent to and the household's presets. Call it before "
@@ -2527,10 +2867,15 @@ def tools_for(svc: Service, agent: str, lowered: bool = True) -> List[Dict[str, 
     vacuum = (svc.level(agent, "vacuum") if lowered else "tell") if svc.vacuum is not None else "none"
     vacuum_tools = ({"vacuum_status", "clean_rooms", "vacuum_control"} if vacuum == "tell" else
                     {"vacuum_status"} if vacuum == "read" else set())
+    # The other devices: only when this machine's config turns them on.
+    device = (svc.level(agent, "device") if lowered else "tell") if svc.devices is not None else "none"
+    device_tools = ({"list_devices", "control_device"} if device == "tell" else
+                    {"list_devices"} if device == "read" else set())
     out = [t for t in TOOLS if (t["name"] in light_tools and "light" in domains)
            or (t["name"] in scene_tools and "scene" in domains)
            or (t["name"] in switch_tools and "switch" in domains)
            or (t["name"] in vacuum_tools and "vacuum" in domains)
+           or (t["name"] in device_tools and "device" in domains)
            or (t["name"] in list_tools and "todo" in domains)]
     if "todo" in domains and owner and personal != "none":
         own = {"move_list"} if (shared, personal) == ("tell", "tell") else set()
@@ -2579,6 +2924,9 @@ def handle_rpc(svc: Service, agent: str, req: Dict[str, Any], person: bool = Fal
             "set_switches": lambda: svc.set_switches(agent, args.get("targets") or [], args.get("on"),
                                                      args.get("room") or "", quick=args.get("quick") is True,
                                                      person=person),
+            "list_devices": lambda: svc.list_devices(agent, args.get("device") or "", args.get("room") or "", person=person),
+            "control_device": lambda: svc.control_device(agent, args.get("device"), args.get("control"),
+                                                         args.get("value"), args.get("room") or "", person=person),
             "vacuum_status": lambda: svc.vacuum_status(agent, person=person),
             "clean_rooms": lambda: svc.clean_rooms(agent, args.get("rooms"), args.get("mode"), person=person),
             "vacuum_control": lambda: svc.vacuum_control(agent, args.get("action"), person=person),
@@ -2711,12 +3059,12 @@ def main() -> None:
                   personal=PersonalLists(lists_dir) if lists_dir else None,
                   recent=RecentScenes(lists_dir) if lists_dir else None,
                   switches=config.get("switches") or (), settings_token=config.get("settings_token") or "",
-                  vacuum=config.get("vacuum"))
+                  vacuum=config.get("vacuum"), devices=config.get("devices"))
     port = int(os.environ.get("HOUSE_PORT", "8098"))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(svc))
     print(f"house service: {len(config['agents'])} agents, MCP on :{port}, "
           f"creating lists {'on' if admin else 'off'}, {len(svc.switches)} switches ticked, "
-          f"robot vacuum {'on' if svc.vacuum else 'off'}", flush=True)
+          f"robot vacuum {'on' if svc.vacuum else 'off'}, other devices {'on' if svc.devices else 'off'}", flush=True)
     server.serve_forever()
 
 

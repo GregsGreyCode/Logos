@@ -93,6 +93,7 @@ GATED = {
     # the house
     "set_lights": "change the lights", "activate_scene": "start a scene", "set_switches": "switch a plug or switch",
     "clean_rooms": "start the robot vacuum", "vacuum_control": "control the robot vacuum",
+    "control_device": "change a device in the home",
     # what runs later, with nobody watching
     "create_routine": "make a routine", "change_routine": "change a routine", "delete_routine": "delete a routine",
     # what it will do by itself from now on, and who it is
@@ -308,7 +309,7 @@ def _path(path) -> str:
 # ``_origin`` is the model's own and is part of the print.
 
 #: The calls logos-origin puts a ticket on (infra/agent-plugins/logos-origin: MCP_GATED, PLUGIN_GATED), by full name.
-STAMPED = {"house": ("set_lights", "activate_scene", "set_switches", "clean_rooms", "vacuum_control", "add_items",
+STAMPED = {"house": ("set_lights", "activate_scene", "set_switches", "clean_rooms", "vacuum_control", "control_device", "add_items",
                      "create_list", "change_item", "move_item", "tick_items", "remove_items", "move_list", "delete_list"),
            "calendar": ("add_event", "update_event", "cancel_event", "protect_rest", "accept_draft", "undo_draft"),
            "noticeboard": ("send_message",)}
@@ -534,6 +535,7 @@ SPEC = {
     "set_switches": {"targets": "names", "on": "on", "room": "text", "quick": "strict"},
     "clean_rooms": {"rooms": "order", "mode": "lower"},
     "vacuum_control": {"action": "lower"},
+    "control_device": {"device": "name", "control": "lower", "value": "text", "room": "text"},
     "create_routine": {"name": "text", "phrases": "set", "steps": "raw"},
     "change_routine": {"id": "text", "name": "text", "enabled": "bool", "phrases": "set", "steps": "raw"},
     "delete_routine": {"id": "text"},
@@ -573,7 +575,7 @@ BLANK = {
     "update_event": ("title", "start", "end", "calendar", "repeat", "until", "days", "occurrence"),
     "change_birthday": ("name", "date"), "change_anniversary": ("name", "date"),
     "discard_draft": ("id", "ids"), "set_lights": ("color", "rgb", "kelvin", "brightness", "transition"),
-    "set_switches": ("room",), "activate_scene": ("room",), "clean_rooms": ("mode",),
+    "set_switches": ("room",), "control_device": ("room",), "activate_scene": ("room",), "clean_rooms": ("mode",),
     "remove_items": ("shared",), "delete_list": ("shared",),
     "jellyseerr_request": ("seasons", "asked_by"),
 }
@@ -751,6 +753,13 @@ def _w_switches(a, w):
     w.use("targets", "on")
     state = "on" if on is True else "off" if on is False else "to " + w.q(on, 12)
     return f"switch {state}: {w.qs(a.get('targets'))}" + (f" in {w.q(room, 20)}" if room else "")
+
+
+def _w_device(a, w):
+    room = w.get(a, "room")
+    w.use("device", "control", "value")
+    return (f"set {w.q(a.get('control'), 24)} to {w.q(a.get('value'), 30)} on {w.q(a.get('device'), 36)}"
+            + (f" in {w.q(room, 20)}" if room else ""))
 
 
 def _w_clean(a, w):
@@ -1025,7 +1034,7 @@ def _plain_words(template, *keys):
 #: tool -> the card's words from the call's arguments: ``f(args, Words)`` returns the template. A tool not here (or one that
 #: fails) gets its fixed line (:data:`FIXED`).
 WHAT = {
-    "discard_draft": _w_discard, "set_lights": _w_lights, "set_switches": _w_switches, "clean_rooms": _w_clean, "remove_items": _w_remove,
+    "discard_draft": _w_discard, "set_lights": _w_lights, "set_switches": _w_switches, "control_device": _w_device, "clean_rooms": _w_clean, "remove_items": _w_remove,
     "delete_list": _w_delete_list, "move_list": _w_move_list, "say_on_speaker": _w_speaker, "send_message": _w_message,
     "file_request": _w_request, "mail_save_draft": _w_draft, "update_event": _w_update, "add_event": _w_add_event,
     "cancel_event": _plain_words("cancel the calendar event {0}", "id"),

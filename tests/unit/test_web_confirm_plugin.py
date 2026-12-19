@@ -155,6 +155,7 @@ GATED_CALLS = [
     ("mcp__house__set_switches", {"switches": ["kettle"], "on": True}),
     ("mcp__house__clean_rooms", {"rooms": ["kitchen"]}),
     ("mcp__house__vacuum_control", {"action": "dock"}),
+    ("mcp__house__control_device", {"device": "Dehumidifier", "control": "power", "value": "off"}),
     ("cronjob_manage", {"action": "create", "schedule": "0 8 * * *", "prompt": "..."}),
     ("cronjob_manage", {"action": "update", "job_id": "j1", "prompt": "..."}),
     ("cronjob_manage", {"action": "remove", "job_id": "j1"}),
@@ -260,7 +261,7 @@ def test_every_tool_the_services_offer_is_placed_on_purpose(wc):
         "add_event", "update_event", "cancel_event", "change_birthday", "remove_birthday", "change_anniversary",
         "remove_anniversary", "discard_draft", "undo_draft",
         "remove_items", "delete_list", "move_list",
-        "set_lights", "activate_scene", "set_switches", "clean_rooms", "vacuum_control"}
+        "set_lights", "activate_scene", "set_switches", "clean_rooms", "vacuum_control", "control_device"}
 
 
 def held(wc, turn="t1", args=None, tool=SEND, session="chat"):

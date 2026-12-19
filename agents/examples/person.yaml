@@ -53,8 +53,9 @@ mail:                           # the person's own email, read only (docs/mail.m
 
 house:                          # the lights and their scenes, through the house service (docs/house.md)
   enabled: true
-  domains: [light, scene, todo, switch, vacuum]   # todo: the shared lists; switch: only the switches and plugs ticked in
+  domains: [light, scene, todo, switch, vacuum, device]   # todo: the shared lists; switch: only the switches and plugs ticked in
                                 # Settings; vacuum: the robot vacuum, only if this machine has one set up (docs/house.md)
+                                # device: dehumidifiers, fans, TVs and speakers, only if turned on on this machine (docs/house.md)
   exclude: []                   # entity ids it must leave alone, e.g. light.balcony_balcony
 
 web:                              # web search through the web reader (docs/web-reader.md)

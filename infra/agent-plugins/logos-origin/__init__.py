@@ -54,7 +54,7 @@ ARG = "_origin"
 
 #: The calls that change things: server -> tools, as hermes names them (``mcp__house__set_lights``).
 MCP_GATED = {
-    "house": ("set_lights", "activate_scene", "set_switches", "clean_rooms", "vacuum_control", "add_items", "create_list",
+    "house": ("set_lights", "activate_scene", "set_switches", "clean_rooms", "vacuum_control", "control_device", "add_items", "create_list",
               "change_item", "move_item", "tick_items", "remove_items", "move_list", "delete_list"),
     "calendar": ("add_event", "update_event", "cancel_event", "protect_rest", "accept_draft", "undo_draft"),
     "noticeboard": ("send_message",),          # an answer is send_message with kind "answer"; the services decide on the kind

@@ -52,7 +52,7 @@ QUOTE_MAX = 200
 TOOLS = (("light", "set_lights"), ("scene", "activate_scene"), ("switch", "set_switches"))
 #: Tools that did something in the house or the timers (gateway/claim_guard.py _BACKS, by bare name). Reading
 #: (list_lights, list_timers) is not doing.
-DOING = {"set_lights", "set_switches", "activate_scene", "undo_quick_command", "clean_rooms", "vacuum_control",
+DOING = {"set_lights", "set_switches", "activate_scene", "undo_quick_command", "clean_rooms", "vacuum_control", "control_device",
          "set_timer", "cancel_timer"}
 #: Claims of these families with no call behind them make a failure (a timer claim Logos puts right itself).
 CLAIMED_FAMILIES = ("vacuum", "light", "switch", "scene")

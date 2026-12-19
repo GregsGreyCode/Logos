@@ -74,7 +74,7 @@ The waits: the plugin waits up to its `TIMEOUT` (5 s) for each ask. The gateway 
 empty) from 5 s on. `unknown` comes from a quick failure (`matrix_down`, `no_login`, `not_found`). An `unknown` ticket, or none, is asked for again after `RETRY_UNKNOWN_S` (15 s), at the next
 gated call.
 
-The calls that carry it: the house (`set_lights`, `activate_scene`, `set_switches`, `clean_rooms`, `vacuum_control`, the
+The calls that carry it: the house (`set_lights`, `activate_scene`, `set_switches`, `clean_rooms`, `vacuum_control`, `control_device`, the
 list changes `add_items`, `create_list`, `change_item`, `move_item`, `tick_items`, `remove_items`, `move_list`,
 `delete_list`), the calendar (`add_event`, `update_event`, `cancel_event`, `protect_rest`,
 `accept_draft`, `undo_draft`), timers (`set_timer`, `cancel_timer`), routines (`create_routine`, `change_routine`,

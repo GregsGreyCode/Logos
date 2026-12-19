@@ -661,7 +661,8 @@ def short_tools(definition: Mapping[str, Any]) -> list:
     if isinstance(house, Mapping) and house.get("enabled"):
         domains = house.get("domains") or ("light", "scene")
         out += [w for d, w in (("light", "the lights"), ("scene", "scenes"), ("switch", "switches and plugs"),
-                               ("vacuum", "the robot vacuum"), ("todo", "the shared lists")) if d in domains]
+                               ("vacuum", "the robot vacuum"), ("device", "the other devices (TV, fans, dehumidifier)"),
+                               ("todo", "the shared lists")) if d in domains]
     out.append("timers")
     out.append("routines")                     # 6 Dec, gateway/routines.py: its tools say what they are
     out.append("what happened to the last requests")    # 6 Dec, recent_requests (gateway/request_record.py)

@@ -1648,7 +1648,7 @@ SPEAKER_TOOLS = frozenset({
     "mcp_calendar_list_events", "mcp_calendar_list_calendars", "mcp_calendar_find_free_time",   # reading only
     "mcp_logos_web_weather",
 })
-SPEAKER_TOOL_PREFIXES = ("mcp_house_",)     # lights, scenes, switches and plugs, the robot vacuum, the lists
+SPEAKER_TOOL_PREFIXES = ("mcp_house_",)     # lights, scenes, switches and plugs, the robot vacuum, the other devices, the lists
 
 
 def speaker_tool(tool) -> bool:

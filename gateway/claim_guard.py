@@ -67,7 +67,7 @@ def enabled(env: Optional[Mapping[str, str]] = None) -> bool:
 _BACKS = {
     "vacuum": ("clean_rooms", "vacuum_control"),
     "light": ("set_lights", "activate_scene", "set_switches", "undo_quick_command"),
-    "switch": ("set_switches", "set_lights", "activate_scene", "undo_quick_command"),
+    "switch": ("set_switches", "set_lights", "activate_scene", "control_device", "undo_quick_command"),   # a device's own switch
     "scene": ("activate_scene", "set_lights", "undo_quick_command"),
     # 7 Dec: a timer is set only by set_timer; what is on the timers is known from any timer tool. A reminder may also
     # be a scheduled job or a calendar entry: see _BACKS_ALSO.
@@ -84,7 +84,7 @@ _BACKS_ALSO = {"timer": ("cron", "remind", "schedule", "calendar", "event")}
 #: (:func:`asks`), a read tool of the turn backs its family too. For a command it still backs nothing.
 _READS = {
     "light": ("list_lights",),
-    "switch": ("list_switches",),
+    "switch": ("list_switches", "list_devices"),
     "scene": ("list_scenes",),
     "vacuum": ("vacuum_status",),
     "timer": ("list_timers",),

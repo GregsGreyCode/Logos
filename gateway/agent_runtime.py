@@ -1272,6 +1272,8 @@ class AgentRuntime:
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/vacuum.md").read_text()
                 if hh.vacuum_notes(self.env):             # the presets this household named, never in git
                     text = text.rstrip() + "\n\n" + hh.vacuum_notes(self.env)
+            if hh.has_devices(agent, self.env) and (self.repo / "souls/_shared/devices.md").exists():
+                text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/devices.md").read_text()
             if uses_lists(agent) and (self.repo / "souls/_shared/lists.md").exists():
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared/lists.md").read_text()
             notes = hh.config_dir(self.env) / hh.NOTES_FILE      # facts about this home, never in git
@@ -2223,6 +2225,7 @@ class AgentRuntime:
                      + [t for t in ("list_scenes", "activate_scene") if "scene" in domains]
                      + [t for t in ("list_switches", "set_switches") if "switch" in domains]
                      + [t for t in hh.VACUUM_TOOLS if hh.has_vacuum(agent, self.env)]     # only with a robot set up here
+                     + [t for t in hh.DEVICE_TOOLS if hh.has_devices(agent, self.env)]    # only when turned on here
                      + [t for t in ("list_items", "add_items", "change_item", "move_item", "tick_items", "remove_items", "create_list") if "todo" in domains]
                      # a person's own agent also moves and deletes their personal lists (28 Nov)
                      + [t for t in ("move_list", "delete_list") if "todo" in domains and hh.list_owner(agent)])

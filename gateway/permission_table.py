@@ -323,7 +323,7 @@ CELLS = (
     "agents.messages", "agents.requests", "agents.shared_change",
     "calendar.from_email", "calendar.household_read", "calendar.household_write", "calendar.other_read",
     "calendar.other_write", "calendar.own_read", "calendar.own_write", "calendar.people_read", "calendar.shared_types",
-    "calendar.types", "devices.switches", "devices.vacuum", "email.draft", "email.read", "lights.lights", "lights.quick",
+    "calendar.types", "devices.other", "devices.switches", "devices.vacuum", "email.draft", "email.read", "lights.lights", "lights.quick",
     "lights.scenes", "lists.household", "lists.personal", "model.advisor", "network.alerts", "network.connectors",
     "network.homelab", "setup.chat", "skills.library", "speaker.answers", "speaker.private", "speaker.say", "timers.timers",
     "web.search", "web.tables", "web.shopping",
@@ -467,7 +467,7 @@ def calendar_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
 def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
     """What the house service's config is built with (gateway/house_host.service_config): for each agent with a
     Lights & scenes or a Lists cell lowered, ``{"light": "none" | "read", "scene": "none", "todo": "none" | "read",
-    "personal": "none" | "read", "switch": "none" | "read", "vacuum": "none" | "read"}`` (a kind that is not there is as the definition gives it). A scene sets lights, so
+    "personal": "none" | "read", "switch": "none" | "read", "vacuum": "none" | "read", "device": "none" | "read"}`` (a kind that is not there is as the definition gives it). A scene sets lights, so
     lights that may not be switched take the scenes away too. ``todo`` is the household's shared lists, ``personal``
     its person's own; neither needs the other."""
     out: Dict[str, Dict[str, str]] = {}
@@ -480,7 +480,7 @@ def house_levels(env: Mapping[str, str]) -> Dict[str, Dict[str, str]]:
         if cells.get("lights.scenes") == "none":
             lv["scene"] = "none"
         for cell, kind in (("lists.household", "todo"), ("lists.personal", "personal"), ("devices.switches", "switch"),
-                           ("devices.vacuum", "vacuum")):
+                           ("devices.vacuum", "vacuum"), ("devices.other", "device")):
             if cells.get(cell) in ("none", "read"):
                 lv[kind] = cells[cell]
         if lv:
@@ -642,6 +642,8 @@ TOOLS_OFF = (
     ("devices.switches", ("read",), "house", ("set_switches",)),
     ("devices.vacuum", ("none",), "house", ("vacuum_status", "clean_rooms", "vacuum_control")),
     ("devices.vacuum", ("read",), "house", ("clean_rooms", "vacuum_control")),
+    ("devices.other", ("none",), "house", ("list_devices", "control_device")),
+    ("devices.other", ("read",), "house", ("control_device",)),
     ("network.alerts", ("none",), "homelab_alerts", "*"),
     ("model.advisor", ("none",), "advisor", ("ask_advisor", "request_more_budget")),
 )

@@ -58,6 +58,8 @@ house:
 | `list_scenes` | The Hue scenes, by room |
 | `activate_scene` | Switch a room to one of its scenes |
 | `list_switches` | The switches and plugs the Household Admin chose for Logos, with their room and whether each is on. Empty, with a note saying where to choose them, when none is ticked |
+| `list_devices` | The home's other devices with their readings and problems; with `device`, every control and the values it takes. Only where they are turned on (Other devices, below) |
+| `control_device` | Set one control of one of those devices |
 | `set_switches` | Turn chosen switches or plugs on or off, by name (`room` tells two of a name apart). Nothing else: no other switch, no fans, never a room's worth at once without naming them (10 at most) |
 | `vacuum_status` | The robot vacuum now: state, battery, the rooms it is cleaning, its dock, any problem it reports, the rooms it can be sent to and the household's presets. Only on a machine with a robot set up, see [The robot vacuum](#the-robot-vacuum) |
 | `clean_rooms` | Send the robot to rooms by name, to a preset, or `everywhere`. `mode`: `clean` (hoover and mop), `hoover` (hoover only, strongest) or `mop` (mop only). Refused while it is already cleaning; an unknown room starts nothing |
@@ -412,6 +414,43 @@ chat (`gateway/quick_vacuum.py`, run from `gateway/fast_home_api.py`; tests `tes
 
 **Not built.** No Home widget; no Settings screen for the file; one robot; robot commands are not listed or
 made by hand in Routines.
+
+## Other devices
+
+Logos can look at and set the home's dehumidifiers and humidifiers, fans, TVs and speakers: "how humid is it in the
+bedroom?", "set the dehumidifier to 45%", "turn the TV down". It is **off until the household's admin turns it on on
+the Logos machine**, like the robot vacuum.
+
+**Turning it on.** One file on the machine, `~/.config/logos/house-devices.json`, mode 0600, not in git:
+
+```json
+{"devices": "all", "exclude": ["Hall speaker", "select.example_fan_region"]}
+```
+
+| Key | What it is |
+| --- | --- |
+| `devices` | `"all"`, or a list of device names as Home Assistant has them. The only required key |
+| `exclude` | Device names, or entity ids, that no agent may see or set |
+
+Then `scripts/logos-agent up` for each agent that has `device` in its `house.domains`. A file with any mistake in it
+turns the other devices off whole, and is logged.
+
+**What a device is.** One Home Assistant device with a humidifier, a fan or a media player on it. Its controls are made
+from what Home Assistant says it can do: power, target humidity, mode, fan speed, volume, mute, playback, source, and
+the device's own switches, selects and numbers (a child lock, a countdown). Its sensors are shown as readings, and a
+"problem" sensor that is on (a full tank) as a problem.
+
+**Limits, held by the house service:**
+
+- An agent names a device, a control and a value. The service checks the value against what the control takes and makes
+  one call from a fixed list (`DEVICE_SERVICES`); nothing the agent writes is passed on as a command.
+- Never a device with a lock, alarm, heating, cover, camera, siren, valve or water heater on it (`NEVER`), and never the
+  robot vacuum, which has its own tools. Buttons, hidden entities and "diagnostic" ones are not offered.
+- A voice speaker gives its player only: never its microphone, wake word or assistant.
+- A plug or switch with nothing else on it is not here: it stays with Switches and plugs, where each one is ticked.
+- A change the device does not show within a few seconds is answered as sent, not as done.
+- What each agent may do is Settings › Permissions › Other devices: Act and tell, Read or No access.
+- No quick commands and no Home widget.
 
 ## The shared lists
 

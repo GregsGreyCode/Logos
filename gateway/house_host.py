@@ -40,6 +40,11 @@ it names the robot and the home's rooms). With no such file, or one that cannot 
 of every agent's domains before the service's config is written, so the config, the tools and the sandbox rule
 are exactly what they were without it. docs/house.md has the file's format.
 
+Other devices (19 Dec): an agent with ``device`` among its domains may look at and set the home's dehumidifiers, fans,
+TVs and speakers, but only when this machine has ``~/.config/logos/house-devices.json`` (mode 0600, this machine only,
+never in git). With no such file, or one that cannot be used, ``device`` is taken out of every agent's domains, as for
+the robot vacuum. docs/house.md has the file's format.
+
 Personal lists (28 Nov): an agent with exactly one owner (``owners: [sam]``) and the
 ``todo`` domain also works on that person's own lists, which only they see. The service keeps
 them in its own ``logos-lists`` volume (``/lists``, one ``<person>.json`` each, mode 0600), the
@@ -69,10 +74,12 @@ TOKEN_ENV = "LOGOS_HOUSE_TOKEN"
 SETTINGS_FILE = "home-assistant"          # in ~/.config/logos
 ADMIN_SETTINGS_FILE = "home-assistant-admin"   # optional: an admin token, only for creating lists
 DEFAULT_DOMAINS = ["light", "scene"]
-SUPPORTED_DOMAINS = ["light", "scene", "todo", "switch", "vacuum"]   # todo: the shared lists; switch: the ticked
+SUPPORTED_DOMAINS = ["light", "scene", "todo", "switch", "vacuum", "device"]   # todo: the shared lists; switch: the ticked
                                                                      # switches and plugs; vacuum: the robot, if set up
 VACUUM_FILE = "house-vacuum.json"         # in ~/.config/logos: the robot vacuum, its rooms' names and the presets
 VACUUM_TOOLS = ("vacuum_status", "clean_rooms", "vacuum_control")
+DEVICES_FILE = "house-devices.json"       # in ~/.config/logos: which other devices the agents have (19 Dec)
+DEVICE_TOOLS = ("list_devices", "control_device")
 SWITCHES_FILE = "house-switches.json"     # in ~/.config/logos: the switches and plugs the admin ticked
 SWITCHES_MAX = 100
 SWITCH_ID = re.compile(r"switch\.[a-z0-9_]{1,200}")
@@ -260,6 +267,28 @@ def has_vacuum(agent: Mapping[str, Any], env: Mapping[str, str]) -> bool:
             and vacuum_config(env) is not None)
 
 
+def devices_config(env: Mapping[str, str]) -> Optional[dict]:
+    """This machine's other devices (``house-devices.json``), checked whole by the house service's own rules, or None:
+    no file, an unreadable one, one others can read, or one with a mistake in it. None means no agent has any."""
+    path = config_dir(env) / DEVICES_FILE
+    try:
+        text = path.read_text()
+        if path.stat().st_mode & 0o077:
+            raise HouseError(f"{path} must be readable only by you (chmod 600)")
+        return _service_module().device_settings(json.loads(text))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, HouseError) as e:
+        logging.getLogger(__name__).warning("house: the other devices are off: %s", e)
+        return None
+
+
+def has_devices(agent: Mapping[str, Any], env: Mapping[str, str]) -> bool:
+    """Whether this agent has the home's other devices: its definition gives it ``device`` and the machine has them on."""
+    return (uses_house(agent) and "device" in ((agent.get("house") or {}).get("domains") or [])
+            and devices_config(env) is not None)
+
+
 def vacuum_notes(env: Mapping[str, str]) -> str:
     """What an agent is told about this home's robot (the presets the household named), from the machine's file;
     "" with none. Never in git."""
@@ -324,7 +353,8 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
                    levels: Optional[Mapping[str, Mapping[str, str]]] = None,
                    dashboard: Optional[Mapping[str, str]] = None,
                    switches: Optional[List[str]] = None, settings: str = "",
-                   list_screens: Optional[Mapping[str, str]] = None, vacuum: Optional[dict] = None) -> dict:
+                   list_screens: Optional[Mapping[str, str]] = None, vacuum: Optional[dict] = None,
+                   devices: Optional[dict] = None) -> dict:
     """``levels``: :func:`table_levels`; an agent in it gets ``levels`` (what the service refuses it) and, when
     ``dashboard`` has one for it, the ``dashboard_token`` of Logos's own screens. With none, the config is exactly
     what it was before there was a table. ``switches``: :func:`ticked_switches` (left out when none is ticked);
@@ -332,7 +362,7 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
     agent that works the lists, whether lowered or not: only a call with it (Logos's own Lists screen, its person
     pressing Delete) may delete a shared list (4 Dec), never the agent itself. ``vacuum``: :func:`vacuum_config`;
     with none, ``vacuum`` is taken out of every agent's domains and the config is exactly what it was before there
-    was a robot."""
+    was a robot. ``devices``: :func:`devices_config`, the same way for ``device``."""
     out = {"ha_url": ha["url"], "ha_token": ha["token"],
            "agents": {n: {"token": tokens[n], **agent_settings(a), **({"person": list_owner(a)} if list_owner(a) else {})}
                       for n, a in sorted(agents.items())}}
@@ -341,9 +371,15 @@ def service_config(agents: Mapping[str, Mapping[str, Any]], tokens: Mapping[str,
     else:
         for entry in out["agents"].values():
             entry["domains"] = [d for d in entry["domains"] if d != "vacuum"]
+    if devices:
+        out["devices"] = devices
+    else:
+        for entry in out["agents"].values():
+            entry["domains"] = [d for d in entry["domains"] if d != "device"]
     for n, lv in sorted((levels or {}).items()):
         if n in out["agents"] and lv:
-            kept = {d: v for d, v in kept_levels(agents[n], lv).items() if d != "vacuum" or vacuum}
+            kept = {d: v for d, v in kept_levels(agents[n], lv).items()
+                    if (d != "vacuum" or vacuum) and (d != "device" or devices)}
             if kept:
                 out["agents"][n]["levels"] = kept
                 if (dashboard or {}).get(n):
@@ -431,7 +467,7 @@ class HouseHost:
         screens = {n: dashboard_token(self.rt.env, n) for n, a in agents.items() if "todo" in agent_settings(a)["domains"]}
         config = json.dumps(service_config(agents, tokens, ha, admin, levels, dashboard,
                                            ticked_switches(self.rt.env), settings_token(self.rt.env), screens,
-                                           vacuum_config(self.rt.env)),
+                                           vacuum_config(self.rt.env), devices_config(self.rt.env)),
                             indent=1, sort_keys=True, ensure_ascii=False)
         stamp = hashlib.sha256((config + SERVICE_FILE.read_text() + IMAGE).encode()).hexdigest()[:16]
         if self.running() and self._label() == stamp:
