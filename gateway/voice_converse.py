@@ -1929,7 +1929,7 @@ async def handle_converse(request: "Any") -> "Any":
         judged = request_words
         q = prev_q
         if followups and q and time.monotonic() - q[0] < ASKED_BACK_S:
-            judged = f"{q[1]} {request_words}"       # the reply, with the question it answers
+            judged = misheard.judged(q[1], request_words)   # the reply, with the question it answers (not one it turns down)
         try:
             said = presence.spoken_part(words) or ""
             if outcome == "ok" and expects_reply(spoken(said)):     # "Would you like me to …?" too: a reply may follow

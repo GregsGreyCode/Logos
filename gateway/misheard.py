@@ -185,6 +185,20 @@ def command_like(words: str, names: Iterable[str] = ()) -> bool:
     return bool(names) and bool(_STATE.search(s)) and fh.shares_a_name(s.split(), names)
 
 
+#: A reply that opens by turning the agent's question down ("No, I was asking about humidity", "Non, …").
+_DECLINES = re.compile(r"^(?:no|nope|nah|non|not)\b")
+
+
+def judged(question: str, reply: str) -> str:
+    """The words a reply to the agent's own question is judged by: the question with the reply ("I meant that." to
+    "Would you like me to turn on the balcony light?" is that command), or the reply alone when it turns the question
+    down (19 Dec: "No, I was asking about humidity" after "… check what your heating is currently set to?" was read
+    as a command by the question's "set", and a right answer was replaced by "Sorry, I couldn't do that.")."""
+    if not question or _DECLINES.match(fh.normalise(reply)):
+        return reply
+    return f"{question} {reply}"
+
+
 def did_something(seens: Iterable[Any]) -> bool:
     """A tool of any pass of the request did something in the house or the timers, and did not fail."""
     from gateway import claim_guard

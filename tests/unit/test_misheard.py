@@ -306,6 +306,27 @@ def test_a_reply_to_its_own_question_is_judged_with_the_question(tmp_path, notes
     assert cg.claims("It's now on.") == []
 
 
+def test_a_reply_that_turns_its_question_down_is_judged_alone(tmp_path, notes, monkeypatch):
+    # 19 Dec: "humidity" heard as "humility", the agent offered to check what the heating "is currently set to", and
+    # the reply "No, I was asking about humidity" was read as a command by the question's "set": its right answer was
+    # replaced by "Sorry, I couldn't do that."
+    monkeypatch.setenv(cg.RETRY_ENV, "off")
+    q = ("I think you might mean target temperature for a room. Would you like me to check what your heating is "
+         "currently set to?")
+    right = "A good indoor humidity level is usually between 30 and 50 percent."
+    c = Runs(answer(q), answer(right), answer("I don't have a humidity control system set up in the house."))
+    (first, out), _ = speak(tmp_path, c, "What is a good target humility for a room?",
+                            "No, I was asking about humidity")
+    assert first["continue"] is True
+    assert said(out) == right and len(c.started) == 2
+    assert misheard.judged(q, "No, I was asking about humidity") == "No, I was asking about humidity"
+    assert misheard.judged(q, "Non, je parlais de l'humidité").startswith("Non")
+    assert misheard.judged(q, "I meant that.") == f"{q} I meant that."
+    assert misheard.judged(q, "Nothing else.") == f"{q} Nothing else."          # "no…" inside a word declines nothing
+    assert misheard.judged("", "Balcony.") == "Balcony."
+    assert misheard.command_like(misheard.judged(q, "No, turn the kitchen light on"))    # a command after the no
+
+
 def test_a_question_back_keeps_listening(tmp_path, notes):
     records = request_record.Records(None)
     c = Runs(ROUTINE + answer(EXCUSE), answer("Did you mean the balcony light?"))
