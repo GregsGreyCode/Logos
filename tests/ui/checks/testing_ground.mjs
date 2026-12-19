@@ -266,6 +266,19 @@ for (const [w, hgt, mob, n] of [[390, 844, true, 'phone'], [1440, 900, false, 'd
   ok(last[0] === 'put' && JSON.stringify(last[1].candidates) === '["example/model-c","example/model-a-low","example/model-b"]', `${n}: the order is saved (${JSON.stringify(last[1].candidates)})`);
   ok(await sees(async () => /Candidates\s*Model C, Model A Low, Model B/.test(await text())), `${n}: and shown`);
 
+  // 19 Dec: a bar kept to two decimals (0.67, set when the bar was agreed) did not fit the field's 0.1 steps, so the
+  // browser held every save of the sheet back: a candidate unticked, Save did nothing.
+  await reset({ settings: { ...base.settings, candidates: ['example/model-b', 'example/model-a-low'], faster: 1.25, not_slower: 0.67 } });
+  await open();
+  await page.locator(`${SEC} .tg-settings`).click();
+  await sheet.waitFor();
+  await sheet.locator('input[name="cand"][value="example/model-a-low"]').uncheck();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  ok(await sheet.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false), `${n}: a bar with two decimals does not hold the save back`);
+  last = await lastWhere((l) => l[0] === 'put');
+  ok(last[0] === 'put' && JSON.stringify(last[1].candidates) === '["example/model-b"]' && last[1].not_slower === 0.67 && last[1].faster === 1.25, `${n}: the candidate is saved, the bar as it was (${JSON.stringify(last[1])})`);
+  if (await sheet.count()) { await page.keyboard.press('Escape'); await page.getByRole('button', { name: 'Discard' }).click().catch(() => {}); }
+
   // 11 Dec, "Test now, on its own": one action beside Test tonight opens a small sheet: for how long, and whether the
   // agents wait (the test has the model to itself) or go first. While the agents wait the card says until when, with Stop.
   await reset({ settings: { ...base.settings, candidates: ['example/model-b'] } });

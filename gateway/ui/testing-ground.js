@@ -262,6 +262,7 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
   });
   const order = tip('the order', 'The candidates are tested in this order, the first one first. One that fails its first short test is skipped, and the night goes on to the next.');
   const field = (label, el) => h('label', {}, h('span', { class: 'when' }, label), el);
+  // The times take two decimals (0.67): a value off the field's steps makes the browser hold the whole sheet's save back.
   const number = (name, value, min, max, step) => h('input', { type: 'number', name, value, min, max, step, inputmode: 'decimal', required: '' });
   const form = h('div', { class: 'cost-form tg-form' },
     h('fieldset', { class: 'wide tg-cands' }, h('legend', { class: 'when' }, 'Candidates, in order ', order.btn), order.more,
@@ -274,10 +275,10 @@ function settingsSheet(v, repaint, { turnOn = false } = {}) {
       h('div', { class: 'tg-picks' }, (v.suites_all || []).map((id) => box('suite', id, SUITE[id] || id, picked.includes(id), 'tg-pick')))),
     h('fieldset', { class: 'wide tg-bar' }, h('legend', { class: 'when' }, 'The bar: faster'),
       h('div', { class: 'tg-pair' }, field('As good as (% of its checks)', number('as_good', s.as_good, 50, 100, 1)),
-        field('and faster by (times)', number('faster', s.faster, 1, 5, 0.1)))),
+        field('and faster by (times)', number('faster', s.faster, 1, 5, 0.01)))),
     h('fieldset', { class: 'wide tg-bar' }, h('legend', { class: 'when' }, 'The bar: better'),
       h('div', { class: 'tg-pair' }, field('Better by (points)', number('better_by', s.better_by, 1, 30, 1)),
-        field('and at least this fast (times)', number('not_slower', s.not_slower, 0.2, 1, 0.1)))));
+        field('and at least this fast (times)', number('not_slower', s.not_slower, 0.2, 1, 0.01)))));
   const agents = { alone: s.alone !== false };
   const val = (n) => form.querySelector(`[name="${n}"]`).value;
   const all = (n) => [...form.querySelectorAll(`[name="${n}"]:checked`)].map((b) => b.value);
