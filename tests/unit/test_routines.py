@@ -869,12 +869,20 @@ def test_the_routines_home_choice_is_a_short_list_of_unique_keys():
     assert not ok("routines_home", ["gary/a1\n"])                               # `$` would let a newline through
 
 
-def test_a_press_posts_nothing_in_any_later_part_either(tmp_path, monkeypatch):
-    """wait then say, and timer then say: the line after a wait or a timer is recorded as done and neither posted nor
-    spoken when the run was started by hand; started by phrase it is still said. The mark travels in the timer's
-    context, so it survives a restart of Logos."""
+def test_a_press_posts_nothing_in_any_later_part_but_tells_whoever_pressed_it(tmp_path, monkeypatch):
+    """wait then say, and timer then say: the line after a wait or a timer is recorded as done and not posted in the
+    chat when the run was started by hand; whoever pressed it gets it as a phone alert (the Timers line) and on the
+    house speaker, as an ordinary timer set away from it would be said; never with the agent not allowed to speak up
+    there. Started by phrase it is still said. The mark travels in the timer's context, so it survives a restart."""
+    from gateway import permission_table, push
     app, t, f, clock, said = _app(tmp_path, monkeypatch)
-    posted = []
+    posted, alerts, quiet = [], [], []
+
+    async def send_to(a, username, group, message):
+        alerts.append((username, group, message["title"], message["body"], message["link"]))
+        return 1
+    monkeypatch.setattr(push, "send_to", send_to)
+    monkeypatch.setattr(permission_table, "speaker_off", lambda env, agent, what: bool(quiet))
     monkeypatch.setattr(api, "_post", lambda a, agent, text, chat: posted.append(text) or True)
     slept = []
 
@@ -892,10 +900,15 @@ def test_a_press_posts_nothing_in_any_later_part_either(tmp_path, monkeypatch):
         return out
     asyncio.run(go(waits, True))
     assert posted == [] and [r["steps"][1]["outcome"] for r in st.runs(waits["id"])] == ["done"] and [r["where"] for r in st.runs(waits["id"])] == ["hand"]
+    assert alerts == [("gary", "timers", "Night", "Good night", "#/home")]             # on the phone of whoever pressed it
+    assert said == [("assist_satellite.hall_speaker", "Good night")]                   # and on the house speaker
+    alerts.clear(), said.clear()
     asyncio.run(go(waits, False))
     assert [r["steps"][1]["outcome"] for r in st.runs(waits["id"])][0] == "done"        # by test: said as before (chat: nowhere to speak)
     assert posted == ["Good night"]                       # by test (not by hand) the line after the wait is still posted
-    posted.clear()
+    assert alerts == []                                   # ... and that is all: no alert for a run that was not a press
+    posted.clear(), said.clear()
+    quiet.append(1)                                       # the agent may not speak up at the speaker: the phone only
     # a timer then a say, by hand, and Logos starts again before the timer ends: the mark is in the timer's kept context
     asyncio.run(go(timed, True))
     again = timers_api.Timers(env(tmp_path), clock=clock, path=tmp_path / "timers.json")
@@ -904,6 +917,7 @@ def test_a_press_posts_nothing_in_any_later_part_either(tmp_path, monkeypatch):
     assert ev.timer.then.get("hand") is True
     asyncio.run(api.after_timer({**app, "timers": again}, ev.timer))
     assert posted == [] and said == [] and [s["outcome"] for s in st.runs(timed["id"])[-1]["steps"]] == ["done", "done"]
+    assert alerts == [("gary", "timers", "Tea time", "Your teas are ready", "#/home")]
 
 
 def test_job_rows_past_the_cap_are_kept_when_chosen_and_the_job_cache_is_dropped(tmp_path, monkeypatch):

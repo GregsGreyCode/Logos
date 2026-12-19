@@ -64,9 +64,12 @@ another's alongside its own (`extra={"with": "servers"}`: Backups), or need none
 
 A button for each routine you choose, in the order you choose, showing the routine's name. Pressing it runs it now, by
 hand, as saying its phrase would: the same steps, the same permissions of the agent, and a record in the routine's History
-marked **by hand** (also in the audit log as `routine_pressed`, with the person and the routine's id). A press posts nothing in the chat and
-speaks nowhere: what a routine would say is dropped, and the button's state is the only feedback (a step that could not be
-done still gets the routine system's usual note in the chat, as for a spoken trigger); a last step for the agent is handed to it as a test run's is, and the agent's answer is posted in the chat
+marked **by hand** (also in the audit log as `routine_pressed`, with the person and the routine's id). A press posts nothing in the chat: what
+the routine would say at once is dropped, and the button's state is the feedback. A line that comes after a timer or a wait
+goes to whoever pressed it instead: a phone alert (the Timers line of Settings › Notifications, titled with the routine's
+name), and the house speaker says it while their phone is home, or when no phone of theirs is tracked, unless the agent may not speak
+up there (`routines_api._tell_presser`). A step that could not be
+done still gets the routine system's usual note in the chat, as for a spoken trigger; a last step for the agent is handed to it as a test run's is, and the agent's answer is posted in the chat
 as the routine's last-step line. While it runs the button says **Running…** (laid over its name, so nothing moves) and cannot be pressed again; then **Done**,
 **Asked** (its last step was handed to the agent, or waits for the model, and is answered in the chat later), **Queued** (a timed routine), **Started elsewhere** (another device pressed it a moment ago), **Partly done** or
 **Failed**, with a line under the buttons saying what happened ("Good night: partly done. One step was not done. The chat says which."; "Good night: That routine is no longer there.";

@@ -404,6 +404,37 @@ async def _say(app: Any, agent: str, text: str, where: str, chat: str, late: boo
     return "chat" if await asyncio.to_thread(_post, app, agent, text, chat) else ""
 
 
+async def _tell_presser(app: Any, agent: str, ctx: Mapping[str, Any], who: str, text: str) -> None:
+    """A line after a wait or a timer, in a run started by hand (a button on Home): nothing is posted in the chat, so
+    whoever pressed it is told on their phone (the Timers line of Settings › Notifications), and on the house speaker
+    as an ordinary timer set away from it would be (while their phone is home, or when no phone of theirs is tracked; not when
+    the agent may not speak up there). Never raises."""
+    if not who or not text:
+        return
+    try:
+        from gateway import push
+        await push.send_to(app, who, timers_api.GROUP, {
+            "title": str(ctx.get("name") or "Routine")[:80], "body": text[:300], "link": "#/home",
+            "room": f"routine-{ctx.get('run') or ctx.get('routine') or ''}"})
+    except Exception as e:
+        logger.warning("routines: %s: the phone alert for a pressed routine failed (%s)", agent, type(e).__name__)
+    try:
+        env = _env(app)
+        from gateway import permission_table, presence, speaker_voice
+        if permission_table.speaker_off(env, agent, "say"):
+            return
+        try:
+            home = who not in presence.trackers(env) or await presence.at_home(who, env)
+        except Exception:
+            home = True
+        conf = await asyncio.to_thread(timers_api.speaker_conf, env)
+        if home and conf.get("entity"):
+            await asyncio.to_thread(app.get("timers_announce") or timers_api.announce, conf["entity"],
+                                    speaker_voice.said(app, agent, text), conf["sound"], env)
+    except Exception as e:
+        logger.warning("routines: %s: the speaker did not say a pressed routine's line (%s)", agent, str(e)[:80])
+
+
 @dataclass
 class _Ran:
     said: List[str]                 # what to answer (the first part of a run only)
@@ -477,7 +508,8 @@ async def _run(app: Any, steps: List[Mapping[str, Any]], ctx: Mapping[str, Any],
             if first:
                 out.said.append(str(step.get("text") or ""))
                 await note(i, "done")
-            elif ctx.get("hand"):                         # started by hand: nothing is posted or spoken, on any later part
+            elif ctx.get("hand"):                         # started by hand: nothing is posted in the chat, on any later part;
+                await _tell_presser(app, agent, ctx, who, str(step.get("text") or ""))   # whoever pressed it is told
                 await note(i, "done")
             else:
                 how = await _say(app, agent, str(step.get("text") or ""), where, chat, late)
@@ -532,7 +564,7 @@ async def start(app: Any, agent: str, definition: Mapping[str, Any], a: Mapping[
     rid = await asyncio.to_thread(store(app, agent).run_start, a["id"], "hand" if hand else "test" if test else "speaker" if where else "chat",
                                   str(a["trigger"].get("kind") or ""), list(a["steps"]))
     ctx = {"routine": a["id"], "name": a["name"], "chat": chat if _ROOM.match(chat or "") else "", "run": rid, "at": 0,
-           **({"hand": True} if hand else {})}                  # a press: what a later `say` would post is dropped as well
+           **({"hand": True} if hand else {})}                  # a press: a later `say` posts nothing; its presser is told (_tell_presser)
     ran = await _run(app, list(a["steps"]), ctx, agent=agent, household=household, who=who, where=where,
                      lang=lang if lang in ("en", "fr") else "en", first=True, definition=definition, heard=heard)
     logger.info("routines: one of %s's started (%d step%s, %s%s)", agent, len(a["steps"]),
