@@ -1490,7 +1490,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     else if (kind === 'm.file' || kind === 'm.video') body = [fileCard(c, content, kind)];
     else if (mine && content['org.logos.voice'] && content['org.logos.voice'].seconds > 0) {
       // A voice message: its shape and length, the transcript underneath (each word can be fixed).
-      heardText = String(content.body || '');
+      heardText = stripReplyFallback(String(content.body || ''));
       body = [voiceBar(content['org.logos.voice']), h('div', { class: 'mx-voice-words' }, ...heardWords(heardText, ev.getId())), fixTip(ev.getTs())].filter(Boolean);
     } else if (fromAgent && content['org.logos.speaker'] && typeof content['org.logos.speaker'].heard === 'string') {
       // Said through the house speaker (V1.3, logos-speaker-chat): the words heard, then the agent's answer.

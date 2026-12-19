@@ -173,6 +173,14 @@ for (const [tag, opts] of [['desktop', { viewport: { width: 1440, height: 900 } 
     await page.locator('.mx-reply-x').click();
     await again.tap(); await page.waitForTimeout(400);
     ok(await page.locator('input[id^="fx-heard-"]').isVisible(), `${tag}: a tap on the word still opens Fix a word`);
+    // A voice message sent as a reply: the quote is drawn from the message it answers, not written again in its words.
+    await page.keyboard.press('Escape');
+    await page.evaluate((id) => window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: '> Finn: What was your first job?\n\nA paper round, I think', 'org.logos.voice': { seconds: 3 },
+      'm.relates_to': { 'm.in_reply_to': { event_id: id } } }, '@gary:test'), farId);
+    await page.waitForTimeout(800);
+    const spoken = page.locator('.mx-turn.me', { has: page.locator('.mx-voice-words') }).last();
+    ok((await spoken.locator('.mx-voice-words').textContent()) === 'A paper round, I think', `${tag}: a voice reply's words leave out the quoted line (${await spoken.locator('.mx-voice-words').textContent()})`);
+    ok(await spoken.locator('.mx-quote').count() === 1, `${tag}: and its quote is the box above`);
   }
   await page.waitForTimeout(1300);
   if (tag === 'desktop') await page.screenshot({ path: `${out}/desk/reply_and_tap.png` });
