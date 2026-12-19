@@ -91,6 +91,12 @@ for (const [w, hgt, mob, n, size] of [[412, 915, true, 'phone', 'full'], [1440, 
   await shot('one-busy');
   ok(await until(async () => /Done/.test(await movie.textContent())), `${n}: then Done`);
   ok(fake.presses.length === 1 && fake.presses[0] === '/api/v2/agents/gary/routines/spoken/a1/press', `${n}: a double tap runs it once (${fake.presses.join(' ')})`);
+  // 19 Dec: a press that ran tells the page (the Timers widget looks again at once); one that failed does not.
+  await page.evaluate(() => { window.__ran = 0; window.addEventListener('logos:routine-ran', () => { window.__ran += 1; }); });
+  await until(async () => !/Running/.test(await movie.textContent()));
+  await movie.click(); await until(async () => await page.evaluate(() => window.__ran) === 1, 3000);
+  ok(await page.evaluate(() => window.__ran) === 1, `${n}: a routine that ran says so to the page, once`);
+  fake.presses.length = 1;
   ok(await until(async () => !/Done/.test(await movie.textContent()), 5000), `${n}: Done goes after a moment`);
   ok(await movie.isEnabled(), `${n}: and it can be pressed again`);
 

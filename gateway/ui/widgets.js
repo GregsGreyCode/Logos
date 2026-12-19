@@ -243,6 +243,7 @@ function marquee(d) {
 // server gave (no asking each second); it asks again every few seconds while a timer runs, every half minute when none
 // does, only while it is on screen. Its own small loop, so Home needs nothing for it.
 const TIMERS_URL = '/api/v2/timers';
+const ROUTINE_RAN = 'logos:routine-ran';        // sent by whatever runs a routine (routines-widget.js, routines.js)
 const QUICK = [1, 3, 5, 10, 15];
 const clockOf = (s) => {
   s = Math.max(0, Math.ceil(s));
@@ -342,8 +343,12 @@ function timers(d, expand, compact) {
     const was = changed;
     try { const got = await getJSON(TIMERS_URL); if (got && Array.isArray(got.timers) && was === changed) take(got); } catch (e) { /* next time */ }
   };
+  // 19 Dec: a routine run from Home or the Routines page may have set a timer: looked for at once, and once more a
+  // moment later (a step can take a second), not at the next half minute.
+  const ran = () => { if (!root.isConnected) return; look(); setTimeout(() => { if (root.isConnected) look(); }, 2000); };
+  window.addEventListener(ROUTINE_RAN, ran);
   const every = setInterval(() => {
-    if (!root.isConnected) { clearInterval(every); return; }
+    if (!root.isConnected) { clearInterval(every); window.removeEventListener(ROUTINE_RAN, ran); return; }
     if (document.visibilityState !== 'visible') return;
     tick();
     const list = (data && data.timers) || [];

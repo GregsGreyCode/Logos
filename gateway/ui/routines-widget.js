@@ -52,6 +52,7 @@ async function press(key, name) {
   const r = await api(pathOf(key), { method: 'POST', body: {} }).catch(() => null);
   const got = r ? await r.json().catch(() => null) : null;
   let phase = 'failed', words = '';
+  if (r && r.ok) window.dispatchEvent(new Event('logos:routine-ran'));       // the Timers widget looks again (widgets.js)
   if (r && r.ok && got) {
     const bad = got.problems || 0, all = got.steps || 0;
     if (got.again) phase = 'again';                          // another device pressed it just now: not claimed as done

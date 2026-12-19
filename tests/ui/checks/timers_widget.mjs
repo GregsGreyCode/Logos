@@ -95,6 +95,16 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   await page.reload();
   ok(await until(async () => /No timers/.test(await wdg.textContent()) && await wdg.locator('.w-timer-add').count() === 6), `${n}: none: "No timers" and the quick buttons`);
   await page.screenshot({ path: `${OUT}/timers-widget-none-${n}.png`, fullPage: !mob });
+  // 19 Dec: a routine that ran may have set a timer: the widget looks at once, not at its next look.
+  {
+    const before = await rows.count();
+    await page.waitForTimeout(1200);                       // just after a look of its own, so the next is seconds away
+    timers.push({ id: 'tea1', label: 'tea', kind: 'timer', duration: 180, end: now() + 180, left: 180, state: 'running', who: 'gary', where: '' });
+    const t0 = Date.now();
+    await page.evaluate(() => window.dispatchEvent(new Event('logos:routine-ran')));
+    const came = await until(async () => await wdg.locator('.w-timer[data-id="tea1"]').count() === 1, 1500);
+    ok(came && Date.now() - t0 < 1600 && await rows.count() === before + 1, `${n}: a timer set by a routine shows at once (${Date.now() - t0} ms)`);
+  }
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await page.close();
 }

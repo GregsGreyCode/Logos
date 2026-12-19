@@ -153,6 +153,7 @@ export async function testRoutine({ agent, id, name, steps, who, onDone = null }
   const close = sheet({ title: `Test: ${name}`, body: [list, said, note], onClose: () => { if (onDone) onDone(); } });
   const r = await send('POST', `${path(agent)}/${encodeURIComponent(id)}/run`);
   if (!r.ok) { note.textContent = r.out.message || 'That did not work just now.'; return close; }
+  window.dispatchEvent(new Event('logos:routine-ran'));                       // the Timers widget looks again (widgets.js)
   if (r.out.reply && r.out.reply !== 'Done.') { said.hidden = false; said.textContent = `It said: ${r.out.reply}`; }
   const paint = (run) => {
     let pending = false;
