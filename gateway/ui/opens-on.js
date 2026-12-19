@@ -31,6 +31,11 @@ const standalone = () => {
   catch (e) { return false; }
 };
 const FIRST = 'logos-first-load';
+// Sent here by this Logos's own sign-in page.
+const fromSignIn = () => {
+  try { const r = new URL(document.referrer); return r.origin === window.location.origin && r.pathname === '/login'; }
+  catch (e) { return false; }
+};
 // Before anyone is known (the app's first moments): whether a plain address will open on Agents, from this browser's
 // copy of the choice. A guess only: it decides what loads ahead.
 export function startsOnChat() {
@@ -44,6 +49,8 @@ export function startsOnChat() {
 //  - A launch: the app opened at "/?source=app" (the manifest's start), or, for an app installed before that address
 //    (its start was "/#/chat"), a first load in standalone mode at exactly "#/chat" with no history state of its own, no
 //    referrer and nothing yet kept for this session. A reload keeps the page's history state, so it is not a launch.
+//    A launch whose sign-in had run out passes through the sign-in page, which sends it back with the same "#/chat"
+//    and itself as the referrer: still a launch (a sign-in in the middle of a session has something kept already).
 //  - No page in the address (empty, "#" or "#/") in a browser, or in standalone mode: also opens on the choice.
 //  - Any other address is a link (a notification, a bookmark, Back, a sign-in's way back): it is never changed.
 export function startAddress(admin, { calendar = false } = {}) {
@@ -60,7 +67,7 @@ export function startAddress(admin, { calendar = false } = {}) {
   if (calendar) return null;                     // the Calendar app has its own start
   const bare = /^#?\/?$/.test(loc.hash);
   const inApp = fromManifest || standalone();
-  const oldLaunch = !bare && loc.hash === '#/chat' && standalone() && first && !history.state && !document.referrer;
+  const oldLaunch = !bare && loc.hash === '#/chat' && standalone() && first && !history.state && (!document.referrer || fromSignIn());
   if (!bare && !oldLaunch) return null;
   const mine = opensOn(admin);
   if (mine !== 'auto') return `#/${mine}`;

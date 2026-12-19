@@ -28,7 +28,7 @@ async function open(path, { opens, app = false, admin = true, keep = null, ref =
     if (!admin) j.role = 'member';
     r.fulfill({ response: res, json: j });
   });
-  await page.goto(`${base}${path}`); await page.waitForTimeout(1600);
+  await page.goto(`${base}${path}`, ref ? { referer: ref } : {}); await page.waitForTimeout(1600);
   return { page, ctx };
 }
 const where = (p) => p.evaluate(() => ({ hash: location.hash, search: location.search, lit: window.__lit }));
@@ -62,6 +62,9 @@ await expectHash('Home link', '/#/home', '#/home', { opens: 'lists' });
 await expectHash('old app launch', '/#/chat', '#/lists', { opens: 'lists', app: true });
 await expectHash('old app launch, Automatic', '/#/chat', '#/chat', { app: true });
 await expectHash('browser at #/chat is a link', '/#/chat', '#/chat', { opens: 'lists' });
+// Its sign-in had run out: the launch comes back from the sign-in page with the same #/chat. From any other page it is a link.
+await expectHash('old app launch through sign-in', '/#/chat', '#/home', { opens: 'home', app: true, ref: `${base}/login` });
+await expectHash('old app, #/chat from another page is a link', '/#/chat', '#/chat', { opens: 'home', app: true, ref: `${base}/settings` });
 {
   const { page, ctx } = await open('/#/chat', { opens: 'lists', app: true });
   await page.reload(); await page.waitForTimeout(1200);
