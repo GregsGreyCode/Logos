@@ -2727,6 +2727,16 @@ html.dialog-open { overflow: hidden; }
   .rail-nest .mx-new { display: inline-flex; align-items: center; min-height: 44px; padding-left: 10px; font-size: var(--t-sm); text-decoration: none; }
   .rail-nest .mx-new:hover { text-decoration: none; color: var(--ink); }
   .rail-nest .conv-link[aria-current="true"], .rail-nest .conv-link.current { color: var(--accent-text); box-shadow: inset 2px 0 0 var(--accent); }
+  /* The list under an open agent (19 Dec review): its rows end on the row's own right edge (times no longer touch the column's
+     edge), with no rule between them (the line from the picture already holds them together); the open conversation carries the
+     bar, so its agent's row above stays lit without a second one; and a row with an unread count has no dot on its picture as well (in a look
+     whose accent is green the dot read as a second "ready" dot). */
+  .rail-nest .conv-link { padding-right: 6px; border-bottom: 0; border-radius: 0 10px 10px 0; }
+  .rail-nest .conv-link:hover { background: var(--chip); }
+  .rail-nest .conv-archive > summary { padding-right: 6px; }
+  .rail-nest .conv-archive { margin-top: 4px; }
+  .rooms-rail .void-item:has(+ .rail-nest:not(:empty)) > .void-group[aria-current="page"]::before { display: none; }
+  .rooms-rail .void-group:has(.void-unread) .void-dot { display: none; }
   /* Where the column is, the chat's own chats panel is not (its conversations are under the agent's row). */
   html.rail-shown .side.chats-side { display: none; }
   /* No top bar on a chat while the column is on screen (13 Dec, the owner): the lit row says whose chat it is, its ⋯ (menu, side

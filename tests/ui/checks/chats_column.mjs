@@ -125,4 +125,30 @@ await page.context().close();
   ok(Math.abs(await p.evaluate(() => document.getElementById('rooms-rail').getBoundingClientRect().left) - x0) <= 1, 'the menu closed: the column is back in its place');
   await p.context().close();
 }
+// 4. The list under an open agent (19 Dec review): times end on the row's own right edge, not the column's; no rule between
+// the rows; Main conversation has its time; the open conversation has the bar and its agent's row none; a row with an
+// unread count has no dot on its picture as well.
+{
+  const p = await open(0, '#/chat/gary');
+  const id = await p.evaluate(() => { window.__mx.addThread('!dm:test', 'Email', 'Parcel on Thursday.'); return window.__mx.addThread('!dm:test', 'Plans', 'Got it'); });
+  await sleep(800); await p.goto(`${BASE}#/chat/gary/thread/${encodeURIComponent(id)}`); await sleep(1500);
+  const n = await p.evaluate(() => {
+    const rail = document.getElementById('rooms-rail'), nest = rail.querySelector('.rail-nest'), links = [...nest.querySelectorAll(':scope > * .conv-link, :scope > .conv-link')].filter((a) => a.getBoundingClientRect().height > 0);
+    const agent = nest.previousElementSibling.querySelector('a.void-group'), cur = links.find((a) => a.getAttribute('aria-current') === 'true');
+    const counted = [...rail.querySelectorAll('a.void-group')].filter((a) => a.querySelector('.void-unread') && a.querySelector('.void-dot'));
+    return { n: links.length, gap: Math.min(...links.map((a) => a.getBoundingClientRect().right - a.querySelector('.when').getBoundingClientRect().right)),
+      rules: links.filter((a) => parseFloat(getComputedStyle(a).borderBottomWidth) > 0).length, mainWhen: links[0].querySelector('.when').textContent,
+      whens: links.map((a) => a.querySelector('.when').textContent), curBar: cur ? getComputedStyle(cur).boxShadow : '', cur: cur ? cur.querySelector('.conv-title').textContent : '',
+      agentBar: getComputedStyle(agent, '::before').display, agentLit: agent.getAttribute('aria-current'),
+      dots: counted.map((a) => getComputedStyle(a.querySelector('.void-dot')).display), counted: counted.length };
+  });
+  ok(n.n >= 3 && n.gap >= 5.5, `the conversations' times stop short of the row's edge (${n.gap}px, ${n.n} rows)`);
+  ok(n.rules === 0, `no rule between the conversations (${n.rules})`);
+  ok(/\d/.test(n.mainWhen) && n.whens.every((w) => !/yesterday/i.test(w)), `Main conversation has its time, and every time is a list's (${n.whens.join(' | ')})`);
+  ok(n.cur === 'Plans' && n.curBar !== 'none' && n.agentLit === 'page' && n.agentBar === 'none', `the open conversation has the bar, its agent's lit row none (${n.cur}, ${n.agentBar})`);
+  ok(n.counted > 0 && n.dots.every((d) => d === 'none'), `a row with an unread count has no dot on its picture as well (${n.counted} rows)`);
+  await p.screenshot({ path: `${OUT}/chats-column-nest-glass.png` });
+  ok(p.errs.length === 0, `nest: no script errors (${p.errs[0] || ''})`);
+  await p.context().close();
+}
 await browser.close();

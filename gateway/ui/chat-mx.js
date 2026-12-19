@@ -8,7 +8,7 @@
 // conversation. Its title is that first message; threads quiet for 30 days leave the list (21 Nov).
 // On a phone the conversations are chips above the chat (K2 chosen).
 import { chatDrafts } from './mail-outbox.js';
-import { reveal, h, api, compareSix, offerSections, getJSON, markdown, when, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask, aiNow, testingWords, clockTime } from './util.js';
+import { reveal, h, api, compareSix, offerSections, getJSON, markdown, when, listWhen, none, loading, focusIfKeyboard, icon, ICONS, holdReload, messageKey, enterSends, ask, aiNow, testingWords, clockTime } from './util.js';
 import * as mx from './mx.js';
 import * as identity from './agent-identity.js';
 import { clearRoom, viewingRoom } from './push.js';
@@ -1893,10 +1893,12 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // Which conversations hold something new, worked out once (11 Dec: each lastIn('main') reads the whole room). The
     // lists are drawn again only when what they show changed: every event used to rebuild the chips and read their layout.
     const unread = new Map(['main', ...list.map((t) => t.id)].map((k) => [k, isUnread(k)]));
-    const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), list.map((t) => [t.id, t.title, t.last]), [...unread]]);
+    // Main's own time: its agent's row has the ⋯ where its time was while this chat is open, so the list says it.
+    const mainIn = lastIn('main'), mainLast = Math.max(mainIn.other, mainIn.mine);
+    const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), mainLast, list.map((t) => [t.id, t.title, t.last]), [...unread]]);
     // Kept on this device for the next opening (chat-open.js): where the newest unread message is, worked out when the lists change.
     // (Also when Main's newest message from someone else changes: it can then win over a thread's.)
-    const hs = `${sig}|${lastIn('main').other}`;
+    const hs = `${sig}|${mainIn.other}`;
     if (hs !== hintSig) { hintSig = hs; hintKey = newestOf([...unread].filter(([, on]) => on).map(([k]) => k)); }
     if (onThisChat()) listsDrawn = true;
     if (!group && !isNew && !choosing && onThisChat()) keepHint(agent.name, room.roomId, hintKey);      // (not by a chat the person has already left while it was starting)
@@ -1904,8 +1906,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     listsSig = sig;
     const dot = (key, on) => (!on && unread.get(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
     const link = (href, title, last, on, key) => { const d = dot(key, on); return h('a', { href, class: `conv-link${d ? ' unread' : ''}`, 'aria-current': on ? 'true' : null },
-      h('span', { class: 'conv-title' }, title), d, h('span', { class: 'when' }, last ? when(last / 1000) : '')); };
-    convList.replaceChildren(link(main, 'Main conversation', 0, !threadId && !isNew, 'main'),
+      h('span', { class: 'conv-title' }, title), d, h('span', { class: 'when' }, last ? listWhen(last / 1000) : '')); };   // a list's time: the time today, else the date, as on the rows above it
+    convList.replaceChildren(link(main, 'Main conversation', mainLast, !threadId && !isNew, 'main'),
       ...list.map((t) => link(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.last, t.id === threadId, t.id)));
     const chip = (href, label, on, extra, title = label, key = null) => { const d = key ? dot(key, on) : null; return h('a', { href, class: `mx-chip${on ? ' on' : ''}${extra || ''}${d ? ' unread' : ''}`, role: 'tab', 'aria-selected': String(!!on), title }, h('span', { class: 'chip-text' }, label), d); };
     // On a phone (10 Dec: "how difficult it is for a mobile user to access other chats with the constrained width"): the
@@ -2723,7 +2725,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const since = Date.now() / 1000 - ARCHIVE_DAYS * 86400;
     const old = conversations.filter((x) => x.where === 'web' && (x.last_active || 0) >= since);
     archive.replaceChildren(...old.map((x) => h('a', { href: `#/chat/${agent.name}/${x.chat_id}`, class: 'conv-link' },
-      h('span', { class: 'conv-title' }, x.title), h('span', { class: 'when' }, when(x.last_active)))));
+      h('span', { class: 'conv-title' }, x.title), h('span', { class: 'when' }, listWhen(x.last_active)))));
     archiveN.textContent = String(old.length);
     archiveFold.hidden = !old.length;
   }).catch(() => {});
