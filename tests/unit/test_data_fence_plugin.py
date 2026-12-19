@@ -92,3 +92,21 @@ def test_the_mail_eval_gives_its_model_the_same_fenced_answers():
     finally:
         sys.path.pop(0)
     assert fenced(run.DATA_FENCE.fence("mail_thread", {}, '{"messages": []}'))[1].startswith("an email conversation")
+
+
+def test_a_name_search_with_a_plain_word_that_finds_nothing_says_how_to_find_it():
+    import json
+    empty = json.dumps({"total_count": 0})
+    got = df.transform(tool_name="search_files", args={"pattern": "anna", "path": "/opt/data/brain/people", "target": "files"}, result=empty)
+    assert got.startswith("<<data ") and '*anna*' in got and "Do not make this same search again" in got
+    inner = json.loads(got.split("\n", 1)[1].rsplit("\n", 1)[0])
+    assert inner["total_count"] == 0 and "hint" in inner
+    # names only (not fenced): the hint alone
+    got = df.transform(tool_name="search_files", args={"pattern": "anna", "target": "files", "output_mode": "files_only"}, result=empty)
+    assert json.loads(got)["hint"]
+    # a real pattern, something found, a search inside files, an error: as before
+    assert "hint" not in df.transform(tool_name="search_files", args={"pattern": "*anna*", "target": "files"}, result=empty)
+    assert "hint" not in df.transform(tool_name="search_files", args={"pattern": "anna", "target": "files"}, result=json.dumps({"total_count": 1, "files": ["anna"]}))
+    assert "hint" not in df.transform(tool_name="search_files", args={"pattern": "anna"}, result=empty)
+    assert df.transform(tool_name="search_files", args={"pattern": "anna", "target": "files"}, result=empty, status="error") is None
+    assert df.name_hint("read_file", {"pattern": "anna", "target": "files"}, empty) is None

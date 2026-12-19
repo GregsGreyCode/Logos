@@ -317,9 +317,13 @@ def _check(tool_name="", args=None, session_id="", **_):
 # ── the task is stopped (7 Dec) ───────────────────────────────────────────────────────────
 STOP_AFTER = 3                             # refusals of the same call in one task, then the task is stopped
 STOPPED_REFUSAL = ("Not run, and this task is now stopped: you asked for the same thing again and again. No more "
-                   "tools in this task. Answer now, in plain words, with what you have.")
+                   "tools in this task. Answer now, in plain words, with what you have: say which parts of what was asked "
+                   "you did not do, and never say something was searched, saved or changed unless a tool's answer "
+                   "above says so.")
 STOPPED_NOTE = ("[Logos: this task was stopped because the same tool call was asked for again and again. You have "
-                "no tools now. Answer in plain words with what you have, or say briefly that you could not do it.]")
+                "no tools now. Answer in plain words with what you have, or say briefly that you could not do it. Say "
+                "which parts you did not do; never say something was searched, saved or changed unless a tool's "
+                "answer above says so, and give no name, shop or link you did not get from a tool.]")
 FAILURE_MARKER = "[CRON_FAILURE]"          # hermes: a job whose answer starts with this line is recorded as failed
 # The reasons a stopped job is recorded with. gateway/run_timeline.py finds these words in the run's error.
 EVIDENCE = {"loop": "Stopped: it went round in circles, asking for the same step again and again.",

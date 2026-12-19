@@ -24,6 +24,7 @@ Errors and refusals are left as they are (they are Logos's words, not outside da
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import secrets
@@ -112,10 +113,36 @@ def fence(tool_name, args, result, status=None) -> str | None:
     return f"<<data {mark}: {words}.>>\n{body}\n<<end of data {mark}>>"
 
 
-def transform(tool_name=None, args=None, result=None, status=None, **_):
-    """transform_tool_result: a fenced answer, or None to leave it as it is. Never raises."""
+GLOB = re.compile(r"[*?\[]")
+
+
+def name_hint(tool_name, args, result) -> str | None:
+    """A search for files by name that found nothing because its word is not a pattern, with the way out said in it;
+    None for anything else. ``search_files`` with target ``files`` takes a glob, so "anna" does not find "anna.md":
+    on 19 Dec an agent asked for exactly that six times running, was stopped for it, and never did the task."""
+    args = args if isinstance(args, dict) else {}
+    if base(tool_name) != "search_files" or str(args.get("target") or "").lower() not in ("files", "find"):
+        return None
+    pattern = str(args.get("pattern") or "").strip()
+    if not pattern or GLOB.search(pattern) or not isinstance(result, str):
+        return None
     try:
-        return fence(tool_name, args, result, status)
+        data = json.loads(result)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("total_count") != 0:
+        return None
+    data["hint"] = (f'No file is named exactly "{pattern}". A search by name matches the whole file name: search for '
+                    f'"*{pattern}*" to find the names that contain it. Do not make this same search again.')
+    return json.dumps(data, ensure_ascii=False)
+
+
+def transform(tool_name=None, args=None, result=None, status=None, **_):
+    """transform_tool_result: a fenced answer (a name search that found nothing first gets its hint), or None to
+    leave it as it is. Never raises."""
+    try:
+        hinted = None if status in ("error", "blocked") else name_hint(tool_name, args, result)
+        return fence(tool_name, args, hinted or result, status) or hinted
     except Exception as e:
         logger.debug("data fence: %s: %s", type(e).__name__, e)
         return None
