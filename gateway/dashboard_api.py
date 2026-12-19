@@ -2425,6 +2425,10 @@ async def handle_voice_job(request: web.Request) -> web.Response:
 
 
 MODELS_CACHE_SECONDS = 30
+#: The model gateway's usage records take seconds to read once its log is large (19 Dec: 9 s for a month of calls), so they
+#: are read apart from the status: again in the background once this old, while the last ones are shown.
+USAGE_FRESH_SECONDS = 300
+USAGE_KEEP_SECONDS = 6 * 3600     # older than this, the page waits for new ones
 
 
 def _alive(http, url: str) -> bool:
@@ -2513,15 +2517,43 @@ def answering_now(agent: dict, server_up: Optional[bool]) -> dict:
     return {"kind": "none", "label": "Nothing: the local model is off and no paid fallback is set up"}
 
 
+async def usage_records(app: Any, runtime: Any, image: str) -> dict:
+    """The model gateway's usage records as last read: ``{"raw", "read_at", "error"}``. Old ones are answered at once and
+    read again in the background; only a first read, or one after hours of none, is waited for. One read at a time. A read
+    that fails keeps the last figures, with the error, and is tried again after ``USAGE_FRESH_SECONDS``."""
+    from datetime import datetime, timezone
+    from gateway import model_usage
+    clock = asyncio.get_running_loop().time
+    held = app.get("models_usage")
+    known = held is not None and held["read"] is not None and clock() - held["read"] < USAGE_KEEP_SECONDS
+    task = app.get("models_usage_task")
+
+    async def read() -> None:
+        before = app.get("models_usage") or {"raw": {}, "read": None, "read_at": None}
+        try:
+            raw = await asyncio.to_thread(model_usage.fetch, runtime, image)
+            app["models_usage"] = {"raw": raw, "read": clock(), "tried": clock(), "error": None,
+                                   "read_at": datetime.now(timezone.utc).isoformat()}
+        except Exception as e:
+            logger.warning("models: could not read the gateway's records: %s", type(e).__name__)
+            app["models_usage"] = {**before, "tried": clock(), "error": "The model gateway's records could not be read."}
+
+    if (task is None or task.done()) and (not known or clock() - held["tried"] >= USAGE_FRESH_SECONDS):
+        task = app["models_usage_task"] = asyncio.create_task(read())
+    if not known:
+        await asyncio.shield(task)         # someone leaving the page does not stop the read for the others
+    return app["models_usage"]
+
+
 async def models_overview(app: web.Application, runtime: Any) -> dict:
-    """Status and spend for every agent, cached for half a minute (it starts a container)."""
+    """Status and spend for every agent, cached for half a minute; the spend may be older (:func:`usage_records`)."""
     from gateway import model_gateway, model_usage
     loop = asyncio.get_running_loop()
     cached = app.get("models_overview")
     if cached and loop.time() - cached[0] < MODELS_CACHE_SECONDS:
         return cached[1]
 
-    def build() -> dict:
+    def read_definitions() -> Dict[str, Mapping[str, Any]]:
         definitions = {}
         for name in runtime.defined():
             d = runtime.load(name)
@@ -2530,21 +2562,23 @@ async def models_overview(app: web.Application, runtime: Any) -> dict:
             if (d.get("sandbox", True) is not False and d.get("dashboard") is not False
                     and (d.get("model") or {}).get("gateway")):
                 definitions[name] = d
+        return definitions
+
+    definitions = await asyncio.to_thread(read_definitions)
+    image = next((str(d["image"]) for d in definitions.values() if d.get("image")), "")
+    usage = await usage_records(app, runtime, image) if image else {"raw": {}, "read_at": None, "error": None}
+
+    def build() -> dict:
         gw = model_gateway.ModelGateway(runtime)
         # The brain stays local: a key in models.env is not attached to anything.
         attached = {} if model_gateway.BRAIN_STAYS_LOCAL else model_gateway.paid_providers(gw._keys_text())
         chains = {n: model_gateway.fallback_chain({**d, "name": n}, attached) for n, d in definitions.items()}
-        image = next((str(d["image"]) for d in definitions.values() if d.get("image")), "")
-        try:
-            raw = model_usage.fetch(runtime, image) if image else {}
-            error = None
-        except Exception as e:
-            logger.warning("models: could not read the gateway's records: %s", type(e).__name__)
-            raw, error = {}, "The model gateway's records could not be read."
-        out = model_usage.summarise(raw, definitions, chains)
+        out = model_usage.summarise(usage["raw"], definitions, chains)
+        if usage["read_at"]:
+            out["as_of"] = usage["read_at"]
         out["status"] = models_status(runtime, definitions)
         out["paid_providers"] = sorted(attached)
-        out["error"] = error
+        out["error"] = usage["error"]
         server = out["status"]["model_server"]
         for agent in out["agents"]:
             agent["now"] = answering_now(agent, server["up"] if server else None)
