@@ -34,6 +34,19 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(!after.folded && after.border === '0px' && after.bg === 'rgba(0, 0, 0, 0)', `${label}: as a page, the answer has no bubble and is not folded`);
   ok(after.w > before.w && after.h1 >= 20, `${label}: it has the reading width (${Math.round(before.w)} → ${Math.round(after.w)} px) and real headings`);
   ok(after.copy === 1 && await rich.locator('.md-table table').evaluate((t) => t.getBoundingClientRect().width >= t.closest('.msg').getBoundingClientRect().width - 4), `${label}: code has Copy, the table is as wide as the answer`);
+  // 19 Dec: words to send somewhere else come in a quote, with Copy under it: the quote's words alone, as shown.
+  await page.evaluate(() => { Clipboard.prototype.writeText = function (t) { window.__copied = t; return Promise.resolve(); };
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Here is a message for the group:\n\n> Hi all, **dinner** is at ours on Friday.\n>\n> Bring nothing, 7 pm.\n\nWant it shorter?' }); });
+  await page.waitForTimeout(700);
+  const said = page.locator('.mx-turn.agent .msg.assistant', { hasText: 'message for the group' });
+  ok(await said.locator('.mx-said-copy').count() === 1 && await rich.locator('.mx-said-copy').count() === 1 && await rich.locator('.mx-copy').count() === 1, `${label}: each quote in an answer has one Copy of its own`);
+  const fits = await said.evaluate((el) => { const b = el.querySelector('.mx-said-copy').getBoundingClientRect(), q = el.querySelector('blockquote').getBoundingClientRect(); return b.top >= q.bottom - 1 && b.height >= 28 && b.right <= innerWidth; });
+  if (opts.hasTouch) await said.locator('.mx-said-copy').tap(); else await said.locator('.mx-said-copy').click();
+  await page.waitForTimeout(150);
+  const copied = await page.evaluate(() => window.__copied);
+  ok(fits && copied === 'Hi all, dinner is at ours on Friday.\n\nBring nothing, 7 pm.', `${label}: Copy is under the quote and takes its words alone (${JSON.stringify(copied)})`);
+  ok(await said.locator('.mx-said-copy').innerText() === 'Copied' && await page.locator('.mx-picker').count() === 0, `${label}: it says Copied, and the reactions row does not open`);
+  await said.screenshot({ path: `${OUT}/chat-said-copy-${label}.png` });
   const mine = await page.locator('.mx-turn.me .msg.user', { hasText: 'Which boiler quote?' }).evaluate((el) => ({ w: el.getBoundingClientRect().width, right: innerWidth - el.getBoundingClientRect().right }));
   ok(mine.w < after.w / 1.5, `${label}: your own message stays a small bubble`);
   // Your own messages (9 Dec): a heading over the answer by default, or quiet, or the bubble; chosen in Settings.

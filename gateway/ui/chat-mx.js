@@ -1570,6 +1570,15 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           setTimeout(() => { copy.textContent = 'Copy'; }, 1500); } }, 'Copy');
         const box = h('div', { class: 'mx-code' }); pre.replaceWith(box); box.append(copy, pre);
       }
+      // 19 Dec ("I have to manually select which parts of the text I want to copy"): words written to be sent somewhere
+      // else (a message that is not an email) come in a quote, and each quote has Copy under it: its words as shown, alone.
+      if (navigator.clipboard) for (const q of bubble.querySelectorAll('blockquote')) {
+        if (q.parentElement.closest('blockquote')) continue;
+        const copy = h('button', { type: 'button', class: 'btn quiet small mx-said-copy', onclick: async (e) => { e.stopPropagation();
+          try { await navigator.clipboard.writeText(q.innerText.trim()); copy.textContent = 'Copied'; } catch (err) { copy.textContent = 'Not copied'; }
+          setTimeout(() => { copy.textContent = 'Copy'; }, 1500); } }, 'Copy');
+        const box = h('div', { class: 'mx-said' }); q.replaceWith(box); box.append(q, copy);
+      }
     }
     const text = stripReplyFallback(String(content.body || ''));
     // Long replies fold, but not the newest one while it is the last thing said and under 10 minutes old
