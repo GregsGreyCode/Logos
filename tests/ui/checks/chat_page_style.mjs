@@ -47,6 +47,19 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   ok(fits && copied === 'Hi all, dinner is at ours on Friday.\n\nBring nothing, 7 pm.', `${label}: Copy is under the quote and takes its words alone (${JSON.stringify(copied)})`);
   ok(await said.locator('.mx-said-copy').innerText() === 'Copied' && await page.locator('.mx-picker').count() === 0, `${label}: it says Copied, and the reactions row does not open`);
   await said.screenshot({ path: `${OUT}/chat-said-copy-${label}.png` });
+  // The same day: a draft set between two rules (*** above and below) has Copy too; sections with headings do not.
+  await page.evaluate(() => { window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'What next?' }, '@gary:test');
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Here is a draft for the seller:\n\n***\n\nHi there,\n\nThe sleeve is too tight.\n\nI would like a partial refund.\n\n***\n\nYou can paste this straight in. Want an amount in it?' });
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'Thanks' }, '@gary:test');
+    window.__mx.addEvent('!dm:test', { msgtype: 'm.text', body: 'The plan in parts.\n\n---\n\n## One\n\nFirst part.\n\n---\n\n## Two\n\nSecond part.\n\n---\n\nThat is all.' }); });
+  await page.waitForTimeout(700);
+  const ruled = page.locator('.mx-turn.agent .msg.assistant', { hasText: 'draft for the seller' });
+  ok(await ruled.locator('.mx-said-copy').count() === 1 && await page.locator('.mx-turn.agent .msg.assistant', { hasText: 'The plan in parts' }).locator('.mx-said-copy').count() === 0, `${label}: words between two rules have Copy; sections with headings have none`);
+  if (opts.hasTouch) await ruled.locator('.mx-said-copy').tap(); else await ruled.locator('.mx-said-copy').click();
+  await page.waitForTimeout(150);
+  const ruledCopy = await page.evaluate(() => window.__copied);
+  ok(ruledCopy === 'Hi there,\n\nThe sleeve is too tight.\n\nI would like a partial refund.', `${label}: it takes the words between the rules alone (${JSON.stringify(ruledCopy)})`);
+  await ruled.screenshot({ path: `${OUT}/chat-ruled-copy-${label}.png` });
   const mine = await page.locator('.mx-turn.me .msg.user', { hasText: 'Which boiler quote?' }).evaluate((el) => ({ w: el.getBoundingClientRect().width, right: innerWidth - el.getBoundingClientRect().right }));
   ok(mine.w < after.w / 1.5, `${label}: your own message stays a small bubble`);
   // Your own messages (9 Dec): a heading over the answer by default, or quiet, or the bubble; chosen in Settings.

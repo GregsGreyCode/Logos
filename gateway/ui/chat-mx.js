@@ -1580,6 +1580,21 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
           setTimeout(() => { copy.textContent = 'Copy'; }, 1500); } }, 'Copy');
         const box = h('div', { class: 'mx-said' }); q.replaceWith(box); box.append(q, copy);
       }
+      // The same day: the agent set its draft between two rules ("***" above and below) instead, and there was no
+      // button. Plain words between one rule and the next (no heading, table or code: those are sections of an
+      // answer, not words to send) get Copy as a quote does.
+      if (navigator.clipboard) {
+        const rules = [...bubble.children].filter((el) => el.tagName === 'HR');
+        for (let i = 0; i + 1 < rules.length; i += 1) {
+          const part = []; for (let el = rules[i].nextElementSibling; el && el !== rules[i + 1]; el = el.nextElementSibling) part.push(el);
+          if (!part.length || !part.every((el) => ['P', 'UL', 'OL'].includes(el.tagName))) continue;
+          const words = h('div', { class: 'mx-said-words' });
+          const copy = h('button', { type: 'button', class: 'btn quiet small mx-said-copy', onclick: async (e) => { e.stopPropagation();
+            try { await navigator.clipboard.writeText(words.innerText.trim()); copy.textContent = 'Copied'; } catch (err) { copy.textContent = 'Not copied'; }
+            setTimeout(() => { copy.textContent = 'Copy'; }, 1500); } }, 'Copy');
+          const box = h('div', { class: 'mx-said mx-said-ruled' }); part[0].before(box); words.append(...part); box.append(words, copy);
+        }
+      }
     }
     const text = stripReplyFallback(String(content.body || ''));
     // Long replies fold, but not the newest one while it is the last thing said and under 10 minutes old

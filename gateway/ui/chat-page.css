@@ -33,6 +33,8 @@
 [data-chat="page"] .mx-said { margin: 0 0 14px; }
 [data-chat="page"] .msg.assistant .mx-said blockquote { margin-bottom: 6px; }
 [data-chat="page"] .mx-said .mx-said-copy { margin-left: 19px; min-height: 28px; padding: 0 10px; font-size: 12px; }
+[data-chat="page"] .mx-said-ruled .mx-said-copy { margin-left: 0; }
+[data-chat="page"] .mx-said-ruled .mx-said-words > :last-child { margin-bottom: 8px; }
 @media (pointer: coarse) { [data-chat="page"] .mx-said .mx-said-copy { min-height: 36px; padding: 0 14px; font-size: 13px; } }
 [data-chat="page"] .msg.assistant :not(pre) > code { padding: 1px 6px; border-radius: 6px; background: var(--raised); font-size: 14px; }
 @media (max-width: 599px) {
