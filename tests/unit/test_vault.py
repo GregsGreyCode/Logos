@@ -235,6 +235,17 @@ def test_a_model_that_is_off_counts_nothing_and_a_file_that_keeps_failing_gets_a
     assert mod.run(conf) == []
 
 
+def test_an_empty_answer_is_asked_for_again_without_thinking_and_with_more_room(digest, vault, home, model):
+    """20 Dec: a photo was given up after three empty answers."""
+    mod, conf = digest
+    m = kept(vault, home, "rota.png", b"\x89PNG fake", "image/png")
+    model.answer = lambda body: "TITLE: Bin rota\nFlat 5" if body.get("reasoning_effort") == "none" else ""
+    assert mod.run(conf) == [m["id"]]
+    first, again = model.requests
+    assert "reasoning_effort" not in first and again["max_tokens"] == 2 * first["max_tokens"] and again["messages"] == first["messages"]
+    assert json.loads((home / "vault" / "meta" / f"{m['id']}.json").read_text())["tries"] == 0
+
+
 def test_three_files_a_run_at_most_and_the_oldest_first(digest, vault, home, model):
     mod, conf = digest
     ids = []

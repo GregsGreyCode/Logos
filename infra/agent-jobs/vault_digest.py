@@ -94,6 +94,17 @@ def model_alive(conf):
 
 
 def chat(conf, content, max_tokens, timeout=900):
+    """The model's words. An answer with none (it can spend its whole length thinking first) is asked for once more,
+    without thinking and with twice the room (20 Dec: a photo's note was given up after three empty answers)."""
+    text = _ask(conf, content, max_tokens, timeout)
+    if not text:
+        text = _ask(conf, content, 2 * max_tokens, timeout, {"reasoning_effort": "none"})
+    if not text:
+        raise ValueError("the model gave no words")
+    return text
+
+
+def _ask(conf, content, max_tokens, timeout, extra=None):
     url, name, key = conf
     if not (url and name):
         raise ModelOff("no model configured")
@@ -105,7 +116,7 @@ def chat(conf, content, max_tokens, timeout=900):
     STATE["used"] = True
     body = {"model": name, "max_tokens": max_tokens, "temperature": 0.2, "messages": [
         {"role": "system", "content": SCHEDULED + " You make accurate notes for a household assistant's memory."},
-        {"role": "user", "content": content}]}
+        {"role": "user", "content": content}], **(extra or {})}
     req = urllib.request.Request(url + "/chat/completions", data=json.dumps(body).encode(), headers={
         "Content-Type": "application/json", "Authorization": "Bearer " + key})
     try:
@@ -118,8 +129,6 @@ def chat(conf, content, max_tokens, timeout=900):
     except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
         raise ModelOff(str(e)[:120])
     text = ((out.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-    if not text.strip():
-        raise ValueError("the model gave no words")
     return text.strip()
 
 

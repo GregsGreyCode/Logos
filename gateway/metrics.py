@@ -214,6 +214,8 @@ def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], v
     metric("logos_job_last_run_failed", "gauge", "1 when the job's latest run failed or was missed.", [({"agent": a, "job": n}, j["failed"]) for a, n, j in jobs])
     metric("logos_job_runs_24h", "gauge", "Runs of the job in the last 24 hours.", [({"agent": a, "job": n}, j["runs24"]) for a, n, j in jobs])
     metric("logos_job_failures_24h", "gauge", "Of those, runs that failed or were missed.", [({"agent": a, "job": n}, j["fail24"]) for a, n, j in jobs])
+    metric("logos_job_model_off_24h", "gauge", "Runs refused in the last 24 hours because the AI computer was off (not counted as failures).",
+           [({"agent": a, "job": n}, j["off24"]) for a, n, j in jobs if "off24" in j])
     br = {a: b for a, b in (x.get("brain") or {}).items() if b}
     metric("logos_brain_pages", "gauge", "Pages in the agent's brain.", [({"agent": a}, b["pages"]) for a, b in br.items()])
     metric("logos_brain_bytes", "gauge", "Disk the agent's brain uses (with its history).", [({"agent": a}, b.get("kb", 0) * 1024) for a, b in br.items()])

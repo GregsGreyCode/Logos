@@ -481,6 +481,7 @@ html.app-locked body > :not(.lock-screen) { display: none !important; }
 .act-figs-head, .act-now-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .act-figs-h { margin: 0; font-size: var(--t-md); font-weight: 600; color: var(--text-1); }
 .act-figs-row { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 8px; }
+.act-glance .act-figs-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px 14px; }     /* eight figures (20 Dec), three abreast */
 .act-fig { display: flex; flex-direction: column; min-width: 0; }
 .act-fig-n { font-size: 22px; line-height: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .act-fig-l { font-size: var(--t-xs); color: var(--muted); }

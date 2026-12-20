@@ -52,7 +52,8 @@ Ready-made Grafana dashboards: [docs/grafana](grafana/README.md).
 | `logos_agent_home_bytes{agent}` | disk the agent's home volume uses |
 | `logos_job_last_run_timestamp_seconds{agent,job}`, `..._last_success_...` | when each scheduled job last ran, and last finished without error. `job` is the name of a job Logos installs (`morning-briefing`, `brain-commit` …); a routine someone asked for is `routine-` and 8 hex digits, the same every time but not its name (as on the Activity timeline) |
 | `logos_job_last_run_failed{agent,job}` | 1 when the latest run failed or was missed |
-| `logos_job_runs_24h{agent,job}`, `logos_job_failures_24h{agent,job}` | runs in the last day, and those that failed (a script job exits cleanly when the model is off, so those show as successful) |
+| `logos_job_runs_24h{agent,job}`, `logos_job_failures_24h{agent,job}` | runs in the last day, and those that failed (a script job exits cleanly when the model is off, so those show as successful; a job that asks the model is refused, and is counted in neither) |
+| `logos_job_model_off_24h{agent,job}` | runs refused in the last day because the AI computer was off |
 | `logos_brain_pages{agent}`, `logos_brain_bytes{agent}` | pages in the brain and the disk it uses (with history) |
 | `logos_routines{agent,kind,state}` | the agent's routines, counted: `kind` built_in (briefing, digest, what changed), timed (asked for, at a time) or spoken (when you say); `state` on or off. Never a name |
 | `logos_brain_last_commit_timestamp_seconds{agent}` | when the brain was last saved to its history |

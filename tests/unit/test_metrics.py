@@ -348,26 +348,30 @@ def test_the_model_queue_and_disk_numbers():
 def test_jobs_script_reads_hermes_history_and_the_numbers_render(tmp_path):
     import json as _j, sqlite3, subprocess, sys as _s, time as _t
     from datetime import datetime, timezone
-    from gateway import agent_stats
+    from gateway import agent_stats, model_guard
     (tmp_path / "cron").mkdir()
     (tmp_path / "cron" / "jobs.json").write_text(_j.dumps({"jobs": [{"id": "a1", "name": "brain-commit"}, {"id": "b2", "name": "morning-briefing"}]}))
     db = sqlite3.connect(tmp_path / "cron" / "executions.db")
-    db.execute("create table executions (id text, job_id text, status text, finished_at text, claimed_at text)")
+    db.execute("create table executions (id text, job_id text, status text, finished_at text, claimed_at text, error text)")
     iso = lambda ago: datetime.fromtimestamp(_t.time() - ago, timezone.utc).isoformat()
     for i, (job, status, ago) in enumerate([("a1", "completed", 7200), ("a1", "completed", 600), ("b2", "completed", 3000), ("b2", "failed", 100),
                                             ("b2", "running", 50), ("zz", "completed", 10), ("a1", "completed", 3 * 86400)]):
-        db.execute("insert into executions values (?,?,?,?,?)", (str(i), job, status, iso(ago), iso(ago)))
+        db.execute("insert into executions values (?,?,?,?,?,?)", (str(i), job, status, iso(ago), iso(ago), "boom" if status == "failed" else None))
+    for i, ago in enumerate((400, 300)):                                             # refused: the AI computer was off (20 Dec)
+        db.execute("insert into executions values (?,?,?,?,?,?)", (f"o{i}", "a1", "failed", iso(ago), iso(ago), "RuntimeError: HTTP 503: " + model_guard.OFF_MESSAGE))
     db.commit(); db.close()
     out = subprocess.run([_s.executable, "-c", agent_stats._JOBS.replace("/opt/data", str(tmp_path))], capture_output=True, text=True, check=True).stdout
     got = agent_stats.parse_jobs(out)
     assert set(got) == {"brain-commit", "morning-briefing"}                          # a job that is no longer listed is left out
     assert got["brain-commit"]["runs24"] == 2 and got["brain-commit"]["failed"] == 0 and got["brain-commit"]["fail24"] == 0
+    assert got["brain-commit"]["off24"] == 2 and got["morning-briefing"]["off24"] == 0
     assert got["morning-briefing"]["failed"] == 1 and got["morning-briefing"]["fail24"] == 1 and got["morning-briefing"]["runs24"] == 2   # "running" is not counted
     assert 0 < got["morning-briefing"]["ok"] < got["morning-briefing"]["last"]
     text = metrics.render(ROWS, None, {}, {}, None, None, {"jobs": {ROWS[0]["agent"]: got}})
     a = ROWS[0]["agent"]
     assert f'logos_job_last_run_failed{{agent="{a}",job="morning-briefing"}} 1' in text and f'logos_job_runs_24h{{agent="{a}",job="brain-commit"}} 2' in text
     assert f'logos_job_failures_24h{{agent="{a}",job="brain-commit"}} 0' in text
+    assert f'logos_job_model_off_24h{{agent="{a}",job="brain-commit"}} 2' in text
 
 
 def test_a_routine_someone_asked_for_is_never_named_in_the_metrics(tmp_path):

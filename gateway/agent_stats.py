@@ -5,7 +5,8 @@ minutes so a frequent scrape costs nothing:
 
 - jobs: the agent's own Python reads hermes's job list and run history (``cron/jobs.json`` and ``cron/executions.db``,
   opened immutable, so it needs no write to a read-only volume): per job, when it last ran, last succeeded, whether the
-  last run failed, and how many runs and failures there were in the last 24 hours;
+  last run failed, and how many runs and failures there were in the last 24 hours. A run refused because the AI computer
+  was off (model_guard.OFF_MESSAGE) is neither: it is counted apart (``off24``, 20 Dec);
 - schedule: each job's name and whether it is on (for the routines counted, gateway/agent_figures.py);
 - brain: pages, disk, the last commit's time and conflict copies left from syncing (alpine/git, on the brain volume).
 """
@@ -30,13 +31,17 @@ def at(s):
 names = {j["id"]: j.get("name") or j["id"] for j in json.load(open("/opt/data/cron/jobs.json")).get("jobs", [])}
 db = sqlite3.connect("file:/opt/data/cron/executions.db?immutable=1", uri=True)
 out = {}
-for jid, status, fin, claimed in db.execute("select job_id, status, finished_at, claimed_at from executions order by claimed_at"):
+for jid, status, fin, claimed, error in db.execute("select job_id, status, finished_at, claimed_at, error from executions order by claimed_at"):
     name = names.get(jid)
     if not name or status not in ("completed", "failed", "missed"):
         continue
     t = at(fin) or at(claimed)
-    o = out.setdefault(name, {"last": 0, "ok": 0, "failed": 0, "runs24": 0, "fail24": 0})
-    o["last"], o["failed"] = int(t), int(status != "completed")
+    o = out.setdefault(name, {"last": 0, "ok": 0, "failed": 0, "runs24": 0, "fail24": 0, "off24": 0})
+    o["last"] = int(t)
+    if status == "failed" and "the AI computer is off" in str(error or ""):
+        o["off24"] += int(now - t < 86400)     # not the job's fault, and it tries again: no failure, no run
+        continue
+    o["failed"] = int(status != "completed")
     if status == "completed": o["ok"] = int(t)
     if now - t < 86400:
         o["runs24"] += 1
@@ -102,7 +107,7 @@ def _run(runtime: Any, volume: str, mount: str, entry: str, image: str, argv: li
 
 
 def jobs(runtime: Any, agent: str, now: float = 0.0) -> Optional[Dict[str, Dict[str, int]]]:
-    """``{job name: {last, ok, failed, runs24, fail24}}`` or None. Blocks: run it in a thread."""
+    """``{job name: {last, ok, failed, runs24, fail24, off24}}`` or None. Blocks: run it in a thread."""
     def fetch():
         out = _run(runtime, f"logos-home-{agent}", "/opt/data", "/usr/local/bin/python3", AGENT_IMAGE, ["-c", _JOBS])
         return parse_jobs(out) if out is not None else None
