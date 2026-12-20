@@ -26,6 +26,8 @@ scrape_configs:
 
 Off, or without the right token, `/metrics` answers 404 as if it were not there.
 
+Ready-made Grafana dashboards: [docs/grafana](grafana/README.md).
+
 ## What it exposes
 
 | Metric | Meaning |
@@ -45,7 +47,7 @@ Off, or without the right token, `/metrics` answers 404 as if it were not there.
 | `logos_model_requests_served_total`, `..._queued_total` | requests served since the guard started, and how many had to wait (counters) |
 | `logos_model_wait_seconds_avg`, `..._max` | how long requests waited in the queue since the guard started |
 | `logos_agent_memory_bytes{agent}`, `logos_agent_memory_limit_bytes{agent}`, `logos_agent_cpu_seconds_total{agent}` | what the agent's sandbox uses of this machine: memory (without files kept only as a cache), the most it may use, and processor time (a counter: `rate(...[5m])` is cores in use) |
-| `logos_service_memory_bytes{service}`, `logos_service_memory_limit_bytes{service}`, `logos_service_cpu_seconds_total{service}` | the same for each Logos service (`stt`, `wake`, `matrix` …; `supervisor-<agent>` is OpenShell's part beside a sandbox). No limit line where there is no limit. Read from the kernel's cgroup v2 files (`gateway/container_stats.py`); absent on a machine without them |
+| `logos_service_memory_bytes{component}`, `logos_service_memory_limit_bytes{component}`, `logos_service_cpu_seconds_total{component}` | the same for each Logos service (`stt`, `wake`, `matrix` …; `supervisor-<agent>` is OpenShell's part beside a sandbox). No limit line where there is no limit. Read from the kernel's cgroup v2 files (`gateway/container_stats.py`); absent on a machine without them |
 | `logos_agent_restarts_30d{agent,why}` | times the agent was down and came back in 30 days: `crash` (nobody planned it) or `planned` (updates, settings, starts); from the outage history, which keeps 100 lines for all agents |
 | `logos_agent_home_bytes{agent}` | disk the agent's home volume uses |
 | `logos_job_last_run_timestamp_seconds{agent,job}`, `..._last_success_...` | when each scheduled job last ran, and last finished without error. `job` is the name of a job Logos installs (`morning-briefing`, `brain-commit` …); a routine someone asked for is `routine-` and 8 hex digits, the same every time but not its name (as on the Activity timeline) |
@@ -160,7 +162,7 @@ Two useful expressions:
 - Prompt cache hit rate: `rate(…_prompt_tokens_cached_total) / (rate(…_cached_total) +
   rate(…_processed_total))`.
 
-### The Grafana dashboard
+### The model's Grafana dashboard
 
 Import `docs/grafana/logos-model.json` (Dashboards › New › Import) and pick the Prometheus that scrapes Logos.
 

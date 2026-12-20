@@ -226,13 +226,14 @@ def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], v
     used = x.get("containers") or []
     for kind in ("agent", "service"):
         mine = [c for c in used if c["kind"] == kind]
+        label = "agent" if kind == "agent" else "component"     # not "service": scrapers often put that label on the target itself
         what = "agent's sandbox" if kind == "agent" else "Logos service's container"
         metric(f"logos_{kind}_memory_bytes", "gauge", f"Memory the {what} uses (without files kept only as a cache).",
-               [({kind: c["name"]}, c["memory"]) for c in mine])
+               [({label: c["name"]}, c["memory"]) for c in mine])
         metric(f"logos_{kind}_memory_limit_bytes", "gauge", f"The most memory the {what} may use (absent: no limit).",
-               [({kind: c["name"]}, c["limit"]) for c in mine if c["limit"]])
+               [({label: c["name"]}, c["limit"]) for c in mine if c["limit"]])
         metric(f"logos_{kind}_cpu_seconds_total", "counter", f"Processor time the {what} has used since it started.",
-               [({kind: c["name"]}, round(c["cpu_seconds"], 3)) for c in mine])
+               [({label: c["name"]}, round(c["cpu_seconds"], 3)) for c in mine])
     metric("logos_agent_restarts_30d", "gauge", "Times the agent was down and came back in the last 30 days (why: crash, meaning nobody planned it, or planned).",
            [({"agent": a, "why": w}, n) for a, r in sorted((x.get("restarts") or {}).items())
             for w, n in (("crash", r["crashes"]), ("planned", r["all"] - r["crashes"]))])

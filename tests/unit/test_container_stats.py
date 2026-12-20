@@ -75,7 +75,7 @@ def test_metrics_carry_them_by_agent_and_service():
             {"kind": "service", "name": "stt", "memory": 900, "limit": None, "cpu_seconds": 1.5, "cpus": None}]
     text = metrics.render([], None, {}, {}, extra={"containers": used, "restarts": {"alpha": {"all": 3, "crashes": 1}}})
     for line in ('logos_agent_memory_bytes{agent="alpha"} 400', 'logos_agent_memory_limit_bytes{agent="alpha"} 2000',
-                 'logos_agent_cpu_seconds_total{agent="alpha"} 3.0', 'logos_service_memory_bytes{service="stt"} 900',
+                 'logos_agent_cpu_seconds_total{agent="alpha"} 3.0', 'logos_service_memory_bytes{component="stt"} 900',
                  'logos_agent_restarts_30d{agent="alpha",why="crash"} 1', 'logos_agent_restarts_30d{agent="alpha",why="planned"} 2'):
         assert line in text.splitlines()
     assert "logos_service_memory_limit_bytes{" not in text

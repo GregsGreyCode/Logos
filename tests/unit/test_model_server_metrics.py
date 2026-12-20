@@ -315,3 +315,24 @@ def test_grafana_dashboard_uses_only_metrics_logos_exports():
     missing = sorted(n for n in names if f'"{n}' not in source and f"'{n}" not in source and f"{n}_bucket" not in source)
     assert names and not missing, missing
     assert not re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", json.dumps(dash))       # no addresses in a public file
+
+
+def test_the_other_dashboards_use_only_metrics_logos_exports_and_name_no_home():
+    """docs/grafana (20 Dec): what /metrics or the OpenTelemetry push sends, and nothing of the home they came from."""
+    import pathlib
+    import re
+    root = pathlib.Path(__file__).resolve().parents[2]
+    sources = {"logos-agents.json": "gateway/metrics.py", "logos-status.json": "gateway/model_metrics.py"}
+    shipped = {p.name for p in (root / "docs/grafana").glob("*.json")}
+    assert shipped == {"logos-model.json", *sources}                             # a new one is added here and to the README
+    for name, source in sources.items():
+        text = (root / "docs/grafana" / name).read_text()
+        dash, code = json.loads(text), (root / source).read_text()
+        exprs = [t["expr"] for p in dash["panels"] for t in p.get("targets", [])]
+        for metric in {n for e in exprs for n in re.findall(r"\blogos_[a-z0-9_]+", e)}:
+            kinds = re.sub(r"^logos_(agent|service)_", "logos_{kind}_", metric)      # one line writes both (metrics.render)
+            assert f'"{metric}"' in code or f'"{kinds}"' in code, (name, metric)
+        assert not re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text) and "host_name" not in text, name
+        assert not [e for e in exprs if re.search(r"\bby \([^)]*\bjob\b", e)], name   # Prometheus's own label: exported_job
+        assert all(p["datasource"]["uid"] == "${datasource}" for p in dash["panels"] if p["type"] != "row"), name
+        assert name in (root / "docs/grafana/README.md").read_text()
