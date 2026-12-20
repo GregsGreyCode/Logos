@@ -3,11 +3,23 @@
 // For whoever manages Logos: each household's people (a row each, opening the person's page: people.js gives the rows),
 // then the household itself: its name, its agent, its add-ons as switches, Delete last in red. Which household a person
 // is in, and whether they are its admin, are on the person's own page. Forms open in a sheet.
+//
+// With several households (20 Dec: "as a multi household page this is poor": every household's groups flowed into the
+// same columns, one's people under another's switches) the page is a list and a detail. The list: a card per household
+// with who is in it, its agent and what it still needs, then New household. The detail: the chosen household alone, in
+// fixed groups (People, Agents, Household, Add-ons), the add-ons it cannot have yet folded away under their reason. On
+// a phone the list is the page and a card opens its household, with a way back. One household is drawn as before.
 import { h, api, getJSON, loading, ask, formSheet } from './util.js';
-import { setRow, group, actionRow, button, toggle, valueButton, slot } from './setting.js';
+import { setRow, group, actionRow, button, toggle, valueButton, slot, foldMore } from './setting.js';
 
 const PATH = '/api/v2/households';
 const AGENT_STATE = { running: 'Running', stopped: 'Not running', none: '' };
+// The household chosen in the list, and whether a phone shows it (not the list): kept while the app is open, so coming
+// back from a person's or an agent's page lands where it was left.
+let chosen = '', opened = false;
+const KEEP = 'logos.households.shown';
+try { const k = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (k) { chosen = String(k.id || ''); opened = !!k.open; } } catch (e) { /* the first one */ }
+const keep = () => { try { sessionStorage.setItem(KEEP, JSON.stringify({ id: chosen, open: opened })); } catch (e) { /* this page only */ } };
 
 // peopleRows(members): the rows of these people (people.js). onData(data | null): each time the households are read
 // (null: this person may not read them, or they could not be read), so the page can draw what is not a household's.
@@ -34,12 +46,17 @@ export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow
   const add = actionRow({ title: 'New household', short: 'Its own agent, shared calendars and lists.', label: 'Add', btnCls: 'hh-add', cls: 'hh-new-row',
     onClick: () => nameSheet({ title: 'New household', id: 'hh-new-name', submit: 'Add household',
       onSave: (n) => send(PATH, 'POST', { name: n }, `${n} added.`) }) });
+  const newHousehold = () => add.button.click();
 
   async function send(path, method, payload, done) {
     msg.textContent = 'Saving…';
     const r = await api(path, { method, body: payload }).catch(() => null);
     const out = r ? await r.json().catch(() => ({})) : {};
     if (!r || !r.ok) { msg.textContent = out.message || 'That did not save just now.'; return false; }
+    // A household just added is the one shown.
+    const had = new Set(((data && data.households) || []).map((x) => x.id));
+    const fresh = method === 'POST' && path === PATH ? (out.households || []).find((x) => !had.has(x.id)) : null;
+    if (fresh) { chosen = fresh.id; opened = true; }
     data = out;
     // What the server could not do by itself (7 Dec: a chat id written by hand it cannot tell is theirs), after "moved".
     msg.textContent = [done || 'Saved.', ...(out.notes || [])].join(' ');
@@ -73,8 +90,9 @@ export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow
   // Phase 4: the household's add-ons, each a switch. Home Assistant is the first household's alone, the speaker the
   // household it belongs to (x.blocked says which this household cannot turn on, and why; one already on can go off).
   const LISTS = { live: 'Lists are in Home Assistant.', prepared: 'Lists are kept by Logos until Home Assistant is on.', off: '' };
-  function addonRows(x) {
-    return (data.addons || []).map((a) => {
+  function addonRows(x, apart = false) {
+    const can = [], cannot = [];
+    for (const a of data.addons || []) {
       const why = x.blocked ? x.blocked[a.id] : (!x.first && a.first_only);
       const blocked = why && !x.addons[a.id] ? why : '';
       // The reason this household has (13 Dec: the first household without Home Assistant read "not possible yet for
@@ -88,8 +106,58 @@ export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow
             e.target.checked = !on; e.target.disabled = false;
           }
         } });
-      return setRow({ title: a.label, short, labelFor: `hh-${x.id}-${a.id}`, control: sw, cls: `hh-addon${blocked ? ' off' : ''}`, attrs: { 'data-addon': a.id } });
-    });
+      (blocked ? cannot : can).push(setRow({ title: a.label, short, labelFor: `hh-${x.id}-${a.id}`, control: sw, cls: `hh-addon${blocked ? ' off' : ''}`, attrs: { 'data-addon': a.id } }));
+    }
+    return apart ? { can, cannot } : (data.addons || []).map((a) => [...can, ...cannot].find((r) => r.dataset.addon === a.id));
+  }
+
+  const renameOf = (x) => valueButton({ value: x.name, label: `Rename ${x.name}`, cls: 'hh-rename-btn',
+    onOpen: () => nameSheet({ title: `Rename ${x.name}`, id: `hh-name-${x.id}`, value: x.name, submit: 'Save',
+      onSave: (n) => send(`${PATH}/${encodeURIComponent(x.id)}`, 'PATCH', { name: n }, 'Renamed.') }) });
+  const deleteRow = (x) => (!x.first && !x.agent && !x.members.length ? actionRow({ title: 'Delete this household', short: 'It has no one in it and no agent.', label: 'Delete', danger: true,
+    btnAttrs: { 'aria-label': `Delete ${x.name}` },
+    onClick: async () => {
+      if (await ask({ title: `Delete ${x.name}?`, text: 'It has no one in it and no agent.', yes: 'Delete', danger: true })) {
+        send(`${PATH}/${encodeURIComponent(x.id)}`, 'DELETE', undefined, `${x.name} deleted.`);
+      }
+    } }) : null);
+
+  // ── several households: a list and a detail ──
+  const people = (n) => (n ? `${n} ${n === 1 ? 'person' : 'people'}` : 'No one yet');
+  const needsAgent = (x) => (!x.agent && x.agent_state !== 'setting_up') || x.agent_state === 'needs_attention';
+  const agentWords = (x) => (x.agent_state === 'setting_up' ? 'Setting up its agent…' : x.agent_state === 'needs_attention' ? 'Its agent needs a look'
+    : x.agent ? [x.agent_name, AGENT_STATE[x.agent_state]].filter(Boolean).join(' · ') : 'No household agent yet');
+  function pickCard(x) {
+    const on = (data.addons || []).filter((a) => x.addons[a.id]).length;
+    return h('button', { type: 'button', class: `hh-pick${x.id === chosen ? ' on' : ''}`, 'data-household': x.id, 'aria-current': x.id === chosen ? 'true' : null,
+      onclick: () => { chosen = x.id; opened = true; draw(); const d = list.nodes.find((n) => n.classList && n.classList.contains('hh-split')); if (d) d.querySelector('.hh-detail-h')?.focus(); } },
+    h('strong', { class: 'hh-pick-name st-clip' }, x.name),
+    h('span', { class: 'hh-pick-line' }, people(x.members.length)),
+    h('span', { class: `hh-pick-line${needsAgent(x) ? ' attention' : ''}` }, agentWords(x)),
+    h('span', { class: 'hh-pick-line' }, `${on} of ${(data.addons || []).length} add-ons on`));
+  }
+  function detail(x) {
+    const ag = agentRows(x), { can, cannot } = addonRows(x, true);
+    const fold = cannot.length ? foldMore(`Not available here yet (${cannot.length})`, h('div', { class: 'st-list hh-cannot' }, ...cannot)) : null;
+    return h('div', { class: 'hh-detail hh-card', 'data-household': x.id },
+      h('div', { class: 'hh-detail-head' },
+        h('button', { type: 'button', class: 'linkish hh-back', onclick: () => { opened = false; draw(); } }, '‹ Households'),
+        h('h2', { class: 'hh-detail-h', tabindex: -1 }, x.name)),
+      h('div', { class: 'hh-detail-groups' },
+        group('People', { cls: 'hh-people', label: `People of ${x.name}`, attrs: { 'data-household': x.id } },
+          ...(x.members.length ? peopleRows(x.members) : [setRow({ title: 'No one yet', cls: 'hh-empty' })])),
+        ag.length ? group('Agents', { cls: 'hh-agents', label: `Agents of ${x.name}`, attrs: { 'data-household': x.id } }, ...ag, ...agentsMayRows(x)) : null,
+        group('Household', { cls: 'hh-own', label: `${x.name}: the household` },
+          setRow({ title: 'Name', control: renameOf(x), cls: 'hh-name' }), agentRow(x), musicRow(x, (t) => { msg.textContent = t; }), connectorsRow(x), deleteRow(x)),
+        group('Add-ons', { cls: 'hh-addons', label: `Add-ons of ${x.name}`, after: fold ? [fold.btn, fold.body] : [] }, ...can)));
+  }
+  function split() {
+    if (!data.households.some((x) => x.id === chosen)) { chosen = data.households[0].id; opened = false; }
+    keep();
+    return h('div', { class: `hh-split${opened ? ' open' : ''}` },
+      h('nav', { class: 'hh-rail', 'aria-label': 'Households' }, ...data.households.map(pickCard),
+        h('button', { type: 'button', class: 'btn quiet hh-rail-new', onclick: newHousehold }, '+ New household')),
+      detail(data.households.find((x) => x.id === chosen)));
   }
 
   function card(x) {
@@ -129,11 +197,11 @@ export function householdsPart({ peopleRows, agentRows = () => [], connectorsRow
     if (!data) { list.fill(); return; }
     // The households file is there and cannot be read (7 Dec): the page says why nothing is listed, in the server's
     // words (which name the file and the copy kept beside it), and offers no change, as the server would refuse it.
-    add.hidden = !!data.broken;
+    add.hidden = !!data.broken || data.households.length > 1;      // with several, New household is in their list
     if (data.broken) { list.fill(h('p', { class: 'notice hh-broken', role: 'alert' }, data.broken)); return; }
     const outside = data.households.length && data.outside.length ? group('Not in a household', { cls: 'hh-people hh-outside', label: 'Not in a household' },
       ...peopleRows(data.outside)) : '';
-    list.fill(...data.households.flatMap(card), outside);
+    list.fill(...(data.households.length > 1 ? [split()] : data.households.flatMap(card)), outside);
   }
 
   getJSON(PATH).then((d) => { data = d; draw(); if (d.households.some((x) => x.agent_state === 'setting_up')) refresh(); })

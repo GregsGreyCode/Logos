@@ -248,8 +248,18 @@ households' part from `gateway/ui/households.js`:
 - **Manage**: Add a person (a form in a sheet; the link to hand over is shown on the page once), History (what admins
   changed, on a page of its own: `#/people/_history`), and New household.
 
-With one household the page is called Household and the groups People and Household; with several, Households, and
-each group carries its household's name. Which household a person is in, and whether they are its admin, are chosen
+With one household the page is called Household and the groups People and Household. With several it is called
+Households and is a list and a detail:
+
+- the **list**: a card per household with how many people are in it, its agent (and whether it still needs setting
+  up) and how many add-ons are on, then **New household**. The household shown is marked;
+- the **detail**: the chosen household alone, under its name, in the groups **People**, **Agents** (with Permissions
+  and Sites), **Household** (name, its agent, where music plays, Home connectors, Delete) and **Add-ons**. The add-ons
+  this household cannot have yet are folded under "Not available here yet", each with its reason.
+
+On a wide screen the list sits on the left and the detail beside it; on a phone the list is the page, a card opens
+its household and "‹ Households" goes back. The household shown is remembered while the app is open, and a household
+just added is the one shown. Invited, Removed and Manage are about everyone and sit under the list. Which household a person is in, and whether they are its admin, are chosen
 on the **person's own page** (Role and sign-in). A household admin sees their household's people and, in a Household
 group of their own, its Home connectors, Permissions and Sites rows; a plain member is refused the page and opens
 Permissions and Sites from Settings.

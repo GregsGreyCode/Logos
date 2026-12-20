@@ -79,10 +79,12 @@ for (const phone of [true, false]) {
   const move = async (user, label) => {
     const hid = label === 'No household' ? '' : s.households.find((x) => x.name === label).id;
     await page.evaluate(([u, h]) => fetch(`/api/v2/households/people/${u}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ household: h }) }), [user, hid]);
-    await page.reload(); await page.waitForSelector('.hh-card'); await page.waitForTimeout(300);
+    await page.reload(); await page.waitForSelector('.hh-card', { state: 'attached' }); await page.waitForTimeout(300);
   };
   const addHousehold = async (name) => {
-    await tap(page.locator('.hh-add')); await page.waitForTimeout(250);
+    // With several households New household is in their list (on a phone: back to the list first).
+    if (await page.locator('.hh-back').isVisible().catch(() => false)) { await tap(page.locator('.hh-back')); await page.waitForTimeout(150); }
+    await tap(await page.locator('.hh-rail-new').count() ? page.locator('.hh-rail-new') : page.locator('.hh-add')); await page.waitForTimeout(250);
     await page.locator('#hh-new-name').fill(name);
     await tap(page.locator('form.hh-new button[type="submit"]')); await page.waitForTimeout(500);
   };
@@ -115,31 +117,58 @@ for (const phone of [true, false]) {
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${n}: no sideways scroll`);
   await page.screenshot({ path: `${OUT}/households-${n}.png`, fullPage: phone });
 
-  // A new household.
+  // A new household. With two the page is a list of them and the chosen one's detail: pick() shows a household
+  // (on a phone the list is the page, so it goes back to the list first).
+  const pick = async (id) => {
+    if (await page.locator('.hh-back').isVisible().catch(() => false)) { await tap(page.locator('.hh-back')); await page.waitForTimeout(150); }
+    await tap(page.locator(`.hh-pick[data-household="${id}"]`)); await page.waitForTimeout(250);
+  };
   await addHousehold('The Rivers');
   const rivers = page.locator('.hh-card[data-household="rivers"]');
   ok(await rivers.count() === 1 && /No household agent yet/.test(await rivers.textContent()), `${n}: Add household makes an empty one with no agent yet`);
   const riversPeople = page.locator('.hh-people[data-household="rivers"]');
   ok(/No one yet/.test(await riversPeople.textContent()), `${n}: and says no one is in it`);
-  ok((phone || /^Households/.test(await page.locator('.people-page h1').textContent())) && /The Rivers/.test(await riversPeople.locator('.st-h').textContent()), `${n}: with two, the page is Households and each group is named`);
+  ok((phone || /^Households/.test(await page.locator('.people-page h1').textContent())) && await page.locator('.hh-detail-h').textContent() === 'The Rivers' && await riversPeople.locator('.st-h').textContent() === 'People', `${n}: with two, the page is Households; the new one is shown, its groups plainly named`);
+  ok(await page.locator('.hh-pick').count() === 2 && await page.locator('.hh-card').count() === 1 && await page.locator('.hh-people[data-household]').count() === 1, `${n}: a card per household in the list, one household's detail at a time`);
+  { const t = await page.locator('.hh-pick[data-household="rivers"]').textContent(), f = await page.locator('.hh-pick[data-household="household"]').textContent();
+    ok(/No one yet/.test(t) && /No household agent yet/.test(t) && /\d of \d add-ons on/.test(t) && /2 people/.test(f) && /Household agent · Running/.test(f), `${n}: each card says who is in it, its agent and its add-ons (${f} | ${t})`);
+    ok(await page.locator('.hh-pick[data-household="rivers"] .attention').count() === 1 && await page.locator('.hh-pick[data-household="household"] .attention').count() === 0, `${n}: what a household still needs stands out on its card`); }
+  if (phone) {
+    ok(await page.locator('.hh-rail').isHidden() && await page.locator('.hh-back').isVisible(), `${n}: a household open, the list gives way to it, with a way back`);
+    await tap(page.locator('.hh-back')); await page.waitForTimeout(200);
+    ok(await page.locator('.hh-rail').isVisible() && await page.locator('.hh-detail').isHidden(), `${n}: back shows the list alone`);
+    await page.screenshot({ path: `${OUT}/households-list-${n}.png`, fullPage: true });
+    await pick('rivers');
+  } else {
+    const r = await page.locator('.hh-rail').boundingBox(), dt = await page.locator('.hh-detail').boundingBox();
+    ok(r && dt && r.x + r.width <= dt.x && Math.abs(r.y - dt.y) < 8 && dt.width >= 2 * r.width, `${n}: the list on the left, the household beside it with most of the width (${Math.round(r.width)} and ${Math.round(dt.width)} px)`);
+    ok(await page.locator('.hh-pick[data-household="rivers"]').getAttribute('aria-current') === 'true', `${n}: the shown household is marked in the list`);
+  }
+  await page.screenshot({ path: `${OUT}/households-two-${n}.png`, fullPage: phone });
+  ok(await page.locator('.hh-new-row').isHidden() && await page.locator('.hh-rail-new').count() === 1, `${n}: New household is offered once, in the list`);
   await addHousehold('the rivers');
   ok(/already a household called/.test(await page.locator('.hh-msg').textContent())
     && /already a household called/.test(await page.locator('form.hh-new [role="status"]').textContent()), `${n}: the same name twice is refused, with why`);
   await tap(page.locator('form.hh-new button', { hasText: 'Cancel' })); await page.waitForTimeout(300);
   ok(await page.locator('.fs-discard').count() === 1, `${n}: Cancel with a name typed asks before it is lost`);
   await tap(page.locator('.fs-discard button', { hasText: 'Discard' })); await page.waitForTimeout(300);
+  await pick('rivers');
 
   // People moved (on their own pages) are listed in their new household.
   await move('kim', 'The Rivers');
   await move('sam', 'The Rivers');
-  ok(await riversPeople.locator('.person-link').count() === 2 && await firstPeople.locator('.person-link').count() === 1, `${n}: the page shows people in the household they are in`);
-  ok(await page.locator('.hh-agents[data-household="household"] .hh-agent-link').count() <= 3 && await page.locator('.hh-agents[data-household="rivers"] a[href="#/agents/household/settings"]').count() === 0,
+  ok(await page.locator('.hh-detail-h').textContent() === 'The Rivers', `${n}: the household shown stays the one shown when the page is opened again`);
+  const twoThere = await riversPeople.locator('.person-link').count() === 2 && await page.locator('.hh-agents[data-household="rivers"] a[href="#/agents/household/settings"]').count() === 0;
+  await pick('household');
+  ok(twoThere && await firstPeople.locator('.person-link').count() === 1, `${n}: the page shows people in the household they are in`);
+  ok(await page.locator('.hh-agents[data-household="household"] .hh-agent-link').count() <= 3 && twoThere,
     `${n}: another household's own agent is not listed under this one`);
   ok(await page.locator('.hh-outside').count() === 0, `${n}: no "Not in a household" when everyone is in one`);
   ok(await first.locator('.hh-setup').count() === 0, `${n}: the first household's agent is not set up from here`);
   await page.screenshot({ path: `${OUT}/households-moved-${n}.png`, fullPage: phone });
 
   // Phase 2: set up the new household's agent; the steps show while it works.
+  await pick('rivers');
   const setupBtn = rivers.locator('.hh-setup');
   ok(/Set up this household’s agent/.test(await setupBtn.getAttribute('aria-label')), `${n}: a new household offers to set up its agent`);
   ok((await setupBtn.boundingBox()).height >= 36, `${n}: a 36 px target (a small button on its row)`);
@@ -150,7 +179,12 @@ for (const phone of [true, false]) {
   await page.screenshot({ path: `${OUT}/households-agent-${n}.png`, fullPage: phone });
 
   // Phase 4: add-ons. The first household has them all; another cannot have Home Assistant or the speaker yet.
-  ok(await first.locator('.hh-addon input:checked').count() === 6, `${n}: the first household has every add-on`);
+  await pick('household');
+  ok(await first.locator('.hh-addon input:checked').count() === 6 && await first.locator('.hh-addons .st-fold').count() === 0, `${n}: the first household has every add-on, none folded away`);
+  await pick('rivers');
+  ok(await rivers.locator('.hh-addons .st-list > .hh-addon').first().isVisible() && await rivers.locator('.hh-addon[data-addon="house"]').isHidden()
+    && /Not available here yet \(2\)/.test(await rivers.locator('.hh-addons .st-fold').textContent()), `${n}: the add-ons another household cannot have yet are folded away, counted`);
+  await tap(rivers.locator('.hh-addons .st-fold')); await page.waitForTimeout(200);
   ok(await rivers.locator('.hh-addon[data-addon="house"] input').isDisabled()
     && /Needs its own Home Assistant/.test(await rivers.locator('.hh-addon[data-addon="house"]').textContent()), `${n}: another household cannot switch Home Assistant on, and says why`);
   ok(/kept by Logos/.test(await rivers.locator('.hh-lists-mode').textContent()), `${n}: its lists are prepared (kept by Logos)`);
@@ -163,9 +197,12 @@ for (const phone of [true, false]) {
   Object.assign(s.households[1], { agent_state: 'none', setup: [] });   // as if it never happened, for the rest
 
   // Delete: only an empty household without an agent.
-  ok(await first.locator('button', { hasText: 'Delete' }).count() === 0 && await rivers.locator('button', { hasText: 'Delete' }).count() === 0, `${n}: no Delete on a household with people`);
+  const noDelete = await rivers.locator('button', { hasText: 'Delete' }).count() === 0;
+  await pick('household');
+  ok(await first.locator('button', { hasText: 'Delete' }).count() === 0 && noDelete, `${n}: no Delete on a household with people`);
   await move('kim', 'No household');
   await move('sam', 'Household');
+  await pick('rivers');
   await tap(rivers.locator('button', { hasText: 'Delete' })); await page.waitForTimeout(300);
   await tap(page.locator('.ask-panel button[type="submit"]')); await page.waitForTimeout(500);
   ok(await page.locator('.hh-card[data-household="rivers"]').count() === 0, `${n}: an empty one can be deleted`);

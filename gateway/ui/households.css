@@ -3,3 +3,40 @@
 .hh-steps { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .hh-step { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .hh-step.failed .when { color: var(--bad); }
+
+/* Several households (20 Dec): a list of them and the chosen one's detail. */
+.hh-split { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 28px; align-items: start; min-width: 0; }
+.st-blocks > .hh-split { column-span: all; }
+.hh-rail { display: flex; flex-direction: column; gap: 10px; min-width: 0; position: sticky; top: 12px; }
+.hh-pick { appearance: none; display: flex; flex-direction: column; gap: 2px; width: 100%; min-height: 60px; padding: 12px 14px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-card, 14px); background: var(--surface); }
+.hh-pick:hover { border-color: var(--muted); }
+.hh-pick.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.hh-pick-name { font-size: var(--t-md); font-weight: 600; }
+.hh-pick-line { font-size: var(--t-sm); color: var(--muted); }
+.hh-pick-line.attention { color: var(--accent-text); }
+.hh-rail-new { align-self: flex-start; min-height: 44px; }
+.hh-detail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hh-detail-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.hh-detail-h { margin: 0; font-size: var(--t-xl); font-weight: 650; outline: none; }
+.hh-back { display: none; min-height: 44px; font: inherit; }
+.hh-detail-groups { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.hh-detail-groups > .st-group { break-inside: avoid; }
+.hh-addons .st-fold { align-self: flex-start; margin-top: 8px; }
+/* the page may be as wide as the list and a two-column detail need */
+/* (!important: a page with one group is otherwise kept to one narrow column, setting.css, by a longer selector) */
+.people-blocks:has(> .hh-split) { min-width: 0; }
+@media (min-width: 820px) { .st-blocks.people-blocks:has(> .hh-split) { max-width: 1108px !important; } }
+@container st-page (min-width: 1060px) {
+  .hh-detail-groups { display: block; columns: 2; column-gap: 28px; }
+  .hh-detail-groups > .st-group { margin: 0 0 28px; }
+}
+@media (max-width: 819px) {
+  /* a phone: the list, or the chosen household with a way back */
+  .hh-split { grid-template-columns: minmax(0, 1fr); }
+  .hh-rail { position: static; }
+  .hh-split.open .hh-rail, .hh-split:not(.open) .hh-detail { display: none; }
+  .hh-back { display: inline-flex; align-items: center; }
+  /* a household open: the page is that household's (the groups about everyone are with the list) */
+  .people-blocks:has(> .hh-split.open) > .st-group { display: none; }
+}
