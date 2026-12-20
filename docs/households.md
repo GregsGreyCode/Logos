@@ -87,7 +87,7 @@ The viewer's own household's card also has **Music plays on** (the speaker its m
 
 ## Add-ons
 
-Switches on each household's card on the Household page:
+Switches for each household on the Household page (with several households: in the shown household's Add-ons group):
 
 | Add-on | What it switches |
 |---|---|
@@ -109,7 +109,8 @@ nothing changes.
 
 Home Assistant is the first household's alone for now (it is this machine's), and the speaker's add-on is the
 household's the speaker belongs to (the first, unless "The speaker's household" below says another): another
-household's switches for them are shown but cannot be turned on (one already on can be turned off).
+household's switches for them cannot be turned on (one already on can be turned off); with several households they
+are folded under "Not available here yet", each with its reason.
 
 Without Home Assistant on this machine (no `~/.config/logos/home-assistant`, 12 Dec), the first household's Home
 Assistant counts as off wherever add-ons are in force (`households.addons_of` with `env`, `ha_ready`): its switch shows
@@ -242,11 +243,12 @@ households' part from `gateway/ui/households.js`:
   (`#/agents/<name>/settings`). Settings has no row per agent: an agent's settings open from here and from the agent.
   Under them, **Permissions** and **Sites**: what the household's agents may do and reach, each opening that page for
   this household;
-- the **household** itself: its name, its agent, its add-ons, where music plays, its Home connectors, and Delete for
-  an empty one;
+- the **household** itself: its name, its agent, its add-ons (a group of their own with several households), where
+  music plays, its Home connectors, and Delete for an empty one;
 - **Invited** and **Removed**;
 - **Manage**: Add a person (a form in a sheet; the link to hand over is shown on the page once), History (what admins
-  changed, on a page of its own: `#/people/_history`), and New household.
+  changed, on a page of its own: `#/people/_history`), and New household (with several households it is under their
+  list instead).
 
 With one household the page is called Household and the groups People and Household. With several it is called
 Households and is a list and a detail:
@@ -259,7 +261,8 @@ Households and is a list and a detail:
 
 On a wide screen the list sits on the left and the detail beside it; on a phone the list is the page, a card opens
 its household and "‹ Households" goes back. The household shown is remembered while the app is open, and a household
-just added is the one shown. Invited, Removed and Manage are about everyone and sit under the list. Which household a person is in, and whether they are its admin, are chosen
+just added is the one shown. Invited, Removed and Manage are about everyone: they come after the list and the detail,
+and on a phone they show with the list, not while a household is open. Which household a person is in, and whether they are its admin, are chosen
 on the **person's own page** (Role and sign-in). A household admin sees their household's people and, in a Household
 group of their own, its Home connectors, Permissions and Sites rows; a plain member is refused the page and opens
 Permissions and Sites from Settings.
