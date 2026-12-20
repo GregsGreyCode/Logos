@@ -1513,7 +1513,13 @@ def _timeline(agent, display, admin_view=False, days=2):
             'runs': shown, 'before': before,
             'checks': {key(0): 212, key(1): 288, **{key(n): 280 for n in range(2, 2 * days)}},
             'daily': {key(n): {'messages': 7 if n == 0 else 4 + n % 5} for n in range(2 * days)},
-            'model': {key(n): {'off_min': 95.0 if n % 6 == 0 else 0.0, 'served': 40, 'waited': 6, 'wait_s': 40.0 * (3 + n % 4), 'wait_max': 30.0 + n} for n in range(2 * days)}}
+            'model': {key(n): {'off_min': 95.0 if n % 6 == 0 else 0.0, 'served': 40, 'waited': 6, 'wait_s': 40.0 * (3 + n % 4), 'wait_max': 30.0 + n} for n in range(2 * days)},
+            # this agent's own requests to the model (gateway/agent_use.py)
+            'use': {'window': 101376,
+                    'now': {'requests': 61 * days, 'failed': 2, 'wait': 3.4, 'wait_max': 48.0, 'first_p50': 6.2, 'first_p90': 21.0, 'tps': 13.4,
+                            'tok_in': 1830000 * days, 'tok_out': 41200 * days, 'fill_p50': 34, 'fill_max': 71},
+                    'before': {'requests': 55 * days, 'failed': 1, 'wait': 5.0, 'wait_max': 60.0, 'first_p50': 7.0, 'first_p90': 25.0, 'tps': 12.9,
+                               'tok_in': 1700000 * days, 'tok_out': 39000 * days, 'fill_p50': 31, 'fill_max': 66}}}
 TIMELINES = {'gary': ("Gary's agent", False), 'household': ('Household agent', False), 'bela': ("Béla's agent", True)}
 # What handled each request (6 Dec, gateway/request_record.py): with GET /__timeline/requests the household agent's
 # timeline also has today's requests at the house speaker and a chat message Logos answered, each with who handled

@@ -1258,6 +1258,7 @@ async def handle_timeline(request: web.Request) -> web.Response:
     """GET /api/v2/agents/{name}/timeline?days=1..30 — the agent's runs (gateway/run_timeline.py), for the Activity
     dashboard: ``runs`` in the range, ``before`` the range before it in short (for "vs the previous period"),
     per day the quick checks, messages sent (``daily``) and the AI computer's numbers (``model``, the household's).
+    ``use``: this agent's own requests to the local model in the two ranges (gateway/agent_use.py), None when not kept.
 
     Its people see it (on a shared agent: their own conversations, and its jobs); whoever manages Logos sees every
     agent's, as times, kinds and outcomes only (30 Nov). ``agents`` lists whose timelines this person may open.
@@ -1307,6 +1308,9 @@ async def handle_timeline(request: web.Request) -> web.Response:
     out["before"] = [[r["start"], r["seconds"], r["kind"], r["outcome"], r["tools"], r["label"]]
                      for r in shown_runs if begin <= r["start"] < cut]
     out["checks"] = {k: n for k, n in seen["checks"].items() if k >= first}
+    # This agent's own use of the model in the range and the one before (20 Dec): gateway/agent_use.py.
+    from gateway import agent_use
+    out["use"] = await agent_use.read(request.app, runtime, name, out["display_name"], cut, begin, now)
     return web.json_response(out)
 
 

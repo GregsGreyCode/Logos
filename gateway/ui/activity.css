@@ -38,7 +38,23 @@
 .act-clear { min-height: var(--ctl-sm); padding: 0 6px; font-size: var(--t-sm); }
 
 /* tiles: a label, the number, and how it compares with the period before */
-.act-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+/* in groups (20 Dec): chat answers, runs, the model; each a small heading over its row of tiles */
+.act-tiles { display: flex; flex-direction: column; gap: 14px; }
+.act-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.act-group-h { margin: 0; font-size: var(--t-sm); font-weight: 600; color: var(--muted); }
+.act-tile-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; }
+.act-tile-sub { overflow-wrap: anywhere; }
+/* the scheduled jobs: a line each, a job's name filters the page to it */
+.act-job-list { display: flex; flex-direction: column; }
+.act-job-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.act-job-row:last-child { border-bottom: 0; }
+.act-job-pick { text-align: left; min-height: 32px; font: inherit; overflow-wrap: anywhere; }
+.act-job-pick[aria-pressed="true"] { font-weight: 650; }
+.act-job-facts { font-size: var(--t-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.act-job-facts .act-bad { color: var(--bad); }
+/* a figure that is a button ("failed or missed": only those runs) */
+button.act-fig { appearance: none; border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
+button.act-fig .act-fig-l { text-decoration: underline; text-underline-offset: 2px; }
 .act-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
 .act-tile-label { font-size: var(--t-sm); color: var(--muted); }
 .act-tile-value { font-size: 22px; font-weight: 600; line-height: 1.2; font-family: var(--font-body); }
@@ -82,7 +98,7 @@
   .act-job { flex: 1 1 0; min-width: 0; }
   .act-job select { width: 100%; }
   .act-chart .act-svg { max-height: 220px; }
-  .act-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .act-tile-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .act-bar-row { grid-template-columns: minmax(0, 8em) minmax(0, 1fr); }
 }
 

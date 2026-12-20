@@ -11,6 +11,12 @@
 // (#/agents/<name>/activity?range=7&kind=chat,job&outcome=failed&job=…&problems=1). Older days come from the
 // gateway's own copy (gateway/activity_history.py), so a month opens quickly.
 //
+// 20 Dec ("improve the metrics"): the tiles are in three groups. Chat answers: how long a chat reply takes (the typical
+// one and the slow one in ten) and how long before its first word. Runs: as before, the slowest named. The model: this
+// agent's own waiting (it counted every agent's), how fast the model wrote for it, the tokens read and written and how
+// full its window got (gateway/agent_use.py, `use` in the timeline's answer). With them a chart of chat answer times
+// and a table of the scheduled jobs: how often each ran, failed or was missed, its usual time and its last run.
+//
 // What failed and why (7 Dec, gateway/failure_digest.py): a card above the list of runs (folded to one line, 9 Dec) with, for yesterday, today or
 // the last 7 days, what was not done or not answered, grouped by its fixed reason and counted against the period
 // before, for every agent this person may see (whoever manages Logos: all of them). A line opens the rows behind
@@ -52,7 +58,8 @@ export function glanceWords(f) {
 }
 // One figure as a block (9 Dec: "reduce the Today 66 runs ... agent 319mb on disk to proper blocks for information
 // instead of bare text"): the number large, what it counts under it.
-const fig = (value, label, cls = '') => h('div', { class: `act-fig${cls ? ` ${cls}` : ''}` }, h('strong', { class: 'act-fig-n' }, value), h('span', { class: 'act-fig-l' }, label));
+const fig = (value, label, cls = '', onclick = null) => h(onclick ? 'button' : 'div', { class: `act-fig${cls ? ` ${cls}` : ''}`, ...(onclick ? { type: 'button', onclick } : {}) },
+  h('strong', { class: 'act-fig-n' }, value), h('span', { class: 'act-fig-l' }, label));
 function glanceFigs(f) {
   const out = [];
   if (f.home_bytes != null) out.push(fig(bytesWords(f.home_bytes), 'on disk'));
@@ -263,10 +270,18 @@ function chartCard(title, note, body, table) {
 }
 
 // Columns, one per slot (a day, or an hour today); more than one series stacks.
-function columns(slots, series, { label, every = 1 }) {
+// An axis of seconds: steps a clock would use (10 s, 1 min, 5 min), at most five of them.
+function timeAxis(max) {
+  const step = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400].find((x) => max / x <= 4 && (max <= 60 || x >= 60)) || 28800;      // past a minute, whole minutes
+  const ticks = [];
+  for (let v = 0; v < Math.max(max, 1) + step && ticks.length < 6; v += step) ticks.push(v);
+  return { top: ticks[ticks.length - 1], ticks };
+}
+const tickTime = (v) => (!v ? '0' : v < 60 ? `${v} s` : v < 3600 ? `${v / 60} min` : `${v / 3600} h`);
+function columns(slots, series, { label, every = 1, fmt = (n) => n.toLocaleString(), time = false }) {
   const W = chartWidth(), H = 200, L = 34, R = 8, T = 10, B = 24;
   const totals = slots.map((s) => series.reduce((n, x) => n + (s.v[x.key] || 0), 0));
-  const { top, ticks } = axis(Math.max(0, ...totals));
+  const { top, ticks } = (time ? timeAxis : axis)(Math.max(0, ...totals));
   const slot = (W - L - R) / slots.length, bar = Math.min(24, Math.max(3, slot - 3));
   const step = Math.max(every, Math.ceil(46 / slot));
   const y = (v) => T + (H - T - B) * (1 - v / top);
@@ -274,7 +289,7 @@ function columns(slots, series, { label, every = 1 }) {
   const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label, class: 'chart act-svg' }, svg('title', {}, label));
   for (const t of ticks) {
     root.append(svg('line', { x1: L, x2: W - R, y1: y(t), y2: y(t), class: t === 0 ? 'axis' : 'grid' }),
-      svg('text', { x: L - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, t.toLocaleString()));
+      svg('text', { x: L - 6, y: y(t) + 4, 'text-anchor': 'end', class: 'tick' }, time ? tickTime(t) : fmt(t)));
   }
   slots.forEach((s, i) => {
     const cx = L + slot * i + slot / 2;
@@ -289,10 +304,10 @@ function columns(slots, series, { label, every = 1 }) {
       root.append(svg('path', { class: `mark ${x.cls}`, d: barPath(cx - bar / 2, y(base) - gap, bar, height, r) }));
       base += v;
     });
-    const words = `${s.name}: ${series.length > 1 ? series.map((x) => `${x.label} ${s.v[x.key] || 0}`).join(', ') : `${s.v[series[0].key] || 0}`}`;
+    const words = `${s.name}: ${series.length > 1 ? series.map((x) => `${x.label} ${fmt(s.v[x.key] || 0)}`).join(', ') : `${fmt(s.v[series[0].key] || 0)}`}`;
     const hit = svg('rect', { x: L + slot * i, y: T, width: slot, height: H - T - B, class: 'hit', tabindex: 0, 'aria-label': words });
     const show = () => tipAt(tip, cx, W, [h('strong', {}, s.name),
-      ...series.map((x) => h('span', {}, series.length > 1 ? h('i', { class: `swatch ${x.cls}` }) : null, `${series.length > 1 ? `${x.label}: ` : ''}${(s.v[x.key] || 0).toLocaleString()}`))]);
+      ...series.map((x) => h('span', {}, series.length > 1 ? h('i', { class: `swatch ${x.cls}` }) : null, `${series.length > 1 ? `${x.label}: ` : ''}${fmt(s.v[x.key] || 0)}`))]);
     const hide = () => { tip.hidden = true; };
     hit.addEventListener('pointerenter', show); hit.addEventListener('pointerleave', hide);
     hit.addEventListener('focus', show); hit.addEventListener('blur', hide);
@@ -362,36 +377,90 @@ function tile(label, value, sub, delta, cls = '') {
     h('span', { class: 'act-tile-label' }, label), h('span', { class: 'act-tile-value' }, value),
     sub ? h('span', { class: 'act-tile-sub' }, sub) : null, delta);
 }
+const isBad = (r) => r.outcome === 'failed' || r.outcome === 'missed';
+// The slow one in ten: nine in ten take less (nearest rank).
+const ninth = (xs) => { if (!xs.length) return 0; const v = [...xs].sort((a, b) => a - b); return v[Math.min(v.length - 1, Math.ceil(0.9 * v.length) - 1)]; };
+// A chat reply's time counts once it is answered: one that failed, was queued or is still being written says nothing of it.
+const chatTimes = (runs) => runs.filter((r) => r.kind === 'chat' && r.outcome === 'done' && r.seconds != null).map((r) => r.seconds);
 function sums(runs) {
-  const timed = runs.filter((r) => r.seconds != null).map((r) => r.seconds);
-  const failed = runs.filter((r) => r.outcome === 'failed' || r.outcome === 'missed').length;
-  return { n: runs.length, failed, rate: runs.length ? Math.round((failed / runs.length) * 100) : 0, typ: median(timed),
-    slow: timed.length ? Math.max(...timed) : 0, tools: runs.reduce((n, r) => n + (r.tools || 0), 0) };
+  const timed = runs.filter((r) => r.seconds != null);
+  const failed = runs.filter(isBad).length;
+  const slowest = timed.reduce((m, r) => (!m || r.seconds > m.seconds ? r : m), null);
+  const chats = chatTimes(runs);
+  return { n: runs.length, failed, rate: runs.length ? Math.round((failed / runs.length) * 100) : 0, typ: median(timed.map((r) => r.seconds)),
+    slow: slowest ? slowest.seconds : 0, slowest, tools: runs.reduce((n, r) => n + (r.tools || 0), 0),
+    chats: chats.length, chatTyp: median(chats), chatSlow: ninth(chats) };
 }
 function sumDays(map, keys, f) { return keys.reduce((n, k) => n + (map[k] ? f(map[k]) : 0), 0); }
+// 1,234,567 tokens as "1.2M", 34,500 as "35k": a tile has room for a short number.
+export const shortCount = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(Math.round(n)));
+const secsWord = (v) => (v == null ? '—' : v < 10 ? `${Math.round(v * 10) / 10} s` : took(Math.round(v)));
+const group = (name, tiles) => {
+  const shown = tiles.filter(Boolean);
+  return shown.length ? h('section', { class: 'act-group', 'aria-label': name }, h('h3', { class: 'act-group-h' }, name), h('div', { class: 'act-tile-row' }, shown)) : null;
+};
 
 function tiles(d, now, then, keys, prevKeys, period) {
-  const msgs = (ks) => sumDays(d.daily || {}, ks, (x) => x.messages || 0);
   const model = d.model || {};
   const wait = (ks) => { const s = sumDays(model, ks, (x) => x.wait_s || 0), n = sumDays(model, ks, (x) => x.served || 0); return n ? Math.round(s / n) : 0; };
   const longest = keys.reduce((m, k) => Math.max(m, (model[k] || {}).wait_max || 0), 0);
   const off = (ks) => Math.round(sumDays(model, ks, (x) => x.off_min || 0));
   const known = (ks) => ks.some((k) => model[k]);
   const mins = (m) => took(m * 60) || '0 min';
-  const slowest = now.n ? `slowest ${took(now.slow) || '0 s'}` : '';
+  // This agent's own requests to the model (gateway/agent_use.py); `was` only when the records reach back that far.
+  const use = d.use && d.use.now && d.use.now.requests ? d.use.now : null, was = use && d.use.before && d.use.before.requests ? d.use.before : null;
+  const vs = (key, good, fmt) => (use && was && use[key] != null && was[key] != null ? trend(use[key], was[key], { good, fmt, period }) : null);
+  const both = now.n && then.n;
+  const slowest = now.slowest ? `${now.slowest.label} · ${dayKey(now.slowest.start) === dayKey(Date.now() / 1000) ? '' : `${shortDay(dayKey(now.slowest.start))}, `}${hhmm(now.slowest.start)}` : null;
   return h('div', { class: 'act-tiles' },
-    tile('Runs', now.n.toLocaleString(), null, trend(now.n, then.n, { period })),
-    // The tiles that say how the agent is doing (30 Nov: the failure rate up front; tool calls and messages sent said
-    // little, so they went: tool counts stay on each run, messages on Agents today).
-    tile('Failure rate', now.n ? `${now.rate}%` : '—', now.n ? `${now.failed.toLocaleString()} of ${now.n.toLocaleString()} runs failed or missed` : null,
-      now.n && then.n ? trend(now.rate, then.rate, { good: -1, fmt: (n) => `${n}%`, period }) : null, now.rate >= 10 ? 'bad' : ''),
-    tile('Typical time', took(now.typ) || '—', 'half the runs take less', now.n && then.n ? trend(now.typ, then.typ, { good: -1, fmt: (n) => took(n), period }) : null),
-    tile('Slowest run', now.n ? took(now.slow) || '0 s' : '—', null, now.n && then.n ? trend(now.slow, then.slow, { good: -1, fmt: (n) => took(n), period }) : null),
-    tile('Waiting for the AI', known(keys) ? (wait(keys) ? `${took(wait(keys))}` : 'No wait') : '—',
-      known(keys) ? `${longest ? `longest ${took(Math.round(longest))} · ` : ''}all agents` : 'not measured yet',
-      known(keys) && known(prevKeys) ? trend(wait(keys), wait(prevKeys), { good: -1, fmt: (n) => took(n) || '0 s', period }) : null),
-    tile('AI computer off', known(keys) ? (off(keys) ? mins(off(keys)) : 'Never') : '—', known(keys) ? 'all agents' : 'not measured yet',
-      known(keys) && known(prevKeys) ? trend(off(keys), off(prevKeys), { good: -1, fmt: mins, period }) : null, off(keys) ? 'bad' : ''));
+    group('Chat answers', now.chats || (use && use.first_p50 != null) ? [
+      now.chats ? tile('Typical answer', took(now.chatTyp) || '0 s', 'half the answers take less',
+        then.chats ? trend(now.chatTyp, then.chatTyp, { good: -1, fmt: (n) => took(n), period }) : null) : null,
+      now.chats ? tile('Slow answer', took(now.chatSlow) || '0 s', 'one in ten takes longer',
+        then.chats ? trend(now.chatSlow, then.chatSlow, { good: -1, fmt: (n) => took(n), period }) : null) : null,
+      use && use.first_p50 != null ? tile('First word', secsWord(use.first_p50), use.first_p90 != null ? `one in ten after ${secsWord(use.first_p90)}` : null,
+        vs('first_p50', -1, secsWord)) : null] : []),
+    group('Runs', [
+      tile('Runs', now.n.toLocaleString(), null, trend(now.n, then.n, { period })),
+      tile('Failure rate', now.n ? `${now.rate}%` : '—', now.n ? `${now.failed.toLocaleString()} of ${now.n.toLocaleString()} runs failed or missed` : null,
+        both ? trend(now.rate, then.rate, { good: -1, fmt: (n) => `${n}%`, period }) : null, now.rate >= 10 ? 'bad' : ''),
+      tile('Typical time', took(now.typ) || '—', 'half the runs take less', both ? trend(now.typ, then.typ, { good: -1, fmt: (n) => took(n), period }) : null),
+      tile('Slowest run', now.n ? took(now.slow) || '0 s' : '—', slowest, both ? trend(now.slow, then.slow, { good: -1, fmt: (n) => took(n), period }) : null)]),
+    group('The model', [
+      // This agent's own waiting where it is kept; else the household's, said so.
+      use && use.wait != null
+        ? tile('Waiting for the AI', use.wait >= 0.5 ? secsWord(use.wait) : 'No wait', use.wait_max >= 0.5 ? `longest ${secsWord(use.wait_max)}` : null, vs('wait', -1, secsWord))
+        : tile('Waiting for the AI', known(keys) ? (wait(keys) ? `${took(wait(keys))}` : 'No wait') : '—',
+          known(keys) ? `${longest ? `longest ${took(Math.round(longest))} · ` : ''}all agents` : 'not measured yet',
+          known(keys) && known(prevKeys) ? trend(wait(keys), wait(prevKeys), { good: -1, fmt: (n) => took(n) || '0 s', period }) : null),
+      use && use.tps != null ? tile('Writing speed', `${use.tps < 10 ? use.tps : Math.round(use.tps)}`, 'tokens a second', vs('tps', 1, (n) => `${Math.round(n * 10) / 10}`)) : null,
+      use ? tile('Tokens written', shortCount(use.tok_out), `${shortCount(use.tok_in)} read · ${use.requests.toLocaleString()} ${use.requests === 1 ? 'request' : 'requests'}`,
+        vs('tok_out', 0, shortCount)) : null,
+      use && use.fill_max != null ? tile('Fullest window', `${use.fill_max}%`,
+        `typically ${use.fill_p50}% of ${shortCount(d.use.window)} tokens`, null, use.fill_max >= 85 ? 'bad' : '') : null,
+      tile('AI computer off', known(keys) ? (off(keys) ? mins(off(keys)) : 'Never') : '—', known(keys) ? 'the whole household' : 'not measured yet',
+        known(keys) && known(prevKeys) ? trend(off(keys), off(prevKeys), { good: -1, fmt: mins, period }) : null, off(keys) ? 'bad' : '')]));
+}
+
+// Each scheduled job in the range: how often it ran, failed or was missed, its usual time and its last run, the ones with
+// trouble first. A job's name filters the page to it.
+function jobsCard(runs, s, change) {
+  const by = new Map();
+  for (const r of runs) if (r.kind === 'job') { if (!by.has(r.label)) by.set(r.label, []); by.get(r.label).push(r); }
+  if (!by.size) return null;
+  const rows = [...by].map(([label, xs]) => {
+    const last = xs.reduce((m, r) => (r.start > m.start ? r : m));
+    return { label, n: xs.length, bad: xs.filter(isBad).length, typ: median(xs.filter((r) => r.seconds != null && r.outcome === 'done').map((r) => r.seconds)), last };
+  }).sort((a, b) => b.bad - a.bad || b.n - a.n || a.label.localeCompare(b.label));
+  const lastWords = (r) => `${dayKey(r.start) === dayKey(Date.now() / 1000) ? hhmm(r.start) : shortDay(dayKey(r.start))}${r.outcome === 'done' ? '' : ` · ${(OUTCOMES[r.outcome] || OUTCOMES.done).word}`}`;
+  // A line each, not a table: a phone has no room for five columns.
+  return h('section', { class: 'card act-chart act-jobs', 'aria-label': 'Scheduled jobs' }, h('h2', {}, 'Scheduled jobs'),
+    h('div', { class: 'act-job-list', role: 'list' }, rows.map((r) => h('div', { class: 'act-job-row', role: 'listitem' },
+      h('button', { type: 'button', class: 'linkish act-job-pick', 'aria-pressed': String(s.job === r.label),
+        onclick: () => { s.job = s.job === r.label ? '' : r.label; change(); } }, r.label),
+      h('span', { class: 'act-job-facts' }, plural(r.n, 'run'), ' · ',
+        h('span', { class: r.bad ? 'act-bad' : null }, r.bad ? `${r.bad.toLocaleString()} failed or missed` : 'none failed'),
+        r.typ ? ` · typically ${took(r.typ)}` : '', ' · last ', h('span', { class: isBad(r.last) ? 'act-bad' : null }, lastWords(r.last)))))));
 }
 
 // ── the page ──────────────────────────────────────────────────────────────────
@@ -430,7 +499,7 @@ function filterBar(s, jobs, change) {
 let filtersOpen = false;
 const MORE_KEY = 'logos.activity.more';
 
-function dashboard(d, s) {
+function dashboard(d, s, change) {
   const pass = keep(s);
   const runs = (d.runs || []).filter(pass);
   const before = (d.before || []).map(([start, seconds, kind, outcome, tools, label]) => ({ start, seconds, kind, outcome, tools, label })).filter(pass);
@@ -461,7 +530,20 @@ function dashboard(d, s) {
     columns(slots, series, { label: `Runs by ${what}, by kind`, every }),
     tableView([today ? 'Hour' : 'Day', ...series.map((x) => x.label)], slots.filter((sl) => series.some((x) => sl.v[x.key]))
       .map((sl) => [sl.name, ...series.map((x) => sl.v[x.key] || 0)])));
-  const extra = [byKind,
+  // How long chat answers took, by day (or hour): the typical one of each.
+  const chatBy = new Map();
+  for (const r of runs) {
+    if (r.kind !== 'chat' || r.outcome !== 'done' || r.seconds == null) continue;
+    const i = at.get(today ? new Date(r.start * 1000).getHours() : dayKey(r.start));
+    if (i == null) continue;
+    if (!chatBy.has(i)) chatBy.set(i, []);
+    chatBy.get(i).push(r.seconds);
+  }
+  const chatSlots = slots.map((sl, i) => ({ ...sl, v: { t: chatBy.has(i) ? Math.max(1, median(chatBy.get(i))) : 0 }, n: (chatBy.get(i) || []).length }));
+  const chatChart = chatBy.size ? chartCard(`Chat answers by ${what}`, 'The typical time to answer.',
+    columns(chatSlots, [{ key: 't', label: 'Typical answer', cls: 'k1' }], { label: `Typical chat answer time by ${what}`, every, time: true, fmt: (n) => took(n) || '0 s' }),
+    tableView([today ? 'Hour' : 'Day', 'Typical', 'Answers'], chatSlots.filter((sl) => sl.n).map((sl) => [sl.name, took(sl.v.t), sl.n]))) : null;
+  const extra = [chatChart, jobsCard(runs, s, change), byKind,
     today ? null : chartCard('Busy hours', 'When runs started, by weekday and hour.', ...heatmap(runs)),
     chartCard('How long runs take', 'Typical time for each kind of work, slowest first.', ...durations(runs))];
   return { runs, tiles: tiles(d, sums(runs), sums(before), keys, prevKeys, period), chart: main, extra: h('div', { class: 'act-charts' }, extra.filter(Boolean)) };
@@ -610,7 +692,7 @@ export async function activityView(root, name) {
     const change = () => { runPage = 0; draw(); };
     const allJobs = [...new Set([...(d.runs || []), ...(d.before || []).map((b) => ({ kind: b[2], label: b[5] }))]
       .filter((r) => r.kind === 'job').map((r) => r.label))];
-    const dash = dashboard(d, s);
+    const dash = dashboard(d, s, change);
     const byDay = new Map();
     for (const r of dash.runs) { const k = dayKey(r.start); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(r); }
     if (!filtered(s)) for (const [k, n] of Object.entries(d.checks || {})) if (n && dayKey(d.since) <= k && !byDay.has(k)) byDay.set(k, []);
@@ -636,11 +718,12 @@ export async function activityView(root, name) {
       top: () => page.querySelector('.act-list-head'), onPage: (to) => { runPage = to; return draw(); } });
     const todays = (d.runs || []).filter((r) => dayKey(r.start) === dayKey(Date.now() / 1000));
     const failedToday = todays.filter((r) => r.outcome === 'failed').length;
+    // "failed or missed" is a button: it shows only those runs, and all of them again.
     const inRange = dash.runs.length, badInRange = dash.runs.filter((r) => r.outcome === 'failed' || r.outcome === 'missed').length;
     const rangeWord = s.range === 1 ? 'today' : `in ${s.range} days`;
     const figs = [fig(todays.length.toLocaleString(), todays.length === 1 ? 'run today' : 'runs today'),
       fig(String(failedToday), 'failed today', failedToday ? 'bad' : ''),
-      ...(s.range === 1 ? [] : [fig(inRange.toLocaleString(), `${inRange === 1 ? 'run' : 'runs'} ${rangeWord}`), fig(String(badInRange), 'failed or missed', badInRange ? 'bad' : '')])];
+      ...(s.range === 1 ? [] : [fig(inRange.toLocaleString(), `${inRange === 1 ? 'run' : 'runs'} ${rangeWord}`), fig(String(badInRange), 'failed or missed', badInRange ? 'bad' : '', badInRange || s.problems ? () => { s.problems = !s.problems; change(); } : null)])];
     const side = s.all && admin ? await allAgents(d.agents, s) : null;
     if (!alive) return;
     // Behind "More charts and figures": the comparison tiles and the other charts; kept open or shut on this device.

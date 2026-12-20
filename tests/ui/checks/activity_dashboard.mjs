@@ -23,6 +23,37 @@ const labels = await desk.locator('.act-tile-label').allInnerTexts();
 ok(['Runs', 'Failure rate', 'Typical time', 'Slowest run', 'Waiting for the AI', 'AI computer off'].every((l) => labels.includes(l)),
   `tiles: ${labels.join(', ')}`);
 ok(await desk.locator('.act-tile .act-trend').count() >= 5 && /vs the 7 days before/.test(await desk.locator('.act-tiles').innerText()), 'tiles: each compared with the 7 days before');
+// 20 Dec: the tiles in three groups; chat answer times; this agent's own use of the model; the slowest run named
+const groups = await desk.locator('.act-tiles .act-group-h').allInnerTexts();
+ok(JSON.stringify(groups) === JSON.stringify(['Chat answers', 'Runs', 'The model']), `tiles: in groups (${groups.join(', ')})`);
+ok(['Typical answer', 'Slow answer', 'First word', 'Writing speed', 'Tokens written', 'Fullest window'].every((l) => labels.includes(l)), 'tiles: chat answers and the model');
+{ const typ = await tileValue(desk, 'Typical answer'), slow = await tileValue(desk, 'Slow answer');
+  const secs = (t) => { const m = /^(\d+) (s|min)$/.exec(t); return m ? Number(m[1]) * (m[2] === 'min' ? 60 : 1) : NaN; };
+  ok(secs(typ) > 0 && secs(slow) >= secs(typ), `chat answers: the typical one (${typ}) and the slow one in ten (${slow})`); }
+ok(await tileValue(desk, 'First word') === '6.2 s' && /one in ten after 21 s/.test(await desk.locator('.act-tile[aria-label="First word"]').innerText()), 'chat answers: the first word, and the slow one in ten');
+{ const w = await desk.locator('.act-tile[aria-label="Waiting for the AI"]').innerText();
+  ok(/3\.4 s/.test(w) && /longest 48 s/.test(w) && !/all agents/.test(w), `the model: waiting is this agent's own (${w.replace(/\n/g, ' · ')})`); }
+ok(await tileValue(desk, 'Writing speed') === '13' && /tokens a second/.test(await desk.locator('.act-tile[aria-label="Writing speed"]').innerText()), 'the model: how fast it wrote');
+{ const t = await desk.locator('.act-tile[aria-label="Tokens written"]').innerText(); ok(/288k/.test(t) && /13M read/.test(t) && /427 requests/.test(t), `the model: tokens written and read (${t.replace(/\n/g, ' · ')})`); }
+{ const t = await desk.locator('.act-tile[aria-label="Fullest window"]').innerText(); ok(/71%/.test(t) && /typically 34% of 101k tokens/.test(t), `the model: how full its window got (${t.replace(/\n/g, ' · ')})`); }
+ok(/the whole household/.test(await desk.locator('.act-tile[aria-label="AI computer off"]').innerText()), 'the model: the AI computer off is said to be the whole household\'s');
+{ const t = await desk.locator('.act-tile[aria-label="Slowest run"] .act-tile-sub').innerText(); ok(/\S+ · .*\d{1,2}:\d{2}/.test(t), `runs: the slowest run is named, with when (${t})`); }
+// the scheduled jobs: each with its runs, failures, usual time and last run; a name filters the page to it
+{ const rows = await desk.locator('.act-job-row').count(), first = await desk.locator('.act-job-row').first().innerText();
+  ok(rows >= 2 && /\d+ runs? · .* · last /.test(first.replace(/\n/g, ' ')), `scheduled jobs: a line each, with its runs, failures, usual time and last run (${rows}; ${first.replace(/\n/g, ' ')})`);
+  ok(/[1-9]\d* failed or missed/.test(first) && await desk.locator('.act-job-row').first().locator('.act-bad').count() >= 1, 'scheduled jobs: the ones with trouble first, in red and in words');
+  const nameOf = await desk.locator('.act-job-pick').first().innerText();
+  await desk.locator('.act-job-pick').first().click(); await desk.waitForTimeout(300);
+  ok(hash(desk).replace(/\+/g, " ").includes(`job=${nameOf}`) && await desk.locator('.act-job-row').count() === 1, `scheduled jobs: a name filters the page to that job (${hash(desk)})`);
+  await desk.locator('.act-job-pick').first().click(); await desk.waitForTimeout(300);
+  ok(!/job=/.test(hash(desk)), 'and again puts every job back'); }
+{ const ticks = await desk.locator('.act-chart[aria-label="Chat answers by day"] svg text.tick').evaluateAll((els) => els.map((e) => e.textContent));
+  ok(await desk.locator('.act-chart[aria-label="Chat answers by day"] .mark').count() > 3 && ticks.includes('1 min') && ticks[0] === '0' && !ticks.some((t) => /\d\.\d/.test(t)), `a chart of chat answer times by day, its axis in clock steps (${ticks.slice(0, 5).join(', ')})`); }
+// "failed or missed" up top is a button: only those runs, and back
+{ const b = desk.locator('.activity-today button.act-fig'); await b.click(); await desk.waitForTimeout(300);
+  ok(/problems=1/.test(hash(desk)), `the failed or missed figure shows only those runs (${hash(desk)})`);
+  await desk.locator('.activity-today button.act-fig').click(); await desk.waitForTimeout(300);
+  ok(!/problems/.test(hash(desk)), 'and again shows every run'); }
 const runs7 = Number((await tileValue(desk, 'Runs')).replace(/,/g, ''));
 ok(runs7 === await desk.evaluate(async () => (await (await fetch('/api/v2/agents/gary/timeline?days=7')).json()).runs.length), `tiles: runs counts the range (${runs7})`);
 const titles = await desk.locator('.act-chart > h2').allInnerTexts();
@@ -97,7 +128,7 @@ await phone.locator('.act-fold').tap(); await phone.waitForTimeout(300);
 ok(await phone.locator('.act-filter-more').isVisible() && await phone.locator('.act-fold').getAttribute('aria-expanded') === 'true', 'phone: Filters opens them');
 const small = await phone.$$eval('.act-chip, .act-seg, .act-job select, .act-fold', (els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
 ok(small === 0, `phone: every filter is big enough to tap (${small} too small)`);
-const cols = await phone.$eval('.act-tiles', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+const cols = await phone.$eval('.act-tile-row', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
 ok(cols === 2, `phone: tiles two by two (${cols})`);
 const inside = await phone.$$eval('.act-chart, .act-tile', (els) => els.every((e) => e.getBoundingClientRect().right <= innerWidth));
 ok(inside, 'phone: tiles and charts fit the screen');
