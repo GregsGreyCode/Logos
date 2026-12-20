@@ -27,6 +27,7 @@ can be tested without them.
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import sys
@@ -212,6 +213,18 @@ def guess_language(text: str) -> str:
     return "en" if en > fr else "fr"
 
 
+def give_back_memory() -> None:
+    """Hand the memory a dropped model has freed back to the system.
+
+    Without this glibc keeps it: each recording has its own thread, so each load of the model lands in
+    another of glibc's arenas and about 600 MB stayed behind every time it was dropped (19 Dec: 3.8 GB
+    after six loads, and the machine ran out). With it an unloaded service is at about 90 MB."""
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):        # not glibc (a Mac, Alpine)
+        pass
+
+
 ENGINES = ("parakeet", "whisper")
 
 
@@ -248,6 +261,7 @@ class Transcriber:
             with self._lock:
                 if self._model is not None and time.monotonic() - self._last > self.idle_s:
                     self._model, self._loaded = None, ""
+                    give_back_memory()
                     print("model unloaded after a quiet spell", flush=True)
 
     # ── loading ──────────────────────────────────────────────────────────────────────────────

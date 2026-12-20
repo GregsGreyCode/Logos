@@ -281,6 +281,38 @@ def test_the_engine_switch():
     assert voice.Transcriber(idle_s=0, engine="nonsense").engine == "parakeet"
 
 
+def test_a_dropped_model_gives_its_memory_back(monkeypatch):
+    """19 Dec: the model was dropped but its memory stayed with the process, 600 MB more each time."""
+    seen = []
+    t = voice.Transcriber("/none", idle_s=0)
+    t._model, t._loaded, t._last, t.idle_s = object(), "parakeet", -1e9, 1
+
+    class Stop(Exception):
+        pass
+
+    naps = iter([None])
+
+    def sleep(_):
+        try:
+            next(naps)
+        except StopIteration:
+            raise Stop
+
+    monkeypatch.setattr(voice.time, "sleep", sleep)
+    monkeypatch.setattr(voice, "give_back_memory", lambda: seen.append(t._model))
+    with pytest.raises(Stop):
+        t._reap()
+    assert seen == [None]                    # once, and only after the model was let go
+
+
+def test_giving_memory_back_is_harmless_without_glibc(monkeypatch):
+    def missing(name):
+        raise OSError(name)
+
+    monkeypatch.setattr(voice.ctypes, "CDLL", missing)
+    voice.give_back_memory()
+
+
 def test_the_log_has_engine_and_gain_and_the_reply_keeps_its_shape(capsys):
     def transcribe(path, language):
         return {"text": "secret words", "language": "en", "duration": 3.0, "engine": "parakeet", "gain_db": 12.5}
