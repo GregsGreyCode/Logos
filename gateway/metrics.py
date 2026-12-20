@@ -223,6 +223,19 @@ def render(rows: List[dict], model: Optional[bool], needs: Mapping[str, bool], v
            "at a time; spoken: when you say) and whether they are on.",
            [({"agent": a, "kind": k, "state": s}, (rs.get(k) or {}).get(s, 0)) for a, rs in sorted((x.get("routines") or {}).items())
             for k in ("built_in", "timed", "spoken") if k in (rs or {}) for s in ("on", "off")])
+    used = x.get("containers") or []
+    for kind in ("agent", "service"):
+        mine = [c for c in used if c["kind"] == kind]
+        what = "agent's sandbox" if kind == "agent" else "Logos service's container"
+        metric(f"logos_{kind}_memory_bytes", "gauge", f"Memory the {what} uses (without files kept only as a cache).",
+               [({kind: c["name"]}, c["memory"]) for c in mine])
+        metric(f"logos_{kind}_memory_limit_bytes", "gauge", f"The most memory the {what} may use (absent: no limit).",
+               [({kind: c["name"]}, c["limit"]) for c in mine if c["limit"]])
+        metric(f"logos_{kind}_cpu_seconds_total", "counter", f"Processor time the {what} has used since it started.",
+               [({kind: c["name"]}, round(c["cpu_seconds"], 3)) for c in mine])
+    metric("logos_agent_restarts_30d", "gauge", "Times the agent was down and came back in the last 30 days (why: crash, meaning nobody planned it, or planned).",
+           [({"agent": a, "why": w}, n) for a, r in sorted((x.get("restarts") or {}).items())
+            for w, n in (("crash", r["crashes"]), ("planned", r["all"] - r["crashes"]))])
     metric("logos_noticeboard_open_requests", "gauge", "Requests waiting on the agent's person (questions, shared changes, reminders).", [({"agent": a}, n) for a, n in sorted((x.get("requests") or {}).items())])
     metric("logos_widget_needs", "gauge", "1 when the Home widget's last check needs someone.", [({"widget": k}, int(v)) for k, v in sorted(needs.items())])
     return "\n".join(out) + "\n"
@@ -235,12 +248,15 @@ async def gather_extra(app: web.Application, runtime: Any, rows: List[dict]) -> 
     """Jobs, brains and the noticeboard; whatever cannot be read is left out, never invented."""
     from gateway import agent_stats
     from gateway import agent_figures
-    out: Dict[str, Any] = {"jobs": {}, "brain": {}, "requests": {}, "routines": {}}
+    from gateway import container_stats
+    out: Dict[str, Any] = {"jobs": {}, "brain": {}, "requests": {}, "routines": {}, "restarts": {}, "containers": []}
     if runtime is None:
         return out
+    out["containers"] = await asyncio.to_thread(container_stats.read, runtime)
     for r in rows:
         out["jobs"][r["agent"]] = await asyncio.to_thread(agent_stats.jobs, runtime, r["agent"])
         out["brain"][r["agent"]] = await asyncio.to_thread(agent_stats.brain, runtime, r["agent"])
+        out["restarts"][r["agent"]] = await asyncio.to_thread(agent_figures.restarts, runtime, r["agent"])
         out["routines"][r["agent"]] = await asyncio.to_thread(agent_figures.routines, app, runtime, r["agent"])
     client = app.get("noticeboard_client")
     if client is None:

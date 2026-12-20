@@ -63,6 +63,14 @@ function glanceFigs(f) {
     const on = kinds.reduce((n, k) => n + (k.on || 0), 0), off = kinds.reduce((n, k) => n + (k.off || 0), 0);
     out.push(fig(String(on), `routine${on === 1 ? '' : 's'} on${off ? `, ${off} off` : ''}`));
   }
+  // What its sandbox uses of this machine now, and its restarts (20 Dec: gateway/container_stats.py).
+  if (f.now) {
+    const near = f.now.limit && f.now.memory >= 0.85 * f.now.limit;
+    out.push(fig(bytesWords(f.now.memory), f.now.limit ? `of memory, of ${bytesWords(f.now.limit)}${near ? ': nearly full' : ''}` : 'of memory', near ? 'bad' : ''));
+    const pct = f.now.cpu * 100;
+    out.push(fig(`${pct > 0 && pct < 10 ? pct.toFixed(1) : Math.round(pct)}%`, 'of a processor core now'));
+  }
+  if (f.restarts) out.push(fig(String(f.restarts.all), `restart${f.restarts.all === 1 ? '' : 's'} in 30 days${f.restarts.crashes ? `, ${f.restarts.crashes} after a crash` : ''}`));
   if (f.prompt) out.push(fig(`${Math.round(f.prompt.fixed / 1000)}k`, 'tokens before every request'));
   return out;
 }

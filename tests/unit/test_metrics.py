@@ -447,8 +447,9 @@ def test_the_activity_glance_has_disk_vault_brain_and_routines(monkeypatch):
     monkeypatch.setattr(vault_stats, "read", lambda runtime, agent: {"files": 12, "bytes": 3_000_000, "home_kb": 2048})
     monkeypatch.setattr(agent_stats, "brain", lambda runtime, agent: {"pages": 40, "kb": 100})
     monkeypatch.setattr(agent_figures, "routines", lambda app, runtime, agent: {"spoken": {"on": 1, "off": 0}})
-    assert agent_figures.figures({}, object(), "gary") == {"home_bytes": 2097152, "vault_files": 12, "vault_bytes": 3_000_000,
+    monkeypatch.setattr(agent_figures, "restarts", lambda runtime, agent: {"all": 0, "crashes": 0})
+    assert agent_figures.figures({}, object(), "gary") == {"restarts": {"all": 0, "crashes": 0}, "home_bytes": 2097152, "vault_files": 12, "vault_bytes": 3_000_000,
                                                             "brain_pages": 40, "brain_bytes": 102400, "routines": {"spoken": {"on": 1, "off": 0}}}
     monkeypatch.setattr(vault_stats, "read", lambda runtime, agent: None)
     monkeypatch.setattr(agent_stats, "brain", lambda runtime, agent: None)
-    assert agent_figures.figures({}, object(), "gary") == {"routines": {"spoken": {"on": 1, "off": 0}}}
+    assert agent_figures.figures({}, object(), "gary") == {"restarts": {"all": 0, "crashes": 0}, "routines": {"spoken": {"on": 1, "off": 0}}}

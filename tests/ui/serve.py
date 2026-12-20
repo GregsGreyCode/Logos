@@ -2330,6 +2330,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps({'home_bytes': 1_340_000_000, 'vault_files': 214, 'vault_bytes': 812_000_000, 'brain_pages': 96,
                                               'brain_bytes': 4_200_000, 'routines': {'built_in': {'on': 2, 'off': 0}, 'timed': {'on': 3, 'off': 1},
                                                                                      'spoken': {'on': 2, 'off': 0}},
+                                              'now': {'memory': 429_000_000, 'limit': 2_147_483_648, 'cpu': 0.007, 'cpus': 2.0},
+                                              'restarts': {'all': 9, 'crashes': 2},
                                               'prompt': {'fixed': 50240, 'estimated': False, 'window_min': PROMPT_NEED['window_min']}}).encode(), 'application/json')
         m = re.match(r'^/api/v2/agents/(\w+)/timeline$', p)
         if m and m.group(1) in TIMELINES:

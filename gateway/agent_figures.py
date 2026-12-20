@@ -1,13 +1,15 @@
 """One agent at a glance (7 Dec: "does the activity page show how big the agent is, how many files in its vault, how
 many active routines?"): the disk it uses, its vault and brain, and its routines on and off. Counts and sizes only,
-never a name or a word. Shown at the top of its Activity page (GET /api/v2/agents/{name}/figures) and in /metrics
+never a name or a word. Since 20 Dec also what its sandbox uses of this machine now (gateway/container_stats.py) and how
+often it was restarted. Shown at the top of its Activity page (GET /api/v2/agents/{name}/figures) and in /metrics
 (``logos_routines``). The disk, vault and brain numbers are the ones /metrics already reads (gateway/vault_stats.py,
 gateway/agent_stats.py), kept five minutes, so opening the page costs nothing more than a scrape.
 """
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional
+import os
+from typing import Any, Dict, Mapping, Optional
 
 # The kinds of routine, as the Routines page has them: Logos's own with a time people set (briefing, digest, what
 # changed), the ones someone asked the agent for, and the spoken ones ("When you say").
@@ -61,9 +63,18 @@ def fixed_prompt(app: Any, runtime: Any, agent: str) -> Optional[Dict[str, Any]]
         return None
 
 
+def restarts(runtime: Any, agent: str) -> Dict[str, int]:
+    """``{all, crashes}``: the times it was down and came back in the outage history (30 days: gateway/agent_outages.py),
+    and how many of those nobody had planned. Blocking."""
+    from gateway import agent_outages as ao
+    env = getattr(runtime, "env", None)
+    mine = [h for h in ao.history(env if isinstance(env, Mapping) else os.environ) if h["agent"] == agent]
+    return {"all": len(mine), "crashes": sum(1 for h in mine if h.get("reason") in (ao.CRASH, ao.UNEXPECTED))}
+
+
 def figures(app: Any, runtime: Any, agent: str) -> Dict[str, Any]:
     """Everything the Activity page shows of one agent; what could not be read is left out, never guessed. Blocking."""
-    from gateway import agent_stats, vault_stats
+    from gateway import agent_stats, container_stats, vault_stats
     out: Dict[str, Any] = {}
     vault: Optional[Dict[str, int]] = vault_stats.read(runtime, agent)
     if vault:
@@ -74,6 +85,10 @@ def figures(app: Any, runtime: Any, agent: str) -> Dict[str, Any]:
     if brain:
         out["brain_pages"], out["brain_bytes"] = brain.get("pages", 0), brain.get("kb", 0) * 1024
     out["routines"] = routines(app, runtime, agent)
+    out["restarts"] = restarts(runtime, agent)
+    now = container_stats.agent_now(runtime, agent)
+    if now:
+        out["now"] = now
     prompt = fixed_prompt(app, runtime, agent)
     if prompt:
         out["prompt"] = prompt

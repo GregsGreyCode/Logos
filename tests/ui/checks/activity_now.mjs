@@ -42,7 +42,10 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 860 
   // "This agent": on the agent's Settings, for whoever manages Logos.
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   await page.goto(`${BASE}/#/agents/gary/settings`); await page.waitForSelector('.agent-glance .act-glance:not([hidden]) .act-fig', { timeout: 10000 }).catch(() => {});
-  ok(await page.locator('.agent-glance .act-fig').count() === 5, 'agent settings: "This agent" holds the five figures (disk, files, brain, routines, prompt)');
+  ok(await page.locator('.agent-glance .act-fig').count() === 8, 'agent settings: "This agent" holds its figures (disk, files, brain, routines, memory, processor, restarts, prompt)');
+  const own = (await page.locator('.agent-glance .act-glance').innerText()).replace(/\s+/g, ' ');
+  ok(/429 MB of memory, of 2.1 GB/.test(own) && /0.7% of a processor core now/.test(own) && /9 restarts in 30 days, 2 after a crash/.test(own), `agent settings: what its sandbox uses, and its restarts (${own})`);
+  await page.locator('.agent-glance').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.OUT || process.argv[2]}/agent-glance.png` });
   await page.close();
 }
 await browser.close();
