@@ -1,6 +1,6 @@
 // The Agents screen: a tap on one of your agents' marks records for it (tap to start, tap the send arrow to send); there is no
 // microphone button on the mark. A press let go on the same mark counts as a tap however long it was held, and fires once;
-// a slide grabs the circle and throws it, and neither records nor opens the chat; nothing on the page shifts while a mark is held.
+// two quick taps open its chat instead; a slide grabs the circle and throws it, and neither records nor opens the chat; nothing on the page shifts while a mark is held.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright-core');
@@ -59,7 +59,19 @@ for (const [w, hgt, mob, n] of [[412, 915, true, 'phone'], [1440, 900, false, 'd
   ok(await page.locator('.void-rec-dock .rec-bar').count() === 1 && await again.evaluate((e) => e.classList.contains('recording')), `${n}: once (one strip, the mark ringed)`);
   await page.locator('.void-rec-dock .rec-discard').click(); await page.waitForTimeout(600);
   ok(await page.locator('.void-rec-dock .rec-bar:not([hidden])').count() === 0, `${n}: and the bin throws it away`);
-  await again.focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(800);
+  // two quick taps open the chat, and nothing is recorded or sent
+  { const at = [b3.x + b3.width / 2, b3.y + b3.height / 2];
+    if (mob) { await page.touchscreen.tap(...at); await page.waitForTimeout(140); await page.touchscreen.tap(...at); } else await page.mouse.dblclick(...at);
+    await page.waitForTimeout(1500);
+    ok(page.url().endsWith(`#/chat/${name}`), `${n}: two quick taps on a mark open its chat (${page.url().split('#')[1]})`);
+    ok(posts === 1 && await page.locator('.rec-bar:not([hidden])').count() === 0, `${n}: with nothing recording and nothing sent`);
+    await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat`); await page.waitForTimeout(2500);
+    // two taps too far apart are two taps: the first records, the second leaves it recording
+    const m = page.locator('.void-field .agent-mark[data-href]').first(), b4 = await m.locator('.mark-glyph').boundingBox(), p4 = [b4.x + b4.width / 2, b4.y + b4.height / 2];
+    await page.mouse.click(...p4); await page.waitForTimeout(700); await page.mouse.click(...p4); await page.waitForTimeout(900);
+    ok(page.url().endsWith('#/chat') && await page.locator('.void-rec-dock .rec-bar').isVisible(), `${n}: two slow taps do not: the first still records`);
+    await page.locator('.void-rec-dock .rec-discard').click(); await page.waitForTimeout(600); }
+  await page.locator('.void-field .agent-mark[data-href]').first().focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(800);
   ok(page.url().endsWith(`#/chat/${name}`), `${n}: Enter on a mark opens its chat`);
   ok(errs.length === 0, `${n}: no page errors ${errs.join('|')}`);
   await ctx.close();

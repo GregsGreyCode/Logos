@@ -48,6 +48,7 @@ export const SETS = [
   { key: 'agents', screen: 'agents', chat: true, steps: [
     { title: 'Your agents', text: 'Each circle is an agent. Its chats are in the list beside or under them.', at: '.void-field .agent-mark .mark-top' },
     { title: 'Speak to one', text: 'Tap an agent and talk. Tap the arrow and your words go to its chat.', at: '.void-field .agent-mark .mark-top', must: true },
+    { title: 'Straight to its chat', text: 'Tap an agent twice, quickly, and its chat opens, to type or read.', at: '.void-field .agent-mark .mark-top' },
     { title: 'Groups', text: '+ New group starts a chat with other people and the household agent.', at: '.void-tab-groups, .void-new' },
   ] },
   { key: 'agents.more', screen: 'agents', chat: true, later: true, steps: [
@@ -55,6 +56,9 @@ export const SETS = [
   ] },
   { key: 'agents.3', screen: 'agents', chat: true, news: true, steps: [
     { title: 'Tap to talk', text: 'Tap an agent, talk, then tap the arrow to send.', at: '.void-field .agent-mark .mark-top' },
+  ] },
+  { key: 'agents.4', screen: 'agents', chat: true, news: true, steps: [
+    { title: 'Straight to its chat', text: 'Tap an agent twice, quickly, and its chat opens, to type or read.', at: '.void-field .agent-mark .mark-top' },
   ] },
   // ---------------------------------------------------------------- A chat with an agent
   { key: 'chat', screen: 'chat', chat: true, steps: [

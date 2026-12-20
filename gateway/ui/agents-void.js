@@ -131,7 +131,7 @@ async function moodsNow(agents) {
 }
 
 // The void: every agent floating, nothing else, until you pick one. Each starts at its own spot and moves slowly in a straight line, bouncing off the stage's edges and off the others.
-// To speak to an agent, tap its mark (however long the press), then the arrow to send.
+// To speak to an agent, tap its mark (however long the press), then the arrow to send. Two quick taps on it open its chat.
 export async function voidView(root, agents, others = []) {
   let alive = true;
   const field = h('div', { class: 'void-field' });
@@ -572,9 +572,10 @@ export async function voidView(root, agents, others = []) {
   // A press released on the mark it began on, without sliding more than SLOP px, is a tap however long it was held. A slide
   // that begins on a circle that can move grabs it (grabStart): it follows the pointer, and on release (letGo) flies off with the
   // pointer's velocity. With Still motion, a tip showing, or for the circle recorded for or a down agent's, a slide does nothing.
-  // The mark does not change while the finger rests on it.
-  let g = null, swallowClick = false, swallowTimer = 0;
-  const SLOP = 10;
+  // The mark does not change while the finger rests on it. A second tap on the same mark within DOUBLE ms of the first
+  // opens its chat (20 Dec): the first tap acts at once, so the recording it began is thrown away as the page is left.
+  let g = null, swallowClick = false, swallowTimer = 0, lastTap = { el: null, t: 0 };
+  const SLOP = 10, DOUBLE = 400;
   const tell = (t) => { ask.textContent = t; ask.hidden = !t; };
   function finish() {
     if (!g) return;
@@ -631,7 +632,10 @@ export async function voidView(root, agents, others = []) {
     finish();
     // The click a mouse sends after any press is swallowed (a slide ended on the mark is not a tap; a tap already acted).
     swallowClick = true; clearTimeout(swallowTimer); swallowTimer = setTimeout(() => { swallowClick = false; }, 600);
-    if (here) speakOrOpen(was.el);
+    if (!here) { lastTap = { el: null, t: 0 }; return; }
+    const t = performance.now(), twice = lastTap.el === was.el && t - lastTap.t < DOUBLE && !!was.el.dataset.href;
+    lastTap = twice ? { el: null, t: 0 } : { el: was.el, t };
+    if (twice) location.hash = was.el.dataset.href; else speakOrOpen(was.el);
   }
   // A file dropped on one of your agents opens its chat with the file waiting above the message box (9 Dec).
   const dropMark = (e) => { const el = e.target.closest && e.target.closest('.agent-mark'); return el && el.dataset.href ? el : null; };
@@ -660,7 +664,8 @@ export async function voidView(root, agents, others = []) {
   // The press already acted on release: the click after it does nothing.
   field.addEventListener('click', (e) => { if (swallowClick) { e.preventDefault(); e.stopPropagation(); swallowClick = false; } }, true);
   // A tap on one of your agents speaks to it: the recording strip, then its chat with the voice message sent. With voice
-  // off for that agent, or no chat with it yet, a tap opens its chat. Enter always opens the chat (the keyboard has the chat's own microphone).
+  // off for that agent, or no chat with it yet, a tap opens its chat. Two quick taps (onUp) and Enter always open the chat
+  // (the keyboard has the chat's own microphone).
   function speakOrOpen(el) {
     const it = el.dataset.voice === '1' ? all.find((x) => x.a.name === el.dataset.agent) : null;
     if (!it) { if (el.dataset.href) location.hash = el.dataset.href; return; }

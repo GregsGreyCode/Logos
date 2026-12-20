@@ -15,7 +15,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const open = async (size, prefs, hint = 'reduce') => {
   const phone = size.width < 600;
   const ctx = await browser.newContext({ viewport: size, isMobile: phone, hasTouch: phone, deviceScaleFactor: 1, reducedMotion: hint });
-  await withPrefs(ctx, { tips_seen: ['home', 'agents', 'agents.more', 'agents.3', 'chat'], ...prefs });
+  await withPrefs(ctx, { tips_seen: ['home', 'agents', 'agents.more', 'agents.3', 'agents.4', 'chat'], ...prefs });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   await page.goto(URL + '#/chat'); await page.waitForTimeout(2500);
   return { ctx, page, errs };

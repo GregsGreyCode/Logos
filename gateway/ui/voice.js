@@ -137,6 +137,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
     });
     // A phone's screen going dark would stop a long recording: ask it to stay on (where the browser lets us).
     try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) { /* fine */ }
+    if (destroyed) { stream.getTracks().forEach((t) => t.stop()); if (lock) lock.release().catch(() => {}); return; }   // the page was left meanwhile
     recorder.start(1000);
     bar.hidden = false; form()?.classList.add('recording'); onRecording(true);
     say('');
