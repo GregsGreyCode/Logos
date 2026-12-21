@@ -1,5 +1,5 @@
 // The chats column on a computer (1440 wide): a group's name survives a narrow column (the people count, then the time, give way
-// first, the unread count stays); the column is one surface with the menu rail, in every look and mode, with one hairline to the
+// first, the unread count stays); the column has the menu rail's ground colour in every look and mode, a hairline between the closed rail and it and one to the
 // page; rows start on the headings' left edge; "Unread" is on the Agents heading's line; an agent's picture carries its colour;
 // agent rows have the group row's second line and time. Pictures: $OUT/chats-column-{narrow,default}-glass.png, chats-column-light.png,
 // chats-column-chat-glass.png.
@@ -52,7 +52,7 @@ for (const [label, w] of [['narrow', 220], ['default', 0]]) {
 
 // 2. Everything else at the standard width.
 const page = await open(0);
-// One surface with the menu rail, every look and mode.
+// The menu rail's ground, a hairline either side, every look and mode.
 const LOOKS = [['glass', ['dark', 'light']], ['hud', ['dark']], ['warm', ['dark', 'light']], ['paper', ['dark', 'light']], ['pop', ['dark', 'light']],
   ['blueprint', ['dark']], ['broadsheet', ['light']], ['clay', ['dark', 'light']], ['contrast', ['dark', 'light']], ['amber', ['dark']]];
 for (const [look, modes] of LOOKS) for (const mode of modes) {
@@ -61,9 +61,10 @@ for (const [look, modes] of LOOKS) for (const mode of modes) {
     const probe = document.createElement('i'); probe.style.color = 'var(--line)'; document.body.append(probe); const line = getComputedStyle(probe).color; probe.remove();
     return { nb: n.backgroundColor, ni: n.backgroundImage, rb: r.backgroundColor, ri: r.backgroundImage, bw: r.borderRightWidth, bs: r.borderRightStyle, bc: r.borderRightColor, line,
       navEdge: n.borderRightColor, open: document.querySelector('nav.nav').classList.contains('open') }; });
-  ok(!g.open && g.nb === g.rb && g.ni === g.ri, `${look} ${mode}: the column has the menu's ground (${g.rb})`);
+  // The closed rail is a strip of its own beside the column (rail_strip.mjs): the same ground colour, a shade deeper in the dark.
+  ok(!g.open && g.nb === g.rb && (mode === 'dark' ? /rgba\(0, 0, 0, 0\.\d+\)/.test(g.ni) && g.ri !== g.ni : g.ni === g.ri), `${look} ${mode}: the column has the menu's ground colour, the rail a shade deeper in the dark (${g.rb}; ${g.ni.slice(0, 60)})`);
   ok(g.bw === '1px' && g.bs === 'solid' && g.bc === g.line, `${look} ${mode}: one 1px var(--line) hairline on the column's page side (${g.bw} ${g.bs} ${g.bc})`);
-  ok(/rgba\(0, 0, 0, 0\)|transparent/.test(g.navEdge) , `${look} ${mode}: no second line between the menu and the column (${g.navEdge})`);
+  ok(g.navEdge === g.line, `${look} ${mode}: the closed rail has a var(--line) hairline between it and the column (${g.navEdge})`);
 }
 await setLook(page, 'glass', 'dark'); await page.mouse.move(900, 450); await sleep(250);
 // The hairline is where the page begins.

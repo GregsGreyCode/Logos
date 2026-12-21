@@ -2701,7 +2701,8 @@ html.dialog-open { overflow: hidden; }
     background: var(--rail-ground); border-right: 1px solid var(--line); }
   /* One surface with the menu: the same ground as the rail (--rail-ground, set by the looks that give the menu another)
      and no line of its own between them, only the one hairline between the column and the page. Opened over the column
-     the menu keeps its edge. */
+     the menu keeps its edge. (The full menu has the grip's line there; the closed icon rail gets its hairline back
+     further down, under "The side menu as a rail".) */
   html.rail-shown .nav:not(.open) { border-right-color: transparent; }
   /* Rows and headings start on the same edge: a row's picture sits 7 px in (1 border + 6 padding), so the headings
      take the same inset instead of the rows hanging 15 px past them. A 36 px picture and the small padding leave a
