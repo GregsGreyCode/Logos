@@ -3377,6 +3377,11 @@ html.dialog-open { overflow: hidden; }
 .composer-status .icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .composer[data-ai="off"]:has(textarea:not(:placeholder-shown)) .composer-status,
 .composer[data-ai="testing"]:has(textarea:not(:placeholder-shown)) .composer-status { display: flex; }
+/* "Off" is a line of its own above the box. On a phone the box and its buttons are one row that does not wrap, and a line as
+   wide as the row pushed the box and Send off the screen as soon as a word was typed: with the line shown the row wraps,
+   and the box takes what the buttons leave. */
+.composer[data-ai="off"]:has(textarea:not(:placeholder-shown)), .composer[data-ai="testing"]:has(textarea:not(:placeholder-shown)) { flex-wrap: wrap; }
+.composer[data-ai="off"]:has(textarea:not(:placeholder-shown)) textarea, .composer[data-ai="testing"]:has(textarea:not(:placeholder-shown)) textarea { flex: 1 1 0; min-width: 0; }
 .mx-confirm { display: flex; flex-direction: column; gap: 8px; }
 .mx-confirm-buttons { display: flex; gap: 8px; }
 .mx-confirm-buttons .btn.small { margin-left: 0; }
