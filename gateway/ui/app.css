@@ -2710,6 +2710,10 @@ html.dialog-open { overflow: hidden; }
   .rooms-rail .void-group.with-pic, .chat.void > .void-groups .void-group.with-pic { gap: 8px; }
   .rooms-rail .void-pic, .chat.void > .void-groups .void-pic { width: 36px; height: 36px; }
   .rooms-rail .void-sec-head, .chat.void > .void-groups .void-sec-head { padding: 0 7px; }
+  /* The column's heading is a band as high as the logo's and the page's title, with the same hairline under it, so one
+     line runs from the menu across the column into the page instead of stopping at the column. */
+  .rooms-rail .void-groups > .void-sec:first-child > .void-sec-head, .chat.void > .void-groups > .void-sec:first-child > .void-sec-head {
+    box-sizing: border-box; min-height: 68px; margin: -8px -4px 0; padding: 0 11px; border-bottom: 1px solid var(--line); }
   html.rail-hidden .rooms-rail, html.panel-tuck .rooms-rail { display: none !important; }
   .rooms-rail > .void-groups { position: static; display: flex; flex-direction: column; gap: 6px; max-height: none; overflow: visible; width: 100%;
     max-width: none; margin: 0; padding: 0; box-sizing: border-box; }
@@ -4972,6 +4976,14 @@ body.col-resizing { cursor: col-resize; user-select: none; -webkit-user-select: 
   html.in-setup .shell::after { display: none; }
   html.nav-icons .col-grip.for-nav { display: none; }
   html.nav-icons.rail-shown .col-grip.for-chats, html.nav-icons body:has(.chat.void > .void-groups) .col-grip.for-chats { left: calc(var(--rail-w) + var(--chats-w)); }
+  /* Closed beside the chats column the rail is a strip of its own: its hairline is back (the full menu has the grip's
+     line there; the rail has no grip) and, in the dark, its ground is a shade deeper, so a column of round icons does
+     not run into the column of round pictures beside it. The screen you are on is a rounded square, not a circle, for
+     the same reason: beside the pictures a ringed circle reads as one more of them (on every screen, so it does not change shape
+     from one to the next). */
+  html.nav-icons.rail-shown .nav:not(.open) { border-right-color: var(--line); }
+  html.nav-icons.rail-shown[data-theme="dark"] .nav:not(.open) { background-image: linear-gradient(rgba(0, 0, 0, .16), rgba(0, 0, 0, .16)); }
+  html.nav-icons:is([data-look="glass"], [data-look="clay"], [data-look="warm"]) .nav:not(.open) .nav-links a[aria-current="page"] { border-radius: 12px; }   /* the looks that round an item to a circle here; the square ones stay as they are */
 }
 @media (min-width: 1100px) {
   html.nav-icons .nav { transition: width .16s ease, min-width .16s ease, max-width .16s ease, box-shadow .16s ease; }
