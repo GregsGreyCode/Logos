@@ -141,6 +141,15 @@ export async function clearLinked(prefix) {
   } catch (e) { /* nothing to clear */ }
 }
 
+// And any other screen takes away those that lead to it (22 Dec, notify.js visited).
+export async function clearAt(leads) {
+  if (!supported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    for (const n of (reg ? await reg.getNotifications() : [])) if (leads(String((n.data && n.data.link) || ''))) n.close();
+  } catch (e) { /* nothing to clear */ }
+}
+
 // The chats on screen now (chat-mx.js adds each one it shows), for the service worker's question "are you showing
 // this chat?" (sw.js): yes only while this page is on screen and has the focus. And Notifications for its own items.
 const viewing = new Map();                    // room id -> how many panes show it

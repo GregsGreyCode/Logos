@@ -31,7 +31,7 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import aiohttp
 import jwt
@@ -285,7 +285,7 @@ async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) 
             await send(session, sub, message, key)
             sent += 1
     if sent and not message.get("clear"):
-        _note_shown(app, username, str(message.get("room") or "logos")[:120])
+        _note_shown(app, username, str(message.get("room") or "logos")[:120], str(message.get("link") or ""))
     return sent
 
 
@@ -295,8 +295,35 @@ async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) 
 # back (take_back: clear_on for its tag) when what it was about is over (a request answered, a suggestion added or
 # discarded, a timer stopped, a problem gone) and, all of a person's at once, when they look at Notifications.
 # Chat messages are not here: they do not come through send_to, and the page takes theirs away when the chat is read.
+# Where each of them leads is kept too (22 Dec, {login: {tag: link}} under LINKS_KEY in the same file): a person who
+# opens that screen in Logos has seen what the alert was about, so it is taken back then (handle_looked with ``at``).
 SHOWN_MOST = 200
 CLEAR_TOGETHER = 25
+LINKS_KEY = ""                     # no login is empty
+
+
+def same_screen(link: str, at: str) -> bool:
+    """Whether the screen ``at`` (a page's #/… address) is where ``link`` leads: the same path, and the same
+    ``?…`` when the link has one (a section of a page is not the whole page). Notifications is never one: looking
+    there takes every alert back already."""
+    def parts(text: str):
+        path, _, query = unquote(str(text or "")).partition("?")
+        return path.rstrip("/"), query
+    (lp, lq), (ap, aq) = parts(link), parts(at)
+    if not lp.startswith("#/") or lp in ("#/noticeboard", "#/notifications"):
+        return False
+    return lp == ap and (not lq or lq == aq)
+
+
+def _links(app: Any) -> Dict[str, Dict[str, str]]:
+    _shown(app)
+    return app["push_links"]
+
+
+def tags_at(app: Any, username: str, at: str) -> list:
+    """The alerts still out for the person that lead to the screen ``at``."""
+    have = _shown(app).get(username) or []
+    return [t for t, link in (_links(app).get(username) or {}).items() if t in have and same_screen(link, at)]
 
 
 def _shown(app: Any) -> Dict[str, list]:
@@ -308,6 +335,10 @@ def _shown(app: Any) -> Dict[str, list]:
             got = {}
         app["push_shown"] = {str(k): [str(t) for t in v][-SHOWN_MOST:] for k, v in got.items() if isinstance(v, list)} \
             if isinstance(got, dict) else {}
+        links = got.get(LINKS_KEY) if isinstance(got, dict) else None
+        app["push_links"] = {str(u): {str(t): str(l) for t, l in v.items() if t in app["push_shown"].get(str(u), ())}
+                             for u, v in links.items() if isinstance(v, dict)} if isinstance(links, dict) else {}
+    app.setdefault("push_links", {})
     return app["push_shown"]
 
 
@@ -315,15 +346,21 @@ def _save_shown(app: Any) -> None:
     try:
         path = Path(app["push_folder"]) / "push-shown.json"
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(app["push_shown"]), encoding="utf-8")
+        links = {u: {t: l for t, l in v.items() if t in app["push_shown"].get(u, ())} for u, v in (app.get("push_links") or {}).items()}
+        app["push_links"] = {u: v for u, v in links.items() if v}
+        tmp.write_text(json.dumps({**app["push_shown"], **({LINKS_KEY: app["push_links"]} if app["push_links"] else {})}), encoding="utf-8")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     except (OSError, KeyError, TypeError):
         pass                                           # kept in memory only
 
 
-def _note_shown(app: Any, username: str, tag: str) -> None:
+def _note_shown(app: Any, username: str, tag: str, link: str = "") -> None:
     tags = _shown(app).setdefault(username, [])
+    if link:
+        app["push_links"].setdefault(username, {})[tag] = link[:300]
+    else:
+        (app["push_links"].get(username) or {}).pop(tag, None)
     if tag in tags:
         tags.remove(tag)
     tags.append(tag)
@@ -362,7 +399,23 @@ async def handle_looked(request: web.Request) -> web.Response:
     their phones are taken back: every phone of theirs, not only the one in their hand."""
     from gateway.dashboard_api import _user
     user = _user(request)
+    try:
+        body = await request.json() if request.can_read_body else None
+    except Exception:
+        body = None
+    at = body.get("at") if isinstance(body, dict) else None
+    if at is not None:
+        # 22 Dec: on any other screen, only the alerts that lead to it (app.js): what they were about has been seen.
+        tags = tags_at(request.app, user["username"], at) if isinstance(at, str) and len(at) <= 600 else []
+        return web.json_response({"taken_back": await take_back(request.app, user["username"], tags) if tags else 0})
     return web.json_response({"taken_back": await take_back(request.app, user["username"])})
+
+
+async def take_back_noted(app: Any, username: str, tags: Any) -> int:
+    """take_back for those of ``tags`` that are still out for the person: nothing is sent for the others."""
+    have = set(_shown(app).get(username) or [])
+    todo = [t for t in tags if t in have]
+    return await take_back(app, username, todo) if todo else 0
 
 
 def _apple(endpoint: str) -> bool:

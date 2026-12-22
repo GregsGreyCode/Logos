@@ -3525,12 +3525,17 @@ async def handle_notifications_read(request: web.Request) -> web.Response:
         body = None
     if not isinstance(body, dict):
         return web.json_response({"error": "bad_request"}, status=400)
+    from gateway import push
     if body.get("all") is True:
-        return web.json_response(await asyncio.to_thread(_mark_read, user["id"], [], True))
+        out = await asyncio.to_thread(_mark_read, user["id"], [], True)
+        await push.take_back(request.app, user["username"])      # 22 Dec: read here, so off the phones too
+        return web.json_response(out)
     ids = body.get("ids")
     if not isinstance(ids, list) or not ids or len(ids) > 100 or not all(isinstance(i, str) and 0 < len(i) <= 200 for i in ids):
         return web.json_response({"error": "bad_request"}, status=400)
-    return web.json_response(await asyncio.to_thread(_mark_read, user["id"], ids))
+    out = await asyncio.to_thread(_mark_read, user["id"], ids)
+    await push.take_back_noted(request.app, user["username"], [f"n-{i}"[:120] for i in ids])
+    return web.json_response(out)
 
 
 async def _watch_ai(app: web.Application) -> None:

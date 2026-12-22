@@ -124,10 +124,15 @@ only a few seconds.
   site request for the person who answered, and for everyone once no agent's part of it still waits), a calendar suggestion is added or discarded, a ringing timer is
   stopped, and when anything the two-minute watch alerted for is gone (`notify_watch.withdraw`: a problem over, a
   suggestion or a draft no longer waiting, once its service has answered). Looking at Notifications takes back
-  every alert still out for that person (`POST /api/v2/push/looked`), several tags to a push. Chat messages are
+  every alert still out for that person (`POST /api/v2/push/looked`), several tags to a push. Opening any other
+  screen takes back the alerts that lead to it (the same route with `{at: "#/…"}`; `push.same_screen`: the same
+  path, and the same `?…` when the alert's link has one), since `send_to` also notes where each alert leads;
+  the page asks on arriving at a screen or coming back to the page, never on its minute's count. On that
+  screen a notification that leads there is also read (`notify.js` `visited`), unless it needs an answer.
+  Reading a notification, or all of them, takes its alert back as well. Chat messages are
   not among these: their alert goes when the chat is opened on that device. None of this reaches Apple's push
   service, which ends a subscription whose pushes show nothing: on an iPhone only the page closes alerts (a chat's
-  when it is opened, those that link to Notifications when it is opened, a draft's with its draft), and any other
+  when it is opened, those that link to Notifications or to another screen when that is opened, a draft's with its draft), and any other
   stays until it is swiped away or tapped.
 - **Muting one chat** (**Mute this chat** in the ⋯ menu of an agent's chat (on its row in the chats column from 1100 px), a group's ⋯ menu, or a long press on it in the Chats list; a muted chat shows a struck-through bell in its header): for 1 or 8
   hours, until your morning, until you turn it back on, or only when you are mentioned. This is kept

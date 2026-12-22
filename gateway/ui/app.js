@@ -584,18 +584,24 @@ for (const b of [acctBtn, acctDesk]) { b.setAttribute('aria-label', `Your accoun
 // Keep the "waiting on you" count in the menu current on every screen.
 // The bell's number: what waits on you plus what is new (notify.js).
 // And the menu's dots (11 Dec): the screens where something of that waits, and Email when it has something for you.
-const badge = () => import('./notify.js').then(async (n) => {
-  const [c, mail] = await Promise.all([n.countNew().catch(() => null), n.emailNeeds().catch(() => false)]);
+// ``arrived`` (22 Dec): the person has just come to this screen (opened it, or came back to the page), so what leads
+// here is read and its phone alerts go (notify.js visited). Never on the minute's count: a page left open on a
+// desk is not a person looking.
+const badge = (arrived = false) => import('./notify.js').then(async (n) => {
+  const f = await n.feed().catch(() => null);
+  if (f && arrived === true && document.visibilityState === 'visible') await n.visited(f, location.hash).catch(() => {});
+  const [c, mail] = await Promise.all([f ? n.countNew(f) : null, n.emailNeeds().catch(() => false)]);
   if (c) setBadge(c);
   setDots([...((c && c.screens) || []), ...(mail ? ['email'] : [])]);
 }).catch(() => {});
-badge();
-setInterval(badge, 60000);
+badge(true);
+setInterval(() => badge(), 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') badge(true); });
 // Something was dealt with (a calendar suggestion added or discarded, a request answered): the number goes down at once,
 // not on the next minute's count (2 Dec: "getting rid of notifications is super important ... clearing that annoying
 // number"). And on every change of screen, so coming back from where it was dealt with shows it gone.
-window.addEventListener('logos:notify-changed', badge);
-window.addEventListener('hashchange', badge);
+window.addEventListener('logos:notify-changed', () => badge());
+window.addEventListener('hashchange', () => badge(true));
 // The logo cycles while any of your agents is working, in Element X or on a scheduled job too.
 // Checked every 10 seconds while this page is on screen.
 const activity = async () => {

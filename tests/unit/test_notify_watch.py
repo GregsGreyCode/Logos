@@ -504,3 +504,62 @@ def test_looking_at_notifications_takes_back_every_alert_on_every_phone(tmp_path
     # Never to Apple's push service (a push that shows nothing ends the subscription there).
     assert first == [("fcm", "homelab-r1"), ("fcm", "homelab-r1"), ("fcm", "timer-t1")]
     assert json.loads((tmp_path / "push-shown.json").read_text()) == {}
+
+
+# ── seen where it is (22 Dec): the screen an alert leads to takes it back ───────────────────────────────────────
+
+def test_which_screen_an_alert_leads_to():
+    same = push.same_screen
+    assert same("#/settings/health", "#/settings/health") and same("#/settings/health", "#/settings/health/")
+    assert same("#/calendar/day/2030-01-02", "#/calendar/day/2030-01-02?from=home")       # the page's own extras do not matter
+    assert same("#/brain/kim/topics/a%20page.md", "#/brain/kim/topics/a page.md")
+    assert same("#/models/manage?at=pc", "#/models/manage?at=pc")
+    assert not same("#/models/manage?at=pc", "#/models/manage") and not same("#/models/manage?at=pc", "#/models/manage?at=fixes")
+    assert not same("#/settings/health", "#/settings") and not same("#/settings", "#/settings/health")
+    assert not same("#/noticeboard", "#/noticeboard") and not same("", "") and not same("https://example.org/", "https://example.org/")
+
+
+def test_opening_the_screen_an_alert_leads_to_takes_only_that_one_back(tmp_path, monkeypatch):
+    from gateway import notify_prefs, dashboard_api
+    monkeypatch.setattr(notify_prefs, "wants_push", lambda username, group: True)
+    monkeypatch.setattr(push, "alerts_private", lambda username: False)
+    app = {"push_store": Devices(tmp_path, ["https://fcm.googleapis.com/fcm/send/a"]), "push_session": object(), "push_folder": str(tmp_path)}
+    out = []
+
+    async def send(session, sub, message, key):
+        out.append(message.get("clear") or message.get("room"))
+        return 201
+    monkeypatch.setattr(push, "send", send)
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: {"id": "1", "username": "alex"})
+
+    class Asked:
+        can_read_body = True
+
+        def __init__(self, app, body):
+            self.app, self.body = app, body
+
+        async def json(self):
+            return self.body
+
+    async def go():
+        await push.send_to(app, "alex", "problems", {"title": "A", "room": "logos-health", "link": "#/settings/health"})
+        await push.send_to(app, "alex", "calendar", {"title": "B", "room": "cal-1", "link": "#/calendar/day/2030-01-02"})
+        await push.send_to(app, "kim", "problems", {"title": "A", "room": "logos-health", "link": "#/settings/health"})
+        out.clear()
+        again = {**app}                                                     # a restart: where each leads is remembered
+        again.pop("push_shown"); again.pop("push_links")
+        assert push.tags_at(again, "alex", "#/settings/health") == ["logos-health"]
+        looked = lambda at: push.handle_looked(Asked(again, {"at": at}))
+        assert json.loads((await looked("#/home")).body) == {"taken_back": 0} and out == []           # nothing leads there: nothing sent
+        assert json.loads((await looked("#/settings/health")).body) == {"taken_back": 1} and out == ["logos-health"]
+        assert json.loads((await looked("#/settings/health")).body) == {"taken_back": 0}              # once
+        assert json.loads((await looked(7)).body) == {"taken_back": 0}
+        assert again["push_shown"] == {"alex": ["cal-1"], "kim": ["logos-health"]}                   # the other person's stays
+        kept = json.loads((tmp_path / "push-shown.json").read_text())
+        assert kept[push.LINKS_KEY] == {"alex": {"cal-1": "#/calendar/day/2030-01-02"}, "kim": {"logos-health": "#/settings/health"}}
+        # read one by one elsewhere: its alert goes, and nothing is sent for one that has none out
+        out.clear()
+        assert await push.take_back_noted(again, "alex", ["n-none", "cal-1"]) == 1 and out == ["cal-1"]
+        assert await push.take_back_noted(again, "alex", ["n-none"]) == 0 and out == ["cal-1"]
+        assert push.LINKS_KEY not in json.loads((tmp_path / "push-shown.json").read_text()) or "alex" not in json.loads((tmp_path / "push-shown.json").read_text())[push.LINKS_KEY]
+    asyncio.run(go())

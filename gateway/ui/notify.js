@@ -187,8 +187,8 @@ export async function feed() {
 
 // The number on the bell: what waits on you, plus your agents' messages you have not read. New updates get a ring on the
 // screen but no number (they need nothing from you). Split, so the badge can say what it counts.
-export async function countNew() {
-  const { items, waiting } = await feed();
+export async function countNew(f = null) {
+  const { items, waiting } = f || await feed();
   const needs = waiting.length + items.filter(urgent).length;
   const fresh = items.filter((i) => !urgent(i) && i.type === 'message' && i.fresh);
   // The menu's dots (11 Dec): the screens where what the bell counts is waiting (an unread message from an agent is on
@@ -205,6 +205,26 @@ export async function emailNeeds() {
   const open = ((outbox && outbox.drafts) || []).filter((x) => x.state !== 'sent');
   const keys = new Set(open.map((x) => x.key));
   return open.some((x) => !x.answered) || ((inbox && inbox.conversations) || []).some((c) => c.suggestion !== 'no' && !keys.has(c.draft));
+}
+
+// Seen where it is (22 Dec): the screen now open is where these lead, so they are read without a visit to
+// Notifications, and their phone alerts are taken back (push.py handle_looked). Not what needs an answer (that
+// stays until it is dealt with) nor a chat message (read in the chat itself). Notifications has its own.
+const screenOf = (link) => { let t = String(link || ''); try { t = decodeURIComponent(t); } catch (e) { /* as it is */ }
+  const [p, q = ''] = t.split('?'); return [p.replace(/\/+$/, ''), q]; };
+export function leadsHere(link, at) {
+  const [lp, lq] = screenOf(link), [ap, aq] = screenOf(at);
+  return lp.startsWith('#/') && !/^#\/(noticeboard|notifications)$/.test(lp) && lp === ap && (!lq || lq === aq);
+}
+export async function visited(f, at) {
+  if (/^#\/(noticeboard|notifications)(\/|\?|$)/.test(at) || !/^#\/./.test(at)) return 0;
+  const seen = f.items.filter((i) => i.fresh && !urgent(i) && i.kind !== 'chat' && leadsHere(i.link, at));
+  for (const i of seen) i.fresh = false;
+  import('./push.js').then((p) => p.clearAt((link) => leadsHere(link, at))).catch(() => {});
+  await Promise.all([
+    seen.length ? api('/api/v2/notifications/read', { method: 'POST', body: { ids: seen.slice(0, 100).map((i) => i.id) } }).catch(() => {}) : null,
+    api('/api/v2/push/looked', { method: 'POST', body: { at } }).catch(() => {})]);
+  return seen.length;
 }
 
 export const markSeen = () => api('/api/v2/notifications/seen', { method: 'POST' }).catch(() => {});
