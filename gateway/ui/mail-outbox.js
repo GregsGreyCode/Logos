@@ -11,15 +11,15 @@ const call = (path, method = 'GET', body = null) => api(`/api/v2/mail/outbox${pa
 const saved = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? when(t / 1000).toLowerCase() : ''; };
 // The mail app with your drafts (10 Dec; Gmail too, 13 Dec), for a draft Logos does not send itself. One table for
 // every kind of mailbox: on an Android phone the app (its web page when the app is not installed), on an iPhone the
-// app, otherwise the web page. Gmail's app is opened at its inbox: neither app can be told to open Drafts or one
-// account. The same rules on the server, for the link an agent gives in the chat: gateway/mail_host.py app_link.
+// app, otherwise the web page. On Android Gmail's app is opened at Drafts, in the account it is on; otherwise an app
+// opens at its inbox. None can be told to open one account. The same rules on the server, for the link an agent gives in the chat: gateway/mail_host.py app_link.
 const APPS = {
   outlook: { name: 'Outlook', web: () => 'https://outlook.live.com/mail/0/drafts',
     android: (web) => `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;S.browser_fallback_url=${encodeURIComponent(web)};end`,
     ios: () => 'ms-outlook://emails' },
   gmail: { name: 'Gmail', web: (inbox) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(inbox || '')}#drafts`,
-    // A plain launch of the app: Gmail's app takes no mail.google.com link from a browser (that fell back to the web page).
-    android: (web) => `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(web)};end`,
+    // Gmail's own label link (^r is Drafts): its app takes no mail.google.com link from a browser (that fell back to the web page).
+    android: (web) => `intent://label/%5Er#Intent;scheme=gmail;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(web)};end`,
     ios: () => 'googlegmail://' },
 };
 export function mailAppHref(kind, inbox, ua = navigator.userAgent || '') {

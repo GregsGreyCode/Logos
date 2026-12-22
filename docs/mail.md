@@ -127,14 +127,15 @@ app.
   Drafts folder and to end with that link. Opened, Logos checks the mailbox is the signed-in person's own
   (anything else: 404, the same as an id that does not exist) and redirects by device (`mail_host.app_link`,
   the same rules as the Open Gmail / Open Outlook button, `mail-outbox.js` `mailAppHref`):
-  - Android: Gmail `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;…`
-    (a plain launch of the app, which opens it in one tap; Gmail's app takes no `mail.google.com` link from a browser),
+  - Android: Gmail `intent://label/%5Er#Intent;scheme=gmail;package=com.google.android.gm;…`
+    (Gmail's own label link, `^r` being Drafts: one tap opens the app at Drafts, in the account the app is on;
+    Gmail's app takes no `mail.google.com` link from a browser),
     Outlook `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;…`, each with
     `S.browser_fallback_url` = the web page, which Chrome opens when the app is not installed.
   - iPhone / iPad: `googlegmail://`, `ms-outlook://emails` (no fallback).
   - Anything else: the web page (Gmail's Drafts for that account; Outlook's Drafts folder).
-  Neither app can be opened at its Drafts folder or at one account from a link: on a phone the app opens at
-  its inbox, and the agent's words say which Drafts folder. The chat shows the link without the ↗ and, on a
+  No app can be opened at one account or at one draft from a link, and only Gmail's on Android at its Drafts
+  folder: otherwise the app opens at its inbox, and the agent's words say which Drafts folder. The chat shows the link without the ↗ and, on a
   phone, opens it in place (so Chrome can hand it to the app); elsewhere in a new tab.
 - **Rules the service enforces**: only the agent's own person's mailboxes (the same token and
   mailbox rules as reading; the household agent has no token at all); only a mailbox whose switch

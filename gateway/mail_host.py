@@ -152,8 +152,8 @@ def box_of(env: Mapping[str, str], person: str, box_id: str) -> Optional[dict]:
 
 # Where a person's draft is, in their own mail app: the same rules as gateway/ui/mail-outbox.js mailAppHref. On an
 # Android phone an intent for the app (Chrome opens the web page when the app is not installed: browser_fallback_url),
-# on an iPhone the app's own scheme, anywhere else the web page. Gmail's app opens at its inbox: it cannot be told to
-# open Drafts, nor which account. The agent's chat link is GET /mail/open?box=<id> (gateway/mail_connect.py), which
+# on an iPhone the app's own scheme, anywhere else the web page. On Android Gmail's app opens at Drafts, in the account it
+# is on; elsewhere an app opens at its inbox. None can be told which account. The agent's chat link is GET /mail/open?box=<id> (gateway/mail_connect.py), which
 # answers with this, so the address never appears in a chat.
 def _web(kind: str, address: str) -> str:
     from urllib.parse import quote
@@ -165,9 +165,10 @@ def _web(kind: str, address: str) -> str:
 _ANDROID = {"outlook": "intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;"
                        "S.browser_fallback_url={web};end",
             # Gmail's app takes no mail.google.com link from a browser (that one fell back to the web page, which
-            # then offered the app: two taps); it does take a plain launch from one.
-            "gmail": "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;"
-                     "package=com.google.android.gm;S.browser_fallback_url={web};end"}
+            # then offered the app: two taps). It takes its own label link from one: gmail://label/^r is Drafts,
+            # in the account the app is on (a form with the account in it opens the inbox).
+            "gmail": "intent://label/%5Er#Intent;scheme=gmail;package=com.google.android.gm;"
+                     "S.browser_fallback_url={web};end"}
 _IOS = {"outlook": "ms-outlook://emails", "gmail": "googlegmail://"}
 APP_NAME = {"outlook": "Outlook", "gmail": "Gmail"}
 
