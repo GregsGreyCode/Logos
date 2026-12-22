@@ -550,6 +550,11 @@ def denies(text: str) -> bool:
     return False
 
 
+def names_house(asked: Any) -> bool:
+    """The request names a light, a device or a room (not only a command word, as :func:`house_request` also takes)."""
+    return bool(_HOUSE_WORDS.search(_plain(str(asked or ""))))
+
+
 def house_request(asked: Any) -> bool:
     """The request is about the house: a command word (fast_home.homeish) or a room, light or device named."""
     asked = str(asked or "")

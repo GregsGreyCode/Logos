@@ -524,7 +524,13 @@ kitchen lights off", and without thinking the model picks the right tool far mor
 - **Which turns:** a speaker turn about the house (lights, scenes, switches and plugs, the robot vacuum, the shared
   lists), timers, the weather, or reading the calendar. Not a turn whose words plainly need more (mail, messages,
   reminders, notes, the brain, changing the calendar, birthdays, the web, energy, skills, asking another agent;
-  `NEEDS_MORE` in `gateway/voice_converse.py`), and not a turn that thinks.
+  `NEEDS_MORE` in `gateway/voice_converse.py`), not a request that names a page of the agent's brain, and not a turn
+  that thinks.
+- **A page of the brain:** a request with a word from the name of a page or folder under `topics/` or `projects/`
+  ("the boilers" for `topics/boiler-service.md`; singular or plural) keeps the whole prompt, so the agent can read the page
+  (`names_topic`). Dated names and everyday words (list, light, calendar, house …) name nothing, and a command stays
+  short. The names come from the brain's listing and are kept 10 minutes (`topic_words_for`); only page names, never
+  what a page says.
 - **How:** Logos starts that turn's instructions with a short part of its own (who it is, the time, the house rules a
   speaker turn needs, what it can do here). The model guard (`short_for_speaker`) sees it and sends the model only that
   system text and the speaker's tools (`mcp_house_*`, the timers, undo, reading the calendar, the weather). hermes is
@@ -532,6 +538,14 @@ kitchen lights off", and without thinking the model picks the right tool far mor
 - **When it needs more:** the model answers exactly `[need more]` when the request needs a tool it does not have here.
   That answer is never said or posted; the same request goes again at once, in the same conversation, with the whole
   prompt and every tool.
+- **When it says it cannot:** a short turn that called no tool and answers that it does not know, has no access or
+  can only help with other things (`gives_up`) is handed over the same way, and that answer is not said. The second
+  turn is told, after the person's words, to look in its brain and with its tools first. Said as they are: an answer
+  that asks something back, one that says a thing is not set up, one to a request that names a light, a device or a
+  room (the short turn has those tools), and a refusal about the house, which has
+  [its own second try](#never-done-when-nothing-was-sent). The first answer still shows in the agent's chat, with a
+  line after it that it was not said aloud. Spoken as it comes, only an answer whose first sentence gives up is
+  caught.
 - **Logged and counted:** the timing record has `short` or `handed_over`, the guard's log line `short`, and `/metrics`
   has `logos_voice_handed_over_total{agent}`. Never the words.
 - **Off switch:** `LOGOS_SPEAKER_SHORT=off` in the dashboard's environment (default on).
@@ -987,6 +1001,8 @@ Tests**, for whoever manages Logos and the speaker's household admins (the `voic
 | Understanding | Whole requests by meaning (`meaning_match`) | on | Logos |
 | Understanding | Voice notes may be misheard (`voice_note_context`) | on | agents |
 | Understanding | A command at the front of the sentence (`tv_front_command`), TV on only | on | Logos, speech to text |
+| Understanding | A request that names a brain page gets every tool (`brain_topics_full`) | on | Logos |
+| Answering | Every tool after "I don't have access" (`no_access_full`) | on | Logos |
 | Answering | Routines change only when asked (`routines_asked_only`) | on | Logos |
 | Answering | Timers start only when asked (`timers_asked_only`) | on | Logos |
 | Answering | An answer of only details says it is in the chat (`details_in_chat`) | on | Logos |

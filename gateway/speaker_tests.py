@@ -161,6 +161,11 @@ SWITCHES: Tuple[Switch, ...] = (
            ("logos",),
            "The same, when the agent only used other tools (a routine's, say) that changed nothing, and none of the "
            "house's. Also catches \"I don't have the ability to turn off …\"."),
+    Switch("no_access_full", "Every tool after “I don't have access”", "answering", True, ("logos",),
+           "A quick answer that says the agent does not know or has no access, given without using a tool, is not "
+           "said: the request goes again with the brain and every tool."),
+    Switch("brain_topics_full", "A request that names a brain page gets every tool", "understanding", True, ("logos",),
+           "Off: only the fixed words (notes, mail, remember …) do."),
     Switch("question_read_backed", "A question answered from a reading is believed", "answering", True, ("logos",),
            "\"Is the balcony light on?\" answered after the agent read the lights is said, not held back."),
     Switch("failed_tool_no_claim", "A failed timer tool backs no claim", "answering", True, ("logos",),

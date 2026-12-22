@@ -13,7 +13,7 @@ from gateway import model_guard as mg
 from gateway import presence, tts
 from gateway import voice_converse as vc
 from gateway import voice_timing as vt
-from tests.unit.test_speaker_retry import Runs
+from tests.unit.test_speaker_retry import Runs, tool
 from tests.unit.test_voice_converse import FakeLinks, ev
 from tests.unit.test_voice_speed import _app, _post
 
@@ -281,3 +281,114 @@ def test_a_speaker_turn_at_the_service_gets_busy_times_unless_it_asks_full():
     plain = o.call(svc, o.ticket("speaker:pe1"))
     assert plain["people_events"] == 0 and plain["events"] == []
     assert o.call(svc, o.ticket("speaker:pe1"), people="full")["people_events"] == 2
+
+
+# ── a short turn that says it cannot, and a request that names a brain page (22 Dec) ──────────────────────────────
+
+NO_ACCESS = "I don't have access to information about the boiler. I can only help with lights and timers."
+
+
+def test_what_gives_up_and_what_does_not():
+    for a in (NO_ACCESS, "I’m not sure when that is.", "I do not know that.", "I can't help with that.",
+              "Je ne sais pas.", "Je n'ai pas accès à cette information."):
+        assert vc.gives_up(a), a
+    for a in ("Kitchen lights off.", "You don't have any timers running.", "Nothing on the calendar today.",
+              "The heating is not set up, so I can't help with that.", "Le chauffage n'est pas configuré.", "I'm not sure which light you mean, the kitchen or the hall?", ""):
+        assert not vc.gives_up(a), a
+
+
+def test_a_short_turn_that_says_it_has_no_access_is_asked_again_with_every_tool(caplog, monkeypatch):
+    notes = []
+
+    async def post_unbacked(*a, **k):
+        notes.append(k.get("note"))
+        return True
+    monkeypatch.setattr(vc, "post_unbacked", post_unbacked)
+    caplog.set_level("INFO")
+    t = vt.Timings(None)
+    client, out = ask([[ev("run_completed", NO_ACCESS)], [ev("run_completed", "In March.")]],
+                      "when was the boiler last serviced", timings=t)
+    (t1, k1), (t2, k2) = client.started
+    assert k1["session_id"] == k2["session_id"]
+    assert k1["instructions"].startswith(vc.SHORT_MARK) and vc.SHORT_MARK not in k2["instructions"]
+    assert k2["instructions"] == k1["instructions"][len(vc.short_head(HOME, "household")) + 1:]
+    assert t2 != t1 and t2 == f"{t1}\n\n{vc.NO_ACCESS_NOTE}"
+    assert said(out) == "In March." and t.rows[-1].get("handed_over") is True
+    assert notes == [vc.no_access_chat_note(NO_ACCESS)] and notes[0].startswith("Not said aloud: “I don't have access")
+    assert "said it could not" in caplog.text and "boiler" not in caplog.text            # never the words
+
+
+def test_it_is_said_as_it_is_when_a_tool_was_called_or_the_thing_is_not_set_up_or_the_switch_is_off():
+    from gateway import speaker_tests
+    client, out = ask([[tool("mcp_calendar_list_events"),
+                        ev("run_completed", "I don't see anything about that on the calendar.")]], "what's on today")
+    assert len(client.started) == 1 and said(out).startswith("I don't see anything")
+    vc._chains.clear()
+    client, out = ask([[ev("run_completed", "The heating is not set up, so I can't help with that.")]],
+                      "what's the heating at")
+    assert len(client.started) == 1
+    vc._chains.clear()
+    client, out = ask([[ev("run_completed", "I'm not sure.")]], "is the balcony light on?")     # the short turn's own tools
+    assert len(client.started) == 1
+    vc._chains.clear()
+    speaker_tests.save("no_access_full", False)
+    client, out = ask([[ev("run_completed", NO_ACCESS)]], "when was the boiler last serviced")
+    assert len(client.started) == 1 and said(out).startswith("I don't have access")
+
+
+def test_streamed_a_first_sentence_that_gives_up_is_not_spoken(monkeypatch):
+    monkeypatch.setenv(vc.STREAM_ENV, "1")
+    client, text = ask([[ev("token", "I don't have access to that. "), ev("token", "Sorry."),
+                         ev("run_completed", "I don't have access to that. Sorry.")],
+                        [ev("token", "In March."), ev("run_completed", "In March.")]],
+                       "when was the boiler last serviced", body={"stream": True}, raw=True)
+    spoken = [tts.unmark(x["speech"])[0] for x in lines_of(text) if x["type"] == "speech" and not x.get("filler")]
+    assert spoken == ["In March."] and len(client.started) == 2
+
+
+def test_the_words_that_name_a_brain_page():
+    words = vc.topic_words([{"path": "topics/boiler-service.md"}, {"path": "topics/lessons.md"}, {"path": "people/sam.md"},
+                            {"path": "projects/House/Kitchen refit.md"}, {"path": "daily/2026-12-03.md"},
+                            {"path": "topics/2026-plans.md"}, {"path": "lists.md"}])
+    assert words == {"boiler", "service", "kitchen", "refit"}
+    assert vc.names_topic("When do the boilers get looked at?", words)
+    assert vc.names_topic("how is the refit going", words)
+    assert not vc.names_topic("what's on the shopping list", words) and not vc.names_topic("anything", frozenset())
+
+
+def test_a_request_that_names_a_brain_page_is_not_short_and_a_command_still_is(monkeypatch):
+    import time as _time
+    monkeypatch.setitem(vc._topics, "household", (_time.monotonic(), frozenset({"boiler", "service", "kitchen"})))
+    t = vt.Timings(None)
+    client, out = ask([[ev("run_completed", "In March.")]], "when was the boiler last serviced", timings=t)
+    assert vc.SHORT_MARK not in client.started[0][1]["instructions"] and "short" not in t.rows[-1]
+    vc._chains.clear()
+    client, _ = ask([[ev("run_completed", "Kitchen lights off.")]], "turn the kitchen lights off please", timings=t)
+    assert client.started[0][1]["instructions"].startswith(vc.SHORT_MARK)
+    vc._chains.clear()
+    from gateway import speaker_tests
+    speaker_tests.save("brain_topics_full", False)
+    client, _ = ask([[ev("run_completed", "In March.")]], "when was the boiler last serviced", timings=t)
+    assert client.started[0][1]["instructions"].startswith(vc.SHORT_MARK)
+
+
+def test_the_brain_page_names_are_read_once_and_kept(monkeypatch):
+    import asyncio
+    from gateway import brain_reader
+    calls = []
+
+    def list_index(runtime, agent):
+        calls.append(agent)
+        return {"pages": [{"path": "topics/boiler-service.md"}]}
+    monkeypatch.setattr(brain_reader, "list_index", list_index)
+    monkeypatch.setattr(vc, "_topics", {})
+
+    class Backend:
+        runtime = object()
+
+    async def go():
+        app = {"sandbox_backend": Backend()}
+        first = await vc.topic_words_for(app, "household")
+        return first, await vc.topic_words_for(app, "household"), await vc.topic_words_for({}, "other")
+    first, second, none = asyncio.run(go())
+    assert first == second == {"boiler", "service"} and calls == ["household"] and none == frozenset()

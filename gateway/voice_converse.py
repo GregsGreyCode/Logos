@@ -701,13 +701,134 @@ def short_head(definition: Mapping[str, Any], agent: str, now: Optional[datetime
         + ('For what a named person is doing, call list_events with people "full". '
            if str(d.get("role") or "") == "household" and "reading the calendar" in short_tools(d) else "")
         + f"If the request needs anything you have no tool for here (mail, messages, reminders, notes, changing the "
-        f"calendar, the web, what you remember about the household), reply with exactly {NEED_MORE} and nothing "
-        "else: it is then passed to you again with all your tools.")
+        f"calendar, the web, what you remember or have written down about the household), reply with exactly "
+        f"{NEED_MORE} and nothing else: it is then passed to you again with all your tools. Never say you have no "
+        f"access to something or do not know it: reply {NEED_MORE}.")
 
 
 def handed_over(words: Any) -> bool:
     """A short turn's answer that asks for the whole prompt and every tool."""
     return NEED_MORE in str(words or "").lower()
+
+
+# ── a short turn that says it cannot, and a request about a brain page (22 Dec) ─────────────────────────────────
+# A real request at the speaker, about something written on a page of the agent's brain: none of NEEDS_MORE's words
+# was in it, so it went out short, and the model, with no tool for it, said it had no access to that instead of
+# answering NEED_MORE. Two things now send such a request to the whole prompt:
+# - an answer of a short turn that called no tool and says the agent does not know, has no access or cannot help
+#   (:func:`gives_up`) is not said: it is handed over as NEED_MORE is, with :data:`NO_ACCESS_NOTE` after the
+#   person's words and a line in the agent's chat (:func:`no_access_chat_note`) (speaker test
+#   ``no_access_full``). A refusal about the house keeps its own second try (claim_guard.retry_for), and a request
+#   that names a light, a device or a room is never handed over this way (the short turn has those tools);
+# - a request that names a page of the agent's brain (a word of a page's or folder's name under topics/ or projects/,
+#   :func:`names_topic`) is never short (speaker test ``brain_topics_full``). The names are read from the brain's
+#   listing and kept :data:`TOPICS_S` seconds (:func:`topic_words_for`); a command stays short.
+_NO_ACCESS = re.compile(
+    r"\bi (?:don't|do not) (?:have|know|see|keep|hold)\b|\bi (?:have|hold|keep|see) no\b|\bi(?:'m| am) (?:unable|not able|not sure)\b|"
+    r"\bi (?:can't|cannot|can not|couldn't|could not) (?:help|answer|find|tell|check|look|see|say|access|know|give)\b|"
+    r"\bi can only\b|\bnot something i\b|\bno (?:access|information) (?:to|about|on)\b|"
+    r"\bje n'ai (?:pas|aucune?)\b|\bje ne (?:sais|connais|peux|trouve|vois) pas\b|\baucune (?:information|idée)\b", re.I)
+_NOT_SET_UP = re.compile(r"\b(?:(?:not|n't) (?:set up|connected|installed)|pas (?:configur|install|connect))", re.I)
+NO_ACCESS_NOTE = ("(Logos: your last answer said you could not answer this. It came from a short set of tools and was "
+                  "not said aloud. You now have every tool: look for the answer in your brain and with your tools, and "
+                  "answer from what you find, before you say you do not know.)")
+
+
+def no_access_chat_note(said: str) -> str:
+    """For the agent's chat: the short turn's answer was not said aloud, and the request went again with every tool."""
+    return (f"Not said aloud: “{said.strip()}” That was answered with the speaker's short set of tools, so Logos asked "
+            "again with every tool.")
+
+
+def gives_up(words: Any) -> bool:
+    """The answer says the agent does not know, has no access or cannot help ("I don't have access to …", "I can only
+    help with …", "Je ne sais pas"). Not one that asks something back ("I'm not sure which light you mean, …?"), nor
+    one that says a thing is not set up (locks, heating: true with every tool)."""
+    s = str(words or "").replace("\u2019", "'")
+    return bool(_NO_ACCESS.search(s)) and "?" not in s and not _NOT_SET_UP.search(s)
+
+
+TOPICS_S = 600.0                      # an agent's brain page names are kept this long for the speaker
+TOPICS_RETRY_S = 60.0                 # a brain that could not be read is tried again after this long
+TOPICS_WAIT_S = 0.5                   # the first reading may take this long of a request; after that never
+TOPIC_FOLDERS = ("topics", "projects")
+_TOPIC_WORD = re.compile(r"[a-zà-öø-ÿ]{3,}")
+#: Never a topic on their own: everyday words, and the words of what a short turn does itself.
+_TOPIC_STOP = frozenset("""
+the and for with from into about what when where which who whose why how that this these those there here have has had
+does did will would can could should are was were been being its our your their his her them they you not but any all
+some one two new old next last first time times day days week weeks month months year years today tomorrow tonight
+morning evening night now then please thanks out off down over under again more less much many very just also only
+general misc other stuff things thing info notes note log logs changelog lessons readme open questions page pages
+file files list lists todo shopping light lights lamp lamps scene scenes switch plug plugs timer timers alarm alarms
+routine routines music song songs play weather calendar event events house home room rooms flat vacuum hoover robot
+les des une pour avec dans sur que qui quoi quand comment est sont pas plus tout tous cette ces mon ton son nos vos
+maison liste listes lumière lumières minuteur musique météo calendrier
+""".split())
+_topics: dict = {}                    # agent -> (read at, words)
+_topics_busy: set = set()
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") and not word.endswith("ss") else word
+
+
+def topic_words(pages: Any) -> frozenset:
+    """The words that name a subject page of a brain: of each page's file name and folders under topics/ or projects/
+    (``topics/boiler-service.md`` gives boiler and service). Dated names and everyday words are left out."""
+    out = set()
+    for p in pages or ():
+        path = str((p or {}).get("path") or "") if isinstance(p, Mapping) else ""
+        parts = path.lower().split("/")
+        if len(parts) < 2 or parts[0] not in TOPIC_FOLDERS:
+            continue
+        for part in parts[1:]:
+            if any(c.isdigit() for c in part):
+                continue
+            out.update(_stem(w) for w in _TOPIC_WORD.findall(part[:-3] if part.endswith(".md") else part)
+                       if w not in _TOPIC_STOP and _stem(w) not in _TOPIC_STOP)
+    return frozenset(out)
+
+
+def names_topic(text: Any, words: Any) -> bool:
+    """``text`` has a word that names a page of the brain (:func:`topic_words`), singular or plural."""
+    if not words:
+        return False
+    return any(_stem(w) in words for w in _TOPIC_WORD.findall(str(text or "").lower()))
+
+
+async def topic_words_for(app: Any, agent: str, clock: Any = time.monotonic) -> frozenset:
+    """The agent's brain page words, from memory when read in the last :data:`TOPICS_S` seconds. Older: what is
+    held is returned and the brain is read again behind it. Never read yet: waited for :data:`TOPICS_WAIT_S`
+    at most. Never raises; a brain that cannot be read names nothing."""
+    from gateway import agent_chat, brain_reader
+    held = _topics.get(agent)
+    if held is not None and clock() - held[0] < TOPICS_S:
+        return held[1]
+
+    async def read() -> None:
+        try:
+            runtime = agent_chat.runtime_of(app.get("sandbox_backend"))
+            if runtime is None:
+                raise LookupError("no runtime")
+            listing = await asyncio.to_thread(brain_reader.list_index, runtime, agent)
+            _topics[agent] = (clock(), topic_words((listing or {}).get("pages")))
+        except Exception as e:                       # what is held stays; read again in TOPICS_RETRY_S, not at each request
+            _topics[agent] = (clock() - TOPICS_S + TOPICS_RETRY_S, held[1] if held is not None else frozenset())
+            logger.info("voice: %s's brain page names were not read (%s)", agent, type(e).__name__)
+        finally:
+            _topics_busy.discard(agent)
+
+    if agent not in _topics_busy:
+        _topics_busy.add(agent)
+        task = asyncio.ensure_future(read())
+        if held is None:
+            try:
+                await asyncio.wait_for(asyncio.shield(task), TOPICS_WAIT_S)
+            except Exception:
+                pass
+    held = _topics.get(agent)
+    return held[1] if held is not None else frozenset()
 
 
 # ── speaking sooner (3 Dec) ───────────────────────────────────────────────────────────────────────────────
@@ -813,7 +934,8 @@ async def answer_deltas(client: Any, text: str, *, session_id: str, instructions
 
 async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after: float = FILLER_S,
                             wait: float = WAIT_S, clock: Any = time.monotonic,
-                            watch: Any = None, seen: Any = None, hold: Any = None) -> tuple[str, str, str, bool]:
+                            watch: Any = None, seen: Any = None, hold: Any = None,
+                            waits: Any = None) -> tuple[str, str, str, bool]:
     """Run a turn whose pieces are spoken as they come: ``send(words, filler)`` (awaited) says the filler after
     ``filler_after`` seconds with nothing to say yet (once), and the first sentence as soon as it is complete.
     Returns (outcome, the whole answer, what was already said of it, whether the filler was said). The caller says
@@ -823,7 +945,8 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
     claim_guard.Seen) is told each tool call too; a first sentence that says a house action was done while no call
     so far backs it is not said here: it waits for the end of the turn, where the caller knows (gateway/claim_guard.py).
     ``hold()`` true (7 Dec, speaker test firm_second_try): a command nothing has been done for yet, so its first sentence
-    waits too (the turn may be asked once more). Any other first sentence is said at once, as before."""
+    waits too (the turn may be asked once more), and so does one ``waits(first)`` is true for (22 Dec: a short turn that
+    says it cannot). Any other first sentence is said at once, as before."""
     from gateway import claim_guard
     from gateway.hermes_client import HermesError
     started = clock()
@@ -886,7 +1009,7 @@ async def speak_as_it_comes(deltas: Any, send: Any, *, filler: str, filler_after
                 first = first_sentence(state["buf"])
                 words = spoken(first) if first else ""
                 if words and (claim_guard.looks_unbacked(first, seen) or claim_guard.looks_refusal(first, seen)
-                              or (hold is not None and hold())):
+                              or (hold is not None and hold()) or (waits is not None and waits(first))):
                     state["waits"] = True        # "Hoovering the hall now." with no call yet: the end of the turn decides
                 elif words:
                     state["said"] = first
@@ -1786,6 +1909,12 @@ async def handle_converse(request: "Any") -> "Any":
     # A short prompt and the speaker's tools only, when the words are about what those tools do (5 Dec, above).
     full_instructions = instructions
     timing["short"] = short_mode(routine["ask"] or text, timing["thinking"])
+    plain_words = routine["ask"] or without_wake(text, agent, definition)
+    if (timing["short"] and speaker_tests.on("brain_topics_full") and not misheard.command_like(plain_words)
+            and names_topic(plain_words, await topic_words_for(request.app, agent))):
+        timing["short"] = False                            # it names a page of the agent's brain (22 Dec)
+        logger.info("voice: %s via %s: the request names a page of the brain (%d characters heard): every tool",
+                    agent, device[:12], len(text))
     if timing["short"]:
         instructions = f"{short_head(definition, agent)} {instructions}"
     asked = voice_id.tagged(routine["ask"] or without_wake(text, agent, definition), who)
@@ -1896,14 +2025,42 @@ async def handle_converse(request: "Any") -> "Any":
         base = base.replace(SHORT_RULE, THINK_RULE) if SHORT_RULE in base else f"{base} {THINK_RULE}"
         return f"{base} {claim_guard.DENIED_NOTE}" if denied else base
 
-    def over() -> str:
-        """A short turn answered NEED_MORE: the same request goes again, in the same conversation, with the whole
-        prompt and every tool. Returns the instructions for it."""
-        logger.info("voice: %s via %s: the short prompt was not enough (%d characters heard): asked again with every "
-                    "tool", agent, device[:12], len(text))
+    def over(gave_up: str = "") -> tuple:
+        """A short turn answered NEED_MORE, or said it could not (``gave_up``, its words): the same request goes again,
+        in the same conversation, with the whole prompt and every tool. Returns the instructions and the person's turn
+        for it (with :data:`NO_ACCESS_NOTE` after the words when it gave up, and a line in the agent's chat)."""
+        logger.info("voice: %s via %s: %s (%d characters heard): asked again with every tool", agent, device[:12],
+                    "the short turn said it could not, with no tool called" if gave_up else
+                    "the short prompt was not enough", len(text))
         stats.handed_over[agent] = stats.handed_over.get(agent, 0) + 1
         timing["short"], timing["handed_over"] = False, True
-        return full_instructions
+        if not gave_up:
+            return full_instructions, asked
+        asyncio.ensure_future(post_unbacked(request.app, agent, definition, without_wake(text, agent, definition), "", "",
+                                            who.username if who is not None and who.known else "",
+                                            note=no_access_chat_note(spoken(presence.spoken_part(gave_up) or ""))))
+        return full_instructions, misheard.with_note(asked, NO_ACCESS_NOTE)
+
+    def lacking(outcome: str, words: str) -> bool:
+        """A short turn that called no tool and says it does not know or has no access (22 Dec, above): handed over
+        as NEED_MORE is. Not a refusal the house's own second try is for (claim_guard.retry_for)."""
+        try:
+            if not timing["short"] or outcome != "ok" or watch.held or seen.calls or not seen.complete:
+                return False
+            said = presence.spoken_part(words) or ""
+            if not speaker_tests.on("no_access_full") or claim_guard.retry_for(said, seen, families_offered(definition)):
+                return False
+            if claim_guard.names_house(request_words):          # a light, a device, a room: the short turn's own tools
+                return False
+            return gives_up(said)
+        except Exception as e:                      # a fault here never mutes the speaker
+            logger.warning("voice: whether the short turn gave up was not worked out (%s)", type(e).__name__)
+            return False
+
+    def waits_first(first: str) -> bool:
+        """Spoken as it comes: a short turn's first sentence that gives up, with no tool called yet, waits for the end."""
+        return bool(timing["short"] and not seen.calls and speaker_tests.on("no_access_full") and gives_up(first)
+                    and not claim_guard.names_house(request_words))
 
     def give_up(said: str) -> tuple:
         """The honest line in place of the agent's answer (speaker test firm_second_try): "Sorry, I couldn't do that.",
@@ -1977,9 +2134,9 @@ async def handle_converse(request: "Any") -> "Any":
     if not timing["stream"]:
         outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
                                        seen=seen)
-        if timing["short"] and outcome == "ok" and handed_over(words):
-            instructions, seen = over(), new_seen()
-            outcome, words = await collect(client, asked, session_id=session_id, instructions=instructions, watch=watch,
+        if timing["short"] and outcome == "ok" and (handed_over(words) or lacking(outcome, words)):
+            (instructions, again), seen = over("" if handed_over(words) else words), new_seen()
+            outcome, words = await collect(client, again, session_id=session_id, instructions=instructions, watch=watch,
                                            seen=seen, wait=max(1.0, WAIT_S - (time.monotonic() - started)))
         family = once_more(outcome, words)
         if family:
@@ -2026,15 +2183,17 @@ async def handle_converse(request: "Any") -> "Any":
     try:
         outcome, words, early, filler_said = await speak_as_it_comes(
             answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
-            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch, seen=seen, hold=hold)
+            filler=filler_for(lang, timing["thinking"]), filler_after=FILLER_S, watch=watch, seen=seen, hold=hold,
+            waits=waits_first)
     except HermesError as e:
         logger.warning("voice: could not start a run: %s", e)
         outcome, words, early, filler_said = "down", DOWN, "", False
-    if timing["short"] and outcome == "ok" and handed_over(words) and not early:
-        instructions, seen = over(), new_seen()           # "[need more]" was never said (it starts with "[")
+    if timing["short"] and outcome == "ok" and not early and (handed_over(words) or lacking(outcome, words)):
+        # "[need more]" was never said (it starts with "["), nor a first sentence that gives up (waits_first)
+        (instructions, asked_again), seen = over("" if handed_over(words) else words), new_seen()
         try:
             outcome, words, early, again = await speak_as_it_comes(
-                answer_deltas(client, asked, session_id=session_id, instructions=instructions, seen=seen), send,
+                answer_deltas(client, asked_again, session_id=session_id, instructions=instructions, seen=seen), send,
                 filler="" if filler_said else filler_for(lang, False),
                 filler_after=max(0.0, FILLER_S - (time.monotonic() - started)),
                 wait=max(1.0, WAIT_S - (time.monotonic() - started)), watch=watch, seen=seen, hold=hold)
