@@ -1252,6 +1252,9 @@ a.btn.mx-new { justify-content: center; }
 /* A conversation with something you have not seen (9 Dec): a dot after its title, in the Chats column and on a phone's chips. */
 .conv-new { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
 .conv-link.unread .conv-title { font-weight: 600; }
+/* In the list a count takes the time's place (22 Dec), drawn like an agent row's count; the phone's chips keep the dot. */
+.conv-link .conv-count { width: auto; height: auto; min-width: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 999px; color: var(--accent-ink);
+  font-size: var(--t-xs); font-weight: 700; text-align: center; line-height: 20px; }
 .mx-chip .conv-new { margin-left: 7px; }
 .mx-chips { display: none; }
 @media (max-width: 599px) {
@@ -3593,6 +3596,12 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .void-rec-dock { position: fixed; z-index: 25; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 16px); display: flex; justify-content: center; pointer-events: none; }
 .void-rec-dock .rec-bar { pointer-events: auto; width: 100%; max-width: 560px; box-shadow: 0 10px 28px rgb(0 0 0 / .45); background: var(--surface); }
 @media (min-width: 600px) { .void-rec-dock { bottom: 28px; left: 240px; } }
+/* Beside the chats column the strip is in the middle of the page's own room, right of the column: from 240 px it ran
+   under the column in a narrower window or with a wider column (its bin and time hidden), or over it with the full menu. */
+@media (min-width: 1100px) {
+  html.rail-shown .void-rec-dock { left: calc(var(--nav-w) + var(--chats-w) + 16px); }
+  html.nav-icons.rail-shown .void-rec-dock { left: calc(var(--rail-w) + var(--chats-w) + 16px); }
+}
 
 
 /* Beta (23 Nov): People, Models and Claude Advisor could be changed or removed. */

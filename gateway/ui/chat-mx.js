@@ -1849,6 +1849,18 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const s = seenNow(), l = lastIn(key);
     return l.other > Math.max(s.floor, s.at[key] || 0, l.mine);
   };
+  // How many messages from someone else an unread conversation holds since it was last seen, of those the page has (a
+  // conversation only listed by the server has none here): at least 1, since isUnread() said so.
+  function unreadCount(key) {
+    const s = seenNow(), mark = Math.max(s.floor, s.at[key] || 0, lastIn(key).mine);
+    let n = 0;
+    for (const e of room.getLiveTimeline().getEvents()) {
+      if (e.getType() !== 'm.room.message' || e.isRedacted?.() || e.getSender() === me || e.getTs() <= mark || e.getContent()['m.relates_to']?.rel_type === 'm.replace') continue;
+      const r = e.threadRootId, inMain = !r || r === e.getId() || (briefs.get(r) === e && (replyMap.get(r)?.count || 1) <= 1);
+      if (key === 'main' ? inMain && e.getContent().msgtype !== 'm.notice' && !cronJob(e) : r === key && r !== e.getId()) n++;
+    }
+    return Math.max(1, n);
+  }
   // The conversation on screen has been seen, up to its last message. Only while the page is on screen.
   function markSeen() {
     const key = here();
@@ -1895,7 +1907,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     const unread = new Map(['main', ...list.map((t) => t.id)].map((k) => [k, isUnread(k)]));
     // Main's own time: its agent's row has the ⋯ where its time was while this chat is open, so the list says it.
     const mainIn = lastIn('main'), mainLast = Math.max(mainIn.other, mainIn.mine);
-    const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), mainLast, list.map((t) => [t.id, t.title, t.last]), [...unread]]);
+    // A conversation with something new says how many (22 Dec: a count where its time was, so it is plain there is something to open).
+    const counts = new Map([...unread].filter(([, on]) => on).map(([k]) => [k, unreadCount(k)]));
+    const sig = JSON.stringify([threadId, isNew, new Date().toDateString(), mainLast, list.map((t) => [t.id, t.title, t.last]), [...unread], [...counts]]);
     // Kept on this device for the next opening (chat-open.js): where the newest unread message is, worked out when the lists change.
     // (Also when Main's newest message from someone else changes: it can then win over a thread's.)
     const hs = `${sig}|${mainIn.other}`;
@@ -1905,8 +1919,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     if (sig === listsSig) return;
     listsSig = sig;
     const dot = (key, on) => (!on && unread.get(key) ? h('span', { class: 'conv-new', role: 'img', 'aria-label': 'New messages', title: 'New messages' }) : null);
-    const link = (href, title, last, on, key) => { const d = dot(key, on); return h('a', { href, class: `conv-link${d ? ' unread' : ''}`, 'aria-current': on ? 'true' : null },
-      h('span', { class: 'conv-title' }, title), d, h('span', { class: 'when' }, last ? listWhen(last / 1000) : '')); };   // a list's time: the time today, else the date, as on the rows above it
+    // A row ends in its time (a list's time: the time today, else the date, as on the rows above it), or, with something new, in the count.
+    const count = (key, on) => { if (on || !unread.get(key)) return null; const n = counts.get(key) || 1, words = n === 1 ? '1 new message' : `${n} new messages`;
+      return h('span', { class: 'conv-new conv-count', role: 'img', 'aria-label': words, title: words }, String(n)); };
+    const link = (href, title, last, on, key) => { const d = count(key, on); return h('a', { href, class: `conv-link${d ? ' unread' : ''}`, 'aria-current': on ? 'true' : null },
+      h('span', { class: 'conv-title' }, title), d || h('span', { class: 'when' }, last ? listWhen(last / 1000) : '')); };
     convList.replaceChildren(link(main, 'Main conversation', mainLast, !threadId && !isNew, 'main'),
       ...list.map((t) => link(`${main}/thread/${encodeURIComponent(t.id)}`, t.title, t.last, t.id === threadId, t.id)));
     const chip = (href, label, on, extra, title = label, key = null) => { const d = key ? dot(key, on) : null; return h('a', { href, class: `mx-chip${on ? ' on' : ''}${extra || ''}${d ? ' unread' : ''}`, role: 'tab', 'aria-selected': String(!!on), title }, h('span', { class: 'chip-text' }, label), d); };

@@ -1,7 +1,7 @@
 // A conversation with something you have not seen says so (9 Dec: "if i'm up to date with luna in my main chat but if
 // i've got unread messages in my daily question conversation, i would like it visible ... a little notification icon next
-// to the conversation title in the chats column"). A dot after the title, in the Chats column on a desktop and on the
-// phone's chips: for a reply from the agent in a conversation you are not in, and for Main when you are in another one.
+// to the conversation title in the chats column"). A count at the end of its row in the Chats column on a desktop (22 Dec: where
+// the time was, so it is plain there is something to open), a dot on the phone's chips: for a reply from the agent in a conversation you are not in, and for Main when you are in another one.
 // Not for the one on screen, not for your own messages, not for anything from before this began. Opening it clears the
 // dot, here and after a reload (the marks are kept on the chat server), and marks from another device are followed.
 import { createRequire } from 'module';
@@ -28,9 +28,13 @@ const D = '!dm:test', ME = '@gary:test';
   const ids = await page.evaluate(() => ({ daily: window.__mx.addThread('!dm:test', 'Daily question', 'What made you smile today?'), trip: window.__mx.addThread('!dm:test', 'Holiday ideas', 'Sure.') }));
   await page.waitForTimeout(600);
   ok(JSON.stringify(await dots()) === JSON.stringify(['Holiday ideas', 'Daily question']), `a reply in a conversation you are not in gives it a dot (${(await dots()).join(' | ')})`);
-  const geo = await page.locator('.conv-link.unread').first().evaluate((e) => { const t = e.querySelector('.conv-title').getBoundingClientRect(), d = e.querySelector('.conv-new').getBoundingClientRect(), w = e.querySelector('.when').getBoundingClientRect();
-    return { after: d.left >= t.left, before: d.right <= w.left + 1, size: d.width, label: e.querySelector('.conv-new').getAttribute('aria-label'), mid: Math.abs((d.top + d.bottom) / 2 - (t.top + t.bottom) / 2) }; });
-  ok(geo.after && geo.before && geo.size >= 8 && geo.mid <= 4 && geo.label === 'New messages', `the dot sits in the row with the title and is read out as "New messages" (${JSON.stringify(geo)})`);
+  // In the list the mark is a count where the row's time was (22 Dec), like an agent row's; a read row keeps its time.
+  const geo = await page.locator('.conv-link.unread').first().evaluate((e) => { const t = e.querySelector('.conv-title').getBoundingClientRect(), n = e.querySelector('.conv-new'), d = n.getBoundingClientRect(), row = e.getBoundingClientRect();
+    return { after: d.left >= t.right - 1, inRow: d.right <= row.right + 1, w: d.width, h: d.height, text: n.textContent, label: n.getAttribute('aria-label'), when: !!e.querySelector('.when'), mid: Math.abs((d.top + d.bottom) / 2 - (t.top + t.bottom) / 2) }; });
+  ok(geo.after && geo.inRow && geo.w >= 18 && geo.h >= 18 && geo.mid <= 4 && geo.text === '1' && geo.label === '1 new message' && !geo.when, `a count sits at the end of the row in place of its time and is read out as "1 new message" (${JSON.stringify(geo)})`);
+  ok(await page.locator('.convs .conv-link:not(.unread) .when').count() >= 1 && await page.locator('.convs .conv-link:not(.unread) .conv-new').count() === 0, 'a row with nothing new keeps its time and has no count');
+  await page.evaluate(([d, id]) => { window.__mx.addReply(d, id, 'Or the first snow?'); window.__mx.addReply(d, id, 'Take your time.'); }, [D, ids.daily]); await page.waitForTimeout(500);
+  ok(await page.locator('.convs .conv-link', { hasText: 'Daily question' }).locator('.conv-new').innerText() === '3', 'two more replies there: the count says 3');
   ok(!(await rows()).find((r) => r.title === 'Main conversation').dot, 'the conversation on screen has none');
   await page.screenshot({ path: `${OUT}/conv_unread_desktop.png` });
 

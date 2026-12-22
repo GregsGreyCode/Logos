@@ -137,9 +137,9 @@ await page.context().close();
     const rail = document.getElementById('rooms-rail'), nest = rail.querySelector('.rail-nest'), links = [...nest.querySelectorAll(':scope > * .conv-link, :scope > .conv-link')].filter((a) => a.getBoundingClientRect().height > 0);
     const agent = nest.previousElementSibling.querySelector('a.void-group'), cur = links.find((a) => a.getAttribute('aria-current') === 'true');
     const counted = [...rail.querySelectorAll('a.void-group')].filter((a) => a.querySelector('.void-unread') && a.querySelector('.void-dot'));
-    return { n: links.length, gap: Math.min(...links.map((a) => a.getBoundingClientRect().right - a.querySelector('.when').getBoundingClientRect().right)),
+    return { n: links.length, gap: Math.min(...links.map((a) => a.getBoundingClientRect().right - a.querySelector('.when, .conv-new').getBoundingClientRect().right)),
       rules: links.filter((a) => parseFloat(getComputedStyle(a).borderBottomWidth) > 0).length, mainWhen: links[0].querySelector('.when').textContent,
-      whens: links.map((a) => a.querySelector('.when').textContent), curBar: cur ? getComputedStyle(cur).boxShadow : '', cur: cur ? cur.querySelector('.conv-title').textContent : '',
+      whens: links.map((a) => a.querySelector('.when')?.textContent ?? ''), curBar: cur ? getComputedStyle(cur).boxShadow : '', cur: cur ? cur.querySelector('.conv-title').textContent : '',
       agentBar: getComputedStyle(agent, '::before').display, agentLit: agent.getAttribute('aria-current'),
       dots: counted.map((a) => getComputedStyle(a.querySelector('.void-dot')).display), counted: counted.length };
   });
