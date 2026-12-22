@@ -457,7 +457,7 @@ def test_the_mail_app_link_per_device():
     from urllib.parse import unquote
     from gateway import mail_host as mh
     a = mh.app_link("gmail", "g@x.example", ANDROID)
-    assert a.startswith("intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;") and a.endswith(";end")
+    assert a.startswith("intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;") and a.endswith(";end")
     assert "S.browser_fallback_url=" in a and unquote(a.split("S.browser_fallback_url=")[1][:-4]) == \
         "https://mail.google.com/mail/?authuser=g%40x.example#drafts"
     assert mh.app_link("gmail", "g@x.example", IPHONE) == "googlegmail://"

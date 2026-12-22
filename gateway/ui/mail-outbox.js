@@ -18,7 +18,8 @@ const APPS = {
     android: (web) => `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;S.browser_fallback_url=${encodeURIComponent(web)};end`,
     ios: () => 'ms-outlook://emails' },
   gmail: { name: 'Gmail', web: (inbox) => `https://mail.google.com/mail/?authuser=${encodeURIComponent(inbox || '')}#drafts`,
-    android: (web) => `intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(web)};end`,
+    // A plain launch of the app: Gmail's app takes no mail.google.com link from a browser (that fell back to the web page).
+    android: (web) => `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;S.browser_fallback_url=${encodeURIComponent(web)};end`,
     ios: () => 'googlegmail://' },
 };
 export function mailAppHref(kind, inbox, ua = navigator.userAgent || '') {

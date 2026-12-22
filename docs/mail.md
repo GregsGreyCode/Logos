@@ -127,7 +127,8 @@ app.
   Drafts folder and to end with that link. Opened, Logos checks the mailbox is the signed-in person's own
   (anything else: 404, the same as an id that does not exist) and redirects by device (`mail_host.app_link`,
   the same rules as the Open Gmail / Open Outlook button, `mail-outbox.js` `mailAppHref`):
-  - Android: Gmail `intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;…`,
+  - Android: Gmail `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.google.android.gm;…`
+    (a plain launch of the app, which opens it in one tap; Gmail's app takes no `mail.google.com` link from a browser),
     Outlook `intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;…`, each with
     `S.browser_fallback_url` = the web page, which Chrome opens when the app is not installed.
   - iPhone / iPad: `googlegmail://`, `ms-outlook://emails` (no fallback).

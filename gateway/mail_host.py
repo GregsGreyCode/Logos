@@ -164,8 +164,10 @@ def _web(kind: str, address: str) -> str:
 
 _ANDROID = {"outlook": "intent://emails#Intent;scheme=ms-outlook;package=com.microsoft.office.outlook;"
                        "S.browser_fallback_url={web};end",
-            "gmail": "intent://mail.google.com/mail/#Intent;scheme=https;package=com.google.android.gm;"
-                     "S.browser_fallback_url={web};end"}
+            # Gmail's app takes no mail.google.com link from a browser (that one fell back to the web page, which
+            # then offered the app: two taps); it does take a plain launch from one.
+            "gmail": "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;"
+                     "package=com.google.android.gm;S.browser_fallback_url={web};end"}
 _IOS = {"outlook": "ms-outlook://emails", "gmail": "googlegmail://"}
 APP_NAME = {"outlook": "Outlook", "gmail": "Gmail"}
 

@@ -35,7 +35,7 @@ for (const [label, opts] of [
   const open = page.locator('.mail-draft-actions .mail-draft-open-app');
   ok(await page.locator('.mail-draft-send').isHidden() && (await open.innerText()) === 'Open Gmail', `${label}: Open Gmail in place of Send`);
   const href = await open.getAttribute('href');
-  const want = label === 'android' ? /^intent:\/\/mail\.google\.com\/mail\/#Intent;scheme=https;package=com\.google\.android\.gm;S\.browser_fallback_url=https%3A%2F%2Fmail\.google\.com%2Fmail%2F%3Fauthuser%3Dalex%2540gmail\.example%23drafts;end$/
+  const want = label === 'android' ? /^intent:#Intent;action=android\.intent\.action\.MAIN;category=android\.intent\.category\.LAUNCHER;package=com\.google\.android\.gm;S\.browser_fallback_url=https%3A%2F%2Fmail\.google\.com%2Fmail%2F%3Fauthuser%3Dalex%2540gmail\.example%23drafts;end$/
     : label === 'iphone' ? /^googlegmail:\/\/$/ : /^https:\/\/mail\.google\.com\/mail\/\?authuser=alex%40gmail\.example#drafts$/;
   ok(want.test(href), `${label}: Open Gmail goes to ${label === 'desktop' ? 'the web page' : 'the Gmail app'} (${href.slice(0, 70)})`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing wider than the screen`);
