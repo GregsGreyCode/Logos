@@ -252,3 +252,16 @@ def test_gmail_new_email_edited_in_gmail_is_found_by_the_conversation_it_was_see
     assert svc._check_drafts(B) == {key: "missed"}
     later(monkeypatch, 2 * ms.DRAFT_MISS_S + 2)
     assert svc._check_drafts(B) == {key: "gone"}
+
+
+# ── 22 Dec: sent before the next refresh ───────────────────────────────────────────────────────────────────────────
+
+def test_a_new_gmail_email_sent_before_any_refresh_is_sent_at_the_first_one(tmp_path):
+    """Saved, then sent from Gmail minutes later, before a refresh had seen it in Drafts: its conversation was noted
+    when it was saved, so the first refresh finds it in Sent."""
+    svc = make(tmp_path, imap=GmailDrafts())
+    svc.draft_write("robin", None, "Hello", "Plans", "friend@example.test", "", "robin@gmail.example")
+    key = svc.drafts_list("robin")["drafts"][0]["key"]
+    svc.imap.drafts.clear()                                         # sent from Gmail
+    sent_copy(svc, B, "777", "robin", "g:sent:6")
+    assert svc._check_drafts(B) == {key: "sent"}

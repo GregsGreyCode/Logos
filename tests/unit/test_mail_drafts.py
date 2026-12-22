@@ -129,7 +129,8 @@ def test_outlook_draft_is_a_threaded_reply_saved_never_sent(svc):
     assert out["inbox"] == "alex@hotmail.example" and out["to"] == "clerk@council.example"
     assert out["open"] == f"[Open Outlook](/mail/open?box={G})"         # Logos's own link: it opens the app on a phone
     graph = [(m, u, b) for m, u, h, b in svc.http.calls if not u.endswith("/token")]
-    assert [m for m, _, _ in graph] == ["POST", "PATCH", "GET"]          # GET: read back (14 Dec); this fake has none
+    # GET: read back (14 Dec); this fake has none. Second GET: its conversation is noted at once (22 Dec).
+    assert [m for m, _, _ in graph] == ["POST", "PATCH", "GET", "GET"]
     assert out["verified"] is False and "confirmation" not in out and "couldn't confirm" in out["unconfirmed"]
     assert graph[0][1].endswith("/me/messages/2/createReply")           # a reply to that email: same conversation
     assert json.loads(graph[0][2])["message"]["internetMessageHeaders"] == [{"name": "X-Logos-Draft", "value": "1"}]

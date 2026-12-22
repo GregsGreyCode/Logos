@@ -249,6 +249,8 @@ How it is kept safe:
   Graph GET per draft). Found: it stays. Missing: **sent** when its conversation has something in
   Sent since it was saved (a new email's own conversation is learned while it is still found),
   else **gone**, but only when it was missing at two checks at least `DRAFT_MISS_S` (4 min) apart.
+  The draft's own conversation is also noted the moment it is saved (`_learn_draft`), so one sent
+  before any refresh saw it is still found in Sent.
   A Gmail draft changed in Gmail itself may come back under another Message-ID and without
   `X-Logos-Draft`: while Drafts holds a draft in its conversation (`X-GM-THRID`: the one it
   answers, or its own as last seen) it counts as there. Pressing **Open Gmail / Outlook** on a

@@ -2244,7 +2244,17 @@ class Service:
                             ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x), saved.get("subject") or ""))
         if saved.get("mark"):
             self.store.execute("INSERT OR REPLACE INTO draft_marks (key, mark) VALUES (?, ?)", (key, saved["mark"]))
+        self._learn_draft(box, key)
         return key
+
+    def _learn_draft(self, box: str, key: str) -> None:
+        """22 Dec (a new email saved, then sent from Gmail before the next refresh: the refresh could not tell it was
+        sent, its conversation never having been seen): the draft just saved is looked for at once, which notes its own
+        conversation (:meth:`_check_drafts`). Never the save's failure."""
+        try:
+            self._check_drafts(box, [key])
+        except Exception as e:
+            self.log(f"draft in {box}: its conversation was not noted ({type(e).__name__})")
 
     def _replaced(self, agent: str, person: str, box: str, replaces: Any, key: str, out: dict) -> dict:
         """13 Dec (the owner: an agent may replace a draft it saved itself, nothing else). The new draft is already
@@ -2770,6 +2780,7 @@ class Service:
                            "state) VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, 'saved')",
                            (key, person, box, reply_to, thread, saved["ref"], iso(now()),
                             ", ".join(x for x in (saved.get("to"), saved.get("cc")) if x), saved.get("subject") or ""))
+        self._learn_draft(box, key)
         self.log(f"{person} wrote a draft in {box}")
         return {"key": key}
 
