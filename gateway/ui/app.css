@@ -3596,6 +3596,18 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .void-rec-dock { position: fixed; z-index: 25; left: 16px; right: 16px; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 16px); display: flex; justify-content: center; pointer-events: none; }
 .void-rec-dock .rec-bar { pointer-events: auto; width: 100%; max-width: 560px; box-shadow: 0 10px 28px rgb(0 0 0 / .45); background: var(--surface); }
 @media (min-width: 600px) { .void-rec-dock { bottom: 28px; left: 240px; } }
+/* A tap on a circle records at once but shows it only when a second tap (which opens the chat) can no longer come
+   (agents-void.js, holdTap): until then the strip is there but not seen, then it fades in; the circle itself answers the
+   tap with a small dip. Two quick taps: the circle grows towards you and the others go, as its chat opens. */
+.void-rec-dock .rec-bar { transition: opacity .18s ease; }
+.void-rec-dock.held .rec-bar { opacity: 0; pointer-events: none; transition: none; }
+.void-field .agent-mark.tapped .mark-top { animation: mark-tap .4s ease-out; }
+@keyframes mark-tap { 0% { transform: scale(1); } 30% { transform: scale(.93); } 70% { transform: scale(1.03); } 100% { transform: scale(1); } }
+.void-field .agent-mark.zoom-in { z-index: 5; }
+.void-field .agent-mark.zoom-in .mark-top { transform: scale(2.6); opacity: 0; transition: transform .24s cubic-bezier(.3, .6, .3, 1), opacity .24s ease-in; }
+.void-field .agent-mark.zoom-in .mark-label, .void-field.zooming > .agent-mark:not(.zoom-in) { opacity: 0; transition: opacity .16s ease; }
+html[data-anim="off"] .void-field .agent-mark.tapped .mark-top, [data-motion="still"] .void-field .agent-mark.tapped .mark-top { animation: none; }
+html[data-anim="off"] .void-rec-dock .rec-bar { transition: none; }
 /* Beside the chats column the strip is in the middle of the page's own room, right of the column: from 240 px it ran
    under the column in a narrower window or with a wider column (its bin and time hidden), or over it with the full menu. */
 @media (min-width: 1100px) {

@@ -129,7 +129,10 @@ On Home, **Ask** works the same way: finish a recording and it opens your agent'
 sent. On the Agents screen a tap on one of your agents' marks starts a recording: speak, tap the send arrow, and that agent's
 chat opens with the voice message sent. A press that is let go on the same mark without sliding counts as a tap, however
 long it was held. Two quick taps on the mark open that agent's chat with nothing recorded (the recording the
-first tap began is thrown away), so the chat is one gesture away whether you mean to speak or to type. A slide grabs the circle instead: it follows the finger or mouse, and on release flies off with the speed it
+first tap began is thrown away), so the chat is one gesture away whether you mean to speak or to type. The recording
+starts at the first tap, but the recording strip and the red ring show only 0.4 seconds later, once a second tap can no longer
+come; until then the circle answers the tap with a small dip. On two quick taps they never show, and the circle grows as its
+chat opens. With Still movement or with Animations off there is no dip and no growing: the chat opens at once. A slide grabs the circle instead: it follows the finger or mouse, and on release flies off with the speed it
 was let go at, bouncing off the walls and the other circles while it eases back to its own slow drift (not with motion Still, not while a tip is showing, not the circle being recorded for, not an agent that is down). Shaking the phone while
 the screen is open, or one hard jolt, scatters the free circles under the same limits as a throw; on iOS the first throw
 asks leave to read the motion sensor, a refusal is remembered and it does not ask again. A down agent

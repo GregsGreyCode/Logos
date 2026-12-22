@@ -155,11 +155,41 @@ export async function voidView(root, agents, others = []) {
   const sayAsk = (t) => { if (typeof t === 'string') tell(t); else { ask.replaceChildren(t); ask.hidden = false; } };
   const markOf = (name) => field.querySelector(`.agent-mark[data-agent="${name}"]`);
   const recording = () => Object.values(recorders).some((r) => r.recording || r.busy);
+  // A tap records at once, but for as long as a second tap would still open the chat (DOUBLE ms) nothing says so: the strip
+  // and the red ring come when that time is up, so two quick taps never flash them. The circle answers the tap itself
+  // (.tapped). leaving: the chat is being opened, nothing of the recording is shown any more.
+  let holdTimer = 0, held = null, leaving = false;
+  function holdTap(el) {
+    dock.classList.add('held'); el.classList.add('tapped');
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      holdTimer = 0; el.classList.remove('tapped');
+      if (leaving || !alive) return;
+      dock.classList.remove('held');
+      const name = held; held = null;
+      if (name && recorders[name]?.recording) { markOf(name)?.classList.add('recording'); setListening(name, true); }
+    }, DOUBLE);
+  }
+  // Two quick taps: the chat opens, the circle growing towards you as it does (not with Still movement or Animations off). What the first tap
+  // began recording is thrown away at once.
+  const ZOOM = 240;
+  function openChat(el) {
+    const go = () => { location.hash = el.dataset.href; };
+    leaving = true; held = null; dock.classList.add('held');
+    recorders[el.dataset.agent]?.discard();
+    const quiet = stillMotion() || document.documentElement.dataset.anim === 'off';      // the app's two settings, not the device's (docs/opening.md, Motion)
+    const after = () => setTimeout(() => { leaving = false; el.classList.remove('zoom-in'); field.classList.remove('zooming'); dock.classList.remove('held'); }, 400);   // should the page still be here
+    if (quiet) { go(); after(); return; }
+    el.classList.remove('tapped'); el.classList.add('zoom-in'); field.classList.add('zooming');
+    setTimeout(() => { go(); after(); }, ZOOM);
+  }
   function recorderFor(a) {
     if (recorders[a.name]) return recorders[a.name];
     const r = createRecorder({ agent: a.name, say: sayAsk,
       onWords: (text, meta) => { handOver(a.name, text, meta); location.hash = `#/chat/${a.name}`; },
       onRecording: (on) => {
+        if (on && (holdTimer || leaving)) { held = a.name; return; }      // not shown yet: a second tap may be coming (holdTap)
+        if (!on && held === a.name) held = null;
         const el = markOf(a.name);
         if (el) el.classList.toggle('recording', on);
         setListening(a.name, on);
@@ -573,7 +603,8 @@ export async function voidView(root, agents, others = []) {
   // that begins on a circle that can move grabs it (grabStart): it follows the pointer, and on release (letGo) flies off with the
   // pointer's velocity. With Still motion, a tip showing, or for the circle recorded for or a down agent's, a slide does nothing.
   // The mark does not change while the finger rests on it. A second tap on the same mark within DOUBLE ms of the first
-  // opens its chat (20 Dec): the first tap acts at once, so the recording it began is thrown away as the page is left.
+  // opens its chat (20 Dec): the first tap acts at once, so the recording it began is thrown away (openChat), and nothing
+  // of it is shown until a second tap can no longer come (holdTap).
   let g = null, swallowClick = false, swallowTimer = 0, lastTap = { el: null, t: 0 };
   const SLOP = 10, DOUBLE = 400;
   const tell = (t) => { ask.textContent = t; ask.hidden = !t; };
@@ -635,7 +666,7 @@ export async function voidView(root, agents, others = []) {
     if (!here) { lastTap = { el: null, t: 0 }; return; }
     const t = performance.now(), twice = lastTap.el === was.el && t - lastTap.t < DOUBLE && !!was.el.dataset.href;
     lastTap = twice ? { el: null, t: 0 } : { el: was.el, t };
-    if (twice) location.hash = was.el.dataset.href; else speakOrOpen(was.el);
+    if (twice) openChat(was.el); else speakOrOpen(was.el);
   }
   // A file dropped on one of your agents opens its chat with the file waiting above the message box (9 Dec).
   const dropMark = (e) => { const el = e.target.closest && e.target.closest('.agent-mark'); return el && el.dataset.href ? el : null; };
@@ -669,7 +700,7 @@ export async function voidView(root, agents, others = []) {
   function speakOrOpen(el) {
     const it = el.dataset.voice === '1' ? all.find((x) => x.a.name === el.dataset.agent) : null;
     if (!it) { if (el.dataset.href) location.hash = el.dataset.href; return; }
-    if (!recording()) recorderFor(it.a).start();
+    if (!recording() && !leaving) { holdTap(el); recorderFor(it.a).start(); }
   }
   field.addEventListener('click', (e) => { const el = e.target.closest('.agent-mark[data-href]'); if (el) speakOrOpen(el); });
   field.addEventListener('keydown', (e) => { const el = e.target.closest('.agent-mark[data-href]'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); location.hash = el.dataset.href; } });
@@ -719,7 +750,7 @@ export async function voidView(root, agents, others = []) {
   const tick = async () => { findRoomless().catch(() => {}); const m = await moods(agents); if (alive) draw(m); };
   tick().catch(() => {});                // the marks are drawn: their moods follow (the chat may still be starting, 17 Dec)
   const t = setInterval(tick, 8000);
-  return () => { alive = false; clearInterval(t); window.removeEventListener('logos:rail', ownList); window.removeEventListener('resize', fit); fitWatch?.disconnect(); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
+  return () => { alive = false; clearInterval(t); clearTimeout(holdTimer); window.removeEventListener('logos:rail', ownList); window.removeEventListener('resize', fit); fitWatch?.disconnect(); window.removeEventListener('logos:unread', onUnread); stopFly(); if (list) list.destroy(); for (const r of Object.values(recorders)) r.destroy();
     if (g) finish(); };
 }
 
