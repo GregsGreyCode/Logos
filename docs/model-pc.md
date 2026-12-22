@@ -98,6 +98,18 @@ tried on such a computer. The PowerShell files are not run by the tests at all.
   **Details**.
 - **Pause the model** (below).
 
+### The computer Logos is on
+
+Before any computer is linked, the set-up's "The AI computer" step and the **Set up the PC** sheet say what the
+computer Logos itself runs on has (graphics card and memory) and which suggested model would fit it, or that
+none does. It is the same estimate as for a linked PC. Not said when Logos does not run on Linux or its
+graphics card's memory cannot be read.
+
+- **Use this computer** (the set-up step, when a model fits) makes the Linux set-up line, to paste into a
+  terminal on that same computer.
+- On any other computer, get the line as above. Either way, once the computer is linked, what its own watcher
+  reports decides which model is offered.
+
 ### Choose and download a model
 
 - **The first model.** Linking has one tick box, "Also download the model that fits this PC best". Logos waits

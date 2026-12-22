@@ -1612,3 +1612,37 @@ def test_thinking_levels_name_only_models_not_set_to_default(tmp_path):
     p.write_text(json.dumps({"models": [{"id": "qwen/a", "thinking": "default"}, {"id": "qwen/a-low", "thinking": "low"},
                                        {"id": "qwen/b", "thinking": "off"}, {"id": "qwen/c"}, {"id": "odd", "thinking": "lots"}]}))
     assert model_pc.thinking_levels(p) == {"qwen/a-low": "low", "qwen/b": "off"}
+
+
+# ── the computer Logos itself runs on (22 Dec) ───────────────────────────────────────────────────────────────────
+
+def test_the_computer_logos_is_on_is_rated_as_a_linked_pc_would_be():
+    """What it has and the shelf's best fit for it, with no PC linked: the same rating as for a PC that reported it."""
+    v = model_pc.here_view(None, CARD16)
+    assert v["known"] and v["hardware"]["gpus"][0]["name"] == "Example Graphics 16" and v["first"]["state"] == "ready"
+    seen = {"hardware": CARD16}
+    assert v["first"]["id"] == model_pc.model_fit.first_offer(model_pc.shelf({}, seen), True, None)["id"] == v["model"]["id"]
+    assert v["model"]["fit"]["code"] in ("gpu", "split") and v["model"]["name"]
+
+
+def test_a_computer_nothing_fits_and_one_that_cannot_be_read():
+    small = model_pc.here_view(None, {"gpus": [], "memory": 8 * G, "disk_free": 50 * G})
+    assert small["known"] and small["first"] == {"state": "none", "id": None} and small["model"] is None
+    assert model_pc.here_view(None, None) == {"known": False}                               # not read (not Linux)
+    assert model_pc.here_view(None, {"gpus": [{"name": "Example"}]}) == {"known": False}     # its memory is not known
+    # a card whose own memory is not known: nothing is said, never a guess
+    assert model_pc.here_view(None, {"gpus": [{"name": "Example"}], "memory": 32 * G, "disk_free": 100 * G}) == {"known": False}
+
+
+def test_this_computers_hardware_is_read_with_the_linux_watchers_own_reading(monkeypatch):
+    monkeypatch.setattr(model_pc, "_host", {})
+    monkeypatch.setattr(model_pc.sys, "platform", "linux")
+    hw = model_pc.host_hardware(now=100.0)
+    assert isinstance(hw, dict) and isinstance(hw.get("gpus"), list) and hw.get("memory", 0) > 0
+    assert set(hw) <= {"gpus", "memory", "disk_free", "threads"}                      # names and sizes only
+    monkeypatch.setattr(model_pc, "SCRIPT_DIR", model_pc.Path("/nonexistent"))
+    assert model_pc.host_hardware(now=120.0) is hw                                          # kept a minute
+    assert model_pc.host_hardware(now=200.0) is None                                        # the watcher file is not there: not read
+    monkeypatch.setattr(model_pc, "_host", {})
+    monkeypatch.setattr(model_pc.sys, "platform", "darwin")
+    assert model_pc.host_hardware(now=1.0) is None

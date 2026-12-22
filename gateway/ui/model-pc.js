@@ -167,8 +167,11 @@ function linkSheet(v, repaint) {
     line.focus(); line.select();
     try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
   } }, 'Copy');
+  // What the computer Logos runs on would manage, to help choose where the model goes.
+  const hereLine = h('p', { class: 'when pc-here', 'data-fs-ignore': '', hidden: '' });
+  if (!v.linked) hereView().then((here) => { const w = hereWords(here); if (w) { hereLine.textContent = `The computer Logos is on: ${w.words}`; hereLine.hidden = false; } });
   const sheet = formSheet({ title: v.linked ? 'Set up the model PC again' : 'Set up the model PC', save: 'Get setup command', cls: 'cost-sheet pc-sheet', ready: () => line.hidden,
-    body: [h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
+    body: [hereLine, h('label', { class: 'pc-where' }, h('span', { class: 'when' }, 'The address the PC reaches Logos at'), where),
       // (not something typed that closing the sheet would lose: left out of its "discard what you typed?" question)
       h('div', { class: 'pc-where pc-system', 'data-fs-ignore': '' }, h('span', { class: 'when' }, 'System'), pick),
       keep, more,
@@ -259,6 +262,19 @@ export function modelCard({ name, title = '', sub = '', facts, mark = '', detail
     details,
     actions.filter(Boolean).length ? h('div', { class: 'actions pc-card-acts' }, actions) : null);
 }
+
+// The computer Logos itself runs on (22 Dec), before any PC is linked: what it has and the model that would fit it,
+// in one line (GET /api/v2/models/pc/here). null when Logos could not read it.
+export const HERE_PASTE = 'Paste it into a terminal on this computer, as its usual user.';
+export function hereWords(here) {
+  if (!here || !here.known) return null;
+  const has = hardwareChips({ gpus: here.hardware.gpus, memory: here.hardware.memory }).join(' · ');
+  const m = here.model, f = here.first || {};
+  if (f.state !== 'ready' || !m) return { has, model: null, words: `${has}. No suggested model fits it.` };
+  const small = f.small ? ', but its window is too small for these agents' : '';
+  return { has, model: m, words: `${has}. ${m.name} (${gb(m.size)}): ${String((m.fit || {}).words || '').toLowerCase()}${small}.` };
+}
+export const hereView = () => getJSON(`${PATH}/here`).catch(() => null);
 
 // What the PC has, as its watcher read it: one line. '' until it has said.
 const round = (bytes) => Math.round(bytes / 2 ** 30);

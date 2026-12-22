@@ -20,6 +20,7 @@ async function open(viewport, pc) {
   await ctx.route('**/api/v2/models/pc', (r) => r.fulfill({ json: pc.v }));
   await ctx.route('**/api/v2/models/pc/*', (r) => {
     const what = r.request().url().split('/').pop();
+    if (what === 'here') return r.fulfill({ json: pc.here || { known: false } });      // the computer Logos is on (setup_model_here.mjs)
     sent.push([what, r.request().postDataJSON()]);
     if (what === 'link') return r.fulfill({ json: { ...pc.v, line: (r.request().postDataJSON() || {}).os === 'linux'
       ? 'curl -fsSL http://logos.example/api/v2/model-pc/linux-setup.sh | bash -s -- --token token-shown-once'

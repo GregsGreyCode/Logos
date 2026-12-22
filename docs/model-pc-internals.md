@@ -60,6 +60,7 @@ Everything the watcher says is cut and checked before it is kept (`_report`), an
 | `POST /api/v2/models/pc/{action}` | admins | `link` (`{url, os, first}`), `unlink`, `restart`, `download`, `cancel-download`, `add-game`, `remove-game` (`{name, list}`), `look`, `notify` (`{on}`) |
 | `GET`, `POST /api/v2/models/pc/find` | admins | browse and search huggingface.co (`?q=`, `?repo=`, `?browse=everyday\|photos\|small\|popular`, `?shelf=1`); ask for a found file |
 | `POST /api/v2/models/pc/try` | admins | one question to the agents' model, through the guard |
+| `GET /api/v2/models/pc/here` | admins | what the computer Logos is on has, and the model that would fit it ([below](#the-computer-logos-is-on)) |
 
 ## The watcher updating itself
 
@@ -132,6 +133,18 @@ Everything the watcher says is cut and checked before it is kept (`_report`), an
   known" (`AdapterRAM` stops at 4 GB, so it is never used). On Linux a card whose driver does not say its memory
   is not listed.
 - Forgotten with the link and with every new set-up line (the line may be run on another computer).
+
+## The computer Logos is on
+
+`model_pc.host_hardware` reads the computer Logos itself runs on with the Linux watcher's own `hardware()`
+(the file is loaded from `infra/gpu-pc`, so a linked computer and this one are read the same way), kept 60
+seconds; the free disk is that of the home folder. `model_pc.here_view` rates the shelf for it as for a linked
+PC and gives `{known, hardware, first, model}` at `GET /api/v2/models/pc/here` (for whoever manages Logos).
+
+- `known` is false, and the pages say nothing, when Logos does not run on Linux, the memory could not be read,
+  or the answer would hang on a graphics card whose memory is not known.
+- It is only an offer made before linking: nothing is linked, downloaded or kept from it. A linked computer is
+  judged by what its own watcher reports, on this computer or another.
 
 ## Does it fit
 

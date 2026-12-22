@@ -2103,6 +2103,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(series_fake(self.path.partition('?')[2])).encode(), 'application/json')
         if p == '/api/v2/models/pc':
             code, out = model_pc_api('GET', p, {}); return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/api/v2/models/pc/here':    # the computer Logos is on: not read here (checks/setup_model_here.mjs gives its own)
+            return self.send(200, json.dumps({'known': False}).encode(), 'application/json')
         if p == '/api/v2/models/pc/find':
             if MODEL_PC['v'] is None: MODEL_PC['v'] = _model_pc()
             code, out = model_find_api(self.path.partition('?')[2], _pc_derive(MODEL_PC['v'])); return self.send(code, json.dumps(out).encode(), 'application/json')

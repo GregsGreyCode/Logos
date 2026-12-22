@@ -4,7 +4,7 @@
 // question and see its answer and its speed. The same link, download and files as Models › Model PC (model-pc.js).
 import { h, api, getJSON, isAdmin } from './util.js';
 import { group, setRow, choice, intro } from './setting.js';
-import { downloadWords, SYSTEMS, PASTE, firstOffer, ALSO } from './model-pc.js';
+import { downloadWords, SYSTEMS, PASTE, firstOffer, ALSO, hereView, hereWords, HERE_PASTE } from './model-pc.js';
 
 const PATH = '/api/v2/models/pc';
 async function send(path, body) {
@@ -57,7 +57,7 @@ export function modelStep({ alive, pc, onReady = () => {} }) {
     try { await navigator.clipboard.writeText(line.value); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select it and copy'; }
   } }, 'Copy');
   const get = h('button', { type: 'button', class: 'btn sm-get', onclick: async () => {
-    get.disabled = true;
+    get.disabled = true; useHere.hidden = true;
     const r = await send(`${PATH}/link`, { url: location.origin, os: system, first: !!(also && also.checked) });
     if (!r.ok || !r.out.line) { get.disabled = false; said.textContent = r.out.error || 'Could not get the setup command.'; return; }
     line.value = r.out.line; line.hidden = false; copy.hidden = false; get.hidden = true;
@@ -74,6 +74,25 @@ export function modelStep({ alive, pc, onReady = () => {} }) {
       line.setAttribute('aria-label', PASTE[system].box);
       paint();
     } }) });
+  // The computer Logos itself is on (22 Dec): what it has and the model that would fit it, before any PC is linked.
+  // "Use this computer" makes the Linux line, to paste here; what its watcher then reports is what counts, as for any PC.
+  const useHere = h('button', { type: 'button', class: 'btn sm-here-use', hidden: '', onclick: () => {
+    system = 'linux';
+    linkRow.querySelector('.st-short').textContent = HERE_PASTE;
+    line.setAttribute('aria-label', 'The setup command, to paste into a terminal on this computer');
+    systemRow.hidden = true;                    // the line asked for is the Linux one
+    get.click();
+  } }, 'Use this computer');
+  const hereRow = setRow({ title: 'The computer Logos is on', short: '', cls: 'sm-here', control: useHere });
+  hereRow.hidden = true;
+  if (!v.linked) hereView().then((here) => {
+    const w = alive() && !v.linked ? hereWords(here) : null;
+    if (!w) return;
+    word(hereRow, ['', '']); hereRow.querySelector('.st-short').textContent = w.words;
+    hereRow.dataset.fit = w.model ? (w.model.fit || {}).code || '' : 'none';
+    useHere.hidden = !w.model || !get.isConnected || get.hidden;
+    hereRow.hidden = false;
+  });
   const pcRow = setRow({ title: 'The PC', short: '', cls: 'sm-pc' });
   // The model offered first, once the PC has said what it has: asked for here.
   let offered = null;
@@ -115,6 +134,7 @@ export function modelStep({ alive, pc, onReady = () => {} }) {
     if (offered) fetchIt.setAttribute('aria-label', `Download ${offered.name}`);
     modelRow.dataset.first = f ? f.state : '';
     if (v.linked && v.heard) { get.hidden = true; systemRow.hidden = true; if (also) also.closest('label').hidden = true; }
+    if (v.linked) hereRow.hidden = true;
   };
   async function look() {
     if (!alive()) return;
@@ -131,7 +151,7 @@ export function modelStep({ alive, pc, onReady = () => {} }) {
       + 'so what they read and write stays at home. Until one answers, messages wait.',
     'Set it up any time: Models › Model PC.'] }),
   group('', { label: 'The AI computer', cls: 'sm-group' },
-    systemRow, linkRow,
+    hereRow, systemRow, linkRow,
     also ? h('label', { class: 'sm-also when', for: 'sm-also' }, also, ALSO) : null,
     line, h('div', { class: 'sm-copy-row' }, copy, said),
     pcRow, modelRow, askRow, answer)];

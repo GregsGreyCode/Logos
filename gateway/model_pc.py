@@ -49,15 +49,19 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from gateway import model_fit
 from gateway.auth import rbac
+
+logger = logging.getLogger(__name__)
 
 CONFIG_FILE = "model-pc.json"
 SYNC_PATH = "/api/v2/model-pc/sync"
@@ -1063,6 +1067,50 @@ def shelf(conf: Mapping[str, Any], seen: Mapping[str, Any], need: Optional[Mappi
     return sorted(rows, key=lambda r: (r.get("window_mark") == "small", model_fit.sort_key(r["fit"], order[r["id"]])))
 
 
+# ── the computer Logos itself runs on (22 Dec) ────────────────────────────────────────────────────────────────
+# Before any PC is linked, the set-up can already say what the computer Logos runs on would manage: its graphics
+# card, memory and free disk are read here with the Linux watcher's own reading (the same file a linked computer
+# runs, so both are judged from the same figures), and the shelf is rated for it exactly as for a linked PC.
+# Once a computer is linked, here or elsewhere, what its own watcher reports is what counts (``view``).
+HOST_KEEP_S = 60.0
+_host: Dict[str, Any] = {}
+
+
+def host_hardware(now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """What this computer has, as a watcher would report it ({gpus, memory, disk_free, threads}), or None when it
+    cannot be read (not Linux, or the watcher file is not here). Kept HOST_KEEP_S seconds. Never raises."""
+    now = time.monotonic() if now is None else now
+    if _host and now - _host["at"] < HOST_KEEP_S:
+        return _host["hw"]
+    hw: Optional[Dict[str, Any]] = None
+    try:
+        if sys.platform.startswith("linux"):
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("logos_gpu_watch_here", SCRIPT_DIR / WATCHER_FILES["linux"])
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)                      # constants and functions only: its loop is under __main__
+            hw = mod.hardware(models_dir=str(Path.home()))
+    except Exception as e:
+        logger.info("model pc: this computer's hardware was not read (%s)", type(e).__name__)
+    _host.update(at=now, hw=hw)
+    return hw
+
+
+def here_view(need: Optional[Mapping[str, Any]] = None, raw: Any = ...) -> Dict[str, Any]:
+    """What the computer Logos runs on has, and the shelf's best fit for it: {known, hardware, first: {state, id,
+    small?}, model: the shelf row}. ``known`` false when it could not be read or its memory is not known."""
+    raw = host_hardware() if raw is ... else raw
+    hw = model_fit.hardware(raw)
+    if hw is None or hw.get("memory") is None:
+        return {"known": False}
+    rows = shelf({}, {"hardware": raw}, need)
+    first = model_fit.first_offer(rows, True, None)
+    if first.get("state") not in ("ready", "none"):           # a card whose memory is not known: nothing is said
+        return {"known": False}
+    return {"known": True, "hardware": hw, "first": first,
+            "model": next((r for r in rows if r["id"] == first.get("id")), None)}
+
+
 def rated_files(found: Dict[str, Any], conf: Mapping[str, Any], seen: Mapping[str, Any],
                 need: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """A project's files (gateway/model_browse.py ``files``) with how each fits this PC, and which two or three to
@@ -1256,6 +1304,14 @@ async def handle_get(request: Any) -> Any:
     from aiohttp import web
     need = await _need(request)
     return web.json_response(await asyncio.to_thread(view, request.app["model_pc_path"], None, need))
+
+
+@rbac.require_admin("models", body=None)
+async def handle_here(request: Any) -> Any:
+    """GET /api/v2/models/pc/here — what the computer Logos runs on has, and the model that would fit it."""
+    from aiohttp import web
+    need = await _need(request)
+    return web.json_response(await asyncio.to_thread(here_view, need))
 
 
 @rbac.require_admin("models", body=None)
@@ -1488,6 +1544,7 @@ def register(app: Any, path: Optional[Path] = None) -> None:
     app.router.add_get("/api/v2/models/pc", handle_get)
     app.router.add_put("/api/v2/models/pc", require_csrf(handle_put))
     app.router.add_post("/api/v2/models/pc/try", require_csrf(handle_try))
+    app.router.add_get("/api/v2/models/pc/here", handle_here)
     app.router.add_get("/api/v2/models/pc/find", handle_find)
     app.router.add_post("/api/v2/models/pc/find", require_csrf(handle_find_download))
     app.router.add_post("/api/v2/models/pc/{action}", require_csrf(handle_action))

@@ -119,6 +119,7 @@ _CAPS = (
                ("POST /api/v2/models/local/{action}", "POST /api/v2/models/queue/stop", "GET /api/v2/models/local-cost", "PUT /api/v2/models/local-cost",
                 "GET /api/v2/models/pc", "PUT /api/v2/models/pc", "POST /api/v2/models/pc/{action}",
                 "GET /api/v2/models/pc/find", "POST /api/v2/models/pc/find", "POST /api/v2/models/pc/try",
+                "GET /api/v2/models/pc/here",
                 "GET /api/v2/models/testing-ground", "PUT /api/v2/models/testing-ground",
                 "POST /api/v2/models/testing-ground/proposal/{action}", "POST /api/v2/models/testing-ground/tonight",
                 "POST /api/v2/models/testing-ground/now", "POST /api/v2/models/testing-ground/stop",
