@@ -18,12 +18,12 @@ for (const [n, viewport] of [['phone', { width: 412, height: 915 }], ['desktop',
     { id: 'health:1', kind: 'health', type: 'update', ts: now - 60, title: 'Example update', text: '', link: '#/settings/health' },
     { id: 'needs:1', kind: 'merge', type: 'needs', ts: now - 50, title: 'Example to do', text: '', link: '#/settings/health' },
     { id: 'other:1', kind: 'health', type: 'update', ts: now - 40, title: 'Elsewhere', text: '', link: '#/settings/updates' }];
-  await ctx.route('**/api/v2/notifications', (r) => r.fulfill({ json: { items, seen_until: 0, read_ids: read.flat() } }));
+  await ctx.route('**/api/v2/notifications', (r) => r.fulfill({ json: { items, seen_until: 0, read_ids: read.flat(), alerts: looked.includes('#/settings/health') ? [] : ['#/settings/health'] } }));
   await ctx.route('**/api/v2/notifications/read', (r) => { const b = r.request().postDataJSON(); read.push(b.ids || ['all']); return r.fulfill({ json: { seen_until: 0, read_ids: read.flat() } }); });
   await ctx.route('**/api/v2/push/looked', (r) => { looked.push((r.request().postDataJSON() || {}).at ?? null); return r.fulfill({ json: { taken_back: 0 } }); });
   await page.goto(`${BASE}/#/home`);
-  ok(await until(() => looked.includes('#/home')), `${n}: on arriving, the server is asked to take back the alerts that lead to this screen`);
-  ok(read.length === 0, `${n}: nothing leads to Home, so nothing is read`);
+  await page.waitForSelector('#view'); await new Promise((r) => setTimeout(r, 1500));
+  ok(read.length === 0 && looked.length === 0, `${n}: nothing leads to Home, so nothing is read and nothing is asked`);
   await page.evaluate(() => { location.hash = '#/settings/health'; });
   ok(await until(() => read.length === 1), `${n}: opening the screen a notification leads to reads it`);
   ok(JSON.stringify(read[0]) === '["health:1"]', `${n}: only that one: not what needs an answer, nor one that leads elsewhere (${JSON.stringify(read[0])})`);

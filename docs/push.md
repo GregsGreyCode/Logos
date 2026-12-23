@@ -127,7 +127,8 @@ only a few seconds.
   every alert still out for that person (`POST /api/v2/push/looked`), several tags to a push. Opening any other
   screen takes back the alerts that lead to it (the same route with `{at: "#/…"}`; `push.same_screen`: the same
   path, and the same `?…` when the alert's link has one), since `send_to` also notes where each alert leads;
-  the page asks on arriving at a screen or coming back to the page, never on its minute's count. On that
+  the page asks on arriving at a screen an alert still out leads to (`alerts` of `GET /api/v2/notifications`)
+  or coming back to the page there, never on its minute's count. On that
   screen a notification that leads there is also read (`notify.js` `visited`), unless it needs an answer.
   Reading a notification, or all of them, takes its alert back as well. Chat messages are
   not among these: their alert goes when the chat is opened on that device. None of this reaches Apple's push

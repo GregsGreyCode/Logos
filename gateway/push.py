@@ -320,6 +320,15 @@ def _links(app: Any) -> Dict[str, Dict[str, str]]:
     return app["push_links"]
 
 
+def links_out(app: Any, username: str) -> list:
+    """Where the alerts still out for the person lead: the links, each once. [] without push. Never raises."""
+    try:
+        have = _shown(app).get(username) or []
+        return sorted({link for t, link in (_links(app).get(username) or {}).items() if t in have})
+    except Exception:
+        return []
+
+
 def tags_at(app: Any, username: str, at: str) -> list:
     """The alerts still out for the person that lead to the screen ``at``."""
     have = _shown(app).get(username) or []

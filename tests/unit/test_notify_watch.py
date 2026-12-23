@@ -563,3 +563,11 @@ def test_opening_the_screen_an_alert_leads_to_takes_only_that_one_back(tmp_path,
         assert await push.take_back_noted(again, "alex", ["n-none"]) == 0 and out == ["cal-1"]
         assert push.LINKS_KEY not in json.loads((tmp_path / "push-shown.json").read_text()) or "alex" not in json.loads((tmp_path / "push-shown.json").read_text())[push.LINKS_KEY]
     asyncio.run(go())
+
+
+def test_where_the_alerts_still_out_lead(tmp_path):
+    app = {"push_folder": str(tmp_path)}
+    push._note_shown(app, "alex", "a", "#/settings/health")
+    push._note_shown(app, "alex", "b", "#/settings/health")
+    push._note_shown(app, "alex", "c", "")
+    assert push.links_out(app, "alex") == ["#/settings/health"] and push.links_out(app, "kim") == [] and push.links_out({}, "alex") == []

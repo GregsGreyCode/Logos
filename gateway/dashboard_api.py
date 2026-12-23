@@ -3274,7 +3274,11 @@ async def handle_notifications(request: web.Request) -> web.Response:
     items = notify_prefs.filter_items(items, prefs)
     # The line of Settings › Notifications each belongs to, for Mute on the notification itself (noticeboard.js).
     items = [{**i, "group": g} if (g := notify_prefs.item_group(i)) else i for i in items]
+    # ``alerts``: where the phone alerts still out for the person lead, so the page asks for one back only on the
+    # screen it leads to (notify.js visited).
+    from gateway import push as _push
     return web.json_response({"items": items[:60], "seen_until": seen, "read_ids": read,
+                              "alerts": _push.links_out(request.app, user["username"]),
                               "hidden": notify_prefs.hidden_groups(prefs)})
 
 

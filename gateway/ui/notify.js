@@ -182,7 +182,7 @@ export async function feed() {
   const items = [...advisor, ...chats, ...brainByDay(outages(server.items || [])), ...changes].sort((a, b) => b.ts - a.ts)
     // Mark all read (8 Dec) holds for unread chat messages too: before, an unread one stayed new whatever was marked.
     .map((i) => ({ ...i, fresh: !read.has(i.id) && i.ts > seen }));
-  return { items, waiting: nb.waiting || [], seen, read };
+  return { items, waiting: nb.waiting || [], seen, read, alerts: server.alerts || [] };
 }
 
 // The number on the bell: what waits on you, plus your agents' messages you have not read. New updates get a ring on the
@@ -223,7 +223,8 @@ export async function visited(f, at) {
   import('./push.js').then((p) => p.clearAt((link) => leadsHere(link, at))).catch(() => {});
   await Promise.all([
     seen.length ? api('/api/v2/notifications/read', { method: 'POST', body: { ids: seen.slice(0, 100).map((i) => i.id) } }).catch(() => {}) : null,
-    api('/api/v2/push/looked', { method: 'POST', body: { at } }).catch(() => {})]);
+    // (asked only when an alert still out leads here: most screens send nothing)
+    (f.alerts || []).some((link) => leadsHere(link, at)) ? api('/api/v2/push/looked', { method: 'POST', body: { at } }).catch(() => {}) : null]);
   return seen.length;
 }
 
