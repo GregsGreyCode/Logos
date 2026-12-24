@@ -570,6 +570,25 @@ def test_model_guard(world):
     assert r[0] == dc.OK and "2 waiting" in r[2]
 
 
+def test_web_search_says_how_the_last_searches_went(world):
+    url = "http://172.17.0.1:8096/health"
+    assert dc.check_web_search(world.ctx(answers()))[0] == dc.SKIP
+    up = answers(containers="logos-reader\n")
+    assert dc.check_web_search(world.ctx(up))[0] == dc.FAIL
+
+    def got(search):
+        return dc.check_web_search(world.ctx(up, {url: json.dumps({"status": "ok", "search": search}).encode()}))
+    assert got({"searches": 0})[0] == dc.OK
+    r = got({"searches": 9, "ok": 9, "last": "ok", "run": 0, "not_answering": ["google"], "at": NOW})
+    assert r[0] == dc.OK and "9 of 9" in r[2] and "google" in r[2]
+    r = got({"searches": 9, "ok": 2, "unrelated": 7, "last": "unrelated", "run": 3, "not_answering": [], "at": NOW})
+    assert r[0] == dc.WARN and "last 3 searches" in r[2] and "nothing about the search" in r[2]
+    r = got({"searches": 9, "ok": 8, "unrelated": 1, "last": "unrelated", "run": 1, "not_answering": [], "at": NOW})
+    assert r[0] == dc.OK                                   # one alone can be a corrected spelling
+    r = got({"searches": 1, "ok": 0, "silent": 1, "last": "silent", "run": 1, "not_answering": ["brave"], "at": NOW})
+    assert r[0] == dc.WARN and "last search found nothing" in r[2] and "brave" in r[2]
+
+
 def test_embedder(world):
     assert dc.check_embedder(world.ctx(answers()))[0] == dc.SKIP
     up = answers(containers="logos-embed\n")

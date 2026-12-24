@@ -1318,7 +1318,7 @@ network_policies:
                       "gateway_notify_interval": 0},
             "tools": {"tool_search": {"enabled": "off"}},
             "compression": {"threshold": 0.8},                                 # chats are summarised late
-            "context_file_max_chars": 80000,                                   # SOUL.md is never cut
+            "context_file_max_chars": 100000,                                  # SOUL.md is never cut
             "cron": {"wrap_response": False, "mirror_delivery": True},         # no header; agent sees its own jobs
             "updates": {"check": False}, "model_catalog": {"enabled": False},   # no calling home
             "models_dev": {"url": "http://172.17.0.1:8091/api/v2/models-dev/api.json"},  # Logos's copy of the catalogue
@@ -1977,7 +1977,7 @@ def test_the_soul_limit_follows_the_agents_context():
     from gateway.agent_runtime import SOUL_MAX_CHARS, soul_max_chars
     assert soul_max_chars(118_784) == 118_784
     assert soul_max_chars(262_144) == 262_144
-    assert soul_max_chars(65_536) == SOUL_MAX_CHARS == 80_000
+    assert soul_max_chars(65_536) == SOUL_MAX_CHARS == 100_000
     assert soul_max_chars(0) == soul_max_chars(None) == soul_max_chars("x") == SOUL_MAX_CHARS
 
 

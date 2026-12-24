@@ -58,6 +58,65 @@ def test_search_returns_marked_results_and_never_logs_the_words(svc):
     assert logs and all("boiler" not in m[1] for m in logs)
 
 
+def _answering(results, silent=()):
+    seen = []
+    s = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter([]),
+                   fetch=lambda u: {"results": results, "unresponsive_engines": [[e, "access denied"] for e in silent]},
+                   log=seen.append)
+    s.seen = seen
+    return s
+
+
+TAXIS = [{"title": "Taxis near you", "url": "https://taxis.example.org/near", "content": "36 taxi firms.",
+          "engines": ["bing"]},
+         {"title": "Log in or sign up", "url": "https://social.example.org/", "content": "Connect with friends."}]
+
+
+def test_results_about_something_else_come_with_a_warning():
+    s = _answering(TAXIS, silent=["google", "brave"])
+    out = s.search_web("gary", "Togouchi whisky tasting notes")
+    assert len(out["results"]) == 2 and "not working" in out["warning"] and "unchecked" in out["warning"]
+    assert s.search_health["last"] == "unrelated" and s.search_health["run"] == 1
+    assert s.search_health["not_answering"] == ["brave", "google"]
+    assert "none about the search" in s.seen[-1] and "whisky" not in s.seen[-1]
+    s.search_web("gary", "Togouchi whisky")
+    assert s.search_health["run"] == 2 and s.search_health["searches"] == 2
+
+
+@pytest.mark.parametrize("query,result", [
+    ("Togouchi whisky", {"title": "Togouchi Premium Blended", "url": "https://shop.example.org/1", "content": ""}),
+    ("café opening hours", {"title": "Cafe du Parc", "url": "https://example.org/c", "content": ""}),
+    ("asyncio gather", {"title": "Coroutines and tasks", "url": "https://docs.example.org/asyncio-task", "content": ""}),
+    ("how to do it", {"title": "Anything", "url": "https://example.org/x", "content": ""})])     # no word to go by
+def test_results_with_a_word_of_the_search_pass_without_a_warning(query, result):
+    s = _answering([result])
+    out = s.search_web("gary", query)
+    assert len(out["results"]) == 1 and "warning" not in out
+    assert s.search_health["last"] == "ok" and s.search_health["run"] == 0
+
+
+def test_no_answer_from_the_engines_is_not_nothing_found():
+    out = _answering([], silent=["google"]).search_web("gary", "Togouchi whisky")
+    assert out["results"] == [] and "not every search engine answered" in out["warning"]
+    assert "warning" not in _answering([]).search_web("gary", "Togouchi whisky")     # every engine answered: none found
+
+
+def test_a_search_that_fails_altogether_is_counted_too():
+    def down(url):
+        raise OSError("no route")
+    s = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter([]), fetch=down, log=lambda m: None)
+    with pytest.raises(ws.Refused):
+        s.search_web("gary", "Togouchi whisky")
+    assert s.search_health["last"] == "silent" and s.search_health["run"] == 1
+
+
+def test_the_engines_asked_do_not_include_bings_web_search():
+    kept = wh.SETTINGS.split("keep_only: [")[1].split("]")[0].replace("\n", " ")
+    engines = [e.strip() for e in kept.split(",")]
+    assert "bing" not in engines and {"yahoo", "google cse", "bing news", "duckduckgo news"} <= set(engines)
+    assert "- name: yahoo\n    disabled: false" in wh.SETTINGS                  # off in SearXNG's defaults
+
+
 def test_code_searches_use_the_it_engines(svc):
     svc.search_web("gary", "asyncio gather", "code")
     assert "categories=it" in svc.seen[0]

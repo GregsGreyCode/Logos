@@ -709,6 +709,31 @@ def check_embedder(ctx: Context) -> Result:
     return OK, label, "up", ""
 
 
+def check_web_search(ctx: Context) -> Result:
+    """How the agents' last web searches went, as the reader counted them: no search is made here."""
+    wh = ctx.sibling("web_host")
+    label = "Web search"
+    if wh.READER not in ctx.containers():
+        return SKIP, label, "not set up on this machine", ""
+    up, body = _get_json(ctx, f"http://{ctx.bind()}:{wh.PORT}/health")
+    if not up:
+        return FAIL, label, "the web reader does not answer", f"docker logs {wh.READER}; then up an agent with the web"
+    h = body.get("search") if isinstance(body, dict) else None
+    if not isinstance(h, dict) or not h.get("searches"):
+        return OK, label, "up; no search since it started", ""
+    silent = [str(e) for e in h.get("not_answering") or []]
+    quiet = f"; not answering: {', '.join(silent)}" if silent else ""
+    run = int(h.get("run") or 0)
+    # One search without a word of it in the results can be a corrected spelling; two that went wrong in a row is the engines.
+    if h.get("last") == "silent" or (h.get("last") == "unrelated" and run >= 2):
+        what = "came back with nothing about the search" if h["last"] == "unrelated" else "found nothing, with engines not answering"
+        run = max(run, 1)
+        return WARN, label, f"the last {'search' if run == 1 else f'{run} searches'} {what}" \
+            + (f" ({_when(float(h['at']))})" if h.get("at") else "") + quiet, \
+            f"docker logs {wh.SEARXNG}; the engines refuse automated searches at times (docs/web-reader.md)"
+    return OK, label, f"up; {h.get('ok', 0)} of {h['searches']} searches answered" + quiet, ""
+
+
 def check_calendar_origin(ctx: Context) -> List[Result]:
     """The household agent reads its people's calendars in full only on an origin ticket the calendar service can
     check (docs/calendar.md): its key must be the gateway's, and a household agent must have people under ``read``."""
@@ -893,6 +918,7 @@ SECTIONS: List[Tuple[str, Callable[[Context], Any]]] = [
     ("Fresh start (F16)", check_fresh_start),
     ("Services", check_model_guard),
     ("Services", check_embedder),
+    ("Services", check_web_search),
     ("Services", check_calendar_origin),
     ("Services", check_voice_notes),
     ("Services", check_voice),

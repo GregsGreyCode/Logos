@@ -3,7 +3,7 @@
 How the person agents search the web without the web reaching them, and read one page of it.
 
 ```
-agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-searxng --> Bing, Brave, Wikipedia, (Google)
+agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-searxng --> Google, Yahoo, DuckDuckGo, Brave
                                      privacy filter
                                      read_page ---------------------> the page (public sites, ports 80/443)
                                         '--- summary -------------> model guard --> the local model server
@@ -18,10 +18,20 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   (`search_docs`, `read_doc`, `list_docs`). Read-only container, no capabilities, 192 MB. A search returns up to 8
   results (title, address, snippet), marked as information, not instructions.
 - **logos-searxng:** SearXNG `2026.11.5` pinned by digest, on the private network `logos-web`
-  only (no port on the host), read-only, as its own user. Engines: Google, Bing, Brave and
-  Wikipedia for general searches; GitHub and Stack Overflow for code; Bing News for news.
-  Google often refuses automated searches ("access denied"); SearXNG then pauses it and the
-  others answer.
+  only (no port on the host), read-only, as its own user. Engines: Google (its ordinary search and
+  its custom-search one), Yahoo, DuckDuckGo and Brave for general searches (Wikipedia is asked too,
+  but its articles come back as an infobox, which the reader does not pass on); GitHub, Stack
+  Overflow and MDN for code; Bing News, DuckDuckGo News and Wikinews for news. A search engine can
+  refuse automated searches ("access denied", "too many requests", a CAPTCHA); SearXNG then pauses
+  that one and the others answer. Bing's web search is left out: when it refuses, it answers with
+  pages about something else instead of an error.
+- **When the search is not working:** if not one result has any word of the search in it, the reader
+  adds a `warning` to the results: use them if they are the same thing under another spelling,
+  otherwise the search is not working. It adds one too when nothing came back and at least one
+  engine did not answer. The agent's rule (`souls/_shared/judgement.md`) is to say so, and to call
+  anything it then says from memory unchecked. `GET /health` on the reader counts both, and searches
+  SearXNG did not answer at all (`search`); `logos doctor` warns ("Web search") when the last search
+  found nothing with engines not answering, or the last two or more in a row went wrong.
 - **Sandbox rule:** the `web` rule in `infra/agent-image/policy.yaml` (and the same list in
   `boundary.yaml`) lets only the MCP handshake, the tool list, `search_web`, `read_page`,
   `add_private_name`, `weather`, `find_table`, `find_product` and the tools below through.
@@ -178,6 +188,7 @@ reload it.
 venv/bin/python -c "import sys; sys.path.insert(0,'.'); from gateway.agent_runtime import AgentRuntime; from gateway.web_host import WebHost; print(WebHost(AgentRuntime()).status())"
 docker logs logos-reader      # who searched, how many results, what was refused (never the words)
 docker logs logos-searxng     # engine errors, e.g. Google refusing
+curl -s http://<bridge address>:8096/health   # "search": how the last searches went, which engines are silent
 ```
 
 

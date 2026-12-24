@@ -16,7 +16,7 @@ from gateway import household_agents, people
 from gateway.agent_runtime import SOUL_MAX_CHARS, AgentRuntime
 
 REPO = Path(__file__).resolve().parents[2]
-WARN_AT = 72_000                      # a warning margin below the hard SOUL_MAX_CHARS (56,000 of 60,000 until 7 Dec)
+WARN_AT = 92_000                      # a warning margin below the hard SOUL_MAX_CHARS
 
 
 @pytest.fixture

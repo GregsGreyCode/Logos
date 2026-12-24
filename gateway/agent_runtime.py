@@ -77,7 +77,7 @@ MAIL_TOOLS = ("mail_new", "mail_needs_reply", "mail_no_reply", "mail_search", "m
               "mail_calendar_done", "mail_save_draft")   # mail_save_draft: E3 step 1, a draft saved, never sent
 #: The advisor tools let through the sandbox rule (gateway/advisor_service.py TOOL_NAMES).
 ADVISOR_TOOLS = ("ask_advisor", "advisor_answer", "advisor_budget", "request_more_budget")
-SOUL_MAX_CHARS = 80_000            # hermes context_file_max_chars (40,000 until 28 Nov, 60,000 until 7 Dec: about 20k tokens at most, a sixth of the 119k each agent has); `up` refuses a SOUL.md longer than this
+SOUL_MAX_CHARS = 100_000           # hermes context_file_max_chars: about 25k tokens at most, a quarter of the 101k each agent has; `up` refuses a SOUL.md longer than this
 
 
 def soul_max_chars(context_tokens: Any = 0) -> int:

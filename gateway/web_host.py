@@ -1,7 +1,7 @@
 """The web reader's two containers (story W1): a private SearXNG and the reader in front of it.
 
-``logos-searxng`` asks the search engines (Google, Bing, Brave and Wikipedia; GitHub and Stack
-Overflow for code; Bing News for news); nothing reaches it but the reader, over the
+``logos-searxng`` asks the search engines (Google, Yahoo, DuckDuckGo and Brave; GitHub,
+Stack Overflow and MDN for code; Bing News, DuckDuckGo News and Wikinews for news); nothing reaches it but the reader, over the
 private Docker network ``logos-web``. ``logos-reader`` (:mod:`gateway.web_service`) is the
 only thing agents talk to: an MCP server on the Docker bridge, one token per agent, with the
 privacy filter in front of every query.
@@ -103,11 +103,14 @@ SETTINGS = """# Written by gateway/web_host.py. SearXNG for the Logos web reader
 # (nothing but the reader reaches it), and only the engines below.
 use_default_settings:
   engines:
-    keep_only: [google, bing, brave, wikipedia, github, stackoverflow, bing news]
-engines:                     # Google and Bing are off in SearXNG's defaults; this release has no Startpage
+    keep_only: [google, google cse, yahoo, duckduckgo, brave, wikipedia, github, stackoverflow, mdn,
+                bing news, duckduckgo news, wikinews]
+# Several engines for each kind, because each of them refuses automated searches at times. Not Bing's
+# web search: when it refuses, it answers with pages about something else instead of an error.
+engines:                     # Google and Yahoo are off in SearXNG's defaults; this release has no Startpage
   - name: google
     disabled: false
-  - name: bing
+  - name: yahoo
     disabled: false
 general:
   instance_name: logos
