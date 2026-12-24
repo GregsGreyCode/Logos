@@ -295,6 +295,26 @@ by the agent itself (`logos-speaker-chat`): a notice with the words heard quoted
 when the answer came too late for the speaker. The Logos chat shows it as a speaker exchange
 (`org.logos.speaker`). Details in docs/speaker.md, "In the chat".
 
+## What an agent did for a reply
+
+Under an agent's reply, **Thinking ›** opens its steps: the model's thinking and each tool it called, with what it
+sent and what came back (`GET /api/v2/agents/<name>/steps?text=…`, found by the reply's text among your own newest
+conversations with it). The line is shown with Settings › Appearance › Chat › Show thinking, off unless chosen.
+
+A reply of which a tool did not work has the line whatever that setting is, in the warning colour, counting the
+tools: **1 tool problem ›**, or **2 tool problems ›** which opened names them first ("search_web: a warning ·
+read_page: failed 3 times"). The chat asks `GET /api/v2/agents/<name>/tool-problems` when it opens and a moment
+after the agent finishes (not twice within three seconds). The answer covers your newest conversations with the
+agent, as the steps do, and at most 60 replies (`gateway/dashboard_api.py`, `tool_problem` and `turn_problems`):
+
+- A result is a problem when it is JSON with an `error` (or `success` or `ok` false) or text that starts as an
+  error: `failed`. Or when it carries a `warning`, as a web search does that comes back about something else or
+  with nothing while an engine did not answer ([web-reader.md](web-reader.md)): `warning`.
+- A tool counts only when its last call in the reply had a problem: one that failed and worked when tried again was
+  put right by the agent.
+- Only replies with a problem are in the answer, each with the start of its text and, for each tool, its name, the
+  kind of its last problem and how many of its calls went wrong; nothing a tool was sent or returned.
+
 ## Voice notes, images and files
 
 Logos plays, shows and sends them itself (`gateway/ui/media.js`).

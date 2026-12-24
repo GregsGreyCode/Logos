@@ -1211,6 +1211,9 @@ dialog.appearance .label { margin: 16px 0 8px; }
 .mx-think { max-width: min(640px, 92%); font-size: var(--t-sm); color: var(--muted); }
 .mx-think > summary { cursor: pointer; }
 .mx-think[open] > summary { margin-bottom: 6px; }
+/* A reply of which a tool did not work (chat-mx.js askProblems): its line says so, in the warning colour. */
+.mx-think.mx-problem > summary { color: var(--warn-ink); }
+.mx-problem-tools { margin: 0 0 6px; }
 .mx-steps .steps { margin: 0; }
 .mx-older { align-self: center; font-size: var(--t-sm); }
 .mx-thinking { display: flex; align-items: center; gap: 10px; padding: 0 24px 8px 54px; color: var(--muted); font-size: var(--t-sm); }

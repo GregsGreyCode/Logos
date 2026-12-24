@@ -14,6 +14,7 @@ Everything here answers for the signed-in user only:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import os
 import re
@@ -1023,6 +1024,87 @@ async def handle_conversation_messages(request: web.Request) -> web.Response:
 
 def _plain(text: str) -> str:
     return " ".join(str(text or "").split())[:240]
+
+
+# ── a reply whose tools did not all work (the chat's "1 tool problem") ──────────
+# A tool's result says so itself: JSON with an ``error`` (or ``success``/``ok`` false), text that starts as an
+# error (the model guard's rule, gateway/model_guard.py result_failed), or a ``warning`` beside what it found (the
+# web reader's, when the results are about something else). The tools wrap what they return (a line saying it is
+# data, a ``result`` that is JSON again), so the JSON is looked for inside.
+PROBLEM_REPLIES = 60          # at most this many replies are answered for, the newest first
+_JSON_START = re.compile(r"[{]")
+_CUT_WARNING = re.compile(r'[{,]\s*\\*"warning\\*"\s*:\s*\\*"')
+
+
+def _inner_json(text: str, depth: int = 0) -> Optional[dict]:
+    """The JSON object a tool's result is, under what wraps it; None when it is plain text."""
+    for m in itertools.islice(_JSON_START.finditer(text), 4):
+        try:
+            got, _ = json.JSONDecoder().raw_decode(text[m.start():])
+        except ValueError:
+            continue
+        if not isinstance(got, dict):
+            continue
+        inner = got.get("result")
+        if isinstance(inner, str) and depth < 2 and set(got) <= {"result", "note"}:
+            return _inner_json(inner, depth + 1) or got
+        return got
+    return None
+
+
+def tool_problem(result: Any) -> str:
+    """``failed``, ``warning`` or "" for one tool result."""
+    from gateway import model_guard
+    text = str(result or "").strip()
+    if not text:
+        return ""
+    got = _inner_json(text)
+    if got is not None:
+        if got.get("error") or got.get("success") is False or got.get("ok") is False:
+            return "failed"
+        return "warning" if got.get("warning") else ""
+    if _CUT_WARNING.search(text[:1500]):                 # a long result is cut for the viewer, so it no longer parses
+        return "warning"
+    return "failed" if model_guard.result_failed(text) else ""
+
+
+def turn_problems(turn: Mapping[str, Any]) -> List[dict]:
+    """The tools of one reply that ended badly: ``[{"tool", "kind", "times"}]``. A tool counts only when its last
+    call in the reply had a problem: one that failed and then worked when tried again was put right by the agent."""
+    last: Dict[str, str] = {}
+    times: Dict[str, int] = {}
+    for step in turn.get("steps") or []:
+        for call in step.get("calls") or []:
+            name, kind = str(call.get("name") or "tool"), tool_problem(call.get("result"))
+            last[name] = kind
+            if kind:
+                times[name] = times.get(name, 0) + 1
+    return [{"tool": name, "kind": kind, "times": times[name]} for name, kind in last.items() if kind]
+
+
+async def handle_reply_problems(request: web.Request) -> web.Response:
+    """GET /api/v2/agents/{name}/tool-problems — which of the agent's newest Matrix replies to you had a tool that
+    did not work, each by the start of its text (as the chat finds a reply's steps): the chat marks those replies.
+    The same conversations as handle_reply_steps reads, by the same rules."""
+    name, info, user = await _agent_or_404(request)
+    sole_owner = info["owners"] is not None and len(info["owners"]) == 1
+    client = await _client(request, name)
+    replies: List[dict] = []
+    try:
+        sessions = (await client.list_sessions(limit=20, source="matrix")).get("data") or []
+        mine = [s for s in sessions if visible_conversation(s, user["id"], sole_owner, user["username"]) == "matrix"]
+        mine.sort(key=lambda s: s.get("last_active") or s.get("started_at") or 0, reverse=True)
+        for s in mine[:6]:
+            raw = await client.get_session_messages(str(s.get("id")))
+            for turn in reversed(fold_messages(raw.get("data") or [])):
+                if turn["role"] != "assistant" or not turn["text"] or len(replies) >= PROBLEM_REPLIES:
+                    continue
+                problems = turn_problems(turn)
+                if problems:
+                    replies.append({"text": _plain(turn["text"])[:120], "problems": problems})
+    except HermesError:
+        return web.json_response({"error": "agent_unreachable"}, status=503)
+    return web.json_response({"replies": replies})
 
 
 async def handle_reply_steps(request: web.Request) -> web.Response:
@@ -4165,4 +4247,5 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/agents", handle_agents)
     app.router.add_get("/api/v2/agents/{name}/conversations", handle_conversations)
     app.router.add_get("/api/v2/agents/{name}/steps", handle_reply_steps)
+    app.router.add_get("/api/v2/agents/{name}/tool-problems", handle_reply_problems)
     app.router.add_get("/api/v2/agents/{name}/conversations/{sid}", handle_conversation_messages)

@@ -1251,7 +1251,24 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     } catch (e) { return; }
     if (alive) redraw();
   }
-  function thinking(text) {
+  // Replies of which a tool did not work (a search that came back about something else, a page that could not be read):
+  // asked of Logos when the chat opens and whenever the agent has finished, by the start of each reply's text, as its
+  // steps are found. Such a reply says so under it, whatever Show thinking is.
+  const plainKey = (t) => String(t).split(/\s+/).filter(Boolean).join(' ').slice(0, 120);
+  let problems = new Map(), problemsSig = '', problemsVer = 0, problemsAt = 0;
+  async function askProblems() {
+    if (!agent?.name || Date.now() - problemsAt < 3000) return;
+    problemsAt = Date.now();
+    try {
+      const r = await getJSON(`/api/v2/agents/${agent.name}/tool-problems`);
+      const sig = JSON.stringify(r.replies || []);
+      if (!alive || sig === problemsSig) return;
+      problemsSig = sig; problems = new Map((r.replies || []).map((x) => [x.text, x.problems || []])); problemsVer++;
+      steps.clear(); redraw();
+    } catch (e) { /* asked again when the agent next finishes */ }
+  }
+  const problemWords = (list) => list.map((p) => `${p.tool.replace(/^mcp__\w+?__/, '')}: ${p.kind === 'warning' ? 'a warning' : p.times > 1 ? `failed ${p.times} times` : 'failed'}`).join(' · ');
+  function thinking(text, probs = null) {
     const box = h('div', { class: 'mx-steps' }, loading());
     const d = h('details', { class: 'mx-think', ontoggle: async () => {
       if (!d.open || steps.has(text)) return;
@@ -1262,7 +1279,9 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         box.replaceChildren(v ? v : none('No thinking was recorded for this reply.'));
         if (v) v.open = true;
       } catch (e) { box.replaceChildren(none('The thinking could not be read just now.')); }
-    } }, h('summary', {}, 'Thinking ›'), box);
+    } }, h('summary', {}, probs ? `${probs.length} tool problem${probs.length > 1 ? 's' : ''} ›` : 'Thinking ›'),
+    probs ? h('p', { class: 'mx-problem-tools' }, problemWords(probs)) : null, box);
+    if (probs) d.classList.add('mx-problem');
     return d;
   }
 
@@ -1570,7 +1589,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // edited every second or two (docs/streaming.md), and its last edit is simply the answer.
     const meta = metaFor(ev, mine, edits.has(ev.getId()) && !fromAgent, showTime && !(group && !mine), seen);
     // "Thinking ›" under a reply only with Settings > Show thinking on (21 Nov: off by default).
-    const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && getPref('thinking', false) ? thinking(String(content.body)) : null;
+    const probs = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body ? problems.get(plainKey(content.body)) || null : null;
+    const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && (probs || getPref('thinking', false)) ? thinking(String(content.body), probs) : null;
     const sum = debugSums.has(ev.getId()) ? h('span', { class: 'mx-debug-sum' }, debugSums.get(ev.getId())) : null;
     const canReact = ev.getId() && !ev.getId().startsWith('~') && !(ev.isDecryptionFailure && ev.isDecryptionFailure());
     const bubble = h('div', { class: `msg ${mine ? 'user' : 'assistant'}${mine || fromAgent ? '' : ' person'}`, 'data-ev': ev.getId() || '' }, ...body);
@@ -2065,7 +2085,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const objId = (o) => { if (!o || typeof o !== 'object') return 0; let n = objNo.get(o); if (!n) objNo.set(o, n = ++objNext); return n; };
   const SEP = '\u0001';
   // What every bubble depends on alike: when it changes, all of them are drawn again.
-  const drawSig = () => [chatAsPage(), !!getPref('thinking', false), new Date().toDateString()].join(SEP);
+  const drawSig = () => [chatAsPage(), !!getPref('thinking', false), problemsVer, new Date().toDateString()].join(SEP);
   function rowKey(ev, d, showTime, showName, prevId, now) {
     const id = ev.getId() || '';
     if ((flow && flow.id === id) || (writingId === id && isWriting())) return null;
@@ -2173,6 +2193,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     syncWorking();
     syncSend();
     if (wasWorking && thinkingRow.hidden || !debugAsked) askDebug();
+    if (wasWorking && thinkingRow.hidden) setTimeout(() => { if (alive) askProblems(); }, 1500);      // once its turn is written down
+    else if (!problemsAt) askProblems();
     if (wasWorking !== !thinkingRow.hidden && shown.some((e) => e.getSender() === me && e.status === 'sent')) setTimeout(() => redraw(), 0);
     askedAt = waitingOnAgent ? last.getTs() : (typing ? askedAt || Date.now() : 0);
     progress();
