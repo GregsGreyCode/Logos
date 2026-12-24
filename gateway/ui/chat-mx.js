@@ -461,6 +461,23 @@ function keepLog(key, log) {
 // How long the chat waits for the server's list of conversations before choosing from what it holds.
 const OPEN_WAIT = 2500;
 
+// The phone's row of conversations as it was last drawn for each agent (its markup and where its strip was scrolled to),
+// for the next conversation of that agent to begin with (seedChips).
+const chipsKept = new Map();
+export function seedChips(row, kept, here) {
+  if (!kept) return false;
+  row.innerHTML = kept.html;                      // the row's own markup, as drawLists built it
+  for (const a of row.querySelectorAll('a.mx-chip')) {
+    const on = a.getAttribute('href') === here;
+    a.classList.toggle('lit', on && !a.classList.contains('on'));                           // it lights up (app.css)
+    a.classList.toggle('on', on); a.setAttribute('aria-selected', String(on));
+    if (on) { a.classList.remove('unread'); a.querySelector('.conv-new')?.remove(); }      // it is being read now
+  }
+  const topics = row.querySelector('.mx-topics');
+  if (topics) requestAnimationFrame(() => { topics.scrollLeft = kept.left; });               // once it is on the page
+  return true;
+}
+
 export async function matrixChat(root, agent, agents, state, sideBits, threadId = null, groupId = null) {
   const go = sideBits.go || ((hash) => { location.hash = hash; });
   const inputId = 'chat-input';
@@ -511,6 +528,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const threadAgent = threadId ? h('span', { class: 'mx-thread-agent' }, agent.display_name) : null;
   const convTitle = h('span', { class: 'mx-conv-title' }, isNew ? 'New chat' : '');
   const chipsRow = h('div', { class: 'mx-chips phone-only', role: 'tablist', 'aria-label': 'Chats' });
+  // The row as it last was for this agent, shown at once with the chip of the conversation now opened lit: the row is
+  // built again for every conversation, and stood empty until the room was read (drawLists), so it went and came back
+  // on every change of conversation.
+  const seeded = !group && seedChips(chipsRow, chipsKept.get(agent.name), isNew ? `${main}/thread/new` : threadId ? `${main}/thread/${encodeURIComponent(threadId)}` : main);
+  if (seeded) chipsRow.querySelector('.mx-chip.panel')?.addEventListener('click', () => sideBits.convBtn?.click());
   // Send (23 Nov): the arrow when there is something to send; with nothing in the box and the agent working,
   // it is Stop (■), which asks the agent to stop; otherwise it rests. The microphone is a button of its own,
   // tap to start and tap to finish (voice.js), no longer a hold.
@@ -1950,13 +1972,19 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     topics.addEventListener('scroll', edges, { passive: true });
     const add = chip(`${main}/thread/new`, '+', isNew, ' add', 'New chat');
     add.setAttribute('aria-label', 'New chat');
+    // The strip stays where it was scrolled to in the row shown until now (the one kept from the conversation left).
+    const was = chipsRow.querySelector('.mx-topics')?.scrollLeft || 0;
     chipsRow.replaceChildren(...[panel, add, topics].filter(Boolean));   // never the word "null" (30 Nov)
+    topics.scrollLeft = was;
+    const keep = () => { if (!group) chipsKept.set(agent.name, { html: chipsRow.innerHTML, left: topics.scrollLeft }); };
+    topics.addEventListener('scroll', keep, { passive: true });
     requestAnimationFrame(() => {
       const on = topics.querySelector('.mx-chip.on');
       if (on && (on.offsetLeft < topics.scrollLeft || on.offsetLeft + on.offsetWidth > topics.scrollLeft + topics.clientWidth)) {
-        topics.scrollLeft = Math.max(0, on.offsetLeft + on.offsetWidth - topics.clientWidth);   // (.mx-topics is positioned)
+        const left = Math.max(0, on.offsetLeft + on.offsetWidth - topics.clientWidth);   // (.mx-topics is positioned)
+        if (document.documentElement.dataset.anim === 'off' || !topics.scrollTo) topics.scrollLeft = left; else topics.scrollTo({ left, behavior: 'smooth' });
       }
-      edges();
+      edges(); keep();
     });
   }
 

@@ -1273,6 +1273,10 @@ a.btn.mx-new { justify-content: center; }
     border: 1px solid var(--line); border-radius: 18px; color: var(--ink); text-decoration: none; font-size: var(--t-sm);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mx-chip.on { border-color: var(--accent-text); background: var(--accent-soft); font-weight: 600; }
+  /* The chip of the conversation just opened, in the row kept from the one left (chat-mx.js seedChips): it lights up. */
+  .mx-chip.lit { animation: chip-lit .22s ease-out; }
+  @keyframes chip-lit { from { background: transparent; border-color: var(--line); } }
+  [data-anim="off"] .mx-chip.lit { animation: none; }
   .mx-chip.add { width: 36px; padding: 0; justify-content: center; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-size: 18px; }
   .mx-crumb { display: none; }
 }
@@ -3606,6 +3610,8 @@ button.home-list-box.tick:hover:not(:disabled) { border-color: var(--accent); }
 .void-field .agent-mark.zoom-in { z-index: 5; }
 .void-field .agent-mark.zoom-in .mark-top { transform: scale(2.6); opacity: 0; transition: transform .24s cubic-bezier(.3, .6, .3, 1), opacity .24s ease-in; }
 .void-field .agent-mark.zoom-in .mark-label, .void-field.zooming > .agent-mark:not(.zoom-in) { opacity: 0; transition: opacity .16s ease; }
+/* On a phone the circle is already a quarter of the screen wide: it comes a little closer instead of filling the screen. */
+@media (max-width: 599px) { .void-field .agent-mark.zoom-in .mark-top { transform: scale(1.3); } }
 html[data-anim="off"] .void-field .agent-mark.tapped .mark-top, [data-motion="still"] .void-field .agent-mark.tapped .mark-top { animation: none; }
 html[data-anim="off"] .void-rec-dock .rec-bar { transition: none; }
 /* Beside the chats column the strip is in the middle of the page's own room, right of the column: from 240 px it ran
