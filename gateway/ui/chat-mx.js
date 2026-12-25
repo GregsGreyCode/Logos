@@ -1254,20 +1254,37 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // Replies of which a tool did not work (a search that came back about something else, a page that could not be read):
   // asked of Logos when the chat opens and whenever the agent has finished, by the start of each reply's text, as its
   // steps are found. Such a reply says so under it, whatever Show thinking is.
-  const plainKey = (t) => String(t).split(/\s+/).filter(Boolean).join(' ').slice(0, 120);
-  let problems = new Map(), problemsSig = '', problemsVer = 0, problemsAt = 0;
+  const plainKey = (t) => Array.from(String(t).split(/\s+/).filter(Boolean).join(' ')).slice(0, 120).join('');     // by character, as Logos cuts it
+  let problems = new Map(), sources = new Map(), problemsSig = '', problemsVer = 0, problemsAt = 0;
   async function askProblems() {
     if (!agent?.name || Date.now() - problemsAt < 3000) return;
     problemsAt = Date.now();
     try {
-      const r = await getJSON(`/api/v2/agents/${agent.name}/tool-problems`);
+      const r = await getJSON(`/api/v2/agents/${agent.name}/reply-notes`);
       const sig = JSON.stringify(r.replies || []);
       if (!alive || sig === problemsSig) return;
-      problemsSig = sig; problems = new Map((r.replies || []).map((x) => [x.text, x.problems || []])); problemsVer++;
+      problemsSig = sig; problemsVer++;
+      problems = new Map([...(r.replies || [])].reverse().filter((x) => (x.problems || []).length).map((x) => [x.text, x.problems]));
+      sources = new Map([...(r.replies || [])].reverse().filter((x) => (x.sources || []).length).map((x) => [x.text, x.sources]));
       steps.clear(); redraw();
     } catch (e) { /* asked again when the agent next finishes */ }
   }
   const problemWords = (list) => list.map((p) => `${p.tool.replace(/^mcp__\w+?__/, '')}: ${p.kind === 'warning' ? 'a warning' : p.times > 1 ? `failed ${p.times} times` : 'failed'}`).join(' · ');
+  // The web pages a reply came from ("Sources (3) ›", closed): those the agent read, then those its searches found, as
+  // Logos has them from the tools' own results. Only http(s) addresses, opened in a new tab.
+  function sourcesLine(list) {
+    const row = (x) => {
+      let site = '';
+      try { site = new URL(x.url).hostname.replace(/^www\./, ''); } catch (e) { return null; }
+      if (!/^https?:\/\//i.test(x.url)) return null;
+      return h('li', { class: x.kind === 'read' ? 'read' : '' },
+        h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.title || site),
+        x.title || x.kind === 'read' ? h('span', { class: 'mx-source-site' }, [x.title ? site : '', x.kind === 'read' ? 'read' : ''].filter(Boolean).join(' · ')) : null);
+    };
+    const rows = list.map(row).filter(Boolean);
+    if (!rows.length) return null;
+    return h('details', { class: 'mx-think mx-sources' }, h('summary', {}, `Sources (${rows.length}) ›`), h('ul', {}, ...rows));
+  }
   function thinking(text, probs = null) {
     const box = h('div', { class: 'mx-steps' }, loading());
     const d = h('details', { class: 'mx-think', ontoggle: async () => {
@@ -1591,6 +1608,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // "Thinking ›" under a reply only with Settings > Show thinking on (21 Nov: off by default).
     const probs = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body ? problems.get(plainKey(content.body)) || null : null;
     const think = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body && (probs || getPref('thinking', false)) ? thinking(String(content.body), probs) : null;
+    const srcs = ev.getSender() === agent.matrix_id && kind === 'm.text' && content.body ? sourcesLine(sources.get(plainKey(content.body)) || []) : null;
     const sum = debugSums.has(ev.getId()) ? h('span', { class: 'mx-debug-sum' }, debugSums.get(ev.getId())) : null;
     const canReact = ev.getId() && !ev.getId().startsWith('~') && !(ev.isDecryptionFailure && ev.isDecryptionFailure());
     const bubble = h('div', { class: `msg ${mine ? 'user' : 'assistant'}${mine || fromAgent ? '' : ' person'}`, 'data-ev': ev.getId() || '' }, ...body);
@@ -1674,7 +1692,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         type: 'button', class: `chip mx-react${r.mine ? ' mine' : ''}`, 'aria-pressed': String(!!r.mine),
         title: r.mine ? 'Take your reaction back' : 'React with this too', onclick: () => react(ev, k, r.mine),
       }, `${k}${r.n > 1 ? ` ${r.n}` : ''}`))) : null,
-      meta || think || sum ? h('div', { class: 'mx-foot' }, meta, think, sum) : null,
+      meta || think || srcs || sum ? h('div', { class: 'mx-foot' }, meta, think, srcs, sum) : null,
       thread ? h('a', { class: 'mx-thread-link', href: `${main}/thread/${encodeURIComponent(ev.getId())}` },
         `↳ ${thread.count} repl${thread.count === 1 ? 'y' : 'ies'} · open this conversation`) : null);
     if (mine && ev.status === 'not_sent') {

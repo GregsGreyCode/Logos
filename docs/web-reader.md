@@ -19,8 +19,8 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   results (title, address, snippet), marked as information, not instructions.
 - **logos-searxng:** SearXNG `2026.11.5` pinned by digest, on the private network `logos-web`
   only (no port on the host), read-only, as its own user. Engines: Google (its ordinary search and
-  its custom-search one), Yahoo, DuckDuckGo and Brave for general searches (Wikipedia is asked too,
-  but its articles come back as an infobox, which the reader does not pass on); GitHub, Stack
+  its custom-search one), Yahoo, DuckDuckGo and Brave for general searches and Wikipedia, whose
+  article on exactly what was asked, when there is one, is the first result; GitHub, Stack
   Overflow and MDN for code; Bing News, DuckDuckGo News and Wikinews for news. A search engine can
   refuse automated searches ("access denied", "too many requests", a CAPTCHA); SearXNG then pauses
   that one and the others answer. Bing's web search is left out: when it refuses, it answers with
@@ -132,7 +132,9 @@ carried back out. Two limits, kept in the reader (`Gate` in `gateway/web_service
   browser, `?query` and all) must be **short**: host, path and query together at most 200 characters, no path part
   or query value over 80. The parts sites add to follow who shared a link (`utm_…`, `fbclid`, …) are dropped first:
   not measured, and not sent on. At most 30 such addresses are read a day. A long made-up address is refused before
-  anything leaves the house, with words that tell the agent to search first.
+  anything leaves the house, with words that tell the agent to search first. A short one that is then not there
+  (the site answers 404 or 410, or no site has that name) comes back with the same advice: never make up a
+  page's address, search and read one from the results.
 - **Counts**, each agent its own: 60 searches and 40 pages in ten minutes, 600 searches and 300 pages a day.
   Over that the tool says so and the agent answers from what it has.
 

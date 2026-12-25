@@ -955,7 +955,7 @@ def _tool_calls(raw: Any) -> List[dict]:
     return calls
 
 
-def fold_messages(raw: List[Mapping[str, Any]]) -> List[dict]:
+def fold_messages(raw: List[Mapping[str, Any]], sources: bool = False) -> List[dict]:
     """hermes messages -> the turns of a conversation.
 
     Each assistant turn keeps what it said (``text``), the names of the tools it used (``tools``) and,
@@ -968,6 +968,10 @@ def fold_messages(raw: List[Mapping[str, Any]]) -> List[dict]:
         if role == "tool":
             result = _clip(_text_of(m.get("content")), MAX_TOOL_TEXT)
             call = by_call.get(str(m.get("tool_call_id") or ""))
+            if sources and out and out[-1]["role"] == "assistant":      # from the whole result, before it is cut
+                found = web_sources(str((call or {}).get("name") or m.get("tool_name") or ""), _text_of(m.get("content")))
+                if found:
+                    out[-1].setdefault("sources", []).extend(found)
             if call is not None:
                 call["result"] = result
             elif out and out[-1]["role"] == "assistant":      # no id to match: keep it with its turn
@@ -1068,6 +1072,31 @@ def tool_problem(result: Any) -> str:
     return "failed" if model_guard.result_failed(text) else ""
 
 
+SOURCES_MOST = 10             # links under one reply: the pages it read, then what its searches found
+
+
+def web_sources(tool: str, result: str) -> List[dict]:
+    """The web addresses one tool result brought: ``[{"url", "title", "kind"}]``, ``read`` for a page read_page read,
+    ``found`` for a result of search_web. None from a search that came back about something else, or a page not read."""
+    if not tool.endswith(("search_web", "read_page")):
+        return []
+    got = _inner_json(str(result or ""))
+    if not got or got.get("error") or got.get("warning"):
+        return []
+    rows = [got] if tool.endswith("read_page") else [r for r in got.get("results") or [] if isinstance(r, dict)]
+    kind = "read" if tool.endswith("read_page") else "found"
+    return [{"url": str(r["url"])[:500], "title": " ".join(str(r.get("title") or "").split())[:160], "kind": kind}
+            for r in rows if str(r.get("url") or "").startswith(("https://", "http://"))]
+
+
+def turn_sources(turn: Mapping[str, Any]) -> List[dict]:
+    """A reply's links, each once: the pages read first, then what was found, at most SOURCES_MOST."""
+    seen: Dict[str, dict] = {}
+    for src in sorted(turn.get("sources") or [], key=lambda x: x["kind"] != "read"):
+        seen.setdefault(src["url"], src)
+    return list(seen.values())[:SOURCES_MOST]
+
+
 def turn_problems(turn: Mapping[str, Any]) -> List[dict]:
     """The tools of one reply that ended badly: ``[{"tool", "kind", "times"}]``. A tool counts only when its last
     call in the reply had a problem: one that failed and then worked when tried again was put right by the agent."""
@@ -1082,10 +1111,37 @@ def turn_problems(turn: Mapping[str, Any]) -> List[dict]:
     return [{"tool": name, "kind": kind, "times": times[name]} for name, kind in last.items() if kind]
 
 
+def reply_notes(turns: List[Mapping[str, Any]]) -> List[dict]:
+    """``[{"text", "problems", "sources"}]`` for a conversation's turns, oldest first, only where there is something.
+    A tool problem stays under the reply whose steps hold it (the line opens those steps). Sources do not: an agent
+    often says a line before it works ("Let me look that up") and gives the answer after, so all the pages it read
+    and found between two messages of the person go under the last thing it said, the answer."""
+    out: List[dict] = []
+    group: List[Mapping[str, Any]] = []
+
+    def close() -> None:
+        said = [t for t in group if t.get("text")]
+        links = turn_sources({"sources": [x for t in group for x in t.get("sources") or []]}) if said else []
+        for t in said:
+            problems, mine = turn_problems(t), links if t is said[-1] else []
+            if problems or mine:
+                out.append({"text": _plain(t["text"])[:120], "problems": problems, "sources": mine})
+        group.clear()
+
+    for turn in turns:
+        if turn.get("role") == "assistant":
+            group.append(turn)
+        else:
+            close()
+    close()
+    return out
+
+
 async def handle_reply_problems(request: web.Request) -> web.Response:
-    """GET /api/v2/agents/{name}/tool-problems — which of the agent's newest Matrix replies to you had a tool that
-    did not work, each by the start of its text (as the chat finds a reply's steps): the chat marks those replies.
-    The same conversations as handle_reply_steps reads, by the same rules."""
+    """GET /api/v2/agents/{name}/reply-notes — what the chat puts under the agent's newest Matrix replies to you, each
+    by the start of its text (as the chat finds a reply's steps): the tools that did not work, and the web pages it
+    read and found (its sources). The same conversations as handle_reply_steps reads, by the same rules.
+    Also answered at ``…/tool-problems``, the address an open page of an earlier version asks."""
     name, info, user = await _agent_or_404(request)
     sole_owner = info["owners"] is not None and len(info["owners"]) == 1
     client = await _client(request, name)
@@ -1096,12 +1152,8 @@ async def handle_reply_problems(request: web.Request) -> web.Response:
         mine.sort(key=lambda s: s.get("last_active") or s.get("started_at") or 0, reverse=True)
         for s in mine[:6]:
             raw = await client.get_session_messages(str(s.get("id")))
-            for turn in reversed(fold_messages(raw.get("data") or [])):
-                if turn["role"] != "assistant" or not turn["text"] or len(replies) >= PROBLEM_REPLIES:
-                    continue
-                problems = turn_problems(turn)
-                if problems:
-                    replies.append({"text": _plain(turn["text"])[:120], "problems": problems})
+            notes = reply_notes(fold_messages(raw.get("data") or [], sources=True))
+            replies.extend(reversed(notes[-max(0, PROBLEM_REPLIES - len(replies)):] if len(replies) < PROBLEM_REPLIES else []))
     except HermesError:
         return web.json_response({"error": "agent_unreachable"}, status=503)
     return web.json_response({"replies": replies})
@@ -4247,5 +4299,6 @@ def register(app: web.Application) -> None:
     app.router.add_get("/api/v2/agents", handle_agents)
     app.router.add_get("/api/v2/agents/{name}/conversations", handle_conversations)
     app.router.add_get("/api/v2/agents/{name}/steps", handle_reply_steps)
+    app.router.add_get("/api/v2/agents/{name}/reply-notes", handle_reply_problems)
     app.router.add_get("/api/v2/agents/{name}/tool-problems", handle_reply_problems)
     app.router.add_get("/api/v2/agents/{name}/conversations/{sid}", handle_conversation_messages)

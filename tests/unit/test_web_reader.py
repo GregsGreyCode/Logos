@@ -1055,3 +1055,30 @@ def test_a_docmost_link_is_read_with_the_docs_tools_or_said_to_be_closed_8_dec(s
             svc.read_page("gary", link, "a summary")
     with pytest.raises(ws.Refused, match="cannot read"):
         svc.docs.read("gary", {"page": "https://docs.example/s/BW/p/todo-ToDo123456"})
+
+
+def test_wikipedias_article_on_what_was_asked_is_the_first_result():
+    box = {"infobox": "Boiler", "id": "https://en.wikipedia.org/wiki/Boiler", "content": "A boiler is a closed vessel.",
+           "engine": "wikipedia", "urls": [{"url": "https://en.wikipedia.org/wiki/Boiler"}]}
+    seen = []
+    s = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter([]), log=seen.append,
+                   fetch=lambda u: {"infoboxes": [box, {"infobox": "Second", "id": "https://example.org/2"}], "results": [
+                       {"title": "Boiler - Wikipedia", "url": "https://en.wikipedia.org/wiki/Boiler#History", "content": "again"},
+                       {"title": "Boiler prices", "url": "https://example.org/boiler", "content": "From £80."}]})
+    out = s.search_web("gary", "boiler")
+    assert out["results"][0] == {"title": "Boiler", "url": "https://en.wikipedia.org/wiki/Boiler",
+                                 "snippet": "A boiler is a closed vessel.", "from": ["wikipedia"]}
+    assert [r["url"] for r in out["results"]] == ["https://en.wikipedia.org/wiki/Boiler", "https://example.org/boiler"]   # once
+    s.gate.may_read("gary", "https://en.wikipedia.org/wiki/Boiler")              # and it can be read
+    assert "warning" not in out
+
+
+def test_wikipedias_article_does_not_hide_engines_that_answer_about_something_else():
+    box = {"infobox": "Boiler", "id": "https://en.wikipedia.org/wiki/Boiler", "content": "A boiler is a closed vessel."}
+    s = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter([]), log=lambda m: None,
+                   fetch=lambda u: {"infoboxes": [box], "results": [
+                       {"title": "Taxi fares", "url": "https://example.org/taxis", "content": "Cheap rides."},
+                       {"title": "Football scores", "url": "https://example.org/football", "content": "Results."}]})
+    out = s.search_web("gary", "boiler")
+    assert out["warning"] == ws.UNRELATED and s.search_health["last"] == "unrelated"
+    assert out["results"][0]["url"] == "https://en.wikipedia.org/wiki/Boiler"

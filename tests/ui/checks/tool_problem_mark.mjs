@@ -11,7 +11,7 @@ const errs = []; page.on('pageerror', (e) => errs.push(e.message));
 await page.route('**/api/v2/me/prefs', (r) => r.fulfill({ json: {} }));
 const BAD = 'I could not find a whisky by that name.   It may be misheard.', GOOD = 'Your next dentist visit is on Tuesday.';
 let replies = [], asked = 0;
-await page.route('**/api/v2/agents/gary/tool-problems', (r) => { asked++; r.fulfill({ json: { replies } }); });
+await page.route('**/api/v2/agents/gary/reply-notes', (r) => { asked++; r.fulfill({ json: { replies } }); });
 await page.route('**/api/v2/agents/gary/steps?*', (r) => r.fulfill({ json: { tools: ['mcp__logos_web__search_web'], steps: [{ reasoning: 'Searching.',
   calls: [{ name: 'mcp__logos_web__search_web', args: '{"query":"a whisky"}', result: '{"warning":"Not one of these results has any word of the search in it."}' }] }] } }));
 await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); await page.waitForTimeout(2500);

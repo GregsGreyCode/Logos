@@ -910,7 +910,48 @@ def test_the_chat_is_told_which_replies_had_a_tool_problem_and_only_your_own(run
     monkeypatch.setattr(dashboard_api, "tool_problem", lambda result: "failed")
     status, body = run("u-gary", "/api/v2/agents/gary/tool-problems")
     assert status == 200 and body["replies"] and body["replies"][0] == {
-        "text": "Added.", "problems": [{"tool": "write_file", "kind": "failed", "times": 1}]}
+        "text": "Added.", "problems": [{"tool": "write_file", "kind": "failed", "times": 1}], "sources": []}
+    assert run("u-gary", "/api/v2/agents/gary/reply-notes")[1] == body      # the same answer under its newer name
     assert "sk-" not in str(body) and "lists/shopping.md" not in str(body)        # names and counts, nothing a tool said
     status, body = run("u-bela", "/api/v2/agents/household/tool-problems")
     assert status == 200 and body["replies"]                         # her own sessions on the shared agent
+
+
+SEARCHED = WRAPPED % ('{"result": "{\\"note\\": \\"Web search results\\", \\"results\\": [{\\"title\\": \\"Kettle  guide\\", \\"url\\": '
+                      '\\"https://example.org/kettles\\", \\"snippet\\": \\"%s\\"}, {\\"title\\": \\"Shop\\", \\"url\\": \\"https://shop.example.org/k\\"}, '
+                      '{\\"title\\": \\"x\\", \\"url\\": \\"javascript:alert(1)\\"}]}"}' % ("long " * 1200))
+READ = WRAPPED % '{"result": "{\\"note\\": \\"Web content\\", \\"url\\": \\"https://shop.example.org/k\\", \\"title\\": \\"Shop kettles\\", \\"answer\\": \\"From 20.\\"}"}'
+
+
+def _conversation(*turns):
+    """hermes messages for: the person asks; then per turn (text, [(tool, result), ...])."""
+    msgs, t = [{"role": "user", "content": "Which kettle?", "timestamp": 1}], 2
+    for n, (text, calls) in enumerate(turns):
+        ids = [f"c{n}-{i}" for i in range(len(calls))]
+        msgs.append({"role": "assistant", "content": text, "timestamp": t,
+                     "tool_calls": [{"id": i, "function": {"name": c[0], "arguments": {}}} for i, c in zip(ids, calls)]})
+        for i, c in zip(ids, calls):
+            t += 1
+            msgs.append({"role": "tool", "content": c[1], "tool_call_id": i, "tool_name": c[0], "timestamp": t})
+        t += 1
+    return msgs
+
+
+def test_a_replys_sources_are_the_pages_read_then_those_found_under_the_answer():
+    msgs = _conversation(("Let me look that up.", [("mcp__logos_web__search_web", SEARCHED), ("mcp__logos_web__read_page", READ),
+                                                   ("mcp__logos_web__read_page", WRAPPED % '{"error": "Not done: 404"}')]),
+                         ("The cheapest is 20 pounds.", []))
+    first, note = dashboard_api.reply_notes(dashboard_api.fold_messages(msgs, sources=True))
+    assert note["text"] == "The cheapest is 20 pounds." and first["sources"] == []      # under the answer, not the line said before working
+    assert note["sources"] == [{"url": "https://shop.example.org/k", "title": "Shop kettles", "kind": "read"},
+                               {"url": "https://example.org/kettles", "title": "Kettle guide", "kind": "found"}]
+    assert note["problems"] == [] and first["text"] == "Let me look that up."           # the problem: where its steps are
+    assert first["problems"] == [{"tool": "mcp__logos_web__read_page", "kind": "failed", "times": 1}]
+    assert all("sources" not in t for t in dashboard_api.fold_messages(msgs))          # only when asked for
+
+
+def test_a_search_about_something_else_gives_no_sources_and_an_answer_from_memory_has_none():
+    junk = WRAPPED % '{"result": "{\\"warning\\": \\"Not one of these results...\\", \\"results\\": [{\\"title\\": \\"Taxis\\", \\"url\\": \\"https://taxis.example.org/\\"}]}"}'
+    (note,) = dashboard_api.reply_notes(dashboard_api.fold_messages(_conversation(("It is a whisky.", [("mcp__logos_web__search_web", junk)])), sources=True))
+    assert note["sources"] == [] and note["problems"][0]["kind"] == "warning"
+    assert dashboard_api.reply_notes(dashboard_api.fold_messages(_conversation(("It is a whisky.", [])), sources=True)) == []

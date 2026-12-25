@@ -303,17 +303,25 @@ conversations with it). The line is shown with Settings › Appearance › Chat 
 
 A reply of which a tool did not work has the line whatever that setting is, in the warning colour, counting the
 tools: **1 tool problem ›**, or **2 tool problems ›** which opened names them first ("search_web: a warning ·
-read_page: failed 3 times"). The chat asks `GET /api/v2/agents/<name>/tool-problems` when it opens and a moment
-after the agent finishes (not twice within three seconds). The answer covers your newest conversations with the
-agent, as the steps do, and at most 60 replies (`gateway/dashboard_api.py`, `tool_problem` and `turn_problems`):
+read_page: failed 3 times"). A reply that came from the web has **Sources (n) ›** under it, closed: opened, one
+link a row, each opening in a new tab.
+
+The chat asks `GET /api/v2/agents/<name>/reply-notes` for both when it opens and a moment after the agent finishes
+(not twice within three seconds). The answer covers your newest conversations with the agent, as the steps do, and
+at most 60 replies (`gateway/dashboard_api.py`, `reply_notes`). An agent often says a line before it works and
+gives the answer after: all it did between two of your messages counts as one, under the last thing it said.
 
 - A result is a problem when it is JSON with an `error` (or `success` or `ok` false) or text that starts as an
   error: `failed`. Or when it carries a `warning`, as a web search does that comes back about something else or
   with nothing while an engine did not answer ([web-reader.md](web-reader.md)): `warning`.
 - A tool counts only when its last call in the reply had a problem: one that failed and worked when tried again was
   put right by the agent.
-- Only replies with a problem are in the answer, each with the start of its text and, for each tool, its name, the
-  kind of its last problem and how many of its calls went wrong; nothing a tool was sent or returned.
+- Sources are taken from the tools' own results, never from the reply's words (`web_sources`, `turn_sources`): the
+  pages `read_page` read (marked "read"), then the results of `search_web`, each address once, at most 10. A search
+  that came back with a `warning` and a page that could not be read give none; only `http(s)` addresses are links.
+- Only replies with a problem or a source are in the answer, each with the start of its text; for each tool with a
+  problem its name, the kind of its last problem and how many of its calls went wrong; for each source its address,
+  title and kind. Nothing else a tool was sent or returned.
 
 ## Voice notes, images and files
 

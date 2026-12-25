@@ -505,3 +505,19 @@ def test_a_pasted_link_is_read_without_its_tracking_parts(svc):
     svc.web.pages[("example.com", "/article?id=7")] = html()
     assert svc.read_page("gary", "https://example.com/article?id=7&utm_source=share&fbclid=" + "f" * 60, "a summary")["answer"]
     assert svc.web.calls[-1][4] == "/article?id=7"
+
+
+def test_a_made_up_address_that_is_not_there_is_told_to_search_instead():
+    web = Web(pages={("example.com", "/real"): Resp(200, {"Content-Type": "text/html"}, b"<html><body><p>Kettles from 20 pounds.</p></body></html>"),
+                     ("example.com", "/guessed-product-page"): Resp(404, {}, b"")})
+    svc = ws.Service("http://logos-searxng:8080", {"gary": {"token": "tg"}}, ws.Filter([]), log=lambda m: None,
+                     fetch=lambda u: {"results": [{"title": "Kettle gone", "url": "https://example.com/gone", "content": "kettle"}]})
+    svc.pages = pages(web, Model(answer="From 20 pounds."))
+    with pytest.raises(ws.Refused) as e:
+        svc.read_page("gary", "https://example.com/guessed-product-page", "the price")
+    assert "404" in str(e.value) and "never make up a page's address" in str(e.value)
+    svc.search_web("gary", "kettle")                                    # an address a search gave, gone since: no lecture
+    with pytest.raises(ws.Refused) as e:
+        svc.read_page("gary", "https://example.com/gone", "the price")
+    assert "404" in str(e.value) and "make up" not in str(e.value)
+    assert svc.read_page("gary", "https://example.com/real", "the price")["answer"] == "From 20 pounds."
