@@ -19,6 +19,9 @@ When it runs:
 
 - **Every six hours** (``EVERY_S``), and once soon after the dashboard starts (``FIRST_S``); a scheduled run waits
   while an update is going on (``deploy_running``).
+- **When web search stops working:** the web reader's count of searches that went wrong in a row is looked at every
+  ten minutes (``WEB_LOOK_S``, one local request); at three (``WEB_BROKEN_RUN``) a run is made at that look, and another
+  when searching works again.
 - **Check now** on the page: at most once a minute (``MIN_GAP_S``), never two at once.
 
 The dashboard runs as the Logos user, as the doctor does by hand, so every check runs here; none needs root. A check
@@ -51,6 +54,8 @@ logger = logging.getLogger(__name__)
 
 FILE = "health.json"
 EVERY_S = 6 * 3600          # a background run
+WEB_LOOK_S = 600            # how often the web reader is asked how its searches went (one local request, no search)
+WEB_BROKEN_RUN = 3          # searches in a row that went wrong: a run is made now, and its red row alerts
 FIRST_S = 300               # the first, after the dashboard starts
 MIN_GAP_S = 60              # Check now: at most once a minute
 RUN_TIMEOUT_S = 240         # the whole doctor (each of its commands has its own 15 s limit)
@@ -74,6 +79,7 @@ ROWS: Tuple[Tuple[str, str], ...] = (
     ("secrets", "Keys and passwords"),
     ("deploy", "Last update"),
     ("search", "File search"),
+    ("web", "Web search"),
     ("voicenotes", "Voice notes"),
     ("speaker", "Speaker services"),
     ("host", "The server"),
@@ -108,6 +114,8 @@ def _row_of(label: str) -> Optional[str]:
         return "deploy"
     if label.startswith("Embedder"):
         return "search"
+    if label == "Web search":
+        return "web"
     if label.startswith("Calendar service"):
         return "secrets"
     if label.startswith("Voice notes"):
@@ -215,6 +223,10 @@ def _words(row: str, lines: Sequence[Mapping[str, str]]) -> str:
         return {OK: "Finished", WARN: "Not finished, or finished with problems", FAIL: "Failed"}.get(c["status"], "Unknown")
     if row in ("search", "voicenotes"):
         return {OK: "Answering", FAIL: "Not answering"}.get(status, "Something to look at")
+    if row == "web":
+        down = lines[0]["detail"].startswith("the web reader")
+        return {OK: "Answering", WARN: "The last search found nothing useful",
+                FAIL: "Not answering" if down else "Not working: searches find nothing useful"}.get(status, "Something to look at")
     if row == "speaker":
         on = [c for c in lines if c["status"] != SKIP]
         bad = [c for c in on if c["status"] == FAIL]
@@ -454,15 +466,57 @@ async def _loop(app: Any) -> None:
         await asyncio.sleep(EVERY_S)
 
 
+def searches_failing(get: Any = None) -> Optional[int]:
+    """How many of the agents' web searches in a row went wrong, as the web reader counts them (0: fine; None: no
+    web reader here, or it did not answer). No search is made and nothing is read but the count."""
+    try:
+        if get is None:
+            from gateway import agent_runtime, web_host
+            import urllib.request
+            url = f"http://{web_host.WebHost(agent_runtime.AgentRuntime()).bind_address()}:{web_host.PORT}/health"
+            with urllib.request.urlopen(url, timeout=5) as r:      # (the address: one docker call, as the doctor makes)
+                body = json.loads(r.read(20000))
+        else:
+            body = get()
+        return int(((body or {}).get("search") or {}).get("run") or 0)
+    except Exception:
+        return None
+
+
+def web_needs_a_run(run: Optional[int], rows: Iterable[Mapping[str, str]]) -> bool:
+    """Web search has just stopped working (or works again) and the row does not say so yet. Never when the reader
+    did not answer, or when the last run has no Web search row (the doctor could not run): the next scheduled run
+    is soon enough for those."""
+    web = [r.get("status") for r in rows if r.get("id") == "web"]
+    if run is None or not web:
+        return False
+    red = web[0] == FAIL
+    return (run >= WEB_BROKEN_RUN and not red) or (run == 0 and red)
+
+
+async def _web_loop(app: Any, look=searches_failing, sleep=asyncio.sleep) -> None:
+    """Six hours is long to learn that the agents cannot search: the count is looked at every ten minutes, and a
+    run is made when it turns (the run's red row is what alerts, once)."""
+    while True:
+        await sleep(WEB_LOOK_S)
+        try:
+            run = await asyncio.to_thread(look)
+            if web_needs_a_run(run, app["health"].read().get("rows") or []) and not deploy_running():
+                await app["health"].run("schedule", app)
+        except Exception as e:                   # never take the dashboard down
+            logger.warning("health: the web search look failed (%s)", type(e).__name__)
+
+
 async def _start(app: Any) -> None:
     if os.environ.get("LOGOS_HEALTH_SCHEDULE", "1") != "0":
         app["health_task"] = asyncio.ensure_future(_loop(app))
+        app["health_web_task"] = asyncio.ensure_future(_web_loop(app))
 
 
 async def _stop(app: Any) -> None:
-    task = app.get("health_task")
-    if task:
-        task.cancel()
+    for task in (app.get("health_task"), app.get("health_web_task")):
+        if task:
+            task.cancel()
 
 
 def register(app: Any, path: Optional[Path] = None) -> None:

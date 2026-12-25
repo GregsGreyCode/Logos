@@ -709,6 +709,9 @@ def check_embedder(ctx: Context) -> Result:
     return OK, label, "up", ""
 
 
+SEARCH_BROKEN_RUN = 3        # searches in a row that went wrong: web search counts as not working
+
+
 def check_web_search(ctx: Context) -> Result:
     """How the agents' last web searches went, as the reader counted them: no search is made here."""
     wh = ctx.sibling("web_host")
@@ -728,7 +731,8 @@ def check_web_search(ctx: Context) -> Result:
     if h.get("last") == "silent" or (h.get("last") == "unrelated" and run >= 2):
         what = "came back with nothing about the search" if h["last"] == "unrelated" else "found nothing, with engines not answering"
         run = max(run, 1)
-        return WARN, label, f"the last {'search' if run == 1 else f'{run} searches'} {what}" \
+        # Three in a row is no accident: the agents cannot search (the row in Settings › Health turns red, with its alert).
+        return FAIL if run >= SEARCH_BROKEN_RUN else WARN, label, f"the last {'search' if run == 1 else f'{run} searches'} {what}" \
             + (f" ({_when(float(h['at']))})" if h.get("at") else "") + quiet, \
             f"docker logs {wh.SEARXNG}; the engines refuse automated searches at times (docs/web-reader.md)"
     return OK, label, f"up; {h.get('ok', 0)} of {h['searches']} searches answered" + quiet, ""

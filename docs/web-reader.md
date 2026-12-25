@@ -31,7 +31,9 @@ agent (sandbox) --MCP, own token--> logos-reader --private network--> logos-sear
   engine did not answer. The agent's rule (`souls/_shared/judgement.md`) is to say so, and to call
   anything it then says from memory unchecked. `GET /health` on the reader counts both, and searches
   SearXNG did not answer at all (`search`); `logos doctor` warns ("Web search") when the last search
-  found nothing with engines not answering, or the last two or more in a row went wrong.
+  found nothing with engines not answering or the last two in a row went wrong, and fails at three in a row:
+  the Web search row in Settings › Health then turns red at the dashboard's next ten-minute look
+  ([doctor.md](doctor.md#in-the-app-settings--health)).
 - **Sandbox rule:** the `web` rule in `infra/agent-image/policy.yaml` (and the same list in
   `boundary.yaml`) lets only the MCP handshake, the tool list, `search_web`, `read_page`,
   `add_private_name`, `weather`, `find_table`, `find_product` and the tools below through.

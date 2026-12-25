@@ -224,3 +224,47 @@ def test_a_failing_backup_does_not_alert_from_health_too(tmp_path, monkeypatch):
     h = health.Health(tmp_path / "health.json", runner=lambda: health.rows_of(late))
     asyncio.run(h.run("schedule", app=object()))
     assert sent == [["agents"]] and h.view()["rows"][0]["status"] == "fail"
+
+
+def _web(status, detail):
+    return by_id(health.rows_of([{"section": "Services", "status": status, "label": "Web search", "detail": detail, "fix": ""}]))["web"]
+
+
+def test_web_search_has_a_row_in_plain_words():
+    assert _web("PASS", "up; 9 of 9 searches answered") == {"id": "web", "title": "Web search", "status": "ok", "text": "Answering"}
+    assert _web("WARN", "the last search found nothing, with engines not answering; not answering: brave")["text"] == "The last search found nothing useful"
+    bad = _web("FAIL", "the last 3 searches came back with nothing about the search")
+    assert bad["status"] == "fail" and bad["text"] == "Not working: searches find nothing useful"
+    assert _web("FAIL", "the web reader does not answer")["text"] == "Not answering"
+    assert "brave" not in json.dumps(_web("WARN", "x; not answering: brave"))          # the doctor's own text stays off the page
+
+
+def test_three_searches_in_a_row_gone_wrong_make_a_run_now_and_one_more_when_it_works_again(tmp_path, monkeypatch):
+    ok, red = [{"id": "web", "status": "ok"}], [{"id": "web", "status": "fail"}]
+    assert health.web_needs_a_run(3, ok) and not health.web_needs_a_run(2, ok) and not health.web_needs_a_run(0, ok)
+    assert not health.web_needs_a_run(5, red) and health.web_needs_a_run(0, red)       # said once; and again when it is over
+    assert not health.web_needs_a_run(1, red)                                          # still not answering well: nothing new
+    assert health.searches_failing(lambda: {"search": {"run": 4}}) == 4
+    assert health.searches_failing(lambda: {"status": "ok"}) == 0 and health.searches_failing(lambda: 1 / 0) is None
+    assert not health.web_needs_a_run(None, red) and not health.web_needs_a_run(None, ok)      # a reader that does not answer
+    assert not health.web_needs_a_run(5, [{"id": "doctor", "status": "fail"}])                # a doctor that could not run
+
+    looks, runs = iter([3, 3]), []
+
+    class Stop(Exception):
+        pass
+
+    async def sleep(_s):
+        if len(runs) >= 1:
+            raise Stop
+
+    class H:
+        def read(self):
+            return {"rows": ok}
+
+        async def run(self, by, app):
+            runs.append(by)
+    monkeypatch.setattr(health, "deploy_running", lambda: False)
+    with pytest.raises(Stop):
+        asyncio.run(health._web_loop({"health": H()}, look=lambda: next(looks), sleep=sleep))
+    assert runs == ["schedule"]

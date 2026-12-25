@@ -36,6 +36,7 @@ in plain words, a row per area, each ok, needs a look, failing or not used here:
 | Keys and passwords | Secrets *, Host secret files, Network approvals, Calendar service (the household agent's ticket key matches the gateway's, and it has people under read) | "Kept where they should be", "Something to tidy for household" |
 | Last update | Last deploy | "Finished", "None yet", "Failed" |
 | File search | Embedder | "Answering" |
+| Web search | Web search | "Answering", "The last search found nothing useful", "Not working: searches find nothing useful" |
 | Voice notes | Voice notes (logos-voice) | "Answering", "Not used on this machine" |
 | Speaker services | Speaker voices, Speech to text, Wake words | "Answering", "Not used on this machine" |
 | The server | Python, Docker, OpenShell CLI, LOGOS_HOME, Auth DB | "Docker, OpenShell and Logos's files are fine" |
@@ -52,6 +53,10 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
 - **When.** Every 6 hours (the first 5 minutes after the dashboard starts; `LOGOS_HEALTH_SCHEDULE=0` turns the
   schedule off) and on **Check now**: at most once a minute, never two at once (409 while one runs, 429 within the
   minute). The last result is kept in `~/.logos/health.json` (the rows and when, owner-only).
+- **Web search, sooner.** Every ten minutes the dashboard asks the web reader how many of the agents' searches in a
+  row went wrong (one local request; no search is made). At three, the doctor's "Web search" line fails and a run is
+  made at that look, so the row turns red (and alerts whoever switched the alert on); another run is made when
+  searching works again. Not during an update, and not with the schedule off.
 - **An alert when a row turns red**, off to begin with: "Tell me when something fails" on the page (the
   Notifications kind "Logos health", Quiet until switched to Alert). Once per row, when it was not failing the
   time before; the alert says which row ("Backups: failing"), nothing more.
@@ -69,7 +74,7 @@ run, the page shows a single row instead: **The checks**, "Could not run (…)",
 | Secrets (S7.3) | Each running agent's home `.env`: every secret Logos manages (matrix, model, noticeboard, voice, calendar, web, changes, house, mail, advisor, homelab_alerts, alert, speaker_say) is a placeholder, has its `logos-<agent>-<secret>` provider and its real value in the host store | a secret switched to a placeholder still has a real value, or a placeholder has no provider or host value | a literal token in its config.yaml while every secret is a placeholder. A secret whose placeholder is off (by choice, or by default for those not yet proven) is a note under PASS, not a warning |
 | | Host secret files ([inventory](secrets.md#host-side-secrets)) are owner-only and owned by this user; `agent-secrets/` is 0700 | any group or other bits, or another owner | |
 | Fresh start (F16) | For agents with `session_reset`: the reset (through logos-thread-memory) is in their `config.yaml`; chat messages a person sent since its last reset hour (`session_reset.at_hour`, 03:00 by default, in the agent's timezone), outside threads, went to a conversation started after it; the brain tidy (`consolidate`) job exists and its last run | the reset is not configured | a message after the reset hour went to an older conversation; the tidy failed or its job is missing |
-| Services | Model guard (`/guard/health`), embedder (`logos-embed`), web search (how the agents' last searches went, from the reader's `/health`), and where voice is on: speaker voices, speech to text, wake words | not answering | the model server is off; the last web search found nothing with engines not answering, or the last two or more went wrong |
+| Services | Model guard (`/guard/health`), embedder (`logos-embed`), web search (how the agents' last searches went, from the reader's `/health`), and where voice is on: speaker voices, speech to text, wake words | not answering; the last three web searches or more in a row went wrong | the model server is off; the last web search found nothing with engines not answering, or the last two went wrong |
 | Deploy and backups | `~/.logos/deploy-status.json` | the last deploy failed | finished with problems, or still running (none yet, on a new install, is fine) |
 | | Free disk on `/`, LOGOS_HOME and Docker's disk | under 5% or 2 GB | under 15% |
 | | The nightly backup export's last success (`logos_backup_export.prom` in `LOGOS_BACKUP_DIR`, [backups.md](backups.md)) | over 50 hours ago, or the share does not answer in 5 s | over 26 hours ago, never ran here, or the folder is on the same disk as Logos ([backups.md](backups.md#where-the-backup-goes)) |

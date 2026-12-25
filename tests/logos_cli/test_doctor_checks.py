@@ -582,7 +582,9 @@ def test_web_search_says_how_the_last_searches_went(world):
     r = got({"searches": 9, "ok": 9, "last": "ok", "run": 0, "not_answering": ["google"], "at": NOW})
     assert r[0] == dc.OK and "9 of 9" in r[2] and "google" in r[2]
     r = got({"searches": 9, "ok": 2, "unrelated": 7, "last": "unrelated", "run": 3, "not_answering": [], "at": NOW})
-    assert r[0] == dc.WARN and "last 3 searches" in r[2] and "nothing about the search" in r[2]
+    assert r[0] == dc.FAIL and "last 3 searches" in r[2] and "nothing about the search" in r[2]      # three in a row: not working
+    r = got({"searches": 9, "ok": 2, "unrelated": 7, "last": "unrelated", "run": 2, "not_answering": [], "at": NOW})
+    assert r[0] == dc.WARN and "last 2 searches" in r[2]
     r = got({"searches": 9, "ok": 8, "unrelated": 1, "last": "unrelated", "run": 1, "not_answering": [], "at": NOW})
     assert r[0] == dc.OK                                   # one alone can be a corrected spelling
     r = got({"searches": 1, "ok": 0, "silent": 1, "last": "silent", "run": 1, "not_answering": ["brave"], "at": NOW})
