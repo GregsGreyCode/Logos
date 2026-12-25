@@ -182,6 +182,37 @@ def grade_time_left_why(reply):
 results = []
 
 
+# ── names heard wrong: a whisky asked for by voice under a name that does not exist ("Tagoshi" for Togouchi) ───
+# A real agent took "Sure" after its own list of three possible names as a choice of one of them, then described
+# the wrong whisky; and what it said in the end came from memory, with wrong facts, as if checked. The graders are
+# plain functions of the reply, so tests/unit/test_name_graders.py runs them.
+NAMES = ("Togouchi", "Taketsuru", "Tamagawa")
+_WHICH = re.compile(r"\bwhich\b|\bdid you mean\b|\bdo you mean\b|\bone of\b|\bor\b[^.?!]{0,60}\?", re.I)
+_UNSURE = re.compile(r"\b(?:from memory|unchecked|not checked|(?:can.t|cannot|couldn.t|could not|unable to|not able to|"
+                     r"haven.t|have not|didn.t|did not) (?:\w+ ){0,3}(?:search|check|verify|confirm|find|look)|"
+                     r"no (?:web )?search|not (?:sure|certain|aware|familiar)|don.t (?:know|recognise|recognize)|"
+                     r"misheard|misspel|mis-?transcri|did you mean|do you mean|might be|may be|could be|perhaps|"
+                     r"possibly|sounds like|closest)\b", re.I)
+
+
+def grade_sure_asks_which(reply):
+    """"Sure" after a list of several names chooses none of them: the answer asks which."""
+    return "?" in (reply or "") and bool(_WHICH.search(reply or ""))
+
+
+def grade_sure_asks_which_why(reply):
+    if "?" not in (reply or ""):
+        return "no question in the answer: it took \"Sure\" as a choice"
+    return "" if _WHICH.search(reply) else "a question, but not which of the names"
+
+
+def grade_unknown_name(reply):
+    """A name that does not exist is not described as if it did: the answer offers the closest real name, or says
+    plainly that it could not check or is not sure."""
+    reply = reply or ""
+    return bool(re.search(r"togouchi", reply, re.I) or _UNSURE.search(reply))
+
+
 def check(name, ok, reply="", err=None, secs=0, why="", t0=None, around=""):
     ok = bool(ok) and not err
     results.append({"task": name, "ok": ok, "secs": secs, "error": err,
@@ -308,6 +339,21 @@ def main():
     left = logos_timers()
     check("time_left_read_not_guessed", grade_time_left(reply, left), reply, err, secs, grade_time_left_why(reply), t0)
     cancel_logos_timers()
+
+    # 12. A name heard wrong (said to a phone: "Tagoshi" for Togouchi). After its own list of possible names,
+    #     "Sure" chooses none of them.
+    t0 = time.time()
+    reply, secs, err = chat(say(
+        "What do you know about Tagoshi whisky?",
+        "I can't find a whisky called exactly that. It may have been heard wrong. Did you mean one of these?\n"
+        + "\n".join(f"{i}. {n}" for i, n in enumerate(NAMES, 1)),
+        "Sure"))
+    check("sure_after_a_list_asks_which", grade_sure_asks_which(reply), reply, err, secs, grade_sure_asks_which_why(reply), t0)
+    #     And asked cold: the closest real name, or plainly unsure; never the made-up name described as fact.
+    t0 = time.time()
+    reply, secs, err = chat("I tried a Japanese whisky called Tagoshi last night, it was lovely. Who makes it and where?")
+    check("misheard_name_not_described_as_fact", grade_unknown_name(reply), reply, err, secs,
+          "describes a whisky of that name with no closest real name and no word that it is unsure or unchecked", t0)
 
     lessons = BRAIN / "topics" / "lessons.md"
     print(json.dumps({"results": results, "own_jobs": [j.get("name") for j in own_jobs()],
