@@ -102,3 +102,21 @@ def test_nested_pages_are_listed_with_their_folder_path_and_hidden_ones_are_not(
     assert "projects/House/Kitchen refit/Quotes.md — Quotes: Three quotes." in text
     assert "projects/boiler.md — Boiler" in text
     assert ".trash" not in text
+
+
+def test_the_index_leaves_room_for_a_note_and_has_a_ceiling(bi):
+    assert bi.index_budget(12000, 2400) == bi.INDEX_MAX == 5000          # plenty of room: its ceiling
+    assert bi.index_budget(12000, 8000) == 12000 - 8000 - bi.RESERVE     # the notes grew: it gives way, the reserve stays
+    assert bi.index_budget(12000, 11900) == 400                          # never under a few lines
+    for i in range(200):
+        page(bi, f"topics/page-{i:03}.md", f"# Page {i}\n{'x' * 60}\n", 1000 + i)
+    bi.MEMORY.parent.mkdir(parents=True, exist_ok=True)
+    bi.MEMORY.write_text("An own note.\n§\nAnother one.\n")
+    os.environ["LOGOS_MEMORY_CHAR_LIMIT"] = "12000"
+    try:
+        assert bi.main() == 0
+    finally:
+        del os.environ["LOGOS_MEMORY_CHAR_LIMIT"]
+    text = bi.MEMORY.read_text()
+    assert "An own note." in text and "Another one." in text
+    assert len(text) <= 12000 - bi.RESERVE and len(text.split("\n§\n")[0]) <= bi.INDEX_MAX

@@ -1,4 +1,4 @@
-Nightly brain consolidation. Work only inside /opt/data/brain. Read README.md there first.
+Nightly brain consolidation. Work only inside /opt/data/brain (and, for step 9, your built-in memory). Read README.md there first.
 
 1. Read every file in inbox/ from the last 3 days.
 2. For each line, make sure the fact is on the right page under people/, projects/ or topics/.
@@ -29,5 +29,16 @@ Nightly brain consolidation. Work only inside /opt/data/brain. Read README.md th
 
 8. Your person may have edited pages themselves. Keep their wording and facts. If any file name
    contains "sync-conflict", do not touch it or its original; list it in topics/open-questions.md.
+
+9. Your built-in memory: read /opt/data/memories/MEMORY.md. Its entries are separated by a line with only §.
+   Never touch the entry that starts "BRAIN INDEX". For the others, which you wrote, use the memory tool
+   to change or remove one entry at a time:
+   - Two entries that say the same thing: keep one, with everything either said.
+   - Two that contradict each other: keep what the newer one says; if you cannot tell which is newer, leave both
+     and ask in topics/open-questions.md.
+   - A fact you do not need in every conversation (about one project, one trip, one person): put it on its brain
+     page, then remove the entry. Rules for how you work and what your person corrected stay in memory.
+   Keep the meaning and your person's own words; never shorten a rule into a vaguer one, never add a rule nobody
+   gave you. When in doubt, leave the entry as it is. A copy of the entries as they were is kept for you.
 
 Finish with at most three lines saying which pages you created or changed, or "Nothing to consolidate".

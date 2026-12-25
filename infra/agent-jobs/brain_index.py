@@ -19,6 +19,8 @@ BRAIN = HOME / "brain"
 MEMORY = HOME / "memories" / "MEMORY.md"
 DELIM = "\n§\n"                       # hermes's separator between memory entries
 MARK = "BRAIN INDEX"
+INDEX_MAX = 5000                      # the most the index takes, however much room the memory has
+RESERVE = 1500                        # always left free, so the agent can write a note of its own
 FOLDERS = ("people", "projects", "topics", "files")        # files: a note on each photo or document sent (the vault)
 SKIP = re.compile(r"sync-conflict|^\.")
 
@@ -79,15 +81,21 @@ def merge(existing: str, index: str) -> str:
     return DELIM.join([index] + others) + "\n"
 
 
+def index_budget(limit: int, others_len: int) -> int:
+    """The index's room: what the agent's own notes leave, less RESERVE for the next note, never over INDEX_MAX and
+    never under 400. Without the reserve a new note could be refused until the next run."""
+    return max(400, min(INDEX_MAX, limit - others_len - RESERVE))
+
+
 def main() -> int:
     if not BRAIN.is_dir():
         print(f"brain folder missing: {BRAIN}")
         return 0
-    limit = int(os.environ.get("LOGOS_MEMORY_CHAR_LIMIT", "6000"))
+    limit = int(os.environ.get("LOGOS_MEMORY_CHAR_LIMIT", "12000"))
     existing = MEMORY.read_text(errors="ignore") if MEMORY.exists() else ""
     others_len = sum(len(e) + len(DELIM) for e in existing.split(DELIM.strip("\n"))
                      if e.strip() and not e.strip().startswith(MARK))
-    budget = max(400, limit - others_len - 50)
+    budget = index_budget(limit, others_len)
     new = merge(existing, build_index(BRAIN, budget, time.time()))
     if new != existing:
         MEMORY.parent.mkdir(parents=True, exist_ok=True)

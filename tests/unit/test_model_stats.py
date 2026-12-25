@@ -191,7 +191,7 @@ def test_the_model_tests_requests_are_left_out(stats):
 def test_with_no_requests_an_agent_is_estimated_from_its_files():
     e = ms.estimate(1200, 12000, ["mail", "calendar"], {})
     assert e["estimated"] is True and sum(e["parts"].values()) == e["fixed"]
-    assert e["parts"]["memory"] == int((6000 + ms.USER_PROFILE_CHARS) / ms.CHARS_PER_TOKEN) and e["parts"]["skills"] == ms.SKILLS_TOKENS
+    assert e["parts"]["memory"] == int((12000 + ms.USER_PROFILE_CHARS) / ms.CHARS_PER_TOKEN) and e["parts"]["skills"] == ms.SKILLS_TOKENS
     assert e["groups"] == {"built_in": ms.BUILT_IN_TOOLS_TOKENS, "mail": ms.SERVER_TOOLS_TOKENS, "calendar": ms.SERVER_TOOLS_TOKENS}
     m = ms.estimate(1200, 12000, ["mail", "calendar"], {"groups": {"mail": 6100}, "skills": 2600, "built_in": 9000, "cpt": 3.0})
     assert m["groups"] == {"built_in": 9000, "mail": 6100, "calendar": ms.SERVER_TOOLS_TOKENS} and m["parts"]["skills"] == 2600

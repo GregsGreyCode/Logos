@@ -54,6 +54,36 @@ each thread quiet for an hour with something new since its last one, at most thr
 `thread-summaries.json`; the logos-thread-memory plugin gives it to the agent when that thread's conversation started
 afresh, with the thread's last six messages. Threads are never given the daily fresh start.
 
+## The built-in memory: the page list, the agent's own notes and the nightly tidy
+
+An agent's built-in memory (`memories/MEMORY.md` in its home) is put in front of every conversation. With the page
+list on (`brain_index`, the default) it may hold 12,000 characters (`MEMORY_CHAR_LIMIT`, `gateway/agent_runtime.py`)
+and has two kinds of entry:
+
+- **The page list** (one entry, starting `BRAIN INDEX`): the brain's pages with a line each, newest first, written by
+  `brain-index` every hour with no model (`infra/agent-jobs/brain_index.py`). It takes what the notes leave, at most
+  5,000 characters (`INDEX_MAX`), and leaves 1,500 free (`RESERVE`) so that a note can be written at any time (it
+  never goes under 400 characters, so the reserve shrinks once the notes alone pass about 10,000); pages that do not
+  fit are counted at its end.
+- **The agent's own notes**: what it saved with its memory tool.
+
+The nightly `consolidate` job tidies the notes after the brain (step 9 of `infra/agent-jobs/consolidate.md`): two that
+say the same become one, of two that contradict the newer stays, and a fact not needed in every conversation moves to
+its brain page. Rules for how the agent works stay, and the page list is never touched.
+
+Before it, the job's monitor script runs `memory_keep.py`, with no model:
+
+- It prints a fingerprint of the notes beside the inbox's, so the tidy also runs on a night when only the notes changed
+  (a tidy that changed them is such a change: the job runs once more the night after).
+- It keeps the notes as they are in `memory-kept/YYYY-MM-DD-HHMMSS.md` in the agent's home when they differ from the newest
+  copy, the last 14. To undo a tidy, put the entries of a copy back into `MEMORY.md` (they are separated by
+  a line with only `§`):
+
+  ```shell
+  scripts/logos-agent exec <agent> -- ls /opt/data/memory-kept
+  scripts/logos-agent exec <agent> -- cat /opt/data/memory-kept/<copy>.md
+  ```
+
 ## What does not move
 
 Jobs that never call the model keep their times: `brain-commit` (hourly), `brain-index` (:50),

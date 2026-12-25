@@ -49,7 +49,8 @@ START = ("/opt/hermes/docker/stage2-hook.sh; "
          "for p in /opt/logos/plugins/*/; do n=$(basename \"$p\"); rm -rf \"/opt/data/plugins/$n\"; "
          "cp -R \"$p\" \"/opt/data/plugins/$n\"; done; fi; "
          "exec hermes gateway run")
-MEMORY_CHAR_LIMIT = 6000             # hermes default is 2,200; raised so the brain index has room
+MEMORY_CHAR_LIMIT = 12000            # hermes default is 2,200; room for the brain index (at most INDEX_MAX of it,
+                                     # infra/agent-jobs/brain_index.py) and the agent's own notes
 # hermes ``compression.threshold``: the share of the context at which a chat is summarised. At hermes's default of 0.5
 # (0.75 for a context under 512k, and never under 64,000 tokens) a personal agent with a ~50k fixed prompt had only
 # 10-15k of conversation before every chat was summarised (11 Dec); the owner chose 0.8. gateway/model_fit.py COMPRESS_AT
@@ -1890,7 +1891,7 @@ class AgentRuntime:
         """Install the brain jobs: an hourly git commit (no model) and the nightly consolidation.
         ``paused``: the managed jobs the household's permissions table leaves out (gateway/permission_table.shape,
         its ``jobs``: a job whose subject the agent may no longer touch); they come back when the cell is raised."""
-        for script in ("brain_commit.sh", "brain_inbox_state.sh", "brain_index.py", "noticeboard_state.py", "noticeboard_peek.py",
+        for script in ("brain_commit.sh", "brain_inbox_state.sh", "brain_index.py", "memory_keep.py", "noticeboard_state.py", "noticeboard_peek.py",
                        "noticeboard_urgent.py", "briefing_today.py", "briefing_check.py",
                        "carry_monitor_state.py", "rerun_after_outage.py", "model_watch.py",
                        "changes_facts.py", "changes_check.py", "changelog_book.py", "lists_mirror.py", "vault_digest.py",

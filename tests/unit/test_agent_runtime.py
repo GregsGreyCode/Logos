@@ -199,6 +199,7 @@ def repo(tmp_path):
     jobs.mkdir()
     (jobs / "brain_commit.sh").write_text("#!/bin/sh\n")
     (jobs / "brain_inbox_state.sh").write_text("#!/bin/sh\n")
+    (jobs / "memory_keep.py").write_text("# keep\n")
     (jobs / "noticeboard_state.py").write_text("print('latest message 0')\n")
     (jobs / "noticeboard_peek.py").write_text("print('')\n")
     (jobs / "noticeboard_check.md").write_text("Noticeboard check.\n")
@@ -1322,7 +1323,7 @@ network_policies:
             "cron": {"wrap_response": False, "mirror_delivery": True},         # no header; agent sees its own jobs
             "updates": {"check": False}, "model_catalog": {"enabled": False},   # no calling home
             "models_dev": {"url": "http://172.17.0.1:8091/api/v2/models-dev/api.json"},  # Logos's copy of the catalogue
-            "memory": {"memory_char_limit": 6000},
+            "memory": {"memory_char_limit": 12000},
             "plugins": {"enabled": ["logos-waitlist", "logos-voice", "logos-verified-only", "logos-matrix-flat", "logos-turn-time", "logos-reactions", "logos-job-limits", "logos-media-batch", "logos-alert-text", "logos-vault", "logos-voice-tag", "logos-speaker-chat", "logos-speaker-say", "logos-rename", "logos-household-words", "logos-prefs", "logos-homelab", "logos-skills-library", "logos-fast-home", "logos-steer-guard", "logos-reply-mention", "logos-job-where", "logos-thread-memory", "logos-origin", "logos-group-follow", "logos-data-fence"]},
             "stt": {"enabled": False}}
 
