@@ -710,7 +710,8 @@ export function rankedBars({ label = 'Ranked', rows = [], fmt = fmtNum, cls = 'c
 // One bar per row, as long as the row's whole (13 Dec: an agent's window), cut into parts. parts: [{ key, name, cls }] (the legend,
 // once). rows: [{ name, whole, segs: { key: value }, talk (hatched: what the conversation usually is), cut (a dashed mark),
 // text (the figure at the right), tag: { text, tone } }]. Each bar says its parts in words (role="img"), the legend names them.
-export function stackBars({ label = 'Stacked', parts = [], rows = [], talkName = 'Conversation, usually', cutName = 'summarised from here', fmt = fmtNum } = {}) {
+// wholeName: what a row's whole is, in the bar's words and the table's last column ("window", "limit").
+export function stackBars({ label = 'Stacked', parts = [], rows = [], talkName = 'Conversation, usually', cutName = 'summarised from here', wholeName = 'window', fmt = fmtNum } = {}) {
   const { node, body, table } = shell('vz-stack', label);
   const list = h('div', { class: 'vz-stack-list', role: 'list', 'aria-label': label });
   const legend = h('div', { class: 'vz-stack-leg' });
@@ -721,7 +722,7 @@ export function stackBars({ label = 'Stacked', parts = [], rows = [], talkName =
     list.replaceChildren(...rs.map((r) => {
       const whole = r.whole || 1;
       const segs = parts.filter((p) => (r.segs || {})[p.key] > 0);
-      const words = `${r.name}: ${segs.map((p) => `${fmt(r.segs[p.key])} ${p.name.toLowerCase()}`).join(', ')}${r.talk ? `, usually ${fmt(r.talk)} of conversation` : ''}, of a ${fmt(whole)} window`;
+      const words = `${r.name}: ${segs.map((p) => `${fmt(r.segs[p.key])} ${p.name.toLowerCase()}`).join(', ') || 'nothing'}${r.talk ? `, usually ${fmt(r.talk)} of conversation` : ''}, of a ${fmt(whole)} ${wholeName}`;
       const bar = h('div', { class: 'vz-stack-bar', role: 'img', 'aria-label': words },
         ...segs.map((p) => h('i', { class: `vz-seg vz-c-${p.cls}`, style: `width:${pct(r.segs[p.key], whole)}`, title: `${p.name}: ${fmt(r.segs[p.key])}` })),
         r.talk ? h('i', { class: 'vz-seg vz-talk', style: `width:${pct(Math.min(r.talk, whole - segs.reduce((a, p) => a + r.segs[p.key], 0)), whole)}`, title: `${talkName}: ${fmt(r.talk)}` }) : null,
@@ -740,8 +741,9 @@ export function stackBars({ label = 'Stacked', parts = [], rows = [], talkName =
     update(d) { if (d == null) { chart.loading(true); return; } rs = Array.isArray(d) ? d : d.rows || rs; chart.loading(false); draw(); if (!table.hidden) buildTable(table, chart.tableData(), label); },
     loading(on) { node.classList.toggle('vz-loading', !!on); },
     tableData() {
-      return { head: ['Agent', ...parts.map((p) => p.name), talkName, 'Window'],
-        rows: rs.map((r) => [r.name, ...parts.map((p) => fmt((r.segs || {})[p.key] || 0)), r.talk ? fmt(r.talk) : '—', fmt(r.whole || 0)]) };
+      const talks = rs.some((r) => r.talk);
+      return { head: ['Agent', ...parts.map((p) => p.name), ...(talks || wholeName === 'window' ? [talkName] : []), wholeName[0].toUpperCase() + wholeName.slice(1)],
+        rows: rs.map((r) => [r.name, ...parts.map((p) => fmt((r.segs || {})[p.key] || 0)), ...(talks || wholeName === 'window' ? [r.talk ? fmt(r.talk) : '—'] : []), fmt(r.whole || 0)]) };
     },
     destroy() { node.remove(); },
   };

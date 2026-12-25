@@ -96,6 +96,20 @@ conversation, the room before summarising, the largest tool descriptions, a tabl
 has to be agreed to); the agent's Activity "This agent" figures; and the model PC
 ([model-pc-internals.md](model-pc-internals.md#the-window-the-agents-need)).
 
+## Memory and brain
+
+Under it on Manage, **Memory and brain** shows what each agent keeps between conversations
+(`GET /api/v2/models/stats` › `keeps`, `gateway/memory_layers.py`): one bar per agent, as long as the limit of its
+built-in memory in characters, cut into the list of its brain's pages and its own notes, with the figure ("7,400 of
+12,000"), how many notes, and how many pages its brain has. "full" marks a memory with under 500 characters left.
+What the built-in memory is and how it is kept tidy: [agent-jobs.md](agent-jobs.md#the-built-in-memory-the-page-list-the-agents-own-notes-and-the-nightly-tidy).
+
+- Numbers only: a short-lived helper container with no network mounts the agent's home and brain read-only and
+  counts; the answer is kept five minutes. No name or word of a note or page leaves it.
+- Manage is for whoever manages the models; the answer itself names only the agents its asker may see. Test agents
+  and agents with the page list off are left out. The brain's pages are those the page list lists (people,
+  projects, topics, files).
+
 ## Cost: local vs cloud
 
 Models › Manage › **Local vs cloud** (for whoever manages Logos) shows what the agents' model costs to run at

@@ -22,16 +22,34 @@ const PARTS = [{ key: 'tools', name: 'Tool descriptions', cls: 'cat-1' }, { key:
   { key: 'memory', name: 'Memory', cls: 'cat-4' }, { key: 'other', name: 'Personality and other', cls: 'muted' }];
 const PART_WORDS = { tools: 'tool descriptions', rules: 'rules', skills: 'skills', memory: 'memory', persona: 'personality', other: 'other' };
 
+// "Memory and brain": what each agent keeps between conversations. One bar per agent, as long as its built-in memory's
+// limit (characters, sent with every request: the Memory part of the bar above), cut into the list of its brain's pages
+// and its own notes; beside it how many notes, and how many pages its brain has (read only when it looks).
+const KEEP_PARTS = [{ key: 'index', name: 'List of brain pages', cls: 'cat-4' }, { key: 'own', name: 'Its own notes', cls: 'cat-2' }];
+export function keepsPanel(keeps, nameOf) {
+  const rows = (keeps || []).map((k) => ({ name: nameOf(k.agent), whole: k.limit, segs: { index: k.index, own: k.own },
+    text: `${count(k.total)} of ${count(k.limit)}`,
+    note: [`${count(k.notes)} note${k.notes === 1 ? '' : 's'}`, k.pages != null ? `brain: ${count(k.pages)} page${k.pages === 1 ? '' : 's'}` : null].filter(Boolean).join(' · '),
+    tag: k.free < 500 ? { text: 'full', tone: 'warn' } : null }));
+  if (!rows.length) return null;
+  const bars = stackBars({ label: 'Memory and brain', parts: KEEP_PARTS, rows, wholeName: 'limit', fmt: count });
+  return panel({ id: 'keeps', title: 'Memory and brain', cols: 12, sub: 'characters', acts: [tableView(bars)], body: [bars.node],
+    why: ['Built-in memory: sent with every request. It holds a list of the agent\'s brain pages and the notes the agent saved itself.',
+      'The list never takes more than its share, which leaves room for new notes. The notes are tidied every night.',
+      'Brain: the agent\'s pages, with no limit. A page is read only when the agent looks it up.'] });
+}
+
 // The panels, for Manage (13 Dec, the plan's chunk 6): "Fixed prompt size" as one stacked bar per agent, the length of its window, and
 // "Largest tool descriptions" as ranked bars. s: the answer of /api/v2/models/stats; names: agent → the name people know.
 export function weekBlocks(s, names = {}) {
   if (!s) return [];
   const nameOf = (a) => names[a] || a;
+  const keeps = keepsPanel(s.keeps, nameOf);
   const since = new Date(s.since * 1000), young = (Date.now() / 1000 - s.since) < s.days * 86400;
   const scope = young ? `since ${since.toLocaleDateString([], { day: 'numeric', month: 'short' })}` : `last ${s.days} days`;
   const pr = s.prompt || { agents: [], need: null }, need = pr.need, k = (n) => `${Math.round(n / 1000)}k`;
   const inView = pr.agents.filter((a) => a.fixed);
-  if (!inView.length || !need) return [panel({ id: 'prompt', title: 'Fixed prompt size', cols: 12, sub: scope, body: [h('p', { class: 'when mw-none' }, 'Nothing measured yet.')] })];
+  if (!inView.length || !need) return [panel({ id: 'prompt', title: 'Fixed prompt size', cols: 12, sub: scope, body: [h('p', { class: 'when mw-none' }, 'Nothing measured yet.')] }), keeps].filter(Boolean);
   const rl = need.rules;
   const why = ['Tokens sent with every request before any conversation: instructions, memory, skills and tool descriptions.',
     'Measured from the newest request that started a conversation, and split by size, so the parts are approximate.',
@@ -62,5 +80,5 @@ export function weekBlocks(s, names = {}) {
   const toolsBlock = h('section', { class: 'mw-tools', 'aria-label': 'Largest tool descriptions', 'data-panel': 'tools' },
     h('div', { class: 'md-hh' }, h('div', { class: 'md-ht' }, h('h4', {}, 'Largest tool descriptions')), h('div', { class: 'md-acts' }, tip2.btn, ...(top.length ? [tableView(rank)] : []))), tip2.more, rank.node);
   const fixed = panel({ id: 'prompt', title: 'Fixed prompt size', cols: 12, sub: scope, why, acts: [tableView(bars)], body: [tiles, h('div', { class: 'mw-two' }, bars.node, toolsBlock)] });
-  return [fixed];
+  return [fixed, keeps].filter(Boolean);
 }

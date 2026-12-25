@@ -896,7 +896,33 @@ async def handle_get(request: Any) -> Any:
             pass
     est = await estimates(request.app)
     summary = request.app["model_stats"].summary
-    return web.json_response(await asyncio.to_thread(lambda: summary(windows, only, estimates=est)))
+    out = await asyncio.to_thread(lambda: summary(windows, only, estimates=est))
+    out["keeps"] = await asyncio.to_thread(keeps, runtime, only) if runtime is not None else []
+    return web.json_response(out)
+
+
+def keeps(runtime: Any, only: Optional[set] = None) -> List[dict]:
+    """What each agent here keeps (gateway/memory_layers.py): its built-in memory split into the page list, its own
+    notes and the room left, and its brain's pages. Numbers only; agents with the page list off are left out (their
+    memory is hermes's own small one). Blocks."""
+    from gateway import dashboard_api, memory_layers
+    from gateway.agent_runtime import MEMORY_CHAR_LIMIT
+    rows: List[dict] = []
+    try:
+        definitions = dashboard_api._local_definitions(runtime)
+    except Exception:
+        return rows
+    names = [name for name, definition in sorted(definitions.items())
+             if (only is None or name in only) and definition.get("brain_index") is not False
+             and definition.get("role") != "test"]
+    if not names:
+        return rows
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(4, len(names))) as pool:      # a helper container each: side by side
+        for name, got in zip(names, pool.map(lambda n: memory_layers.read(runtime, n, MEMORY_CHAR_LIMIT), names)):
+            if got:
+                rows.append({"agent": name, **got})
+    return rows
 
 
 def register(app: Any, file: Optional[Path] = None) -> None:
