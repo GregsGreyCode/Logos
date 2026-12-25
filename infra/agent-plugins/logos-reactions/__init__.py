@@ -126,10 +126,17 @@ def write_lesson(name: str, key: str, text: str, path: str = "", today: str = ""
         return False
     path = path or LESSONS
     today = today or time.strftime("%Y-%m-%d")
-    line = f'- {today}: {name} {words} this reply ({plain(key)} reaction): "{excerpt(text)}"\n'
+    said = f'{name} {words} this reply ({plain(key)} reaction): "{excerpt(text)}"'
+    line = f"- {today}: {said}\n"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         new = not os.path.exists(path)
+        if not new:
+            # One reply, one line: the same reaction comes again when the chat is read from further back (an agent
+            # made anew), and a page of repeats hides the rules on it.
+            with open(path, encoding="utf-8") as f:
+                if any(row.rstrip("\n").endswith(said) for row in f):
+                    return False
         with open(path, "a", encoding="utf-8") as f:
             f.write((LESSONS_HEAD if new else "") + line)
         return True

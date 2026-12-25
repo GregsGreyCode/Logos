@@ -13,7 +13,8 @@ Nightly brain consolidation. Work only inside /opt/data/brain (and, for step 9, 
 
 6. In topics/lessons.md, a line "<name> didn't like / loved this reply (… reaction)" is a reaction
    to one of your messages. Find that message in your conversations, work out what was wrong (or
-   right) about it, and replace the line with a short general rule. If you cannot tell, leave it.
+   right) about it, and replace the line with a short general rule. Several lines about the same reply are one:
+   keep one. If you cannot tell what the rule is, leave the line.
 
 7. One person, one page: look through people/ for two pages about the same person (the same name
    with or without a middle name, a short name or nickname, or a page that is really a profile or

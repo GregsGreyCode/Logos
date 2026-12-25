@@ -158,6 +158,15 @@ def test_thumbs_down_and_heart_go_into_lessons(rx, tmp_path):
     assert note.count("reacted") == 2 and "noted in topics/lessons.md" in note
 
 
+def test_the_same_reaction_to_the_same_reply_is_one_line_whatever_the_day(rx, tmp_path):
+    page = tmp_path / "lessons.md"
+    assert rx.write_lesson("Gary", "❤", "The dentist is on Tuesday.", str(page), "2030-01-01")
+    assert not rx.write_lesson("Gary", "❤️", "The dentist is on Tuesday.", str(page), "2030-01-02")     # come again
+    assert rx.write_lesson("Gary", "👎", "The dentist is on Tuesday.", str(page), "2030-01-02")          # another reaction
+    assert rx.write_lesson("Gary", "❤", "Another reply.", str(page), "2030-01-02")                      # another reply
+    assert len([l for l in page.read_text().splitlines() if l.startswith("- ")]) == 3
+
+
 def test_question_mark_and_repeat_start_a_turn_as_a_reply(rx):
     cls = adapter_class()
     a, eid = sent_reply(rx, cls)

@@ -59,3 +59,4 @@ def test_the_monitor_script_is_plain_sh_and_never_fails_without_a_brain():
     assert subprocess.run(["sh", "-n", str(script)]).returncode == 0
     done = subprocess.run(["sh", str(script)], capture_output=True, text=True)       # no /opt/data here
     assert done.returncode == 0 and done.stderr == ""
+    assert "reactions 0" in done.stdout.splitlines()               # reactions not yet made into rules: part of the fingerprint
