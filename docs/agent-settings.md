@@ -31,7 +31,8 @@ and follows it. The agent's definition stays the default; a `mail: {calendar: â€
 switch shows it as fixed. The `mail-calendar` job is put in or taken out when the agent is recreated
 (`ensure_jobs`).
 
-The shared rules every agent follows (`souls/_shared/`) are not editable here, and nothing secret
+The shared rules every agent follows (`souls/_shared/`) are not editable here: **Rules it follows** under Personality
+opens them to read, with the household's own ([house-rules.md](house-rules.md)). Nothing secret
 (tokens, keys, owners, policy, providers, budgets) can be set from this page.
 
 ## Who
@@ -71,7 +72,7 @@ setting as fixed, with the file's name. `scripts/logos-models local use <model>`
 another model for a while) writes `all.local.yaml`, so it wins over a model chosen here too.
 
 `soul_text` takes `soul.md` from that folder when there is one, else the `soul:` file of the
-definition, then adds the shared rules.
+definition, then adds the shared rules and the household's house rules.
 
 ## Saving, and "Restart now"
 
@@ -277,7 +278,8 @@ stays stopped, through restarts and updates, until someone starts it. Nothing is
 
 An agent that is down although nobody stopped it (it crashed, or did not come back after an update) has **Start** at
 the top of the page, where its "is not running" notification leads; someone who may not start it reads who can. While
-Logos itself is recreating it (`restarting` in `GET /api/v2/agents`) the page says that instead, and a start is refused.
+Logos itself is recreating it (`restarting` in `GET /api/v2/agents`; also `state` in the settings answer, which
+an admin's page uses for an agent that is not their own) the page says that instead, and a start is refused.
 
 ## Code
 

@@ -219,8 +219,10 @@ async def handle_people(request: web.Request) -> web.Response:
             row["state"] = _state(u, None, None, auth_db.get_people_setup(u["username"]), _busy(request.app, u["username"]))
         people.append(row)
     people.sort(key=lambda p: (not p["is_you"], p["display_name"].lower()))
+    from gateway.agent_settings_api import states_of
+    states = await asyncio.to_thread(states_of, request.app, runtime, shown) if runtime is not None else {}
     out: Dict[str, Any] = {"people": people, "is_admin": is_admin,
-                           "agents": [{"name": n, "display_name": names[n]} for n in sorted(shown)]}
+                           "agents": [{"name": n, "display_name": names[n], "state": states.get(n)} for n in sorted(shown)]}
     if is_admin:
         mgr = _people(request)
         out["invited"] = sorted(invited, key=lambda p: p["display_name"].lower())

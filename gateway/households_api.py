@@ -338,6 +338,11 @@ async def handle_delete(request: web.Request) -> web.Response:
     bad, _ = await _change(request, lambda d, a, p: hh.remove(d, hid, hh.homes_of(d, a)))
     if bad:
         return bad
+    from gateway import house_rules
+    try:                                         # a later household may get the same id: it starts with none
+        await asyncio.to_thread(house_rules.save, _env(request.app), hid, "")
+    except (OSError, house_rules.Invalid) as e:
+        logger.warning("households: the house rules of %s were left: %s", hid, type(e).__name__)
     _audit(request, "household_deleted", household=hid)
     return web.json_response(await asyncio.to_thread(listing, _runtime(request.app), _env(request.app)))
 

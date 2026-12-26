@@ -11,6 +11,7 @@ import { auditCard } from './people-audit.js';
 import { householdMusicRow } from './music-speaker.js';
 import { permissionsSummary } from './permissions.js';
 import { sitesSummary } from './settings.js';
+import { householdRulesView, rulesHref } from './rules.js';
 import { homeConnectorsPage, homeConnectorsSummary, connectorsHref } from './home-connectors.js';
 
 export const slug = (name) => name.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
@@ -22,6 +23,7 @@ const STATE = {
   setting_up: 'Setting up…', needs_attention: 'Setup needs a look', invited: 'Invited', invite_expired: 'Invitation expired',
   removing: 'Removing…', removed: 'Removed',
 };
+const AGENT_STATE = { running: 'Running', stopped: 'Stopped', restarting: 'Restarting…', down: 'Not running' };
 // What was done, in the table of one person's page (the person is the page's: no "for" or "of" left hanging, 12 Dec).
 const ACTIONS = {
   person_invited: 'invited', invite_renewed: 'sent a new invitation link', invite_cancelled: 'cancelled the invitation',
@@ -82,6 +84,7 @@ export async function peopleView(root, [who, ...rest], state) {
   }
   if (who === HISTORY) return historyView(root);
   if (who === CONNECTORS) return connectorsView(root, rest[0]);
+  if (who === RULES) return householdRulesView(root, rest[0]);
   if (who) return personView(root, who, state);
   let alive = true, d = null, homes = null, closeForm = null;
   // On a phone the page is reached from Settings: its back arrow goes there (28 Nov).
@@ -115,6 +118,7 @@ export async function peopleView(root, [who, ...rest], state) {
   // and not in Settings for whoever has these rows (settings.js agentsGroup, onHouseholdPage).
   const fillValue = (row, p) => { p.then((v) => { const el = row.querySelector('.st-value'); if (el && alive) el.textContent = v || ''; }).catch(() => {}); return row; };
   const agentsMayRows = (hid) => [
+    can('agents_all', hid) ? openRow({ title: 'Shared rules', href: rulesHref(hid), cls: 'hh-rules' }) : null,
     can('permissions_edit', hid) ? fillValue(openRow({ title: 'Permissions', href: `#/settings/permissions?household=${encodeURIComponent(hid)}`, cls: 'hh-permissions', value: '…' }), permissionsSummary(hid)) : null,
     can('sites_all', hid) ? fillValue(openRow({ title: 'Sites', href: `#/settings/sites?household=${encodeURIComponent(hid)}`, cls: 'hh-sites', value: '…' }), sitesSummary(hid)) : null];
   // A household's agents (households.js asks): its own, and its people's, each opening its settings.
@@ -123,7 +127,7 @@ export async function peopleView(root, [who, ...rest], state) {
     return ((d && d.agents) || []).filter((a) => a.name === x.agent || (!others.has(a.name) && (x.members || []).some((m) => by.has(m.username) && (by.get(m.username).agents || {})[a.name])))
       .sort((p, q) => (q.name === x.agent) - (p.name === x.agent)).map(agentRow); };     // the household's own first
   const agentRow = (a) => openRow({ title: a.display_name, href: `#/agents/${encodeURIComponent(a.name)}/settings`, cls: 'hh-agent-link', attrs: { 'data-agent': a.name },
-    label: `${a.display_name}: its settings` });
+    value: AGENT_STATE[a.state] || '', label: `${a.display_name}${AGENT_STATE[a.state] ? `, ${AGENT_STATE[a.state].toLowerCase()}` : ''}: its settings` });
   // The rows of a household's members (households.js asks): each as this page knows them.
   const rowsOf = (members) => { const by = new Map(((d && d.people) || []).map((p) => [p.username, p]));
     return members.map((m) => (by.has(m.username) ? rowOf(by.get(m.username)) : personRow(m, ''))); };
@@ -231,6 +235,8 @@ export async function peopleView(root, [who, ...rest], state) {
 const HISTORY = '_history';
 // One household's home connectors (home-connectors.js): what its agents can use on its home network.
 const CONNECTORS = '_connectors';
+// The rules a household's agents share, and its house rules (rules.js).
+const RULES = '_rules';
 async function connectorsView(root, hid) {
   const homes = await getJSON('/api/v2/households').catch(() => null);
   const all = (homes && homes.households) || [];

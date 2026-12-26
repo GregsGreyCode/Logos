@@ -421,8 +421,16 @@ def settings_view(runtime: Any, name: str, owners: Optional[List[str]], models: 
         **({"web_confirm": {"value": ar.web_confirm(agent), "default": ar.web_confirm(plain),
                             "locked": lock.get("web_confirm")}} if _reads_web(plain) else {}),
         "mail_calendar": mail_calendar_view(runtime, name),
-        "pending": S.pending(env, name),
+        "pending": waits(runtime, name, agent),
     }
+
+
+def waits(runtime: Any, name: str, agent: Mapping[str, Any]) -> bool:
+    """Something it was not set up with yet: a setting saved here, or its household's house rules (changed, or it is
+    in another household now). Blocking."""
+    from gateway import house_rules, households
+    return S.pending(runtime.env, name) or \
+        house_rules.version(house_rules.of_agent(runtime, agent, households)) != S.house_applied(runtime.env, name)
 
 
 def change(runtime: Any, name: str, body: Mapping[str, Any], by: str, models: Optional[dict],
@@ -683,7 +691,10 @@ async def handle_settings(request: web.Request) -> web.Response:
     floor = await floor_of(request.app, name, definition)
     if request.method == "GET":
         view = await asyncio.to_thread(settings_view, runtime, name, owners, models, rbac.is_logos_admin(user), floor)
-        return web.json_response({**view, "apply": apply_view(jobs.get(name))})
+        # Whether it runs, and Stop or Start: the agents list has it only for the reader's own agents.
+        state = (await asyncio.to_thread(states_of, request.app, runtime, [name])).get(name)
+        return web.json_response({**view, "apply": apply_view(jobs.get(name)), "state": state,
+                                  "can_power": may_power(owners, user, request.get("agent_household"))})
     if (jobs.get(name) or {}).get("state") in RUNNING:
         return _err(409, "restarting", "The agent is restarting. Change it again once it is back.")
     try:
@@ -851,6 +862,26 @@ def may_power(owners: Optional[List[str]], user: Mapping[str, str], household: O
     name them; an agent with no owner list is for admins only)."""
     return rbac.is_admin(user, "agents_all", household=household) or (
         owners is not None and str(user.get("username") or "").strip().lower() in owners)
+
+
+def state_of(runtime: Any, name: str, status: Any) -> str:
+    """"running", "stopped" (on purpose), "restarting" (Logos is on it) or "down". ``status``: the sandbox's own
+    (gateway/sandbox_backend.py), None when it has none. Blocking."""
+    if status is not None and status.running:
+        return "running"
+    if runtime.is_stopped(name):
+        return "stopped"
+    return "restarting" if agent_outages.planned(runtime.env, name) else "down"
+
+
+def states_of(app: Any, runtime: Any, names: Any) -> Dict[str, str]:
+    """:func:`state_of` for several agents; {} when the sandboxes cannot be asked. Blocking."""
+    try:
+        up = {st.name: st for st in app["sandbox_backend"].list()}
+        return {n: state_of(runtime, n, up.get(n)) for n in names}
+    except Exception as e:
+        logger.info("agent settings: could not ask how the agents are: %s", type(e).__name__)
+        return {}
 
 
 async def _power(app: web.Application, runtime: Any, name: str, action: str, job: dict,

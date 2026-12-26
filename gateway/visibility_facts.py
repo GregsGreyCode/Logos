@@ -64,12 +64,12 @@ _ADVISOR_FIGURES = cell("figures only", "The Advisor page shows them your budget
                         "_advisor_budget_ok allows); raise or reset: handle_advisor_budget, then advisor_service.py "
                         "change_budget (checked); approving stays the person's own (handle_advisor_decide)", "advisor_budgets")
 _SETTINGS = cell("see and change", "Your agent’s settings page is open to them as it is to you: its name, model and "
-                                   "instructions; they can stop and start it. You are told when someone else changes it, stops "
+                                   "instructions, and the rules it follows, never its own notes; they can stop and start it. You are told when someone else changes it, stops "
                                    "it or starts it (what kind of change, not the words), and its settings page lists who "
                                    "changed what, and when.",
                  "agent_settings_api.py:72 (may_use … or is_admin agents_all); settings_view returns the soul, its history "
                  "and the changes (330); may_power (651): stop and start; tell_people (469) → agent_settings.py:255 "
-                 "log_change and permission_notices.py:107 agent_change", "agents_all")
+                 "log_change and permission_notices.py:107 agent_change; house_rules_api.py agent_rules (memory: own people only)", "agents_all")
 _PERMISSIONS = cell("lower it", "Settings › Permissions: they can take an ability away (calendar, email drafts, lights …) or "
                                 "give it back, never more than the agent was set up with. You get a notification saying who "
                                 "changed what.",

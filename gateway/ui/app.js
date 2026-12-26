@@ -308,7 +308,8 @@ async function route() {
   const tabbed = ['home', 'chat', 'brain', 'agents', 'noticeboard', 'calendar'].includes(name);
   // Inside one agent (its chat, brain or about): on a phone its own bar replaces the Logos bar.
   // (A routine's builder is not: it has the top bar, with its title and Save, like any page under another.)
-  const agentPage = name === 'agents' && !!rest[0] && rest[1] !== 'routines';
+  // Nor are the rules it follows, a page under its settings (rules.js).
+  const agentPage = name === 'agents' && !!rest[0] && rest[1] !== 'routines' && !(rest[1] === 'settings' && rest[2]);
   document.documentElement.classList.toggle('in-agent', (name === 'chat' && !!rest[0]) || name === 'brain' || agentPage);
   // The set-up's own pages take the whole screen: no top bar, menu or tab bar (onboarding.css). Its stops at the
   // Settings pages, and the way back when it was left, are the bar of setup-tour.js (drawn below).

@@ -453,6 +453,20 @@ def fingerprint(env: Mapping[str, str], name: str) -> str:
     return hashlib.sha256(json.dumps([over, soul], sort_keys=True).encode()).hexdigest()[:16]
 
 
+def house_applied(env: Mapping[str, str], name: str) -> str:
+    """Which house rules this agent was last set up with (gateway/house_rules.py version; "" for none)."""
+    try:
+        return (agent_dir(env, name) / "house-applied").read_text().strip()
+    except (OSError, Invalid):
+        return ""
+
+
+def note_house(env: Mapping[str, str], name: str, version: str) -> None:
+    """Called by ``up`` with the house rules in the instructions it wrote."""
+    if version != house_applied(env, name):           # an agent that never had any gets no folder
+        _write(agent_dir(env, name) / "house-applied", version)
+
+
 def mark_applied(env: Mapping[str, str], name: str, now: Optional[float] = None) -> None:
     _write(agent_dir(env, name) / "applied.json",
            json.dumps({"fingerprint": fingerprint(env, name), "ts": int(time.time() if now is None else now)}))

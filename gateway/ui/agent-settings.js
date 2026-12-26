@@ -79,7 +79,10 @@ export async function agentSettingsView(root, name) {
       h('div', { class: 'notice' }, e.status === 404 ? 'Only the people this agent belongs to can change it.' : 'The settings could not be loaded just now.')));
     return () => {};
   }
-  const agent = agents.find((a) => a.name === name) || { name, display_name: v.display_name };
+  const agent = agents.find((a) => a.name === name)
+    // Someone else's agent, for an admin: the list has only one's own, so whether it runs comes with its settings.
+    || { name, display_name: v.display_name, can_power: v.can_power, state: v.state, stopped: v.state === 'stopped',
+      restarting: v.state === 'restarting', running: v.state ? v.state === 'running' : undefined };
   document.title = `${v.display_name}: settings · Logos`;
 
   // Every change is kept the moment it is made, as on every other Settings page (3 Dec): a switch or a choice at
@@ -192,14 +195,15 @@ export async function agentSettingsView(root, name) {
     if (s) s.textContent = v.soul.custom ? 'Your own version' : 'The default';
     resetRow.hidden = !v.soul.custom;
   }
-  const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, resetRow);
+  const personality = group('Personality', { label: 'Personality', cls: 'agent-soul' }, soulRow, resetRow,
+    openRow({ title: 'Rules it follows', short: 'Those every agent has, and your household’s', href: `#/agents/${encodeURIComponent(name)}/settings/rules`, cls: 'agent-rules-row' }));
 
   // ── Changes (4 Dec): who changed what, and when, and who stopped or started it ───────────────────────────
   // The kind of change only, never the new text (gateway/agent_settings.py changes). Its other people are told too
   // (permission_notices.agent_change).
   const WHAT = { soul: 'Instructions', model: 'Model', display_name: 'Name', speaker_name: 'Name at the speaker',
     voice_echo: 'Voice note text', speaker_think: 'Thinking at the speaker', mail: 'Calendar events from email', subagents: 'Sub-agents',
-    web_confirm: 'Ask after reading the web', timezone: 'Timezone', session_reset: 'New conversation each day', consolidation: 'Nightly tidy-up' };
+    web_confirm: 'Ask after reading the web', house_rules: 'House rules', timezone: 'Timezone', session_reset: 'New conversation each day', consolidation: 'Nightly tidy-up' };
   const changeText = (r) => (r.action === 'stop' ? 'Stopped' : r.action === 'start' ? 'Started'
     : [...new Set((r.what || []).map((k) => WHAT[k] || 'Settings'))].join(', ') || 'Settings');
   const changeMeta = (r) => [when(r.ts), r.by_name || r.by ? `by ${r.by_name || r.by}` : ''].filter(Boolean).join(' · ');

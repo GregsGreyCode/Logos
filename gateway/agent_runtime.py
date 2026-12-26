@@ -1301,6 +1301,10 @@ class AgentRuntime:
                 continue
             if (wh.uses_web(agent) or wh.uses_changes(agent)) and (self.repo / "souls/_shared" / part).exists():
                 text = text.rstrip() + "\n\n" + (self.repo / "souls/_shared" / part).read_text()
+        hr = _sibling("house_rules")                 # what the household's admin wrote for all its agents
+        house = hr.section(hr.of_agent(self, agent, _sibling("households")))
+        if house:
+            text = text.rstrip() + "\n\n" + house
         return text
 
     MATRIX_EXPORTED = ("MATRIX_HOMESERVER", "MATRIX_ACCESS_TOKEN", "MATRIX_USER_ID", "MATRIX_DEVICE_ID",
@@ -2795,6 +2799,8 @@ class AgentRuntime:
             self.progress.say("jobs: installing")
             self.ensure_jobs(name, agent, home, shape["jobs"])
             _sibling("agent_settings").note_applied(self.env, name)     # E6: "saved, not in use yet" ends
+            hr = _sibling("house_rules")                                # those it was made with, not those saved since
+            _sibling("agent_settings").note_house(self.env, name, hr.version(hr.house_part(soul)))
             moved = pt.note_built(self.env, name, role, as_built)
             if moved:
                 print(f"permissions: {len(moved)} waiting change(s) are now in the sandbox")

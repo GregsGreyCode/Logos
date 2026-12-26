@@ -1103,6 +1103,16 @@ FAKE['/api/v2/household-words/names'] = {'names': [{'name': 'Sam', 'from': 'pers
 FAKE['/api/v2/households'] = {'walls': True, 'saved': False, 'outside': [], 'addons': [], 'broken': '', 'households': [
   {'id': 'household', 'name': 'Household', 'first': True, 'agent': 'household', 'agent_name': 'Household agent', 'agent_state': 'running',
    'addons': {}, 'lists_mode': 'live', 'members': [{'username': 'bela', 'display_name': 'Béla'}, {'username': 'gary', 'display_name': 'Gary'}]}]}
+# The rules agents follow (gateway/house_rules.py; checks/house_rules.mjs): kept and changed as the gateway would.
+RULE_TOPICS = [{'title': 'Getting it right', 'text': 'Follow these every time.\n\n### Before you act\n\n- Say what you understood.'}, {'title': 'The calendar', 'text': 'Read it with `list_events`.'}]
+HOUSE_RULES = {'text': '', 'pending': False}
+def house_rules():
+    return {'agents': [{'name': n, 'display_name': s, 'pending': HOUSE_RULES['pending'], 'stopped': False} for n, s in (('household', 'Household agent'), ('gary', "Gary's agent"))],
+            'topics': [{**RULE_TOPICS[0], 'agents': ['household', 'gary']}, {**RULE_TOPICS[1], 'agents': ['gary']}],
+            'house': {'text': HOUSE_RULES['text'], 'version': str(len(HOUSE_RULES['text'])), 'limit': 4000, 'by_name': 'Gary' if HOUSE_RULES['text'] else None, 'ts': 1790000000 if HOUSE_RULES['text'] else None}}
+FAKE['/api/v2/agents/gary/settings/rules'] = {'name': 'gary', 'display_name': "Gary's agent", 'running': True, 'topics': RULE_TOPICS,
+  'house': 'Write to us in British English.', 'memory': ['Likes short answers.']}
+FAKE['/api/v2/agents/bela/settings/rules'] = {'name': 'bela', 'display_name': 'Béla’s agent', 'running': True, 'topics': RULE_TOPICS, 'house': ''}
 # People (F38): an admin's view with someone invited and someone removed, one person's page, the admin actions.
 import time as _time
 _NOW = int(_time.time())
@@ -1477,6 +1487,8 @@ FAKE['/api/v2/voice/timings'] = {'days': 7, 'turns': 46, 'paths': {
     'timer': {'turns': 4, 'fillers': 0, 'answer_s': {'p50': 0.2, 'p90': 0.4, 'n': 4}, 'first_s': {'p50': 0.2, 'p90': 0.4, 'n': 4}}},
   'daily': [{'day': f'2026-11-{d:02d}', 'turns': 4 + d % 3, 'first_p50': 1.8, 'answer_p50': 4.0 + (d % 4)} for d in range(27, 31)]
            + [{'day': f'2026-12-0{d}', 'turns': 5, 'first_p50': 1.7, 'answer_p50': 5.1 - d * 0.5} for d in range(1, 4)]}
+# Someone else's agent, stopped: an admin sees that and may start it (it is not in their own agents list).
+FAKE['/api/v2/agents/bela/settings'] = {**FAKE['/api/v2/agents/gary/settings'], 'name': 'bela', 'display_name': 'Béla’s agent', 'state': 'stopped', 'can_power': True}
 FAKE['/api/v2/agents/gary/settings/soul/20261127T101500Z-ab12'] = {'text': SOUL + "\nKeep it short.\n"}
 FAKE['/api/v2/agents/gary/settings/apply'] = {'state': 'done', 'message': "Gary's agent is back, with the new settings.", 'seconds': 58, 'started': 1, 'finished': 59,
   'by': 'gary', 'lines': ['model: not checked or loaded (--no-model-load)', 'gary: Ready']}
@@ -2225,11 +2237,14 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', str(len(out)))
                 self.send_header('Content-Disposition', 'attachment; filename="ann-agent-2026-12-07.logos-agent"'); self.end_headers(); self.wfile.write(out); return
             return self.send(code, json.dumps(out).encode(), 'application/json')
+        if p == '/api/v2/households/household/rules':
+            if 'reset=1' in self.path: HOUSE_RULES.update(text='', pending=False)
+            return self.send(200, json.dumps(house_rules()).encode(), 'application/json')
         if p == '/api/v2/people':
             # Who may use which agent, as the server says it: each their own, both the household's.
             _pp = EXTRA.get(p, {'people': [], 'agents': []})
             _pp = {**_pp, 'people': [{**q, 'agents': q.get('agents') or {'household': True, q['username']: True}} for q in _pp.get('people', [])],
-                   'agents': _pp.get('agents') or [{'name': 'bela', 'display_name': 'Béla’s agent'}, {'name': 'gary', 'display_name': 'Gary’s agent'}, {'name': 'household', 'display_name': 'Household agent'}]}
+                   'agents': _pp.get('agents') or [{'name': 'bela', 'display_name': 'Béla’s agent', 'state': 'stopped'}, {'name': 'gary', 'display_name': 'Gary’s agent', 'state': 'running'}, {'name': 'household', 'display_name': 'Household agent', 'state': 'running'}]}
             return self.send(200, json.dumps({**_pp, **PEOPLE_ADMIN}).encode(), 'application/json')
         if p in PEOPLE: return self.send(200, json.dumps(PEOPLE[p]).encode(), 'application/json')
         if p.startswith('/api/v2/skills') and skills_fake(p, self.path) is not None: return self.send(200, json.dumps(skills_fake(p, self.path)).encode(), 'application/json')
@@ -2561,6 +2576,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p in ('/api/v2/permissions/restart', '/api/v2/permissions/discard'):
             code, out = (perm_restart if p.endswith('/restart') else perm_discard)(body)
             return self.send(code, json.dumps(out).encode(), 'application/json')
+        if self.path.endswith('/settings/apply'): HOUSE_RULES['pending'] = False
         if self.path.endswith('/settings/apply'):
             return self.send(202, json.dumps({'state': 'restarting', 'message': "Recreating Gary's agent: about a minute without replies.", 'seconds': 1, 'lines': []}).encode(), 'application/json')
         self.send(200, b'{}', 'application/json')
@@ -2616,6 +2632,10 @@ class H(http.server.BaseHTTPRequestHandler):
         return self._pk_change('DELETE')
     def do_PUT(self):
         if more_change(self, 'PUT'): return
+        if self.path == '/api/v2/households/household/rules':
+            _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+            if _b.get('version') != str(len(HOUSE_RULES['text'])): return self.send(400, b'{"message": "Someone else changed the house rules meanwhile."}', 'application/json')
+            HOUSE_RULES.update(text=_b['text'].strip(), pending=True); return self.send(200, json.dumps(house_rules()).encode(), 'application/json')
         _m = re.fullmatch(r'/api/v2/homelab/connectors/([a-z]+)(/test)?', self.path.split('?')[0])
         if _m:      # Settings › Home connectors: save a connector's set-up, or test it
             _b = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

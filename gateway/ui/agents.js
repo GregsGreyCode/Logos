@@ -9,6 +9,10 @@ export async function agentsView(root, [agentArg, sub, third]) {
     const { routineView } = await import('./routines.js');
     return routineView(root, agentArg, third);
   }
+  if (agentArg && sub === 'settings' && third === 'rules') {   // the rules it follows (rules.js)
+    const { agentRulesView } = await import('./rules.js');
+    return agentRulesView(root, agentArg);
+  }
   if (agentArg && sub === 'settings') {             // E6: the agent's settings page (agent-settings.js)
     const { agentSettingsView } = await import('./agent-settings.js');
     return agentSettingsView(root, agentArg);

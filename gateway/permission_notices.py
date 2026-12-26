@@ -75,6 +75,7 @@ SETTING_WORDS = {
     "soul": "instructions", "model": "model", "display_name": "name", "speaker_name": "name at the speaker",
     "voice_echo": "voice note text", "speaker_think": "thinking at the speaker", "mail": "calendar events from email",
     "subagents": "sub-agents", "web_confirm": "asking after reading the web",
+    "house_rules": "house rules",
 }
 
 

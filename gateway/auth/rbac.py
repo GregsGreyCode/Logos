@@ -179,7 +179,9 @@ _CAPS = (
     Capability("skills_store_add", HOUSEHOLD, "Add a skill from the skill store to the household's skills library "
                "(Skills › Store)."),
     Capability("agents_all", HOUSEHOLD, "Open, change, stop and start every agent of the household, read their "
-               "timelines and skills, and chat with its private agents."),
+               "timelines and skills, chat with its private agents, read the rules they follow and write the "
+               "household's house rules.",
+               ("GET /api/v2/households/{hid}/rules", "PUT /api/v2/households/{hid}/rules")),
     Capability("household_routines", HOUSEHOLD, "Change the household agent's routines: switch them on or off, change "
                "their times and what they do, add and delete them. Its other people see them, read only."),
     Capability("sites_all", HOUSEHOLD, "See and take back the websites every agent of the household was allowed."),

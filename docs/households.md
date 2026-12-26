@@ -239,10 +239,11 @@ under Manage (`#/people`; an old `#/settings/households` link opens it), drawn b
 households' part from `gateway/ui/households.js`:
 
 - each household's **people**, a row each, opening the person's page;
-- each household's **agents**: its own first, then its people's, a row each, opening that agent's settings
+- each household's **agents**: its own first, then its people's, a row each saying whether it runs, opening that agent's settings
   (`#/agents/<name>/settings`). Settings has no row per agent: an agent's settings open from here and from the agent.
-  Under them, **Permissions** and **Sites**: what the household's agents may do and reach, each opening that page for
-  this household;
+  Under them, **Shared rules**: the rules the agents have in common and the household's own
+  ([house-rules.md](house-rules.md)); then **Permissions** and **Sites**: what the household's agents may do and reach,
+  each opening that page for this household;
 - the **household** itself: its name, its agent, its add-ons (a group of their own with several households), where
   music plays, its Home connectors, and Delete for an empty one;
 - **Invited** and **Removed**;
@@ -255,8 +256,8 @@ Households and is a list and a detail:
 
 - the **list**: a card per household with how many people are in it, its agent (and whether it still needs setting
   up) and how many add-ons are on, then **New household**. The household shown is marked;
-- the **detail**: the chosen household alone, under its name, in the groups **People**, **Agents** (with Permissions
-  and Sites), **Household** (name, its agent, where music plays, Home connectors, Delete) and **Add-ons**. The add-ons
+- the **detail**: the chosen household alone, under its name, in the groups **People**, **Agents** (with Shared
+  rules, Permissions and Sites), **Household** (name, its agent, where music plays, Home connectors, Delete) and **Add-ons**. The add-ons
   this household cannot have yet are folded under "Not available here yet", each with its reason.
 
 On a wide screen the list sits on the left and the detail beside it; on a phone the list is the page, a card opens

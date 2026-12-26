@@ -597,6 +597,8 @@ def add_routes(app: web.Application, hermes_home: Path) -> None:
     _speaker_tests.register(app)
     from gateway import agent_settings_api as _agent_settings_api  # E6: an agent's personality, model, chat settings
     _agent_settings_api.register(app)
+    from gateway import house_rules_api as _house_rules_api  # the rules agents follow, and a household's own
+    _house_rules_api.register(app)
     from gateway import agent_rename as _agent_rename    # an agent asks for a new name; its person confirms
     _agent_rename.register(app)
     from gateway import homelab_gate as _homelab_gate    # F27: the homelab gate; changes approved by an admin

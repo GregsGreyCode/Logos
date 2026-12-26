@@ -552,6 +552,42 @@ def test_every_agent_of_their_household_and_no_other(two, monkeypatch):
     assert seen(BOB) == {"bob", "household"} and seen(GARY) == set(HH_AGENTS)
 
 
+def test_house_rules_are_their_households_admins_only(two, monkeypatch):
+    from gateway import agent_settings_api as asa, house_rules as R, house_rules_api as hra
+    from gateway.auth.middleware import require_admin
+    two.runtime.soul_text = lambda a: "<!-- /logos:name -->\n## Facts\n\nCheck them.\n"
+    two.runtime.get = lambda vol, rel: "Likes tea\n§\nBRAIN INDEX\n- x" if rel.endswith("MEMORY.md") else ""
+    told = []
+
+    async def tell(app, runtime, name, owners, user, changed=None, action=""):
+        told.append((name, user["username"], changed))
+    monkeypatch.setattr(asa, "tell_people", tell)
+    monkeypatch.setattr(asa, "_soul_most", lambda *a: 100_000)
+    guard = require_admin("agents_all", household=hra._hid)
+    path = "/api/v2/households/{hid}/rules"
+    routes = [("GET", path, guard(hra.handle_rules)), ("PUT", path, guard(hra.handle_rules)),
+              ("GET", "/api/v2/agents/{name}/settings/rules", hra.handle_agent_rules)]
+    ours, theirs = path.format(hid="household"), path.format(hid="rivers")
+    for user, url, status in ((ANN, ours, 200), (ANN, theirs, 403), (SAM, theirs, 200), (SAM, ours, 403), (BOB, ours, 403),
+                              (GARY, ours, 200), (GARY, theirs, 200), (GARY, path.format(hid="nope"), 404)):
+        assert hit(routes, user, "GET", url)[0] == status, (user["username"], url)
+        if status != 200:
+            assert hit(routes, user, "PUT", url, {"text": "x"})[0] == status, (user["username"], url)
+    assert not told and not R.path(two.env).exists()
+    s, out = hit(routes, ANN, "PUT", ours, {"text": "Be brief.", "version": ""})
+    assert s == 200 and out["house"]["text"] == "Be brief." and out["house"]["by_name"] == "Ann"
+    assert [(a["name"], a["pending"]) for a in out["agents"]] == [("household", True), ("ann", True), ("bob", True)]
+    assert out["topics"] == [{"title": "Facts", "text": "Check them.", "agents": ["household", "ann", "bob"]}]
+    assert told == [(n, "ann", ["house_rules"]) for n in ("household", "ann", "bob")]
+    assert hit(routes, SAM, "GET", theirs)[1]["house"]["text"] == ""                    # never another household's
+    assert hit(routes, ANN, "PUT", ours, {"text": "Other.", "version": ""})[0] == 400       # written from an old copy
+    # One agent's: its admin reads the rules, only its own people its notes.
+    one = "/api/v2/agents/bob/settings/rules"
+    assert "memory" not in hit(routes, ANN, "GET", one)[1] and hit(routes, ANN, "GET", one)[0] == 200
+    assert hit(routes, BOB, "GET", one)[1]["memory"][0] == "Likes tea" and "BRAIN INDEX" not in str(hit(routes, BOB, "GET", one)[1])
+    assert hit(routes, SAM, "GET", one)[0] == 404 and "memory" not in hit(routes, GARY, "GET", one)[1]
+
+
 def test_skills_a_household_admin_takes_out_only_their_households(two):
     from gateway import skills_library as sl
     out = []
@@ -902,6 +938,7 @@ def test_every_household_route_is_tested_with_its_household(app):
                    "POST /api/v2/voice-learn/wake/reset": "route", "POST /api/v2/permissions/restart": "handler",
                    "POST /api/v2/permissions/discard": "handler", "POST /api/v2/permissions/restart/cancel": "handler",
                    "GET /api/v2/people": "handler",
+                   "GET /api/v2/households/{hid}/rules": "route", "PUT /api/v2/households/{hid}/rules": "route",
                    "GET /api/v2/people/{username}": "route", "PUT /api/v2/people/{username}/household-admin": "route",
                    "GET /api/v2/speaker/tests": "route", "PUT /api/v2/speaker/tests": "route",     # 7 Dec
                    "POST /api/v2/speaker/tests/clips/delete": "route",
