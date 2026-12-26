@@ -12,7 +12,7 @@ person, decides what happens.
 | `fyi` | Something the other agent may want to know | No |
 | `question` | A question | Yes: accepted or declined, with a reason |
 | `shared_change` | A proposed change to shared household things. Only the household agent can be asked | Yes |
-| `reminder` | "Please remind your person of X". The recipient schedules it itself, or declines | Yes |
+| `reminder` | "Please remind your person of X". The recipient sets it in its person's calendar, or declines | Yes |
 | `answer` | The reply to one of the three request kinds | - |
 
 Agents get exactly two tools: `send_message` and `read_messages`.
@@ -113,7 +113,8 @@ among themselves. Of the noticeboard it shows only:
 
 Everything else (FYIs, questions, reminders, replies, declined or expired requests, and a shared change
 not made) is in Agent conversations only. A reminder that was accepted is not a shared change: it reaches
-its person as a message from their agent when it is due. None of it is ever a phone alert: the
+its person when it is due, as a calendar reminder's phone alert (or as a message from their agent, when it was
+set as a scheduled job). None of the rest is ever a phone alert: the
 noticeboard has no push of its own, the notifications watch (`gateway/notify_watch.py`) alerts only for
 the server's own kinds, and agents do not talk to each other over Matrix.
 

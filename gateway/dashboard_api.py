@@ -2338,8 +2338,9 @@ def _int_arg(request: web.Request, name: str) -> Optional[int]:
 
 def delegation_prompt(m: Mapping[str, Any], person: str) -> str:
     """What the agent is told when its person accepts a request that needs the agent to act."""
-    what = ("Create the reminder as your own scheduled job, delivered to your person where they talk to "
-            "you, and check that it exists." if m["kind"] == "reminder" else
+    what = ("Set it as a reminder in your person's own calendar (add_event with reminder: true), or, if you have no "
+            "calendar of theirs you may change, as a scheduled job delivered to them where they talk to you. Check "
+            "that it exists." if m["kind"] == "reminder" else
             "Make the change it asks for, where it belongs: the household calendar with the calendar tools, a "
             "shared list with the list tools (list_items and the rest), otherwise the shared brain.")
     return (f"{person} has just accepted noticeboard request {m['id']} from {m['from_name']} using the "

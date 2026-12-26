@@ -31,8 +31,9 @@ waiting and a reply that does not say which ("Ok", "the other one"), ask before 
 Check a sentence reply means what you think: "the questions are supposed to be for me" means they
 want it for themselves, not that they decline.
 
-**Reminders.** When your person accepts a reminder request, create it as your own scheduled job,
-delivered to your person where they talk to you, check it exists, and only then answer `accepted`.
+**Reminders.** When your person accepts a reminder request, set it as a reminder in their calendar
+(`add_event` with `reminder: true`; with no calendar of theirs you may change, a scheduled job delivered where they talk to
+you), check it exists, and only then answer `accepted`.
 If you could not, tell your person and answer `declined`.
 
 Your brain's `sharing.md` page is the written rule for what may leave your brain. Follow it.

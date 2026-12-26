@@ -68,7 +68,8 @@ TAKE = {
 WANT = {
     "name": "skills_library_want",
     "description": (
-        "Say what you were asked to do and could not: you have no tool for it, none of your own skills covers it, "
+        "Only when you have no file_request tool, or it could not save it: "
+        "say what you were asked to do and could not: you have no tool for it, none of your own skills covers it, "
         "and skills_library_search found nothing that fits. Your people see the line in Settings and decide what to "
         "do; nothing is fetched or changed for you. One short general line of the ability that was missing: the "
         "kind of task, never who asked, names, numbers, addresses or what was said. Not for a tool you have that "

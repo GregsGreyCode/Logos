@@ -84,6 +84,8 @@ the "Requests from agents" page in Docmost (in the space the reader's login may 
 Docmost user `Logos`. Whoever keeps the backlog moves each entry on from there; the backlog page itself
 (`DOCMOST_BACKLOG_PAGE`) is changed only with `scripts/logos-backlog`.
 
+- An agent files what its person asks it to note and, unasked, an ability it was asked for and does not have (the
+  ability only, no names or details).
 - One request, one entry: the same title from the same agent again within the hour
   (`SAME_REQUEST`) is not added a second time. Pictures that come with the repeat (a screenshot
   sent just after, or the right id after a wrong one) go under a short "Sent after it" line.

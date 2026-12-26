@@ -485,12 +485,13 @@ async def handle_add(request: Any) -> Any:
 
 # ── the agents (gateway/skills_library.py handle_agent, which has checked the token and Permissions) ───────
 
-NO_STORE_TELL = "No skill store is set up here. Do not try the store again; say what was missing with skills_library_want."
+NO_STORE_TELL = ("No skill store is set up here. Do not try the store again; "
+                 "note what was missing with file_request (skills_library_want if you have no file_request).")
 SEARCH_TELL = ("These are in the skill store, outside the house. You cannot read or take one yourself: ask for it with "
                "skills_store_request(slug) and a person will read it and decide. One marked in_library is already in "
                "the household's library: find it with skills_library_search and take it there.")
 NOTHING_TELL = ("Nothing in the skill store matches. If you were asked for something you have no tool and no skill "
-                "for, say what was missing with skills_library_want.")
+                "for, note what was missing with file_request (skills_library_want if you have no file_request).")
 ASKED_TELL = ("Asked: your people see it under Wanted on the Skills screen, with a way to open it in the store, read it "
               "and add it. Nothing was fetched for you. Tell your person plainly that you cannot do this yet and that "
               "you have asked for a skill for it. Do not ask for it again.")

@@ -289,8 +289,9 @@ FILE_REQUEST = {
     "name": "file_request",
     "description": ("Note a feature request, idea, bug or problem for Logos (the agents, their chat and the "
                     "dashboard) or the homelab (the servers and apps at home), on the Requests from agents page "
-                    "in Docmost, where the Household Admin's Claude picks it up. Use it only when your person asks you to note, "
-                    "save, log or report one. One request per call. Write it as your person said it, without "
+                    "in Docmost, where the Household Admin's Claude picks it up. Use it when your person asks you to note, "
+                    "save, log or report one, or asked for something you have no tool and no skill for (then name only "
+                    "the missing ability, no names or details). One request per call. Write it as your person said it, without "
                     "adding your own ideas, and never include passwords or keys."),
     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["kind", "area", "title", "details"],
                     "properties": {

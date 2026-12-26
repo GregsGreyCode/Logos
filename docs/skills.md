@@ -9,7 +9,7 @@ instructions) in a folder under `/opt/data/skills` in its home volume (`logos-ho
    privacy check.
 3. Agents **look in the library before writing a new skill**, and can take a copy that is then their own.
 4. An agent that has no tool and no skill for what it was asked, and finds nothing in the library, can
-   say **what it was missing**; its people see that under **Wanted**.
+   say **what it was missing**: on the Requests page, or under **Wanted** when it cannot use that page.
 
 Everything stays in the house. There is no outside skill hub or marketplace (the brain stays local).
 
@@ -44,7 +44,7 @@ the part it came from. What is on it:
   - **Loaded**: how many times, and when last;
   - **Changed**: how many times since it was made, and when last.
 
-- **Wanted** (its own part of the screen): what the agents said they had no skill for, one line each,
+- **Wanted** (its own part of the screen): what the agents said they had no skill for and could not put on the Requests page, one line each,
   with which agent, when, and how many times it came up. The agent's own people also see the agent's short reason.
   **Dismiss** sets one aside; **Done** closes one a skill or a tool now covers. See "Wanted" below.
 
@@ -172,7 +172,8 @@ one that belongs to nobody, has neither the tools, the token, the rule nor the s
 
 The third tool, `skills_library_want(what, why?)`. The soul line tells the agent to check, in order, a tool it
 has, its own skills, then the library; when nothing covers the request it says so to its person and notes the
-missing ability with this tool. It is a note for people and nothing more: no skill is fetched, written or bought.
+missing ability on the Requests page (`file_request`, [web-reader.md](web-reader.md)), or with this tool when it has no
+`file_request` or the page could not be written. It is a note for people and nothing more: no skill is fetched, written or bought.
 Code: `gateway/skills_wanted.py`.
 
 - **Short, and nothing private.** `what` is one line of at most 160 characters, `why` at most 400. Both go through
@@ -279,7 +280,7 @@ Everyone in the household can browse and read. Each household adds to its own li
   closed.
 
 The soul line gives the order: a tool it has, its own skills, the library, then the store; ask for a store skill
-once and tell its person plainly that it has asked; if nothing fits anywhere, `skills_library_want`. "Take from
+once and tell its person plainly that it has asked; if nothing fits anywhere, `file_request`, or `skills_library_want` without it. "Take from
 the household's library" at No access in Settings › Permissions turns both store tools off too.
 
 Not built: publishing a skill to a store from Logos, counts or scores, and any kind of payment.

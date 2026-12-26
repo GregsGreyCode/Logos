@@ -178,8 +178,9 @@ a "say" step's line is posted to the chat. The run is kept with where `test`; th
   `create_routine`, `change_routine` and `delete_routine` (the `logos-fast-home` plugin). Its rules
   (`souls/_shared/routines.md`) make the split plain: a routine that starts at a time is a scheduled job; one that starts with a phrase is set up with these tools; "what routines do we have?" is answered from
   both, never from memory. It never says one exists unless the tool answered that it does, points to the Routines
-  page, and when asked for something no step covers it says so and notes it under Skills › Wanted
-  (`skills_library_want`, [skills.md](skills.md)), so the household admin sees what people asked for.
+  page, and when asked for something no step covers it says so and notes it on the Requests page
+  (`file_request`, [web-reader.md](web-reader.md)), or under Skills › Wanted (`skills_library_want`,
+  [skills.md](skills.md)) when it has no `file_request`.
 
 Whoever may open an agent's Routines may read these, and change them by the rule above (the household agent's:
 its household admin). Logos

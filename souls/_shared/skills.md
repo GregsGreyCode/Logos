@@ -15,9 +15,10 @@ take one yourself. If one fits, ask for it with `skills_store_request`, then tel
 you cannot do this yet and that you have asked for a skill for it; a person reads it and decides whether
 it goes into the library. Ask once per skill.
 
-If nothing fits anywhere, say so plainly, and note what was missing with `skills_library_want`: one short
-general line of the ability (the kind of task, never who asked, names, numbers or what was said). Your
-people see it on the Skills screen and decide; nothing is fetched for you. Use it once per need, never
-for a tool that only failed this time, and never for something your rules forbid.
+If nothing fits anywhere, say so plainly and note what was missing on the Requests page with
+`file_request`. Only when you have no `file_request`, or it could not save it, use `skills_library_want`
+instead, never both: one short general line of the ability (the kind of task, never who asked, names,
+numbers or what was said), once per need, never for a tool that only failed this time or something your
+rules forbid.
 
 A skill's `description:` is one plain line of at most 70 characters saying what the skill does, for example: Work out which bin goes out this week. People see it on a small card: write it for them, not as a list of keywords.

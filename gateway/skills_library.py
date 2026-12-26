@@ -1046,7 +1046,7 @@ async def handle_agent(request: Any) -> Any:
             "tell": "" if found else "Nothing in the household's library matches. Write your own skill if it is worth keeping; "
                                      "if you were asked for something you have no tool and no skill for, "
                                      + ("look in the skill store with skills_store_search, and if nothing fits there either, "
-                                        if _store_set(request) else "") + "say what was missing with skills_library_want."})
+                                        if _store_set(request) else "") + "note what was missing with file_request (skills_library_want if you have no file_request)."})
     if action == "take":
         sid = str(body.get("id") or "")
         got = await asyncio.to_thread(lib.get, sid) if _ID.fullmatch(sid) else None
