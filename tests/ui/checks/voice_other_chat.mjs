@@ -68,5 +68,39 @@ await Promise.all([(async () => {
   ok((await to()).sort().join() === 'words of job1 > null,words of job2 > $one,words of job3 > $two', `all three sent, each where it was spoken (${await to()})`);
   ok(st.errs.length === 0, `no page errors ${st.errs.join('|')}`);
   await ctx.close();
+})(), (async () => {
+  // Left while still recording: paused, kept for that conversation, and sent from there.
+  const { ctx, page, st } = await open();
+  st.ready = true;
+  await go(page, '#/chat/gary');
+  await page.locator('.mic-btn').click(); await page.waitForTimeout(2600);
+  await go(page, '#/chat/gary/thread/$one');
+  const card = page.locator('[data-notice^="voice-paused"]');
+  ok(/Recording paused at 0:0[2-4]/.test(await card.textContent().catch(() => '')) && st.n === 0, `left while recording: paused, not sent, and said (${await card.textContent().catch(() => 'nothing')})`);
+  ok(!(await page.locator('.rec-bar').isVisible()) && await page.locator('.mic-btn').isEnabled(), 'the other conversation has its own microphone, free');
+  await speak(page); await page.waitForTimeout(1500);
+  ok(st.n === 1, 'and can send a recording of its own meanwhile');
+  ok(await page.evaluate(async () => (await import('/ui/util.js')).wouldLose()), 'the page does not start over by itself while one waits');
+  await card.locator('button', { hasText: 'Go back' }).click(); await page.waitForTimeout(1500);
+  const at = await page.locator('.rec-time').textContent();
+  ok(/#\/chat\/gary$/.test(page.url()) && await page.locator('.rec-bar.paused').isVisible() && /^0:0[2-4]$/.test(at), `Go back: it is there, still paused, where it was (${at})`);
+  ok(await card.count() === 0 || !(await card.isVisible()), 'and the card is gone');
+  await page.locator('.rec-pause').click(); await page.waitForTimeout(1500);
+  ok(await page.locator('.rec-bar.paused').count() === 0, 'it carries on');
+  await page.locator('.rec-done').click(); await page.waitForTimeout(2500);
+  const s = await spoken(page), secs = await page.evaluate(() => window.__mx.sent.map((x) => x[1]['org.logos.voice']).filter(Boolean).at(-1).seconds);
+  ok(s.length === 2 && await page.evaluate(() => window.__mx.sentIn.at(-1)) === null && secs >= 3.4 && secs < 7, `sent as one message, in its own conversation, without the time away (${secs} s)`);
+  // the microphone is taken away while it waits: what was recorded can still be sent
+  await page.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (o) => (window.__stream = await g(o)); });
+  await page.locator('.mic-btn').click(); await page.waitForTimeout(1800); await go(page, '#/chat/gary/thread/$one');
+  await page.evaluate(() => window.__stream.getTracks().forEach((t) => t.stop())); await page.waitForTimeout(500);
+  await go(page, '#/chat/gary'); await page.locator('.rec-done').click(); await page.waitForTimeout(2500);
+  ok(st.n === 3 && (await spoken(page)).length === 3 && !(await page.locator('.rec-bar').isVisible()), 'the microphone taken away meanwhile: what was recorded is still sent');
+  // thrown away from the card
+  await page.locator('.mic-btn').click(); await page.waitForTimeout(1600); await go(page, '#/home');
+  await card.locator('button', { hasText: 'Throw away' }).click(); await go(page, '#/chat/gary');
+  ok(st.n === 3 && !(await page.locator('.rec-bar').isVisible()) && await card.count() === 0, 'Throw away: gone, nothing sent');
+  ok(st.errs.length === 0, `no page errors ${st.errs.join('|')}`);
+  await ctx.close();
 })()]);
 await browser.close();

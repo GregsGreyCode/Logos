@@ -31,7 +31,10 @@ Another conversation can be opened, and more recordings made there, while earlie
 goes as soon as its own words are ready, to the conversation it was spoken in. If the page starts over once
 the recording is uploaded, its words are picked up when that agent's chat next opens (a group's or an unstarted
 conversation's: when that one opens), within 25 minutes. One that fails after its conversation was left says so on the
-screen you are on, with Try again if the page still has the recording. Leaving while still recording throws the recording away.
+screen you are on, with Try again if the page still has the recording. Leaving while still
+recording pauses it: it waits in its conversation, a card says so with Go back and Throw away, and the microphone hears
+nothing meanwhile. It is kept only while the page is open. One under a
+second long is thrown away, as is any recording left on Home, in the Brain or on the Agents page.
 
 ### What happens to a recording
 

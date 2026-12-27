@@ -16,7 +16,7 @@ import { voiceNote, imageThumb, fileCard, prepareFile, sendPrepared, fileSize } 
 import { stepsView, jumpEvent } from './chat.js';
 import { visit, keepHint, validConv } from './chat-open.js';
 import { takeAskFull, takeDraft, handedTo } from './home.js';
-import { createRecorder, voiceBar } from './voice.js';
+import { createRecorder, voiceBar, isParked, throwParked } from './voice.js';
 import * as notices from './notices.js';
 import { agentBar, mark, viewPill, groupPill } from './agents-void.js';
 import { getPref } from './prefs.js';
@@ -518,7 +518,8 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // whose newest unread message is the latest, Main included, and on Main when nothing is unread (chooseOpening below).
   // Until that is chosen nothing of Main is drawn (`choosing`).
   const startHash = location.hash.split('?')[0];
-  let choosing = !threadId && !group && !isNew && !sideBits.settled && visit.agent !== agent.name && !jumpEvent() && !handedTo(agent.name) && !filesWaiting(agent.name);
+  const parkAs = `${agent.name}|${group ? `g:${group}` : threadId ? `t:${threadId}` : 'main'}`;      // a recording left here, paused (voice.js)
+  let choosing = !threadId && !group && !isNew && !isParked(parkAs) && !sideBits.settled && visit.agent !== agent.name && !jumpEvent() && !handedTo(agent.name) && !filesWaiting(agent.name);
   if (!choosing) visit.agent = agent.name;
   const onThisChat = () => location.hash.split('?')[0].split('/').slice(0, 3).join('/') === `#/chat/${agent.name}`;
   off.push(() => { if (!onThisChat() && visit.agent === agent.name) visit.agent = null; });
@@ -834,6 +835,14 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     // Left before the words were ready (another conversation opened): they are still sent here, where they were spoken.
     conv: group ? `g:${group}` : threadId ? `t:${threadId}` : 'main', background: true,
     onWords: (text, meta) => sendText(text, meta),
+    // Left while still recording: paused and kept for this conversation, with a card to go back to it.
+    parkAs,
+    onParked: (at) => {
+      const id = `voice-paused-${parkAs}`, title = isNew ? 'New chat' : threadId ? convTitle.textContent : '';
+      notices.show(id, { tone: 'calm', role: 'status', text: [`Recording paused at ${at} · ${title || agent.display_name}`],
+        actions: [{ label: 'Go back', onClick: () => { location.hash = isNew ? `${main}/thread/new` : threadId ? `${main}/thread/${encodeURIComponent(threadId)}` : main; } },
+          { label: 'Throw away', quiet: true, onClick: () => { throwParked(parkAs); notices.hide(id); } }] });
+    },
     onAway: (message, again) => {
       const id = `voice-away-${Date.now()}`;
       notices.show(id, { tone: 'warn', role: 'alert', text: [`Your voice message to ${agent.display_name} was not sent. ${message}`],
@@ -853,6 +862,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } },
     h('label', { for: inputId, class: 'sr' }, 'Message'), attach, picker,
     h('span', { class: 'composer-status', role: 'status' }, icon(ICONS.pause), h('span', {}, 'Off')), input, voice.mic, send, voice.bar);
+  if (voice.unpark()) notices.hide(`voice-paused-${parkAs}`);
   composerEl = form; paintModel(); if (!modelLine.hidden) nextModel();
   // @ in a group (household admin, 4 Dec: the household chats only here now): typing @ offers the agents in the
   // room; picking one puts "@Name " in the box, and the message then asks that agent (groupMessage: m.mentions and a

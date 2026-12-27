@@ -10,12 +10,19 @@
 // - The words are worked out as a job on the server (gateway/dashboard_api.py), so a long recording does not
 //   hold one connection open, and if the page is reloaded meanwhile the words are fetched again on return.
 // - If turning it into words fails, "Try again" sends the same recording again: nothing is lost.
-import { h, api, getJSON, icon, ICONS, ask } from './util.js';
+import { h, api, getJSON, icon, ICONS, ask, holdReload } from './util.js';
 
 export const MAX_RECORD_S = 30 * 60;
 export const WAVE_BARS = 48;                    // the shape kept with a sent voice message
 const PENDING = 'logos.voice.pending';          // jobs not yet delivered: [{agent, job, at, kind, conv, seconds, wave}]
 const KEEP_MS = 25 * 60000;
+// Recordings left unfinished (another conversation opened while recording): paused and kept here, by the box they belong
+// to (parkAs), until it opens again. The microphone hears nothing meanwhile. Only while this page lives, so the page
+// does not start over by itself while there is one, or while one is being made.
+const parked = new Map(), making = new Set();
+export const isParked = (key) => parked.has(key);
+export function throwParked(key) { const s = parked.get(key); if (s) { parked.delete(key); s.stop(); } }
+holdReload(() => parked.size > 0 || making.size > 0);
 const inHand = new Set();                       // jobs this page is waiting on now: not picked up a second time
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -56,9 +63,12 @@ export function voiceBar(v, extra = '') {
 // background: the box left with a recording still being turned into words: they are waited for and handed to onWords all
 // the same (a chat: sent where they were spoken). Without it they are kept, for the box to pick up when it opens again.
 // onAway(message, again): what went wrong after the box was left; again() sends the same recording (null: nothing to send).
+// parkAs: a name for this box; left while recording, the recording is paused and kept under it (onParked(clock) says so),
+// and unpark() in the box's next life takes it up again, still paused. Without it, leaving throws the recording away.
 // onElsewhere(conv, text, meta): words picked up after a reload for another conversation of the same agent.
 export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}, onTranscribing = () => {}, onSettled = () => {}, onRecording: told = () => {}, maxSeconds = MAX_RECORD_S, onAudio = null, raw = false, kind = '',
-  conv = 'main', background = false, onAway = null, onElsewhere = null }) {
+  conv = 'main', background = false, onAway = null, onElsewhere = null,
+  parkAs = '', onParked = () => {} }) {
   const agent = () => (typeof agentOf === 'function' ? agentOf() : agentOf);       // a name, or something that gives it
   // While a voice message to an agent is recorded, the house speaker ignores that agent's name (28 Nov:
   // someone said their agent's wake word into their phone and the speaker answered): told now, again every few seconds, and when
@@ -127,26 +137,24 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
     const chunks = [], levels = [], started = Date.now();
     let pausedFor = 0, pausedAt = 0;                 // time spent paused is not part of the recording's length
     const elapsed = () => ((pausedAt || Date.now()) - started - pausedFor) / 1000;
-    let discarded = false, lock = null, meter = null, ctx = null;
+    let lock = null, meter = null, ctx = null;
+    // What the microphone is making, apart from the box showing it (`box`: ended, level, tick), so another can take it up.
+    const s = { box: null, levels, chunks, elapsed, discarded: false };
+    const awake = async () => { try { if (navigator.wakeLock && !lock) lock = await navigator.wakeLock.request('screen'); } catch (e) { /* fine */ } };
+    const asleep = () => { if (lock) lock.release().catch(() => {}); lock = null; };
     recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) chunks.push(e.data); });
     recorder.addEventListener('stop', () => {
       stream.getTracks().forEach((t) => t.stop());
-      clearInterval(rec && rec.timer); clearInterval(meter);
+      clearInterval(s.timer); clearInterval(meter);
       if (ctx) ctx.close().catch(() => {});
-      if (lock) lock.release().catch(() => {});
-      rec = null; bar.hidden = true; form()?.classList.remove('recording'); onRecording(false);
-      if (discarded || destroyed) { if (!destroyed) say(''); return; }
-      const seconds = Math.round(elapsed() * 10) / 10;
-      if (!chunks.length || seconds < 0.8) { say('That was too short: tap the microphone, say it, then tap the arrow.'); return; }
-      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-      if (onAudio) { onAudio(blob, seconds); return; }
-      send(blob, seconds, { wave: shapeOf(levels) });
+      asleep(); making.delete(s); s.over = true;
+      s.box?.ended(s, recorder.mimeType);
     });
     // A phone's screen going dark would stop a long recording: ask it to stay on (where the browser lets us).
-    try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) { /* fine */ }
-    if (destroyed) { stream.getTracks().forEach((t) => t.stop()); if (lock) lock.release().catch(() => {}); return; }   // the page was left meanwhile
+    await awake();
+    if (destroyed) { stream.getTracks().forEach((t) => t.stop()); asleep(); return; }   // the page was left meanwhile
     recorder.start(1000);
-    bar.hidden = false; form()?.classList.add('recording'); onRecording(true);
+    making.add(s);
     say('');
     // How loud you are, to see it is hearing you: a sample every 60 ms, drawn as the waveform.
     try {
@@ -159,28 +167,64 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
         let sum = 0; for (const v of buf) sum += ((v - 128) / 128) ** 2;
         // As loud as it sounds, not as the signal measures: soft speech shows as clear spikes (4 Dec), silence stays low.
         levels.push(Math.min(1, Math.sqrt(Math.sqrt(sum / buf.length)) * 2.2));
-        drawWave(levels);
+        s.box?.level(levels);
       }, 60);
     } catch (e) { drawWave([0.2]); /* no meter: a flat line, still recording */ }
-    const tick = () => {
-      const s = Math.floor(elapsed());
-      time.textContent = clock(s);
-      if (s >= maxSeconds) { if (!onAudio) say(`That is the ${Math.round(maxSeconds / 60)}-minute limit: sending what was recorded.`); finish(); }
-    };
-    tick();
-    rec = { recorder, started, elapsed, timer: setInterval(tick, 500), discard: () => { discarded = true; },
-      get paused() { return !!pausedAt; },
+    Object.assign(s, { recorder, timer: setInterval(() => s.box?.tick(), 500), discard: () => { s.discarded = true; }, awake, asleep,
+      hear: (on) => { for (const t of stream.getTracks()) t.enabled = on; },
+      stop: () => { s.discarded = true; if (recorder.state !== 'inactive') recorder.stop(); },
+      isPaused: () => !!pausedAt,
       pause() { if (pausedAt || recorder.state !== 'recording') return; recorder.pause(); pausedAt = Date.now(); },
-      resume() { if (!pausedAt || recorder.state !== 'paused') return; recorder.resume(); pausedFor += Date.now() - pausedAt; pausedAt = 0; } };
-    drawPause();
+      resume() { if (!pausedAt || recorder.state !== 'paused') return; recorder.resume(); pausedFor += Date.now() - pausedAt; pausedAt = 0; } });
+    takeUp(s);
+  }
+  // A recording, just begun or kept from before, shown and finished in this box.
+  function takeUp(s) {
+    rec = s;
+    s.box = { ended, level: drawWave, tick };
+    bar.hidden = false; form()?.classList.add('recording');
+    if (!s.isPaused()) onRecording(true);
+    tick(); drawPause();
+  }
+  function tick() {
+    if (!rec) return;
+    const at = Math.floor(rec.elapsed());
+    time.textContent = clock(at);
+    if (at >= maxSeconds && !rec.isPaused()) { if (!onAudio) say(`That is the ${Math.round(maxSeconds / 60)}-minute limit: sending what was recorded.`); finish(); }
+  }
+  function ended(s, type) {
+    rec = null; bar.hidden = true; form()?.classList.remove('recording'); onRecording(false);
+    if (s.discarded || destroyed) { if (!destroyed) say(''); return; }
+    const seconds = Math.round(s.elapsed() * 10) / 10;
+    if (!s.chunks.length || seconds < 0.8) { say('That was too short: tap the microphone, say it, then tap the arrow.'); return; }
+    const blob = new Blob(s.chunks, { type: type || 'audio/webm' });
+    if (onAudio) { onAudio(blob, seconds); return; }
+    send(blob, seconds, { wave: shapeOf(s.levels) });
+  }
+  function park() {
+    const s = rec;
+    rec = null; onRecording(false);
+    s.box = null; s.pause(); s.hear(false); s.asleep();
+    throwParked(parkAs);
+    parked.set(parkAs, s);
+    onParked(clock(s.elapsed()));
+  }
+  function unpark() {
+    const s = parked.get(parkAs);
+    if (!s || rec || destroyed) return false;
+    parked.delete(parkAs);
+    takeUp(s);
+    requestAnimationFrame(() => { if (rec === s) drawWave(s.levels); });
+    return true;
   }
   function finish() {
-    if (!rec || rec.recorder.state === 'inactive') return;
-    if (rec.paused) rec.resume();                    // the length counts up to the pause, not the time sat paused
+    if (!rec) return;
+    if (rec.recorder.state === 'inactive') { if (rec.over) ended(rec, rec.recorder.mimeType); return; }   // the microphone was taken away while it waited
+    if (rec.isPaused()) rec.resume();                // the length counts up to the pause, not the time sat paused
     rec.recorder.stop();
   }
   function drawPause() {
-    const p = !!(rec && rec.paused);
+    const p = !!(rec && rec.isPaused());
     bar.classList.toggle('paused', p);
     pauseBtn.replaceChildren(icon(p ? ICONS.play : ICONS.pause));
     pauseBtn.setAttribute('aria-label', p ? 'Carry on recording' : 'Pause the recording');
@@ -191,7 +235,7 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
   }
   function togglePause() {
     if (!rec) return;
-    if (rec.paused) rec.resume(); else rec.pause();
+    if (rec.isPaused()) { rec.hear(true); rec.awake(); rec.resume(); onRecording(true); } else rec.pause();
     drawPause();
   }
   // Throwing a recording away asks first once it is worth keeping (15 seconds or more).
@@ -277,9 +321,12 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
     }
   }
   return {
-    mic, bar, send, resume, start,
+    mic, bar, send, resume, start, unpark,
     get recording() { return !!rec; }, get busy() { return busy; },
     discard: () => { if (rec) { rec.discard(); finish(); } },
-    destroy() { destroyed = true; if (rec) { rec.discard(); finish(); } },
+    destroy() {
+      if (rec && parkAs && (rec.over || rec.recorder.state !== 'inactive') && rec.elapsed() >= 1) { destroyed = true; park(); return; }
+      destroyed = true; if (rec) { rec.discard(); finish(); }
+    },
   };
 }
