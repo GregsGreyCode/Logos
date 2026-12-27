@@ -165,6 +165,7 @@ const client = {
     localStorage.setItem('fake.accountData', JSON.stringify(all)); (window.__mx.accountSaved ||= []).push([roomId, type, all[`${roomId}|${type}`]]); return {}; },
   sendReadReceipt: async (ev) => { (window.__mx.receipts ||= []).push(ev.getId()); if (window.__mx.readTo !== undefined) window.__mx.readTo = ev.getId(); }, scrollback, sendTyping: async () => {},
   sendMessage: async (roomId, a, b) => { const r = client.getRoom(roomId); const content = b || a; window.__mx.sent.push([roomId, content]);
+    (window.__mx.sentIn ||= []).push(b ? a : null);          // and the thread each went to (null: the main conversation)
     const ev = new Ev(roomId, 'm.room.message', content, ME); r.events.push(ev);
     // window.__mx.offline: the send fails and stays in the chat as "not sent" (as matrix-js-sdk's local echo does)
     if (window.__mx.offline) { ev.status = 'not_sent'; emit('Room.timeline', ev, r); throw new Error('fetch failed: Failed to fetch'); }

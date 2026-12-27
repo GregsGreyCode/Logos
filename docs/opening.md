@@ -211,6 +211,14 @@ is set by fetching and starting the library and its encryption (about 3 s of the
 The stand-in is not the real chat server: with the real one, a full sync of a household with a few months of chats
 is larger and slower than this, so the gain there is expected to be larger, not measured.
 
+## When the server does not answer
+
+The first request is asked again until it is answered: after 10 s without an answer, 2 s after an error, and at once when
+the app comes back to the screen or the phone comes online. A refusal (4xx) is not asked again. If a try failed, the page
+starts over once it is answered, so a kept copy of an older build does not run on, unless it did so in the last two
+minutes. A file under its build's name comes from the kept copy, if there is one, after 2.5 s. If the scripts are not in after 30 s on screen, the page looks for the server itself and starts over, twice at most (`gateway/html/app.html`).
+A session renewal is waited for 12 s at most, as every request refused for an expired session waits on it.
+
 ## Not done
 
 - After any change to the app's files, every file is fetched again, not only the changed ones.

@@ -24,6 +24,15 @@ voice note -> Matrix -> agent (sandbox) -> voice service (logos-voice) -> text -
 - **It cannot call out.** The container has no name resolver, and the telemetry in one of its libraries (onnxruntime) is
   switched off.
 
+### In the chat
+
+The recording is sent as a job and its words are asked for until they are ready; then they go as a voice message.
+Another conversation can be opened, and more recordings made there, while earlier ones are still being worked on: each
+goes as soon as its own words are ready, to the conversation it was spoken in. If the page starts over once
+the recording is uploaded, its words are picked up when that agent's chat next opens (a group's or an unstarted
+conversation's: when that one opens), within 25 minutes. One that fails after its conversation was left says so on the
+screen you are on, with Try again if the page still has the recording. Leaving while still recording throws the recording away.
+
 ### What happens to a recording
 
 1. **Read whole**, whatever the phone or browser sent (WebM/Opus, Ogg, M4A/AAC, WAV, FLAC, MP3; PyAV), as 16 kHz mono,

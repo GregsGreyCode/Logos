@@ -868,6 +868,12 @@ dialog.appearance .label { margin: 16px 0 8px; }
   stroke-linecap: round; stroke-linejoin: round; }
 .side-reopen { display: none; }
 .chat-head .side-reopen.members-btn { min-height: 44px; padding: 0 14px; gap: 6px; }
+/* The chats' own button: only on a touch screen between a phone (its row of chats) and a computer (the column, the pill). */
+.chat-head .side-reopen.chats-btn { display: none; }
+@media (min-width: 600px) and (max-width: 1099px) and (pointer: coarse) { .chat-head .side-reopen.chats-btn { display: inline-flex; min-width: 44px; min-height: 44px; } }
+/* A swipe left opens the list, one right on it puts it away (panelSwipe, chat-mx.js): the sideways drag is ours, or the browser
+   takes it over partway. What scrolls sideways itself (a table, code) still does. */
+@media (max-width: 1099px) { section.chat, section.chat > .log, .side { touch-action: pan-y; } }
 .side-reopen .members-word { font-size: var(--t-sm); font-weight: 600; }
 @media (min-width: 600px) {
   .side.tucked { display: none; }

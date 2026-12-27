@@ -43,6 +43,28 @@
 @media (prefers-reduced-motion: reduce) { #view:empty::before { animation: none; opacity: .9; } }
 </style>
 <script>
+// The app's scripts not in after 30 s on screen (a connection that died never says so): the server is looked for, and
+// once it answers the page starts over, twice at most. app.js sets __logosUp when it runs, and looks after itself.
+(function () {
+  var on = 0, busy = false, note = null, KEY = 'logos-boot-again';
+  var clear = function () { if (note) { note.remove(); note = null; } };
+  var say = function (words) {
+    if (!note) { note = document.createElement('p'); note.setAttribute('role', 'status');
+      note.style.cssText = 'position:fixed;left:16px;right:16px;top:calc(42% + 72px);margin:0;text-align:center;z-index:50'; document.body.append(note); }
+    note.textContent = words;
+  };
+  var t = setInterval(function () {
+    if (window.__logosUp) { clearInterval(t); clear(); try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
+    if (document.visibilityState !== 'visible' || busy) return;
+    on += 5; if (on < 30) return;
+    busy = true;
+    var stop = new AbortController(), cut = setTimeout(function () { stop.abort(); }, 4000);
+    fetch('/sw.js', { method: 'HEAD', cache: 'no-store', credentials: 'same-origin', signal: stop.signal }).then(function () {
+      var n = 2; try { n = Number(sessionStorage.getItem(KEY)) || 0; sessionStorage.setItem(KEY, String(n + 1)); } catch (e) {}
+      if (n < 2 && !window.__logosUp) location.reload(); else say('Still loading\u2026');
+    }, function () { say('Can\u2019t reach Logos. Is Tailscale on?'); }).finally(function () { clearTimeout(cut); busy = false; });
+  }, 5000);
+})();
 // The look before first paint (L3): this device's memory of it; the one saved with the login follows.
 try {
   var d = document.documentElement, look = localStorage.getItem('logos-look') || 'glass';

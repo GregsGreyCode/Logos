@@ -295,11 +295,16 @@ export function wouldLose() {
 // refresh token: the first rotated it, the others were refused and sent the page to /login, which
 // cancelled the first one's reply, so its new cookie was never stored and the person had to sign in
 // again (seen on a phone on 21 Nov). Now every 401 waits for the same refresh.
+// Every request waits on it, so it is given REFRESH_MS: one hanging on a connection that died (Wi-Fi to mobile data)
+// held them all until the app was closed. It is not cut, only no longer waited for: an answer that comes late still
+// brings its new cookie.
+const REFRESH_MS = 12000;
 let refreshing = null;
 export function refreshSession() {
   if (!refreshing) {
-    refreshing = fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf() } })
-      .then((r) => r.ok).catch(() => false)
+    const asked = fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf() } })
+      .then((r) => r.ok).catch(() => false);
+    refreshing = Promise.race([asked, new Promise((ok) => setTimeout(() => ok(false), REFRESH_MS))])
       .finally(() => { setTimeout(() => { refreshing = null; }, 2000); });
   }
   return refreshing;
@@ -316,6 +321,7 @@ export function setLockGate(fn) { lockGate = fn; }
 // first plain GET of that address within EARLY_MS; an answer that is not a 200 is dropped and asked again as usual (a
 // session to renew: the usual way handles it).
 const EARLY_MS = 15000;
+const SLOW_MS = 8000;
 function early(path, opts) {
   const kept = typeof window !== 'undefined' && window.__logosEarly && window.__logosEarly[path];
   if (!kept || (opts.method && opts.method !== 'GET') || opts.body !== undefined || opts.signal) return null;
@@ -332,6 +338,8 @@ export async function api(path, opts = {}, retried = false) {
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.method && opts.method !== 'GET') headers['X-CSRF-Token'] = csrf();
   let r;
+  // No answer yet after SLOW_MS: the connection may have died without an error, so reach.js looks for itself.
+  const slow = opts.raw === undefined ? setTimeout(() => reach.lost(), SLOW_MS) : null;
   try {
     r = await fetch(path, { ...opts, headers, credentials: 'same-origin',
       body: opts.raw !== undefined ? opts.raw : (opts.body !== undefined ? JSON.stringify(opts.body) : undefined) });
@@ -339,7 +347,7 @@ export async function api(path, opts = {}, retried = false) {
     // No answer at all (not even an error): the server is out of reach, e.g. Tailscale off (reach.js).
     if (!(opts.signal && opts.signal.aborted)) reach.lost();
     throw e;
-  }
+  } finally { clearTimeout(slow); }
   reach.ok();
   if (r.status === 423 && lockGate) {
     const why = await r.clone().json().catch(() => ({}));

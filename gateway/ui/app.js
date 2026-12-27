@@ -460,12 +460,39 @@ if ('serviceWorker' in navigator && window.isSecureContext) push.worker().catch(
 // whose it is (below), not once the chat's screen has drawn.
 const onChat = () => /^#\/chat(\/|\?|$)/.test(location.hash) || (/^#?\/?$/.test(location.hash) && startsOnChat());
 if (onChat()) mx.warm();
-// Out of reach on opening (reach.js shows why): wait, and start over once the server answers.
-state.me = await getJSON('/api/v2/me').catch((e) => {
-  if (e.status) throw e;
-  reach.onBack(() => reloadFor('back-online'));
-  return new Promise(() => {});
-});
+// Out of reach on opening (reach.js shows why): asked again until the server answers, each time for at most ME_MS (a
+// request on a connection that died may never end), then the page starts over: what opened may be the kept copy of an
+// older build. Not told by reach.onBack: that speaks only once its line has been up, and an app left to switch Tailscale
+// on and come back to never heard, so the logo went on breathing until the app was closed. Started over for this a
+// moment ago already: it goes on with the answer, so a slow connection does not start over for ever.
+window.__logosUp = true;                         // the scripts are in: the page's own watch (app.html) ends
+const ME_MS = 10000, ME_AGAIN_MS = 2000, STARTED_OVER = 'logos-started-over';
+async function whoIsIt() {
+  // For ms, or until the app comes back to the screen or online: what was asked before then may never be answered.
+  const pause = (ms) => new Promise((ok) => {
+    const go = () => { clearTimeout(t); document.removeEventListener('visibilitychange', seen); window.removeEventListener('online', go); ok(); };
+    const seen = () => { if (document.visibilityState === 'visible') go(); };
+    const t = setTimeout(go, ms);
+    document.addEventListener('visibilitychange', seen); window.addEventListener('online', go);
+  });
+  for (let failed = false; ; failed = true) {
+    try {
+      const me = await Promise.race([getJSON('/api/v2/me'), pause(ME_MS).then(() => { throw Object.assign(new Error('slow'), { late: true }); })]);
+      if (!failed) return me;
+      let at = 0;
+      try { at = Number(sessionStorage.getItem(STARTED_OVER)) || 0; sessionStorage.setItem(STARTED_OVER, String(Date.now())); } catch (e) { return me; }
+      if (Date.now() - at < 120000) return me;
+      reloadFor('back-online');
+      return new Promise(() => {});
+    } catch (e) {
+      if (e.status && e.status < 500) throw e;
+      if (e.message === 'signed out') return new Promise(() => {});      // on its way to the sign-in page
+      reach.lost();
+      if (!e.late) await pause(ME_AGAIN_MS);
+    }
+  }
+}
+state.me = await whoIsIt();
 // Back after being out of reach: draw the screen again with fresh data (a chat keeps itself current,
 // and redrawing it would lose what is being typed).
 // Nor is a screen with something typed in it drawn again (its words would be put back, but not the cursor).

@@ -5,7 +5,7 @@ import { h, api, getJSON, when, markdown, working, agentLabel, icon, ICONS, none
 import { getPref, setPref } from './prefs.js';
 import { setChatMine, chatMineFor, generalChatMine } from './appearance.js';
 import * as mx from './mx.js';
-import { matrixChat } from './chat-mx.js';
+import { matrixChat, panelSwipe } from './chat-mx.js';
 import { createPanels } from './panel.js';
 import { voidView, MOODS, baseMood } from './agents-void.js';
 import { takeAsk, takeDraft, handedTo } from './home.js';
@@ -621,8 +621,10 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     setTimeout(done, 480);
   }
   const untuck = () => { side.classList.remove('tucked'); reopen.classList.remove('shown'); reopen.setAttribute('aria-pressed', 'true'); };
+  // Between a phone and a computer the list lies over the chat: opened there it is for now, not a choice to keep it open.
+  const mid = () => wide() && !window.matchMedia('(min-width: 1100px)').matches;
   const tuck = (hide) => {
-    setPref('panel', hide ? 'slide' : 'open');
+    if (!mid()) setPref('panel', hide ? 'slide' : 'open');
     if (hide) return slideAway(true);
     untuck();
   };
@@ -653,6 +655,10 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     toggle: () => { if (railOn()) rail.setHidden(!document.documentElement.classList.contains('rail-hidden')); else if (wide()) tuck(!side.classList.contains('tucked')); else convBtn.click(); },
   };
   document.addEventListener('keydown', onKey);
+  // There a tap beside the list puts it away too (unless it is set to stay open).
+  const beside = (e) => {
+    if (mid() && !side.classList.contains('tucked') && getPref('panel', 'slide') !== 'open' && !side.contains(e.target) && !e.target.closest('.chat-head')) slideAway(false);
+  };
 
   const thinkingBox = h('input', { type: 'checkbox', id: 'show-thinking', checked: showThinking,
     onchange: async () => {
@@ -689,7 +695,9 @@ export async function chatView(root, [agentArg, chatArg, threadArg], state) {
     const sideTop = h('div', { class: 'side-top' });
     const bits = { side, sideScrim, reopen, convBtn, sideTop, viewMenu: null, others: othersKept || [], chats: chatsList, settled };
     const done = await mountChat(root, agent, agents, state, bits, threadId, groupId);
-    return () => { alive = false; restoreMine(); done(); document.removeEventListener('keydown', onKey); };
+    document.addEventListener('pointerdown', beside);
+    const unswipe = panelSwipe(root, { can: () => !railOn(), isOpen: chatsList.open, open: chatsList.toggle, close: chatsList.toggle });
+    return () => { alive = false; document.removeEventListener('pointerdown', beside); unswipe(); restoreMine(); done(); document.removeEventListener('keydown', onKey); };
   }
 
   root.replaceChildren(

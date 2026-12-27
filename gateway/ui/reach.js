@@ -17,6 +17,7 @@ const GRACE_MS = 10000;          // out of reach this long, without one answer, 
 const LOOK_MS = 3000;            // how often it looks meanwhile
 const LOOK_TIMEOUT_MS = 4000;    // a look that hangs (a link still waking) counts as no answer
 let bar = null, timer = null, checking = false, down = false, since = 0;
+let owed = false;                // the line was up when the app went out of sight: the screens are still to be told it is back
 const backHooks = [];
 
 // Any answer at all, even a 401 or 404, means the server is there.
@@ -65,8 +66,8 @@ function later() {
 
 function back() {
   clearTimeout(timer); timer = null; since = 0;
-  const was = down;
-  down = false;
+  const was = down || owed;
+  down = false; owed = false;
   if (bar) { notices.hide('reach'); bar = null; }
   if (was) for (const f of backHooks) { try { f(); } catch (e) { /* one screen's trouble stays its own */ } }
 }
@@ -80,7 +81,7 @@ export function lost() {
 }
 
 // A request got an answer.
-export function ok() { if (down || since || timer) back(); }
+export function ok() { if (down || since || timer || owed) back(); }
 
 // Called once the server is back after the line was shown (to redraw the screen).
 export function onBack(f) { backHooks.push(f); }
@@ -93,7 +94,8 @@ window.addEventListener('online', () => { if (down) check(); });
 // that answers ends it straight away and one that does not gets its full 10 s before anything is said.
 document.addEventListener('visibilitychange', () => {
   if (hidden()) { clearTimeout(timer); timer = null; return; }
-  const was = down || since;
+  const was = down || since || owed;
+  if (down) owed = true;
   down = false; since = 0;
   if (bar) { notices.hide('reach'); bar = null; }
   if (was) { since = Date.now(); clearTimeout(timer); timer = null; check(); }

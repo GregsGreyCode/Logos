@@ -17,6 +17,7 @@ import { stepsView, jumpEvent } from './chat.js';
 import { visit, keepHint, validConv } from './chat-open.js';
 import { takeAskFull, takeDraft, handedTo } from './home.js';
 import { createRecorder, voiceBar } from './voice.js';
+import * as notices from './notices.js';
 import { agentBar, mark, viewPill, groupPill } from './agents-void.js';
 import { getPref } from './prefs.js';
 import * as rail from './rail.js';
@@ -426,6 +427,33 @@ export function backGestures(el, back) {
   return () => { el.removeEventListener('touchstart', onStart); el.removeEventListener('touchmove', onMove); el.removeEventListener('touchend', onEnd); };
 }
 
+// Swipe left on a chat: its list of chats (a group: who is in it) comes in from the right; swipe right on the list: away.
+// From anywhere on the chat, as the very edge is the phone's own Back. Not over something that scrolls sideways itself, nor
+// while words are selected. Returns the function that removes the listeners.
+export function panelSwipe(el, { isOpen, open, close, can }) {
+  let s = null;
+  const sideways = (n) => { for (; n && n !== el; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true; return false; };
+  const onStart = (e) => {
+    const t = e.touches[0], onSide = !!e.target.closest('.side');
+    const sel = window.getSelection?.();
+    s = e.touches.length === 1 && can() && (onSide || e.target.closest('section.chat')) && !e.target.closest('textarea, input, .rec-bar')
+      && !(sel && !sel.isCollapsed) && !sideways(e.target) ? { x: t.clientX, y: t.clientY, onSide } : null;
+  };
+  const onMove = (e) => {
+    if (!s) return;
+    if (e.touches.length !== 1) { s = null; return; }
+    const dx = e.touches[0].clientX - s.x, dy = Math.abs(e.touches[0].clientY - s.y);
+    if (dy > 40) { s = null; return; }
+    if (Math.abs(dx) < 70 || dy > Math.abs(dx) / 2) return;
+    const { onSide } = s; s = null;
+    if (dx < 0 && !onSide && !isOpen()) open(); else if (dx > 0 && onSide && isOpen()) close();
+  };
+  const onEnd = () => { s = null; };
+  const on = [['touchstart', onStart], ['touchmove', onMove], ['touchend', onEnd], ['touchcancel', onEnd]];
+  for (const [n, f] of on) el.addEventListener(n, f, { passive: true });
+  return () => { for (const [n, f] of on) el.removeEventListener(n, f); };
+}
+
 // A room's messages still on their way. The library keeps them apart only with pendingEventOrdering "detached"; with
 // the default ("chronological", how mx.js makes the client) they are in the timeline and getPendingEvents throws (12 Dec:
 // on a real server that error, every 10 s and inside Send's own error handling, left a failed send saying nothing).
@@ -803,9 +831,20 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   // being worked out a placeholder bubble shows (voicing).
   let voicing = null;
   const voice = createRecorder({ agent: agent.name, say,
+    // Left before the words were ready (another conversation opened): they are still sent here, where they were spoken.
+    conv: group ? `g:${group}` : threadId ? `t:${threadId}` : 'main', background: true,
     onWords: (text, meta) => sendText(text, meta),
-    onTranscribing: (meta) => { voicing = meta; draw(true); },
-    onSettled: () => { voicing = null; draw(false); },
+    onAway: (message, again) => {
+      const id = `voice-away-${Date.now()}`;
+      notices.show(id, { tone: 'warn', role: 'alert', text: [`Your voice message to ${agent.display_name} was not sent. ${message}`],
+        actions: again ? [{ label: 'Try again', onClick: () => { notices.hide(id); again(); } }] : [], dismiss: () => notices.hide(id) });
+    },
+    onElsewhere: (conv, text, meta) => {
+      const msg = { msgtype: 'm.text', body: text, ...askThis(), 'org.logos.voice': { seconds: meta.seconds, wave: meta.wave } };
+      return conv === 'main' ? c.sendMessage(room.roomId, msg) : c.sendMessage(room.roomId, conv.slice(2), msg);
+    },
+    onTranscribing: (meta) => { if (alive) { voicing = meta; draw(true); } },
+    onSettled: () => { voicing = null; if (alive) draw(false); },
     onBusy: (b) => form.classList.toggle('transcribing', b) });
   const submit = () => {
     if (send.dataset.mode === 'stop') { stopAgent(); return; }
@@ -907,7 +946,10 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
   const pillChats = !group && !threadId && sideBits.chats ? sideBits.chats : null;
   // The chat's bell (1 Dec): shown while this chat is muted (5 Dec: muting itself is in the ⋯ menu); filled in once the room is known.
   const muteSlot = h('span', { class: 'chat-mute-slot' });
-  const tools = pillChats ? [muteSlot, sideBits.viewMenu]
+  // Between a phone and a computer (an unfolded phone, a tablet) there is neither the phone's row of chats nor the column:
+  // there the list's own button shows too, in the main conversation as in a thread (.chats-btn, app.css).
+  if (!group && sideBits.reopen) sideBits.reopen.classList.add('chats-btn');
+  const tools = pillChats ? [muteSlot, sideBits.reopen, sideBits.viewMenu]
     : [muteSlot, sideBits.reopen, sideBits.viewMenu, sideBits.convBtn];
   // A thread (any conversation but the main one) has the main one's "Chat ▾" pill at the right end, after the bell, where
   // it had a ≡ beside the title (2 Dec: the bell and "a DIFFERENT hamburger-style menu button sit glued right after
@@ -951,7 +993,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       h('header', { class: `chat-head${group ? ' group-head' : ''}${headBar ? ' with-bar' : ''}${threadId ? ' thread-head' : ''}` },
         // The one agent bar (UI review, 28 Nov); inside a thread, its title with a way back.
         headBar || crumb, threadId ? h('h1', { class: 'mx-thread-title' }, threadAgent, convTitle) : pageTitle,
-        ...(headBar ? [] : [muteSlot, threadPill ? null : sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
+        ...(headBar ? [] : [muteSlot, sideBits.reopen || null, sideBits.viewMenu || null, sideBits.convBtn || null,
           threadPill])),
       group ? null : chipsRow, log, queueBox, thinkingRow, note, setupLine, idLine, draftsLine, replyBar, pending, form),
     ...[sideBits.side, sideBits.sideScrim].filter(Boolean));
@@ -2619,7 +2661,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
         // The title as a notice (agents ignore notices), then the first message inside its thread.
         const r = await c.sendMessage(room.roomId, { msgtype: 'm.notice', body: TITLE_MARK + text.split('\n')[0].slice(0, 80) });
         await c.sendMessage(room.roomId, r.event_id, { msgtype: 'm.text', body: text, ...askThis() });
-        go(`${main}/thread/${encodeURIComponent(r.event_id)}`);
+        if (alive) go(`${main}/thread/${encodeURIComponent(r.event_id)}`);
         return;
       }
       let sent = null;
@@ -2899,7 +2941,7 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
     input.value = input.value.trim() ? `${input.value.trimEnd()}\n\n${drafted}` : drafted;
     grow(); syncSend(); draft.save(); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
   }
-  voice.resume();                                              // words from a recording made before a reload
+  if (room) voice.resume();                                              // words from a recording made before a reload
   focusIfKeyboard(input);
   return () => { alive = false; clearTimeout(timer); for (const f of off) f(); };
 }

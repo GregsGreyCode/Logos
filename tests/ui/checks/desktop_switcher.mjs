@@ -11,7 +11,7 @@ ok(await page.locator('summary', { hasText: 'View' }).count() === 0, 'no View bu
 // the list is the column, and the pill (⋯) is on the chat's row in it while it shows; in the bar while it is hidden.
 const rail = page.locator('#rooms-rail'), pill = () => page.locator('#rooms-rail .rail-acts .agent-menu > summary, .chat-head .agent-menu > summary').first();
 const chats = () => page.locator('.rail-acts .agent-tab-chats, .chat-head .agent-tab-chats').first();
-ok(await page.locator('.chat-head .side-reopen').count() === 0, 'no separate Chats button');
+ok(await page.locator('.chat-head .side-reopen:visible').count() === 0, 'no separate Chats button');
 await pill().click(); await page.waitForTimeout(200);
 const pressed1 = await chats().getAttribute('aria-expanded');
 await chats().click(); await page.waitForTimeout(700);

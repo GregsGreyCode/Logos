@@ -27,7 +27,7 @@ ok(await page.locator('.chat-head .agent-menu-list > .agent-menu-mute').innerTex
 ok((await page.locator('.chat-head .agent-menu-list a[href^="#/brain"]').count()) === 1, 'desktop: Brain opens the reader in Logos (no Obsidian app)');
 await page.locator('.chat-head .agent-menu > summary').click();
 // Chat and Chats are one control (30 Nov): no ≡ of its own; Chat in the pill shows or hides the list.
-ok(await page.locator('.chat-head .side-reopen, .chat-head .conv-btn').count() === 0, 'desktop: no separate Chats button');
+ok(await page.locator('.chat-head .side-reopen:visible, .chat-head .conv-btn:visible').count() === 0, 'desktop: no separate Chats button');
 await page.locator('.chat-head .switch-btn').click(); await page.waitForTimeout(500);
 const pop = await page.locator('.switch-pop:not([hidden])').boundingBox();
 const covered = await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest('.switch-pop'), [pop.x + pop.width - 12, pop.y + pop.height - 12]);

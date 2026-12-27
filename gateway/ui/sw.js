@@ -53,8 +53,9 @@ self.addEventListener('fetch', (e) => {
       if (r.ok && !r.redirected && r.type === 'basic') e.waitUntil(keepCopy(key, r.clone(), url).catch(() => {}));
       return r;
     });
-    // The page itself: if the server is slow to answer at all (no route to it), use the copy after 4 s.
-    const wait = req.mode === 'navigate' ? 4000 : 0;
+    // The page itself: if the server is slow to answer at all (no route to it), use the copy after 4 s. A file under its
+    // build's name is the same file whoever gives it: its copy after 2.5 s (a connection that died never answers).
+    const wait = req.mode === 'navigate' ? 4000 : /^\/ui\/v\/[0-9a-f]+\//.test(url.pathname) ? 2500 : 0;
     try {
       if (!wait) return await net;
       return await Promise.race([net, new Promise((_, no) => setTimeout(() => no(new Error('slow')), wait))]);

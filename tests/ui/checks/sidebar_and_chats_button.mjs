@@ -20,7 +20,7 @@ await page.goto(`http://127.0.0.1:${process.env.PORT || 8779}/#/chat/gary`); awa
 let where = '#rooms-rail .rail-acts';
 const pill = page.locator('#rooms-rail .rail-acts .agent-menu > summary, .chat-head .agent-menu > summary');
 const viaPill = async () => { await pill.first().click(); await page.waitForTimeout(200); await page.locator(`${where} .agent-tab-chats`).click(); await page.waitForTimeout(600); where = where === '#rooms-rail .rail-acts' ? '.chat-head' : '#rooms-rail .rail-acts'; };
-ok(await page.locator('.chat-head .side-reopen').count() === 0, 'a chat: no separate chats icon in its header');
+ok(await page.locator('.chat-head .side-reopen:visible').count() === 0, 'a chat: no separate chats icon in its header');
 await pill.first().click(); await page.waitForTimeout(200);
 const item = page.locator('.rail-acts .agent-tab-chats');
 ok(await item.isVisible() && (await item.getAttribute('aria-label')) === 'Chat: hide your chats' && (await item.getAttribute('aria-expanded')) === 'true', 'Chat in the pill says it hides the open list');

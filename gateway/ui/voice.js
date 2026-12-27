@@ -14,8 +14,9 @@ import { h, api, getJSON, icon, ICONS, ask } from './util.js';
 
 export const MAX_RECORD_S = 30 * 60;
 export const WAVE_BARS = 48;                    // the shape kept with a sent voice message
-const PENDING = 'logos.voice.pending';          // jobs not yet delivered: [{agent, job, at, kind, seconds, wave}]
+const PENDING = 'logos.voice.pending';          // jobs not yet delivered: [{agent, job, at, kind, conv, seconds, wave}]
 const KEEP_MS = 25 * 60000;
+const inHand = new Set();                       // jobs this page is waiting on now: not picked up a second time
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const readPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
@@ -51,7 +52,13 @@ export function voiceBar(v, extra = '') {
 // browser's own clean-up switched off (raw: true) so the voice is heard as it is.
 // kind: which box the recording belongs to ('' the chat and Home's Ask, 'brain' the Brain's request box), so words
 // picked up after a reload go back to the box they were spoken into, not to the chat.
-export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}, onTranscribing = () => {}, onSettled = () => {}, onRecording: told = () => {}, maxSeconds = MAX_RECORD_S, onAudio = null, raw = false, kind = '' }) {
+// conv: which conversation of that box ('main', or a chat's 't:<thread>', 'g:<room>'), so they go to that one.
+// background: the box left with a recording still being turned into words: they are waited for and handed to onWords all
+// the same (a chat: sent where they were spoken). Without it they are kept, for the box to pick up when it opens again.
+// onAway(message, again): what went wrong after the box was left; again() sends the same recording (null: nothing to send).
+// onElsewhere(conv, text, meta): words picked up after a reload for another conversation of the same agent.
+export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}, onTranscribing = () => {}, onSettled = () => {}, onRecording: told = () => {}, maxSeconds = MAX_RECORD_S, onAudio = null, raw = false, kind = '',
+  conv = 'main', background = false, onAway = null, onElsewhere = null }) {
   const agent = () => (typeof agentOf === 'function' ? agentOf() : agentOf);       // a name, or something that gives it
   // While a voice message to an agent is recorded, the house speaker ignores that agent's name (28 Nov:
   // someone said their agent's wake word into their phone and the speaker answered): told now, again every few seconds, and when
@@ -206,51 +213,66 @@ export function createRecorder({ agent: agentOf, say, onWords, onBusy = () => {}
     say(working());
     const ticker = setInterval(() => { if (!destroyed) say(working()); }, 1000);
     let job = null;
+    const name = agent();
     try {
-      const r = await api(`/api/v2/agents/${agent()}/voice?job=1`, { method: 'POST', raw: blob, headers: { 'Content-Type': blob.type || 'audio/webm' } });
+      const r = await api(`/api/v2/agents/${name}/voice?job=1`, { method: 'POST', raw: blob, headers: { 'Content-Type': blob.type || 'audio/webm' } });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.job) throw new Error(d.message || 'That did not go. Try again.');
       job = d.job;
-      addPending({ agent: agent(), job, at: Date.now(), kind, ...meta });
-      const text = await waitFor(job);
+      inHand.add(job);
+      addPending({ agent: name, job, at: Date.now(), kind, conv, ...meta });
+      const text = await waitFor(job, name);
       clearInterval(ticker);
       last = null; dropPending(job);
       await deliver(text, meta);
       return text;
     } catch (e) {
       clearInterval(ticker);
+      if (e.left) return null;                         // kept: picked up when the box opens again
       if (job) dropPending(job);
       retry(e.message || 'That did not work.');
       return null;
-    } finally { clearInterval(ticker); setBusy(false); onSettled(); }
+    } finally { inHand.delete(job); clearInterval(ticker); setBusy(false); onSettled(); }
   }
-  async function waitFor(job) {
+  const left = () => { if (destroyed && !background) throw Object.assign(new Error('left'), { left: true }); };
+  async function waitFor(job, name = agent()) {
     for (let i = 0; i < 1500; i++) {                              // up to about 40 minutes
-      const d = await getJSON(`/api/v2/agents/${agent()}/voice/${job}`).catch((e) => (e.status === 404 ? { state: 'failed', message: 'That recording is no longer kept.' } : { state: 'working' }));
+      const d = await getJSON(`/api/v2/agents/${name}/voice/${job}`).catch((e) => (e.status === 404 ? { state: 'failed', message: 'That recording is no longer kept.' } : { state: 'working' }));
+      left();
       if (d.state === 'done') return d.text || '';
       if (d.state === 'failed') throw new Error(d.message || 'That did not work.');
       await new Promise((ok) => setTimeout(ok, i < 5 ? 1000 : 2000));
-      if (destroyed) throw new Error('left');
+      left();
     }
     throw new Error('That is taking too long.');
   }
   async function deliver(text, meta) {
-    if (!text) { say('No words were heard in that recording.'); return; }
+    if (!text) { if (destroyed && onAway) onAway('No words were heard in your voice message.', null); else say('No words were heard in that recording.'); return; }
     say('');
     await onWords(text, meta);
   }
   function retry(message) {
-    if (destroyed) return;
+    if (destroyed) { if (background && onAway && last) { const l = last; onAway(message, () => send(l.blob, l.seconds, l.opts)); } return; }
     if (!last) { say(message); return; }
     say(h('span', {}, `${message} `, h('button', { type: 'button', class: 'linkish', onclick: () => send(last.blob, last.seconds, last.opts) }, 'Try again')));
   }
 
   // Words from a recording made before the page was reloaded.
   async function resume() {
-    for (const p of readPending().filter((x) => x.agent === agent() && (x.kind || '') === kind && Date.now() - x.at < KEEP_MS)) {
+    const mine = (p) => (p.conv || 'main') === conv;
+    for (const p of readPending().filter((x) => x.agent === agent() && (x.kind || '') === kind && Date.now() - x.at < KEEP_MS && !inHand.has(x.job))) {
+      if (!mine(p)) {
+        // Spoken in another conversation of this agent, before a reload: sent there, without this one waiting for it.
+        if (!onElsewhere || !/^(main$|t:)/.test(p.conv || 'main') || p.conv === 't:new') continue;
+        inHand.add(p.job);
+        waitFor(p.job, p.agent).then((text) => { dropPending(p.job); return text ? onElsewhere(p.conv || 'main', text, { seconds: p.seconds || 0, wave: p.wave || [] }) : null; })
+          .catch((e) => { if (e.left) return; dropPending(p.job); if (onAway) onAway(e.message, null); }).finally(() => inHand.delete(p.job));
+        continue;
+      }
+      inHand.add(p.job);
       setBusy(true); say('Picking up your recording…'); onTranscribing({ seconds: p.seconds || 0, wave: p.wave || [] });
       try { const text = await waitFor(p.job); dropPending(p.job); await deliver(text, { seconds: p.seconds || 0, wave: p.wave || [] }); }
-      catch (e) { dropPending(p.job); if (!destroyed) say(e.message === 'left' ? '' : e.message); }
+      catch (e) { if (!e.left) dropPending(p.job); if (!destroyed) say(e.message); } finally { inHand.delete(p.job); }
       setBusy(false); onSettled();
     }
   }
