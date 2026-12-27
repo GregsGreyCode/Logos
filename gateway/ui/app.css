@@ -1220,6 +1220,15 @@ dialog.appearance .label { margin: 16px 0 8px; }
 /* A reply of which a tool did not work (chat-mx.js askProblems): its line says so, in the warning colour. */
 .mx-think.mx-problem > summary { color: var(--warn-ink); }
 .mx-problem-tools { margin: 0 0 6px; }
+.mx-fail { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--bad); border-radius: var(--r-small); }
+.mx-fail.warning { border-left-color: var(--warn-ink); }
+.mx-fail-head { margin: 0 0 6px; }
+.mx-fail-head strong { font-family: var(--font-mono); color: var(--ink); }
+.mx-fail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.mx-fail dt { color: var(--muted); }
+.mx-fail dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow-y: auto; }
+.call.bad { padding-left: 10px; border-left: 3px solid var(--bad); }
+.call-bad { margin-left: 8px; font-family: var(--font-body, inherit); color: var(--bad); }
 /* The web pages a reply came from (chat-mx.js sourcesLine): a closed line, then one link a row with its site. */
 .mx-sources ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; }
 .mx-sources li { display: grid; min-width: 0; }

@@ -17,7 +17,9 @@ const shown = (page) => page.evaluate(() => { const s = document.querySelector('
 await Promise.all([[840, 904, 'fold'], [904, 840, 'fold turned'], [412, 915, 'phone'], [1440, 900, 'desktop']].map(async ([w, hgt, name]) => {
   const page = await browser.newPage({ viewport: { width: w, height: hgt }, isMobile: w < 1100, hasTouch: true });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${base}#/chat/gary`); await page.waitForTimeout(3500);
+  await page.goto(`${base}#/chat/gary`);
+  await page.waitForSelector(w >= 1100 ? '#rooms-rail .conv-link' : '#chat-side .conv-link', { state: 'attached', timeout: 60000 });      // the chat is in, its list drawn
+  await page.waitForTimeout(2000);
   for (let i = 0; i < 40 && w < 1100 && await shown(page); i++) await page.waitForTimeout(200);      // it shows for a moment first, longer on a busy machine
   const btn = page.locator('.chat-head .side-reopen');
   if (w >= 1100) { ok(!(await btn.isVisible()), `${name}: no button of its own (the column is there)`); await page.close(); return; }

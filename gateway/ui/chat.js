@@ -54,17 +54,18 @@ export function readable(result) {
 }
 
 // One model call's reasoning and tool calls, folded away under a one-line summary.
-export function stepsView(steps) {
+// title: the closed line's words, instead of what is in it. A call that had a problem (`problem`) is marked.
+export function stepsView(steps, title = '') {
   if (!steps || !steps.length) return null;
   const tools = steps.flatMap((s) => s.calls.map((c) => c.name));
   const thought = steps.some((s) => s.reasoning);
   const summary = [thought ? 'Thinking' : null, tools.length ? `${tools.length} tool call${tools.length > 1 ? 's' : ''}: ${[...new Set(tools)].join(', ')}` : null]
     .filter(Boolean).join(' · ');
-  return h('details', { class: 'steps' }, h('summary', {}, summary),
+  return h('details', { class: 'steps' }, h('summary', {}, title || summary),
     steps.map((s) => h('div', { class: 'step' },
       s.reasoning ? h('p', { class: 'reasoning' }, s.reasoning) : null,
-      s.calls.map((c) => h('div', { class: 'call' },
-        h('div', { class: 'call-name' }, c.name),
+      s.calls.map((c) => h('div', { class: `call${c.problem ? ' bad' : ''}` },
+        h('div', { class: 'call-name' }, c.name, c.problem ? h('span', { class: 'call-bad' }, c.problem === 'warning' ? 'warning' : 'failed') : null),
         c.args ? h('pre', { class: 'call-args' }, c.args) : null,
         h('pre', { class: 'call-result' }, readable(c.result)))))));
 }

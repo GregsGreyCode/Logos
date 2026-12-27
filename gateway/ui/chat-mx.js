@@ -1311,7 +1311,23 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       steps.clear(); redraw();
     } catch (e) { /* asked again when the agent next finishes */ }
   }
-  const problemWords = (list) => list.map((p) => `${p.tool.replace(/^mcp__\w+?__/, '')}: ${p.kind === 'warning' ? 'a warning' : p.times > 1 ? `failed ${p.times} times` : 'failed'}`).join(' · ');
+  const toolName = (t) => String(t).replace(/^mcp__\w+?__/, '');
+  const problemKind = (p) => (p.kind === 'warning' ? 'a warning' : p.times > 1 ? `failed ${p.times} times` : 'failed');
+  const problemWords = (list) => list.map((p) => `${toolName(p.tool)}: ${problemKind(p)}`).join(' · ');
+  // One tool that did not work, told by itself: what it was asked, what it answered, and what worked after it. The rest of
+  // the thinking stays closed under it.
+  function problemCard(p) {
+    let tried = String(p.args || '');
+    try {
+      const a = JSON.parse(tried);
+      if (a && typeof a === 'object') tried = Object.entries(a).filter(([, v]) => v !== null && v !== '').map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n');
+    } catch (e) { /* cut short, or plain words: as it is */ }
+    const row = (label, text) => (text ? [h('dt', {}, label), h('dd', {}, text)] : []);
+    return h('div', { class: `mx-fail${p.kind === 'warning' ? ' warning' : ''}` },
+      h('p', { class: 'mx-fail-head' }, h('strong', {}, toolName(p.tool)), ` ${problemKind(p)}`),
+      h('dl', {}, ...row('Tried', tried), ...row('Answer', p.why || 'No reason given'),
+        ...row('Then', (p.after || []).length ? `${p.after.map(toolName).join(', ')} worked` : 'No other tool worked after it')));
+  }
   // The web pages a reply came from ("Sources (3) ›", closed): those the agent read, then those its searches found, as
   // Logos has them from the tools' own results. Only http(s) addresses, opened in a new tab.
   function sourcesLine(list) {
@@ -1334,9 +1350,11 @@ export async function matrixChat(root, agent, agents, state, sideBits, threadId 
       try {
         const r = await getJSON(`/api/v2/agents/${agent.name}/steps?text=${encodeURIComponent(text.slice(0, 200))}`);
         steps.set(text, r);
-        const v = stepsView(r.steps || []);
-        box.replaceChildren(v ? v : none('No thinking was recorded for this reply.'));
-        if (v) v.open = true;
+        const told = probs ? r.problems || [] : [];
+        const v = stepsView(r.steps || [], told.length ? 'Show all thinking' : '');
+        box.replaceChildren(...told.map(problemCard), v ? v : none('No thinking was recorded for this reply.'));
+        if (told.length) d.querySelector('.mx-problem-tools')?.remove();
+        else if (v) v.open = true;
       } catch (e) { box.replaceChildren(none('The thinking could not be read just now.')); }
     } }, h('summary', {}, probs ? `${probs.length} tool problem${probs.length > 1 ? 's' : ''} ›` : 'Thinking ›'),
     probs ? h('p', { class: 'mx-problem-tools' }, problemWords(probs)) : null, box);

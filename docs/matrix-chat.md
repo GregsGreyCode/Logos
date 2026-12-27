@@ -302,8 +302,10 @@ sent and what came back (`GET /api/v2/agents/<name>/steps?text=…`, found by th
 conversations with it). The line is shown with Settings › Appearance › Chat › Show thinking, off unless chosen.
 
 A reply of which a tool did not work has the line whatever that setting is, in the warning colour, counting the
-tools: **1 tool problem ›**, or **2 tool problems ›** which opened names them first ("search_web: a warning ·
-read_page: failed 3 times"). A reply that came from the web has **Sources (n) ›** under it, closed: opened, one
+tools: **1 tool problem ›**. Opened, it tells each tool that did not work by itself: how it ended ("failed 3 times"), what
+its last call was asked (**Tried**), what it said went wrong, or else the start of its answer (**Answer**), and up to
+three tools that worked after it in the same reply (**Then**). **Show all thinking** under them opens every step, with each call that had a problem marked, also one put
+right by a later try. A reply that came from the web has **Sources (n) ›** under it, closed: opened, one
 link a row, each opening in a new tab.
 
 The chat asks `GET /api/v2/agents/<name>/reply-notes` for both when it opens and a moment after the agent finishes

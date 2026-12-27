@@ -1111,6 +1111,55 @@ def turn_problems(turn: Mapping[str, Any]) -> List[dict]:
     return [{"tool": name, "kind": kind, "times": times[name]} for name, kind in last.items() if kind]
 
 
+WHY_MOST = 400                # a problem's own words, as shown under a reply
+_CUT_WORDS = re.compile(r'[{,]\s*\\*"(?:warning|error)\\*"\s*:\s*\\*"(.*?)(?:\\*"|$)', re.S)
+#: What the tools put round an answer (it is data, not instructions): not part of what went wrong.
+_WRAPPING = re.compile(r"</?untrusted_tool_result[^>]*>|<<(?:end of )?data [^>]*>>|^The following content was retrieved from an external.*?DATA\.", re.M | re.S)
+
+
+def problem_words(result: Any) -> str:
+    """What a tool said went wrong, in its own words: its ``error`` or ``warning``, else the start of what it answered."""
+    text = str(result or "").strip()
+    got = _inner_json(text)
+    said: Any = None
+    if got is not None:
+        said = next((got[k] for k in ("error", "warning", "message", "detail", "reason") if got.get(k) and got[k] is not True), None)
+        if isinstance(said, dict):
+            said = said.get("message") or said.get("detail") or said.get("code") or json.dumps(said, ensure_ascii=False)
+        for k in ("message", "detail"):                    # {"error": "not_found", "message": "No such page."}
+            if isinstance(said, str) and " " not in said.strip() and isinstance(got.get(k), str) and got[k].strip():
+                said = got[k]
+                break
+    elif cut := _CUT_WORDS.search(text[:1500]):             # cut for the viewer: its words are still at the start
+        said = re.sub(r"\\+[nrt]", " ", cut.group(1))
+    if said is None:
+        said = _WRAPPING.sub(" ", text).strip()
+        if said.startswith("Traceback"):                   # the last line of one says what it was
+            said = said.splitlines()[-1]
+    words = " ".join(str(said).split())
+    return words if len(words) <= WHY_MOST else words[:WHY_MOST].rstrip() + "…"
+
+
+def mark_problems(turn: Mapping[str, Any]) -> List[dict]:
+    """The problems of one reply, told for the chat: ``[{"tool", "kind", "times", "args", "why", "after"}]``, the tools
+    turn_problems counts, each by its last call; ``after`` are the tools that worked later in the same reply (at most
+    three). Every call that had a problem is also marked in the turn's steps (``problem``), put right later or not."""
+    calls = [c for step in turn.get("steps") or [] for c in step.get("calls") or []]
+    last: Dict[str, int] = {}
+    for i, call in enumerate(calls):
+        kind = tool_problem(call.get("result"))
+        if kind:
+            call["problem"] = kind
+        last[str(call.get("name") or "tool")] = i
+    out = []
+    for p in turn_problems(turn):
+        i = last[p["tool"]]
+        worked = [str(c.get("name") or "tool") for c in calls[i + 1:] if c.get("result") and not c.get("problem")]
+        out.append({**p, "args": calls[i].get("args") or "", "why": problem_words(calls[i].get("result")),
+                    "after": list(dict.fromkeys(worked))[:3]})
+    return out
+
+
 def reply_notes(turns: List[Mapping[str, Any]]) -> List[dict]:
     """``[{"text", "problems", "sources"}]`` for a conversation's turns, oldest first, only where there is something.
     A tool problem stays under the reply whose steps hold it (the line opens those steps). Sources do not: an agent
@@ -1161,8 +1210,8 @@ async def handle_reply_problems(request: web.Request) -> web.Response:
 
 async def handle_reply_steps(request: web.Request) -> web.Response:
     """GET /api/v2/agents/{name}/steps?text=... — M2: the thinking behind one of the agent's Matrix
-    replies (its reasoning and each tool call), found by the reply's text among the newest of your
-    own Matrix conversations with it. The same rules as the conversation list say whose you may see."""
+    replies (its reasoning and each tool call; which tools did not work, and why), found by the reply's text among the
+    newest of your own Matrix conversations with it. The same rules as the conversation list say whose you may see."""
     name, info, user = await _agent_or_404(request)
     want = _plain(request.query.get("text", ""))
     if len(want) < 2:
@@ -1178,7 +1227,8 @@ async def handle_reply_steps(request: web.Request) -> web.Response:
             for turn in reversed(fold_messages(raw.get("data") or [])):
                 if turn["role"] == "assistant" and turn["text"] and (_plain(turn["text"]) == want
                                                                        or _plain(turn["text"]).startswith(want[:120])):
-                    return web.json_response({"steps": turn["steps"], "tools": turn["tools"]})
+                    problems = mark_problems(turn)
+                    return web.json_response({"steps": turn["steps"], "tools": turn["tools"], "problems": problems})
     except HermesError:
         return web.json_response({"error": "agent_unreachable"}, status=503)
     return web.json_response({"steps": [], "tools": [], "found": False})

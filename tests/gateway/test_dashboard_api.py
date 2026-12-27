@@ -904,6 +904,36 @@ def test_a_reply_counts_only_the_tools_that_ended_badly():
     assert dashboard_api.turn_problems(_reply()) == []
 
 
+def test_a_tool_problem_is_told_with_what_was_asked_why_and_what_worked_after():
+    bad, good = '{"error": "not_found", "message": "No such page."}', '{"ok": true}'
+    turn = _reply(("write_file", bad), ("write_file", good), ("read_page", "Error: timed out"), ("read_page", bad), ("search_web", good), ("search_web", good))
+    (p,) = dashboard_api.mark_problems(turn)
+    assert (p["tool"], p["kind"], p["times"], p["why"], p["after"]) == ("read_page", "failed", 2, "No such page.", ["search_web"])
+    marked = [c.get("problem") for s in turn["steps"] for c in s["calls"]]
+    assert marked == ["failed", None, "failed", "failed", None, None]            # the one put right is marked in the steps too
+    (last,) = dashboard_api.mark_problems(_reply(("search_web", good), ("read_page", bad)))
+    assert last["after"] == []                                                      # what worked before it does not count
+
+
+@pytest.mark.parametrize("result, words", [
+    ('{"error": {"message": "Rate limited"}}', "Rate limited"),
+    ('{"warning": "About something else", "results": []}', "About something else"),
+    ('{"success": false}', '{"success": false}'),
+    ("Error: the site\n did not answer", "Error: the site did not answer"),
+    (WRAPPED % '{"error": "Not done: that site answered 404 (not found)."}', "Not done: that site answered 404 (not found)."),
+    (WRAPPED % '{"result": "{\\"note\\": \\"Web\\", \\"warning\\": \\"Not one of these results.\\", \\"results\\": []}"}', "Not one of these results."),
+    (WRAPPED % ('{"result": "{\\"note\\": \\"Web\\", \\"warning\\": \\"Not one, said twice.\\", \\"results\\": [' + "x" * 300), "Not one, said twice."),
+    (WRAPPED % "Error: it stopped", "Error: it stopped"),
+    ("Traceback (most recent call last):\n  File x\nValueError: no such day", "ValueError: no such day"),
+])
+def test_a_problem_says_why_in_the_tools_own_words(result, words):
+    assert dashboard_api.problem_words(result) == words
+
+
+def test_a_long_reason_is_cut():
+    assert len(dashboard_api.problem_words("Error: " + "x" * 5000)) <= dashboard_api.WHY_MOST + 1
+
+
 def test_the_chat_is_told_which_replies_had_a_tool_problem_and_only_your_own(run, monkeypatch):
     status, body = run("u-gary", "/api/v2/agents/gary/tool-problems")
     assert status == 200 and body == {"replies": []}                 # the fake's write_file worked
