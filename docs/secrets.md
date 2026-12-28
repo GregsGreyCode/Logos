@@ -121,7 +121,7 @@ sandboxes cannot reach them.
 | Dashboard JWT secret | `~/.logos/.jwt_secret` (0600) or `LOGOS_JWT_SECRET` | The dashboard | Delete the file and restart the dashboard; everyone signs in again | Forging any dashboard session, admin included |
 | Setup token | `~/.logos/.setup_token` | The first-run page | Deleted once setup is done | Making the first admin before setup is done |
 | `LOGOS_INTERNAL_TOKEN` (if set) | The dashboard's environment | The auth middleware (compared in constant time) | Change it in the unit environment and restart | Admin access to the API |
-| VAPID push key | `~/.logos/push-vapid.pem` (0600) | The dashboard | Delete it and restart; phones subscribe again | Sending push notifications to subscribed phones |
+| VAPID push key | `~/.logos/push-vapid.pem` (0600) | The dashboard | Delete it and restart, then switch Phone notifications off and on again on each phone | Sending push notifications to subscribed phones |
 | Metrics token | Only its hash is kept, in `metrics.json` | The dashboard | Settings › Metrics › new token | Reading the Prometheus metrics |
 | Voice-converse token | `voice-converse.token` (0600) | The dashboard; the Home Assistant integration holds a copy | Delete it, restart the dashboard, paste the new one into Home Assistant | Talking to the agents as the house speaker |
 | STT token | `stt.token` (0600); passed to `logos-stt` as `-e` (visible in `docker inspect`) | The STT container; the dashboard | Delete it, then `up` an agent with the speaker (the container restarts) | The heard and voiceprint API on 127.0.0.1 |

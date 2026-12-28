@@ -53,11 +53,33 @@ message ──► Matrix server (Continuwuity) ──push rules──► POST /_
    It then sends an RFC 8291 (aes128gcm) Web Push signed with VAPID (RFC 8292). The VAPID key
    lives in `push-vapid.pem`, owner-only, beside `auth.db`. Its contact is
    `mailto:push@logos.invalid`, so no one's address leaves the machine.
-3. **When a phone is gone,** the push service answers 404 or 410. Logos then forgets that phone and
-   returns its pushkey to Matrix as rejected, so Matrix drops the pusher.
+3. **When a phone's subscription ends,** the push service answers 404 or 410. Logos marks the phone gone and
+   sends it nothing, but keeps its pushkey, and so its Matrix pusher, for 30 days: see "A phone that is gone".
+   After that the next message returns the pushkey to Matrix as rejected, and Matrix drops the pusher.
 4. **When a room is read,** Matrix sends just its unread count, and Logos sends nothing. Android
    shows a generic notice for any push that shows nothing, so the page clears the notification when
    the chat is opened instead.
+
+## A phone that is gone
+
+Chrome can end or swap a phone's subscription. Alerts to that phone then stop until it has a new one; the messages are in
+the chat all the same. An alert missed meanwhile is not sent again. The phone gets a new subscription in two ways:
+
+- **By itself, with no page open.** The service worker (`sw.js` `renewPush`) subscribes afresh and gives Logos the new
+  subscription under the same pushkey (`POST /api/v2/push/renew`), so the Matrix account needs no change. It runs when
+  the browser says the subscription changed (`pushsubscriptionchange`) and when the browser lets an installed app look in
+  (periodic background sync, asked for every 6 hours; Chrome decides when, and whether at all). It needs the server in
+  reach and the person still signed in. Neither is certain on a given phone, so the second way stays.
+- **When Logos is opened** or comes back to the screen (`push.js` `heal`, at most once an hour, or after a minute if it failed).
+
+While the phone is marked gone, neither hands in the subscription that ended, which Chrome may still hold. The route needs
+the person signed in. It takes no CSRF token, which a worker cannot read: the pushkey stands in for it, random and known
+only to that person's login and devices and the Matrix server.
+
+**What did not get through, and phones turned on or renewed,** is kept in `push.db` for 90 days, with the time, person and device, never what the alert
+said: `refused` (with the push service's status and reason), `unreachable`, `gone`, `missed` (an alert for a phone that
+is gone), `renewed` and `on`. To list the newest 200: `venv/bin/python -m gateway.push <data folder>`. An alert the push
+service accepted may still not be shown by the phone; that is not known here.
 
 ## What an agent said
 
@@ -211,5 +233,6 @@ seconds.
   - subscriptions;
   - what a notification says, and that message content never appears in it;
   - only the bridge may post;
-  - gone phones are rejected;
+  - a gone phone keeps its pushkey, renews itself, and is rejected after 30 days;
+  - every refusal is kept, without words or addresses;
   - a read room sends nothing.

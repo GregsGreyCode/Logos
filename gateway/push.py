@@ -16,7 +16,10 @@ How it fits together (docs/push.md):
    clears a room's notification when the room is opened.
 
 The VAPID key is made once and kept, owner-only, beside auth.db. A subscription the push service
-says is gone (404/410) is forgotten and its pushkey returned to Matrix as rejected.
+says is gone (404/410) is kept, marked gone, for GONE_KEEP_S: its pushkey stays with Matrix, so the phone can renew
+its subscription under it by itself, with no page open (sw.js, ``POST /api/v2/push/renew``). After that it is
+forgotten and its pushkey returned to Matrix as rejected. Every alert that did not get through is noted in push.db for
+HISTORY_KEEP_S (``python -m gateway.push <folder>`` lists them).
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -48,6 +52,8 @@ NOTIFY_PATH = "/_matrix/push/v1/notify"
 VAPID_SUBJECT = "mailto:push@logos.invalid"      # no person's address leaves this machine
 TTL = 12 * 3600                                  # a phone off for longer misses the push, not the message
 RECORD_SIZE = 4096
+GONE_KEEP_S = 30 * 86400                         # how long a phone that is gone may still renew itself
+HISTORY_KEEP_S = 90 * 86400                      # what did not get through, and phones gone and renewed
 # The Matrix server reaches the dashboard from the Docker bridge; nothing else may post pushes.
 TRUSTED = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "::1/128", "172.16.0.0/12")]
 TIMEOUT = aiohttp.ClientTimeout(total=15)
@@ -74,6 +80,10 @@ class Store:
         with self._conn() as c:
             c.execute("CREATE TABLE IF NOT EXISTS subs (pushkey TEXT PRIMARY KEY, username TEXT NOT NULL, "
                       "endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, device TEXT, created INTEGER)")
+            if "gone" not in [r[1] for r in c.execute("PRAGMA table_info(subs)")]:
+                c.execute("ALTER TABLE subs ADD COLUMN gone INTEGER")
+            c.execute("CREATE TABLE IF NOT EXISTS history (at INTEGER NOT NULL, username TEXT, device TEXT, "
+                      "what TEXT NOT NULL, status INTEGER, why TEXT)")
 
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(self.db)
@@ -95,15 +105,53 @@ class Store:
         pushkey = secrets.token_urlsafe(24)
         with self._conn() as c:
             c.execute("DELETE FROM subs WHERE endpoint = ?", (endpoint,))      # the same phone subscribing again
-            c.execute("INSERT INTO subs VALUES (?, ?, ?, ?, ?, ?, ?)",
+            c.execute("INSERT INTO subs (pushkey, username, endpoint, p256dh, auth, device, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (pushkey, username, endpoint, p256dh, auth, device[:80], int(time.time())))
         return pushkey
 
-    def get(self, pushkey: str) -> Optional[Dict[str, str]]:
+    def renew(self, pushkey: str, username: str, endpoint: str, p256dh: str, auth: str) -> bool:
+        """The same phone under a new subscription: its pushkey, and so its Matrix pusher, stays."""
         with self._conn() as c:
-            row = c.execute("SELECT pushkey, username, endpoint, p256dh, auth, device FROM subs WHERE pushkey = ?",
+            cur = c.execute("UPDATE subs SET endpoint = ?, p256dh = ?, auth = ?, gone = NULL WHERE pushkey = ? AND username = ?",
+                            (endpoint, p256dh, auth, pushkey, username))
+            if cur.rowcount:
+                c.execute("DELETE FROM subs WHERE endpoint = ? AND pushkey != ?", (endpoint, pushkey))
+        return cur.rowcount > 0
+
+    def mark_gone(self, pushkey: str, endpoint: str) -> bool:
+        """The push service no longer knows ``endpoint``. Only while the phone still has that one: an answer to an
+        alert sent before the phone renewed itself says nothing of the new one. False when it was marked already."""
+        with self._conn() as c:
+            cur = c.execute("UPDATE subs SET gone = ? WHERE pushkey = ? AND endpoint = ? AND gone IS NULL",
+                            (int(time.time()), pushkey, endpoint))
+        return cur.rowcount > 0
+
+    def gone(self, username: str) -> list:
+        with self._conn() as c:
+            rows = c.execute("SELECT pushkey, device, endpoint, gone FROM subs WHERE username = ? AND gone IS NOT NULL", (username,)).fetchall()
+        return [{"pushkey": p, "device": d, "endpoint": e, "gone": t} for p, d, e, t in rows]
+
+    def note(self, sub: Mapping[str, Any], what: str, status: Optional[int] = None, why: str = "") -> None:
+        """Keep what became of an alert or a phone. Never what an alert said. Never raises: an alert matters more."""
+        try:
+            now = int(time.time())
+            with self._conn() as c:
+                c.execute("DELETE FROM history WHERE at < ?", (now - HISTORY_KEEP_S,))
+                c.execute("INSERT INTO history VALUES (?, ?, ?, ?, ?, ?)",
+                          (now, sub.get("username"), sub.get("device"), what, status, why[:200]))
+        except sqlite3.Error:
+            logger.warning("push: could not keep the history", exc_info=True)
+
+    def history(self, most: int = 200) -> list:
+        with self._conn() as c:
+            rows = c.execute("SELECT at, username, device, what, status, why FROM history ORDER BY at DESC, rowid DESC LIMIT ?", (most,)).fetchall()
+        return [dict(zip(("at", "username", "device", "what", "status", "why"), r)) for r in rows]
+
+    def get(self, pushkey: str) -> Optional[Dict[str, Any]]:
+        with self._conn() as c:
+            row = c.execute("SELECT pushkey, username, endpoint, p256dh, auth, device, gone FROM subs WHERE pushkey = ?",
                             (pushkey,)).fetchone()
-        return dict(zip(("pushkey", "username", "endpoint", "p256dh", "auth", "device"), row)) if row else None
+        return dict(zip(("pushkey", "username", "endpoint", "p256dh", "auth", "device", "gone"), row)) if row else None
 
     def remove(self, pushkey: str, username: Optional[str] = None) -> bool:
         with self._conn() as c:
@@ -116,11 +164,11 @@ class Store:
     def usernames(self) -> list:
         """Everyone with phone alerts on at least one device."""
         with self._conn() as c:
-            return [r[0] for r in c.execute("SELECT DISTINCT username FROM subs ORDER BY username").fetchall()]
+            return [r[0] for r in c.execute("SELECT DISTINCT username FROM subs WHERE gone IS NULL ORDER BY username").fetchall()]
 
     def devices(self, username: str) -> list:
         with self._conn() as c:
-            rows = c.execute("SELECT pushkey, device, created FROM subs WHERE username = ? ORDER BY created", (username,)).fetchall()
+            rows = c.execute("SELECT pushkey, device, created FROM subs WHERE username = ? AND gone IS NULL ORDER BY created", (username,)).fetchall()
         return [{"pushkey": p, "device": d, "created": t} for p, d, t in rows]
 
 
@@ -160,16 +208,53 @@ def vapid_headers(endpoint: str, key: ec.EllipticCurvePrivateKey, now: Optional[
 
 async def send(session: aiohttp.ClientSession, sub: Dict[str, str], message: Dict[str, Any],
                key: ec.EllipticCurvePrivateKey) -> int:
-    """Send one push; returns the push service's HTTP status (0 when it could not be reached)."""
+    """Send one push; returns the push service's HTTP status (0 when it could not be reached). When it did not go
+    through, the reason is left in ``sub["why"]`` for the caller's note (deliver)."""
     body = encrypt(json.dumps(message, separators=(",", ":")).encode(), sub["p256dh"], sub["auth"])
     headers = {**vapid_headers(sub["endpoint"], key), "TTL": str(TTL), "Content-Encoding": "aes128gcm",
                "Content-Type": "application/octet-stream", "Urgency": "high"}
     try:
         async with session.post(sub["endpoint"], data=body, headers=headers, timeout=TIMEOUT) as r:
+            if not 200 <= r.status < 300:
+                sub["why"] = _reason(await _words(r))
             return r.status
     except (aiohttp.ClientError, OSError, TimeoutError) as e:
         logger.warning("push: could not reach the push service: %s", type(e).__name__)
+        sub["why"] = type(e).__name__
         return 0
+
+
+async def _words(r: aiohttp.ClientResponse) -> str:
+    try:
+        return (await r.content.read(2000)).decode("utf-8", "replace")
+    except (aiohttp.ClientError, OSError, TimeoutError):
+        return ""
+
+
+def _reason(text: str) -> str:
+    """The push service's own words, short, without addresses or tokens (a subscription's address is a secret)."""
+    text = re.sub(r"<[^>]*>", " ", text)
+    text = re.sub(r"https?://\S+", "…", text)
+    return " ".join(re.sub(r"[\w:.+/=-]{32,}", "…", text).split())[:200]
+
+
+async def deliver(store: Any, session: aiohttp.ClientSession, sub: Dict[str, Any], message: Dict[str, Any],
+                  key: ec.EllipticCurvePrivateKey) -> int:
+    """``send``, and what did not get through is logged and kept; a phone that is gone is marked so."""
+    status = await send(session, sub, message, key)
+    if not isinstance(status, int) or 200 <= status < 300:
+        return status
+    why = str(sub.get("why") or "")
+    if status in (404, 410):
+        if store.mark_gone(sub["pushkey"], sub["endpoint"]):
+            store.note(sub, "gone", status, why)
+            logger.info("push: a device of %s is gone; it can renew itself", sub["username"])
+        store.note(sub, "missed", status)
+    else:
+        store.note(sub, "refused" if status else "unreachable", status, why)
+        if status:
+            logger.warning("push: an alert to a device of %s was refused: HTTP %s %s", sub["username"], status, why)
+    return status
 
 
 # ── what a Matrix notification becomes ───────────────────────────────────────────────────────
@@ -282,8 +367,11 @@ async def send_to(app: Any, username: str, group: str, message: Dict[str, Any]) 
     for d in store.devices(username):
         sub = store.get(d["pushkey"])
         if sub:
-            await send(session, sub, message, key)
+            await deliver(store, session, sub, message, key)
             sent += 1
+    if isinstance(store, Store):
+        for d in store.gone(username):
+            store.note({"username": username, "device": d["device"]}, "missed")
     if sent and not message.get("clear"):
         _note_shown(app, username, str(message.get("room") or "logos")[:120], str(message.get("link") or ""))
     return sent
@@ -445,7 +533,7 @@ async def clear_on(app: Any, username: str, tag: Any) -> int:
     for d in store.devices(username):
         sub = store.get(d["pushkey"])
         if sub and not _apple(sub.get("endpoint") or ""):
-            await send(session, sub, {"clear": [str(t)[:120] for t in tag] if isinstance(tag, (list, tuple)) else str(tag)[:120]}, key)
+            await deliver(store, session, sub, {"clear": [str(t)[:120] for t in tag] if isinstance(tag, (list, tuple)) else str(tag)[:120]}, key)
             sent += 1
     return sent
 
@@ -524,6 +612,16 @@ def trusted(remote: Optional[str]) -> bool:
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────────────────────
 
+def _subscription(body: Any) -> Tuple[str, str, str]:
+    """(endpoint, p256dh, auth) of a PushSubscription.toJSON(); raises ValueError, KeyError or TypeError."""
+    sub = body["subscription"]
+    endpoint, keys = str(sub["endpoint"]), sub["keys"]
+    p256dh, auth = str(keys["p256dh"]), str(keys["auth"])
+    if urlsplit(endpoint).scheme != "https" or len(unb64u(p256dh)) != 65 or len(unb64u(auth)) != 16:
+        raise ValueError("bad subscription")
+    return endpoint, p256dh, auth
+
+
 def _store(request: web.Request) -> Store:
     return request.app["push_store"]
 
@@ -547,11 +645,12 @@ def gateway_url(request: web.Request) -> str:
 
 async def handle_key(request: web.Request) -> web.Response:
     """GET /api/v2/push — the public key to subscribe with, the gateway for the Matrix pusher, and
-    which of your devices have notifications on."""
+    which of your devices have notifications on; ``gone``: those whose subscription ended, with the one that did."""
     from gateway.dashboard_api import _user
     user = _user(request)
     return web.json_response({"public_key": _store(request).public_key(), "app_id": APP_ID,
-                              "gateway_url": gateway_url(request), "devices": _store(request).devices(user["username"])})
+                              "gateway_url": gateway_url(request), "devices": _store(request).devices(user["username"]),
+                              "gone": [{"pushkey": d["pushkey"], "endpoint": d["endpoint"]} for d in _store(request).gone(user["username"])]})
 
 
 async def handle_subscribe(request: web.Request) -> web.Response:
@@ -560,16 +659,31 @@ async def handle_subscribe(request: web.Request) -> web.Response:
     user = _user(request)
     try:
         body = await request.json()
-        sub = body["subscription"]
-        endpoint, keys = str(sub["endpoint"]), sub["keys"]
-        p256dh, auth = str(keys["p256dh"]), str(keys["auth"])
-        if urlsplit(endpoint).scheme != "https" or len(unb64u(p256dh)) != 65 or len(unb64u(auth)) != 16:
-            raise ValueError("bad subscription")
+        endpoint, p256dh, auth = _subscription(body)
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "bad_subscription"}, status=400)
     pushkey = _store(request).add(user["username"], endpoint, p256dh, auth, str(body.get("device") or ""))
+    _store(request).note({"username": user["username"], "device": str(body.get("device") or "")[:80]}, "on")
     logger.info("push: notifications on for %s (%s)", user["username"], body.get("device") or "a device")
     return web.json_response({"pushkey": pushkey})
+
+
+async def handle_renew(request: web.Request) -> web.Response:
+    """POST /api/v2/push/renew {pushkey, subscription}: the phone's service worker, with no page open, gives its new
+    subscription. It cannot read the page's CSRF cookie: the pushkey, random and known only to that phone and its
+    person's login, is the word that shows the request is the phone's own."""
+    from gateway.dashboard_api import _user
+    user, store = _user(request), _store(request)
+    try:
+        body = await request.json()
+        pushkey, (endpoint, p256dh, auth) = str(body["pushkey"]), _subscription(body)
+    except (ValueError, KeyError, TypeError):
+        return web.json_response({"error": "bad_subscription"}, status=400)
+    if not store.renew(pushkey, user["username"], endpoint, p256dh, auth):
+        return web.json_response({"error": "unknown_device"}, status=404)
+    store.note(store.get(pushkey) or {}, "renewed")
+    logger.info("push: a device of %s renewed itself", user["username"])
+    return web.json_response({"ok": True})
 
 
 async def handle_unsubscribe(request: web.Request) -> web.Response:
@@ -594,7 +708,7 @@ async def handle_test(request: web.Request) -> web.Response:
     sub = _store(request).get(pushkey)
     if not sub or sub["username"] != user["username"]:
         return web.json_response({"error": "unknown_device"}, status=404)
-    status = await send(request.app["push_session"], sub, {"title": "Test notification", "body": "Messages from your agents and groups will arrive like this.",
+    status = await deliver(_store(request), request.app["push_session"], sub, {"title": "Test notification", "body": "Messages from your agents and groups will arrive like this.",
                                                            "link": "#/home", "room": "test"}, _store(request).vapid_key())
     return web.json_response({"sent": 200 <= status < 300, "status": status})
 
@@ -681,6 +795,9 @@ async def _alert(app: Any, notification: Dict[str, Any], devices: list, said: Op
         if d.get("app_id") != APP_ID:
             continue
         sub = store.get(pushkey)
+        if sub and sub.get("gone") and time.time() - sub["gone"] > GONE_KEEP_S:
+            store.remove(pushkey)
+            sub = None
         if not sub:
             rejected.append(pushkey)
             continue
@@ -692,13 +809,12 @@ async def _alert(app: Any, notification: Dict[str, Any], devices: list, said: Op
             continue                                     # quiet, off or paused in Settings › Notifications
         if muted.get(who) == "all" or (muted.get(who) == "mentions" and not mentions_person(who, bool((d.get("tweaks") or {}).get("highlight")), said, hinted)):
             continue                                     # this chat is muted (the chat's menu)
+        if sub.get("gone"):
+            store.note(sub, "missed")
+            continue
         if who not in hidden:
             hidden[who] = alerts_private(who)
-        status = await send(app["push_session"], sub, message_for(notification, True) if hidden[who] else message, key)
-        if status in (404, 410):
-            store.remove(pushkey)
-            rejected.append(pushkey)
-            logger.info("push: a device of %s is gone; forgotten", sub["username"])
+        await deliver(store, app["push_session"], sub, message_for(notification, True) if hidden[who] else message, key)
     return rejected
 
 
@@ -723,7 +839,20 @@ def register(app: web.Application, folder: Path) -> None:
     app.router.add_post(NOTIFY_PATH, handle_notify)
     app.router.add_get("/api/v2/push", handle_key)
     app.router.add_post("/api/v2/push/subscribe", require_csrf(handle_subscribe))
+    app.router.add_post("/api/v2/push/renew", handle_renew)                     # its own check, no CSRF
     app.router.add_post("/api/v2/push/unsubscribe", require_csrf(handle_unsubscribe))
     app.router.add_post("/api/v2/push/test", require_csrf(handle_test))
     app.router.add_post("/api/v2/push/looked", require_csrf(handle_looked))
     app.router.add_post("/api/v2/push/mentions", require_csrf(handle_mentions))
+
+
+def main(folder: str) -> None:
+    """What did not get through to the phones, newest first."""
+    for r in Store(Path(folder)).history():
+        at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["at"]))
+        print(at, r["username"], f"({r['device']})", r["what"], r["status"] or "", r["why"] or "")
+
+
+if __name__ == "__main__":
+    import sys
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/.logos"))

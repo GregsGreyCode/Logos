@@ -79,6 +79,39 @@ const jump = { ...msg, link: '#/chat/room/!dm:test?event=%24e2', event: '$e2' };
   ok(w.got.length === told, 'clear: no page is told a push came');
 }
 
+// The subscription ended or was swapped: the worker renews it by itself, with no page open.
+async function renewing({ kept = { pushkey: 'k1', endpoint: 'https://push/old' }, has = 'https://push/old', devices = [], gone = [], signedOut = false, given = null }) {
+  const said = [], store = new Map(kept ? [['/push-kept', JSON.stringify(kept)]] : []);
+  const mk = (endpoint) => ({ endpoint, toJSON: () => ({ endpoint }), unsubscribe: async () => { sub = null; } });
+  let sub = has ? mk(has) : null, inside = !signedOut;
+  const json = (status, body) => ({ status, ok: status < 300, json: async () => body });
+  const fetch = async (path, o = {}) => {
+    if (path === '/auth/refresh') { inside = true; return json(200, {}); }
+    if (!inside) return json(401, {});
+    if (path === '/api/v2/push') return json(200, { public_key: 'BEl6', devices, gone });
+    said.push([path, JSON.parse(o.body)]); return json(200, { ok: true });
+  };
+  const listeners = {};
+  const self = { addEventListener: (t, f) => { listeners[t] = f; }, location: { origin: 'https://logos.test' }, clients: {},
+    registration: { pushManager: { getSubscription: async () => sub, subscribe: async () => (sub = mk('https://push/fresh')) } } };
+  const caches = { open: async () => ({ match: async (k) => (store.has(k) ? { json: async () => JSON.parse(store.get(k)) } : undefined), put: async (k, r) => { store.set(k, await r.text()); } }) };
+  vm.runInNewContext(src, { self, caches, Response, fetch, atob, Uint8Array, URL, setTimeout, Promise, console, TextEncoder, TextDecoder });
+  let p = null; listeners.pushsubscriptionchange({ newSubscription: given && mk(given), waitUntil: (x) => { p = x; } }); await p;
+  return { said, kept: store.has('/push-kept') ? JSON.parse(store.get('/push-kept')) : null, endpoint: said[0] && said[0][1].subscription.endpoint };
+}
+{ const goneNow = [{ pushkey: 'k1', endpoint: 'https://push/old' }], there = [{ pushkey: 'k1' }];
+  let r = await renewing({ gone: goneNow });
+  ok(r.said.length === 1 && r.said[0][0] === '/api/v2/push/renew' && r.said[0][1].pushkey === 'k1' && r.endpoint === 'https://push/fresh', 'ended: a fresh subscription under the same pushkey, never the dead one');
+  ok(r.kept.endpoint === 'https://push/fresh', 'and it is kept for the next time');
+  r = await renewing({ gone: goneNow, has: null, signedOut: true });
+  ok(r.endpoint === 'https://push/fresh', 'the short sign-in had run out: renewed, then done');
+  r = await renewing({ devices: there, given: 'https://push/swapped' });
+  ok(r.endpoint === 'https://push/swapped', 'swapped by the browser: the new one is handed in');
+  ok((await renewing({ devices: there })).said.length === 0, 'all as it should be: nothing is done');
+  ok((await renewing({})).said.length === 0, 'a phone Logos does not know is left alone');
+  ok((await renewing({ kept: null, gone: goneNow })).said.length === 0, 'and one where alerts are off');
+}
+
 // The page's side, in a real browser: it answers yes only for the chat it shows, and only while it has the focus.
 const { chromium } = require('playwright-core');
 const browser = await chromium.launch({ executablePath: process.env.CHROME });

@@ -201,7 +201,42 @@ async function onPush(m) {
   await noted;
   return true;
 }
-self.__logosPush = { shouldShow, tagOf, onPush, onClear, noteAlert, stopOf, stopFromAlert };          // for the checks (tests/ui/checks/sw_push.mjs)
+// The phone's subscription ended or was swapped (gateway/push.py: "gone"): a new one is made here and given to Logos under the
+// same pushkey, so the Matrix account needs no change and no page has to be open. Run when the browser says it changed, and
+// when it lets the worker look in (periodicsync, push.js lookIn). What the page kept (push.js forWorker) says which phone
+// this is; one Logos does not know for whoever is signed in is left alone: turned off, or another person's.
+const PUSH_KEPT = 'logos-push';
+async function renewPush(given = null) {
+  const c = await caches.open(PUSH_KEPT), box = await c.match('/push-kept');
+  const kept = box && await box.json();
+  if (!kept || !kept.pushkey) return 'off';
+  const call = async (path, body) => {
+    const say = () => fetch(path, { credentials: 'same-origin', ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+    let r = await say();
+    if (r.status === 401 && (await fetch('/auth/refresh', { method: 'POST', credentials: 'same-origin' })).ok) r = await say();
+    if (!r.ok) throw new Error(`${path} ${r.status}`);
+    return r.json();
+  };
+  const info = await call('/api/v2/push');
+  const mine = (d) => d.pushkey === kept.pushkey;
+  const gone = (info.gone || []).find(mine), known = (info.devices || []).some(mine);
+  if (!gone && !known) return 'unknown';
+  const pm = self.registration.pushManager;
+  let sub = given || await pm.getSubscription();
+  if (sub && gone && sub.endpoint === gone.endpoint) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  if (sub && known && sub.endpoint === kept.endpoint) return 'fine';
+  if (!sub) {
+    const raw = atob(info.public_key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (info.public_key.length % 4)) % 4));
+    sub = await pm.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (ch) => ch.charCodeAt(0)) });
+  }
+  await call('/api/v2/push/renew', { pushkey: kept.pushkey, subscription: sub.toJSON() });
+  await c.put('/push-kept', new Response(JSON.stringify({ pushkey: kept.pushkey, endpoint: sub.endpoint })));
+  return 'renewed';
+}
+self.addEventListener('pushsubscriptionchange', (e) => e.waitUntil(renewPush(e.newSubscription || null).catch(() => {})));
+self.addEventListener('periodicsync', (e) => { if (e.tag === 'logos-push') e.waitUntil(renewPush().catch(() => {})); });
+
+self.__logosPush = { renewPush, shouldShow, tagOf, onPush, onClear, noteAlert, stopOf, stopFromAlert };          // for the checks (tests/ui/checks/sw_push.mjs)
 
 self.addEventListener('push', (e) => {
   let m = {};

@@ -2,6 +2,7 @@
 import asyncio
 import json
 
+import aiohttp
 import jwt
 import pytest
 from aiohttp import web
@@ -117,10 +118,101 @@ def test_notify_sends_to_each_known_phone_and_rejects_the_rest(app):
         "devices": [{"app_id": "logos.web", "pushkey": good}, {"app_id": "logos.web", "pushkey": gone},
                     {"app_id": "logos.web", "pushkey": "unknown"}, {"app_id": "im.vector.app", "pushkey": "element"}]}})
     assert status == 200
-    assert sorted(out["rejected"]) == sorted([gone, "unknown"])
+    assert out["rejected"] == ["unknown"]                         # the gone one keeps its pusher: it may renew itself
     assert [k for k, _ in app["sent"]] == [good, gone]
     assert app["sent"][0][1]["title"] == "Gary's agent"
-    assert store.get(gone) is None and store.get(good)
+    assert store.get(gone)["gone"] and not store.get(good)["gone"]
+    assert [d["pushkey"] for d in store.devices("gary")] == [good] and [d["pushkey"] for d in store.gone("gary")] == [gone]
+
+
+GOOD_KEYS = {"p256dh": push.b64u(b"\x04" + b"k" * 64), "auth": push.b64u(b"a" * 16)}
+
+
+def _to(pushkey):
+    return {"notification": {"event_id": "$e", "room_id": "!r", "sender_display_name": "Gary's agent", "counts": {"unread": 1},
+                             "devices": [{"app_id": "logos.web", "pushkey": pushkey}]}}
+
+
+def test_a_phone_that_is_gone_renews_itself_under_the_same_pushkey(app, monkeypatch):
+    from gateway import dashboard_api
+    who = {"username": "gary"}
+    monkeypatch.setattr(dashboard_api, "_user", lambda request: who)
+    store = app["push_store"]
+    key = store.add("gary", "https://push.example/old", "p", "a", "gone")
+
+    async def run():
+        async with TestClient(TestServer(app)) as c:
+            async def renew(**over):
+                body = {"pushkey": key, "subscription": {"endpoint": "https://push.example/new", "keys": GOOD_KEYS}, **over}
+                return (await c.post("/api/v2/push/renew", json=body)).status
+            await c.post(push.NOTIFY_PATH, json=_to(key))
+            r = await c.post(push.NOTIFY_PATH, json=_to(key))
+            assert await r.json() == {"rejected": []} and len(app["sent"]) == 1      # not tried again while gone
+            info = await (await c.get("/api/v2/push")).json()
+            assert info["devices"] == [] and info["gone"] == [{"pushkey": key, "endpoint": "https://push.example/old"}]
+            assert await renew(pushkey="guess") == 404
+            assert await renew(subscription={"endpoint": "http://x", "keys": GOOD_KEYS}) == 400
+            who["username"] = "bela"
+            assert await renew() == 404                                              # another person's login
+            who["username"] = "gary"
+            assert store.get(key)["gone"] and await renew() == 200
+            assert not store.get(key)["gone"] and store.get(key)["endpoint"] == "https://push.example/new"
+            await c.post(push.NOTIFY_PATH, json=_to(key))
+            assert len(app["sent"]) == 2
+    asyncio.run(run())
+    assert [h["what"] for h in reversed(store.history())][:4] == ["gone", "missed", "missed", "renewed"]
+    # an answer about the old subscription that comes after the renewal does not mark the new one
+    assert store.renew(key, "gary", "https://push.example/newer", "p", "a")
+    assert not store.mark_gone(key, "https://push.example/new") and not store.get(key)["gone"]
+
+
+def test_a_phone_gone_for_long_is_forgotten_and_its_pusher_dropped(app, monkeypatch):
+    store = app["push_store"]
+    key = store.add("gary", "https://push.example/old", "p", "a", "Pixel")
+    store.mark_gone(key, "https://push.example/old")
+    monkeypatch.setattr(push, "GONE_KEEP_S", -1)
+    assert post(app, _to(key))[1] == {"rejected": [key]} and store.get(key) is None and app["sent"] == []
+
+
+def test_a_store_from_before_keeps_its_phones(tmp_path):
+    import sqlite3
+    with sqlite3.connect(tmp_path / "push.db") as c:
+        c.execute("CREATE TABLE subs (pushkey TEXT PRIMARY KEY, username TEXT NOT NULL, endpoint TEXT NOT NULL, "
+                  "p256dh TEXT NOT NULL, auth TEXT NOT NULL, device TEXT, created INTEGER)")
+        c.execute("INSERT INTO subs VALUES ('k', 'gary', 'https://push.example/1', 'p', 'a', 'Pixel', 1)")
+    push.Store(tmp_path)
+    store = push.Store(tmp_path)
+    assert [d["pushkey"] for d in store.devices("gary")] == ["k"] and store.usernames() == ["gary"]
+    assert store.add("gary", "https://push.example/2", "p", "a")
+
+
+def test_every_refusal_is_kept_with_its_reason_and_nothing_secret(tmp_path, monkeypatch, caplog):
+    store = push.Store(tmp_path)
+    keys = ec.generate_private_key(ec.SECP256R1())
+    token = "f" * 90
+    answers = {"/refused": (403, f"<b>bad key</b> for https://push.example/{token} {token}"), "/gone": (410, "expired"), "/ok": (201, "")}
+
+    async def service(request):
+        status, text = answers[request.path]
+        return web.Response(status=status, text=text)
+
+    async def run():
+        a = web.Application()
+        a.router.add_post("/{x}", service)
+        async with TestServer(a) as srv, aiohttp.ClientSession() as session:
+            for path in answers:
+                k = store.add("gary", str(srv.make_url(path)), push.b64u(push.raw_public(keys.public_key())), push.b64u(b"a" * 16), "Pixel")
+                await push.deliver(store, session, store.get(k), {"title": "SECRET", "body": "SECRET"}, store.vapid_key())
+            k = store.add("gary", "http://127.0.0.1:1/x", push.b64u(push.raw_public(keys.public_key())), push.b64u(b"a" * 16), "Pixel")
+            assert await push.deliver(store, session, store.get(k), {"title": "SECRET"}, store.vapid_key()) == 0
+    asyncio.run(run())
+    kept = list(reversed(store.history()))
+    assert [(h["what"], h["status"]) for h in kept] == [("refused", 403), ("gone", 410), ("missed", 410), ("unreachable", 0)]
+    assert kept[0]["why"] == "bad key for … …" and "HTTP 403 bad key" in caplog.text
+    assert "SECRET" not in json.dumps(kept) and token not in caplog.text
+    monkeypatch.setattr(push, "HISTORY_KEEP_S", -1)
+    store.note({"username": "gary"}, "on")
+    assert [h["what"] for h in store.history()] == ["on"]
 
 
 def test_an_edit_of_a_message_is_never_an_alert_of_its_own(app):

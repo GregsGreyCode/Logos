@@ -10,6 +10,22 @@ const KEY = 'logos.push.pushkey';
 const EP = 'logos.push.endpoint';            // the subscription Logos was given, to notice when Chrome swaps it
 const saved = () => { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } };
 const savedEndpoint = () => { try { return localStorage.getItem(EP) || ''; } catch (e) { return ''; } };
+// The service worker cannot read localStorage: what it needs to renew the subscription with no page open (sw.js
+// renewPush) is kept for it in a cache of its own.
+const forWorker = async (rec) => {
+  try {
+    const c = await caches.open('logos-push');
+    if (rec) await c.put('/push-kept', new Response(JSON.stringify(rec))); else await c.delete('/push-kept');
+  } catch (e) { /* then only an open page renews it */ }
+};
+// Android Chrome lets an installed app's worker look in now and then: the only chance when Chrome says nothing of a swap.
+async function lookIn(reg, on = true) {
+  try {
+    if (!reg || !reg.periodicSync) return;
+    if (!on) { await reg.periodicSync.unregister('logos-push'); return; }
+    if ((await navigator.permissions.query({ name: 'periodic-background-sync' })).state === 'granted') await reg.periodicSync.register('logos-push', { minInterval: 6 * 3600e3 });
+  } catch (e) { /* not in this browser */ }
+}
 const keep = (v, endpoint = '') => {
   try {
     if (v) { localStorage.setItem(KEY, v); localStorage.setItem(EP, endpoint); } else { localStorage.removeItem(KEY); localStorage.removeItem(EP); }
@@ -56,11 +72,11 @@ export async function turnOn() {
   } catch (e) {
     throw new Error(`This phone could not sign up for notifications (${e.message}). Try again from the Logos icon on your home screen.`);
   }
-  return register(sub, info);
+  return register(sub, info, reg);
 }
 
 // Hand a subscription to Logos and register it with the Matrix account; the old one goes.
-async function register(sub, info) {
+async function register(sub, info, reg) {
   const device = deviceName();
   const r = await api('/api/v2/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON(), device } });
   const { pushkey } = await r.json();
@@ -74,6 +90,8 @@ async function register(sub, info) {
   await c.setPusher({ kind: 'http', app_id: info.app_id, pushkey, app_display_name: 'Logos', device_display_name: device,
     lang: navigator.language || 'en', data: { url: info.gateway_url }, append: true });
   keep(pushkey, sub.endpoint);
+  await forWorker({ pushkey, endpoint: sub.endpoint });
+  await lookIn(reg);
   return pushkey;
 }
 
@@ -87,14 +105,22 @@ export async function heal() {
   if (!supported() || !saved() || Notification.permission !== 'granted' || !mx.saved()) return 'skip';
   if (Date.now() - lastHeal < 3600e3) return 'skip';
   lastHeal = Date.now();
+  try { return await healNow(); } catch (e) { lastHeal = Date.now() - 3540e3; throw e; }      // not done: again in a minute
+}
+async function healNow() {
   const info = await getJSON('/api/v2/push');
   const reg = await worker();
   await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   const known = (info.devices || []).some((d) => d.pushkey === saved());
-  if (sub && known && sub.endpoint === savedEndpoint()) return 'fine';
+  if (sub && known && sub.endpoint === savedEndpoint()) {
+    await forWorker({ pushkey: saved(), endpoint: sub.endpoint }); await lookIn(reg);
+    return 'fine';
+  }
+  // Chrome may still hold the subscription that ended: handed in again, it would end again at the next alert.
+  if (sub && (info.gone || []).some((d) => d.endpoint === sub.endpoint)) { await sub.unsubscribe().catch(() => {}); sub = null; }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(info.public_key) });
-  await register(sub, info);
+  await register(sub, info, reg);
   return 'renewed';
 }
 
@@ -110,6 +136,7 @@ export async function turnOff() {
   const sub = reg && await reg.pushManager.getSubscription();
   if (sub) await sub.unsubscribe().catch(() => {});
   keep('');
+  await forWorker(null); await lookIn(reg, false);
 }
 
 export async function test() {
