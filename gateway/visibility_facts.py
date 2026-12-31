@@ -52,6 +52,10 @@ _CALS_IF_SHARED = cell("only if shared", "Only the calendars you added and share
                        "calendar_service.py")
 _RECORDINGS = cell(NO, "The few clips kept to improve hearing are yours alone, and a voice print keeps no audio.",
                    "voice_learn.py:697-703 (kept clips only for the signed-in person); voice_id.py:28-29 (a print keeps no audio)")
+_RECORDINGS_ADMIN = cell("only in a test", "The clips kept to improve hearing are yours alone. While the speaker test “Record every "
+                         "command” is on, what anyone says to the speaker is recorded, and they can play it for up to 7 days.",
+                         "speaker_tests.py record_commands, speaker_recordings.py (KEEP_S), speaker_clips.py (_guarded: "
+                         "voice_tuning); voice_learn.py:697-703 (kept clips only for the signed-in person)", "voice_tuning")
 _PRESENCE = cell(NO, "Whether you are home is not shown to anyone; Logos uses it for the speaker and timers only.",
                  "presence.py:1-21 (no route shows it; used for the speaker and timers only)")
 _ADVISOR_YOURS = cell(NO, "Your questions to Claude Advisor and its answers are yours alone, and only you approve what is sent.",
@@ -239,7 +243,7 @@ ROWS: List[Dict[str, Any]] = [
                      "voice_id.py:212-238 (says, tagged: \"[Speaker: name]\"); voice_converse.py:990-994"),
         "hh_admin": _VOICE_FIGURES, "logos": _VOICE_FIGURES}},
     {"id": "recordings", "title": "Voice recordings", "cells": {
-        "household": _RECORDINGS, "agents": _RECORDINGS, "home": _RECORDINGS, "hh_admin": _RECORDINGS, "logos": _RECORDINGS}},
+        "household": _RECORDINGS, "agents": _RECORDINGS, "home": _RECORDINGS, "hh_admin": _RECORDINGS_ADMIN, "logos": _RECORDINGS_ADMIN}},
     {"id": "speaker", "title": "What you say at the speaker", "cells": {
         "household": cell("what you ask {home}", "What you ask {home} at the speaker (your words and its full answer, with your name "
                                                "when your voice is recognised) goes in {home}’s chat, which everyone in your "

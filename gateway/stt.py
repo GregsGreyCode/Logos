@@ -77,6 +77,11 @@ UNCLEAR_SPEECH_S = 0.8
 # when it stops; ``docker cp logos-stt:/tmp/clips .``), a .wav and what was measured, 20 at most.
 CLIPS_DIR = "/tmp/clips"
 CLIPS_MAX = 20
+# Speaker test ``record_commands`` (31 Dec): while on, every command's whole audio is held here, in the container's memory,
+# until the dashboard fetches it (gateway/speaker_recordings.py, every minute) or REC_HOLD_S has passed.
+REC_DIR = "/tmp/recordings"
+REC_MAX = 20
+REC_HOLD_S = 600
 
 import glob
 import hmac
@@ -329,6 +334,7 @@ class Ears:
                           and isinstance(v, (bool, int, float))}
         if not self.capturing():
             drop_clips()
+        drop_old(REC_DIR, REC_HOLD_S)
 
     def set_tv(self, on: Any, now: Optional[float] = None) -> bool:
         """The dashboard's word on the speaker's TV (``POST /tv``). Anything but a plain true is "off"."""
@@ -360,6 +366,13 @@ class Ears:
     def capturing(self, now: Optional[float] = None) -> bool:
         try:
             return (time.time() if now is None else now) < float(self.tests.get("capture_until") or 0)
+        except (TypeError, ValueError):
+            return False
+
+    def recording(self, now: Optional[float] = None) -> bool:
+        """Speaker test ``record_commands`` (31 Dec): every command is recorded, until the time the dashboard gave."""
+        try:
+            return (time.time() if now is None else now) < float(self.tests.get("record_until") or 0)
         except (TypeError, ValueError):
             return False
 
@@ -1346,6 +1359,8 @@ def make_handler(ears: Ears, heard: Heard):
                     keep_clip(pcm, self.fmt, {**q, "seconds": round(seconds, 2), "stopped": stopped})
                 await self.write_event(Transcript(text=text or (UNCLEAR if unclear else NOTHING_HEARD),
                                                   language="en").event())
+                if ears.recording():                      # speaker test "record_commands" (31 Dec), after the answer
+                    await asyncio.to_thread(keep_recording, pcm, self.fmt, fill, text, {**q, "stopped": q.get("stopped") or stopped})
                 dropped = f", the last {q['trimmed']} s dropped: {q.get('why')}" if q.get("trimmed") else ""
                 ended = {"complete": ", ended here: a whole request", "limit": ", ended here: the limit"}.get(stopped, "")
                 ended = ", ended here: quiet after the request" if tv else ended
@@ -1362,9 +1377,33 @@ def make_handler(ears: Ears, heard: Heard):
 
 # ── Unclear speech, kept while the speaker test is on (7 Dec) ────────────────────────────────
 
-def keep_clip(pcm: bytes, fmt: tuple, row: Mapping[str, Any], folder: str = CLIPS_DIR) -> Optional[str]:
+def keep_recording(pcm: bytes, fmt: tuple, fill: Optional[dict], text: str, row: Mapping[str, Any],
+                   folder: str = REC_DIR) -> Optional[str]:
+    """One whole command (speaker test ``record_commands``, 31 Dec): all Home Assistant sent, nothing dropped, with the wake
+    service's audio of the name in front when there was some (``lead``: its seconds), and the words made of it. Never
+    raises; never logs a word."""
+    lead = 0.0
+    try:
+        before = Ears.fill_before(fill, to_float(pcm, *fmt)) if fill is not None and tuple(fmt) == (vp.RATE, 2, 1) else None
+        if before is not None and len(before):
+            pcm, lead = to_pcm(before) + pcm, len(before) / vp.RATE
+    except Exception as e:
+        print(f"recording: without the wake's audio ({type(e).__name__})", flush=True)
+    seconds = len(pcm) / max(1, fmt[0] * fmt[1] * fmt[2])
+    return keep_clip(pcm, fmt, {**row, "heard": text, "lead": round(lead, 2), "seconds": round(seconds, 2)}, folder,
+                     most=REC_MAX, what="command recorded")
+
+
+def drop_old(folder: str, age_s: float, now: Optional[float] = None) -> int:
+    """The kept clips older than ``age_s`` deleted; how many."""
+    now = time.time() if now is None else now
+    return sum(drop_clip(c["id"], folder) for c in clip_list(folder) if now - c["t"] > age_s)
+
+
+def keep_clip(pcm: bytes, fmt: tuple, row: Mapping[str, Any], folder: str = CLIPS_DIR, *, most: int = CLIPS_MAX,
+              what: str = "unclear speech") -> Optional[str]:
     """Unclear speech (no words made of it) as a .wav, and what was measured in it (seconds, speech, levels, what was
-    trimmed; never words: there were none), in :data:`CLIPS_DIR`. At most :data:`CLIPS_MAX`. Never raises."""
+    trimmed; no words, there were none, except for a recorded command: :func:`keep_recording`), in :data:`CLIPS_DIR`. At most :data:`CLIPS_MAX`. Never raises."""
     import wave
     try:
         os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -1375,16 +1414,16 @@ def keep_clip(pcm: bytes, fmt: tuple, row: Mapping[str, Any], folder: str = CLIP
             w.setnchannels(channels); w.setsampwidth(width); w.setframerate(rate); w.writeframes(pcm)
         with open(os.path.join(folder, stem + ".json"), "w") as f:
             json.dump({k: v for k, v in row.items() if isinstance(v, (int, float, str, bool, type(None)))}, f)
-        for n in sorted(n for n in os.listdir(folder) if n.endswith(".wav"))[:-CLIPS_MAX]:
+        for n in sorted(n for n in os.listdir(folder) if n.endswith(".wav"))[:-most]:
             for ext in (".wav", ".json"):
                 try:
                     os.remove(os.path.join(folder, n[:-4] + ext))
                 except OSError:
                     pass
-        print(f"unclear speech: clip {stem} kept", flush=True)
+        print(f"{what}: clip {stem} kept", flush=True)
         return stem
     except (OSError, ValueError, TypeError) as e:
-        print(f"unclear speech: could not keep a clip ({type(e).__name__})", flush=True)
+        print(f"{what}: could not keep a clip ({type(e).__name__})", flush=True)
         return None
 
 
@@ -1397,7 +1436,7 @@ def clip_count(folder: str = CLIPS_DIR) -> int:
 
 def clip_list(folder: str = CLIPS_DIR) -> list:
     """The kept clips, newest first (13 Dec, to listen to on Settings › Speaker › Tests): each clip's id (its stem),
-    when (epoch s) and what was measured in it. Never words: there were none."""
+    when (epoch s) and what was measured in it (a recorded command: its words too)."""
     out = []
     try:
         names = sorted((n for n in os.listdir(folder) if n.endswith(".wav")), reverse=True)
@@ -1519,8 +1558,11 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                 return self._send(200, {"count": clip_count()})
             if url.path == "/clips/list":                 # 13 Dec: to listen to on Settings › Speaker › Tests
                 return self._send(200, {"clips": clip_list()})
-            if url.path == "/clips/audio":
-                audio = clip_audio((parse_qs(url.query).get("id") or [""])[0])
+            if url.path == "/recordings/list":            # speaker test "record_commands" (31 Dec)
+                return self._send(200, {"clips": clip_list(REC_DIR)})
+            if url.path in ("/clips/audio", "/recordings/audio"):
+                audio = clip_audio((parse_qs(url.query).get("id") or [""])[0],
+                                   CLIPS_DIR if url.path == "/clips/audio" else REC_DIR)
                 if audio is None:
                     return self._send(404, {"error": "not kept"})
                 self.send_response(200)
@@ -1543,6 +1585,11 @@ def make_http(token: str, heard: Heard, recording: Callable[[str], dict], cohort
                     return
                 one = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]     # 13 Dec: just this one
                 return self._send(200, {"deleted": drop_clip(one) if one else drop_clips()})
+            if route == "/recordings/delete":             # 31 Dec: fetched by the dashboard, or deleted on the page
+                if not self._allowed():
+                    return
+                one = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]
+                return self._send(200, {"deleted": drop_clip(one, REC_DIR) if one else drop_clips(REC_DIR)})
             if route not in ("/embed", "/words", "/learn", "/tv") or (route == "/words" and household is None) \
                     or (route == "/tv" and tv is None):
                 return self._send(404, {"error": "not found"})
@@ -1621,6 +1668,11 @@ def main() -> int:
     heard = Heard()
     ears.words()
     ears.extractor()
+    def tidy() -> None:                          # 31 Dec: held recordings go after REC_HOLD_S, dashboard or not
+        while True:
+            time.sleep(30)
+            drop_old(REC_DIR, REC_HOLD_S)
+    threading.Thread(target=tidy, daemon=True).start()
     http = ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("STT_HTTP_PORT", str(HTTP_PORT)))),
                                make_http(token, heard, ears.from_recording, ears.cohort, ears.set_household,
                                          ears.set_tests, ears.set_tv))

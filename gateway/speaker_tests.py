@@ -103,6 +103,12 @@ SWITCHES: Tuple[Switch, ...] = (
            "While on, speech with no words made of it, and each wake whose second check turned the name down, is "
            "kept as a recording with what was heard in it, 20 at most. Deleted when the 2 hours are up or this is "
            "turned off.", kind="timed"),
+    # 31 Dec: real commands with a TV on or someone talking, to compare ways of telling the voices apart
+    # (gateway/speaker_recordings.py).
+    Switch("record_commands", "Record every command for 2 hours", "hearing", False, ("stt",),
+           "While on, the whole sound of each command (with the name, when it was caught) is recorded with the words heard, "
+           "whoever is speaking: tell the people in the room. Kept on the Logos machine only, for 7 days or until you "
+           "delete them here (the newest 20 are listed). Turning this off stops the recording and keeps what was recorded.", kind="timed"),
     # Understanding
     Switch("turn_guess", "One unclear word before on or off is “turn”", "understanding", True, ("logos",),
            "\"Sun on the balcony\", \"Tunnel balcony\": read as \"turn on\" when the rest names a light or a room. "
@@ -378,8 +384,9 @@ def for_stt(env: Optional[Mapping[str, str]] = None, now: Optional[float] = None
     """What the speech-to-text container is sent with the household words: its switches, and until when unclear
     speech is kept (0: not kept, and what is kept is deleted)."""
     now = time.time() if now is None else now
-    out: Dict[str, Any] = {k: v for k, v in for_place("stt", env, now).items() if k != "unclear_capture"}
+    out: Dict[str, Any] = {k: v for k, v in for_place("stt", env, now).items() if k not in ("unclear_capture", "record_commands")}
     out["capture_until"] = until("unclear_capture", env, now)
+    out["record_until"] = until("record_commands", env, now)
     return out
 
 
@@ -513,11 +520,19 @@ def _clips(env: Optional[Mapping[str, str]] = None) -> int:
     return n
 
 
+def _recordings(env: Optional[Mapping[str, str]] = None) -> int:
+    """Blocking. How many recorded commands are kept (speaker test ``record_commands``, 31 Dec), the newest fetched first."""
+    from gateway import speaker_recordings
+    speaker_recordings.collect(env)
+    return speaker_recordings.count(env)
+
+
 def page(records: Iterable[Mapping[str, Any]], env: Optional[Mapping[str, str]] = None,
          now: Optional[float] = None) -> Dict[str, Any]:
     """Blocking. What Settings › Speaker › Tests shows: each switch, the results, the clips kept."""
     now = time.time() if now is None else now
     sound = wake_sound(env) if wake_sound_entity(env) else None
+    clips = _clips(env)
     rows = []
     for s in SWITCHES:
         row: Dict[str, Any] = {"id": s.id, "label": s.label, "group": s.group, "tip": s.tip, "kind": s.kind,
@@ -526,11 +541,12 @@ def page(records: Iterable[Mapping[str, Any]], env: Optional[Mapping[str, str]] 
             row["on"] = on(s.id, env, now)
         if s.kind == "timed":
             row["until"] = until(s.id, env, now)
+            row["kept"] = _recordings(env) if s.id == "record_commands" else clips
         if s.kind == "ha":
             row["on"], row["known"] = sound, bool(wake_sound_entity(env))
         rows.append(row)
     return {"groups": [{"id": g, "name": n} for g, n in GROUPS], "switches": rows,
-            "results": results(records, now), "clips": _clips(env)}
+            "results": results(records, now), "clips": clips}
 
 
 async def _household(request: Any) -> Optional[str]:
@@ -591,7 +607,7 @@ async def _put(request: Any) -> Any:
             await asyncio.to_thread(set_wake_sound, value)
         else:
             await asyncio.to_thread(save, sid, value)
-            if s.kind == "timed" and not value:
+            if s.id == "unclear_capture" and not value:
                 await asyncio.to_thread(_delete_clips)
     except KeyError:
         return web.json_response({"error": "not_set_up", "message": "No speaker is set up in Home Assistant."}, status=409)
@@ -620,8 +636,14 @@ def _delete_clips(env: Optional[Mapping[str, str]] = None) -> int:
 async def _delete(request: Any) -> Any:
     import asyncio
     from aiohttp import web
+    from gateway import speaker_recordings
     gone = await asyncio.to_thread(_delete_clips)
+    more, reached = await asyncio.to_thread(speaker_recordings.delete_all)
+    gone += more
     _audit(request, "speaker_test_clips_deleted", clips=gone)
+    if not reached:
+        return web.json_response({"error": "unreachable", "message": "Speech-to-text did not answer, so a recording "
+                                  "from the last minutes may be left. Delete all again shortly."}, status=502)
     return web.json_response(await asyncio.to_thread(page, _records(request.app)))
 
 

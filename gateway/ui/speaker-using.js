@@ -93,7 +93,7 @@ export function speakerUsingPage(body) {
     group('Privacy', { cls: 'speaker-using-privacy' },
       setRow({ title: 'Private things are said only when your phone is home', short: 'Otherwise the details go to the chat.', cls: 'su-p-home' }),
       setRow({ title: 'Private requests', short: 'Once it knows your voice, they go to your own chat.', cls: 'su-p-own' }),
-      setRow({ title: 'Words are never logged', short: 'Nothing of your voice is kept unless you switch it on.', cls: 'su-p-kept' }),
+      setRow({ title: 'Words are never logged', short: 'Your voice is kept only if you switch that on, or for up to 7 days when your admin records commands for a test.', cls: 'su-p-kept' }),
       openRow({ title: 'Your voice', short: 'So the speaker knows who is speaking.', href: '#/settings/voice', cls: 'su-p-voice' })));
   body.replaceChildren(page);
   // The ring picture's colour: your own agent that speaks, else the first (the same colours as everywhere else).

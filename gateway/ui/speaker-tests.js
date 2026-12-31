@@ -48,8 +48,12 @@ function heardRow(r) {
   return setRow({ title: quoted(r.heard), short: [r.t ? clockS(r.t) : r.at, secs(r.s), loud, namesLine(r)].filter(Boolean).join(' · '),
     cls: 'st-listen-heard', attrs: { 'data-key': `h${r.t || r.at}` } });
 }
+// 31 Dec: recorded commands are kept for days, so an older one says its day too; the newest are listed.
+const SHOWN = 20;
+const clipTitle = (c) => { if (!c.t) return c.id; const d = new Date(c.t * 1000);
+  return d.toDateString() === new Date().toDateString() ? clockS(c.t) : `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${clockS(c.t)}`; };
 const HOW = { spotter: 'Spotter', 'second check': 'Second check', 'second check turned it down': 'Second check said no' };
-const clipHow = (c) => [c.source === 'stt' ? 'Unclear speech' : [HOW[c.how] || c.how, c.phrase].filter(Boolean).join(': '), secs(c.seconds)].filter(Boolean).join(' · ');
+const clipHow = (c) => [c.source === 'stt' ? 'Unclear speech' : c.source === 'command' ? 'Command' : [HOW[c.how] || c.how, c.phrase].filter(Boolean).join(': '), secs(c.seconds)].filter(Boolean).join(' · ');
 const clipShort = (c) => [quoted(c.heard), clipHow(c)].join(' · ');
 // The rows in view keep their place when the list is drawn again (new rows come in at the top while test mode is on).
 function keepPlace(el, draw) {
@@ -108,7 +112,7 @@ export function speakerTestsPage(body) {
         control: s.known && s.on !== null ? toggle({ label: s.label, checked: s.on, onChange: (v) => flip(s, v) }) : null });
     }
     if (s.kind === 'timed') {
-      const rows = [setRow({ title: s.label, short: s.on ? `On until ${clock(s.until)} · ${data.clips} kept` : `${data.clips} kept`,
+      const rows = [setRow({ title: s.label, short: s.on ? `On until ${clock(s.until)} · ${s.kept ?? data.clips} kept` : `${s.kept ?? data.clips} kept`,
         more: s.tip, cls: 'speaker-test speaker-test-timed', attrs: { ...attrs, 'data-on': String(!!s.on) },
         control: toggle({ label: s.label, checked: !!s.on, onChange: (v) => flip(s, v) }) })];
       return rows;
@@ -151,17 +155,19 @@ export function speakerTestsPage(body) {
   }
   function clipRows() {
     const clips = (kept && kept.clips) || [];
+    const commands = clips.filter((c) => c.source === 'command');
+    const hidden = new Set(commands.slice(SHOWN));
     const rows = [];
     if (clips.length) {
-      rows.push(actionRow({ title: 'Kept recordings', short: `${clips.length}`, label: 'Delete all', danger: true, cls: 'speaker-test-clips',
+      rows.push(actionRow({ title: 'Kept recordings', short: hidden.size ? `${clips.length} · newest ${SHOWN} commands shown` : `${clips.length}`, label: 'Delete all', danger: true, cls: 'speaker-test-clips',
         onClick: async () => {
           if (!await ask({ title: 'Delete every kept recording?', yes: 'Delete', danger: true })) return;
           if (await send(`${URL}/clips/delete`, { method: 'POST' }, 'Deleted.')) { kept = { clips: [], problem: '' }; drawListen(); }
         } }));
     }                                   // none kept: no row (a status nobody can change is not a setting)
     if (kept && kept.problem) rows.push(setRow({ title: kept.problem, cls: 'st-warn st-kept-problem' }));
-    rows.push(...clips.map((c) => openRow({ title: c.t ? clockS(c.t) : c.id, short: clipShort(c), cls: 'st-kept', attrs: { 'data-id': c.id, 'data-key': c.id },
-      label: `${c.t ? clockS(c.t) : ''}: ${c.heard || 'no words'}`, onOpen: () => clipSheet(c) })));
+    rows.push(...clips.filter((c) => !hidden.has(c)).map((c) => openRow({ title: clipTitle(c), short: clipShort(c), cls: 'st-kept', attrs: { 'data-id': c.id, 'data-key': c.id },
+      label: `${clipTitle(c)}: ${c.heard || 'no words'}`, onOpen: () => clipSheet(c) })));
     return rows;
   }
   function clipSheet(c) {
@@ -180,11 +186,16 @@ export function speakerTestsPage(body) {
         const r = await api(`${CLIPS}/${encodeURIComponent(c.id)}`, { method: 'DELETE' }).catch(() => null);
         const got = r ? await r.json().catch(() => ({})) : {};
         if (r && r.ok && got.clips) {
-          kept = got; if (data) data.clips = got.clips.length;
+          kept = got;
+          if (data) {
+            const cmds = got.clips.filter((x) => x.source === 'command').length;
+            data.clips = got.clips.length - cmds;
+            for (const s of data.switches) if (s.kind === 'timed') s.kept = s.id === 'record_commands' ? cmds : data.clips;
+          }
           if (close) close(); listenNote.textContent = 'Deleted.'; draw();
         } else { ev.target.disabled = false; note.textContent = got.message || 'That did not work.'; }
       } });
-    close = sheet({ title: c.t ? clockS(c.t) : 'Recording', onClose: () => { close = null; audio.pause(); },
+    close = sheet({ title: c.t ? clipTitle(c) : 'Recording', onClose: () => { close = null; audio.pause(); },
       body: h('div', { class: 'st-details st-kept-details' }, h('p', { class: 'st-kept-heard' }, quoted(c.heard)),
         h('p', { class: 'when' }, clipHow(c)), group('', { label: 'What to do with it' }, play, del), audio, note) });
   }

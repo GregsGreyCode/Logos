@@ -95,6 +95,16 @@ for (const phone of [true, false]) {
   ok(await page.locator('.pick-panel').count() === 0 && await area.locator('.st-kept').count() === 2, `${n}: Delete deletes only that one`);
   ok(/^On until|^2 kept$/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: the count follows (${await page.locator('[data-test="unclear_capture"] .st-short').textContent()})`);
 
+  // 31 Dec: recorded commands: the newest 20 listed with their day, and one deleted counts on their own switch
+  await scene('commands'); await open();
+  const cmds = area.locator('.st-kept[data-id^="r-"]');
+  ok(await cmds.count() === 20 && await area.locator('.speaker-test-clips .st-short').textContent() === '24 · newest 20 commands shown', `${n}: the newest commands listed, all counted (${await area.locator('.speaker-test-clips .st-short').textContent()})`);
+  ok(/“turn off the lounge lights” · Command · 6\.2 s/.test(await cmds.first().locator('.st-short').textContent()) && /\d.*, .*\d\d:\d\d/.test(await cmds.first().textContent()), `${n}: one says its day, the words and how long (${await cmds.first().textContent()})`);
+  await shot('listening-commands');
+  await tap(cmds.first().locator('.st-open')); await page.waitForTimeout(500);
+  await tap(page.locator('.pick-panel .st-kept-delete button')); await page.waitForTimeout(600);
+  ok(/22 kept$/.test(await page.locator('[data-test="record_commands"] .st-short').textContent()) && /1 kept$/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: each switch counts its own`);
+
   // the Models page, Manage: a Speaker card into the page, with one line
   await fetch(`${BASE}/__speaker_tests`, { method: 'POST' }); await scene('on');
   await page.goto('about:blank'); await page.goto(`${BASE}/#/models/manage`); await page.waitForTimeout(2500);

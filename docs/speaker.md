@@ -309,6 +309,15 @@ put right in every transcript ([voice-notes.md](voice-notes.md#household-words))
   page only (`GET /api/v2/speaker/tests/clips/<id>/audio`, `voice_tuning`), straight from where it is kept (the wake
   service's folder, or speech to text's door on 127.0.0.1: `/clips/list`, `/clips/audio`, `/clips/delete?id=`).
 
+- **Recording every command** (test `record_commands`, off; on for 2 hours at a time). For comparing ways of telling voices
+  apart (a TV, someone else talking) on the real speaker. Speech to text records each command whole, before anything is
+  dropped, with the wake word's audio in front when there was some and the words heard; false wakes too, and whoever is speaking, so tell
+  the people in the room. It holds them in the container's memory (`/tmp/recordings`, 20 and 10 minutes at most); the
+  dashboard fetches them every minute into `~/.local/state/logos/speaker-recordings/` (owner-only) and the container
+  drops them (`gateway/speaker_recordings.py`). Kept 7 days and 200 at most, or until deleted; turning the test off stops
+  the recording and keeps what there is. They are played and deleted like the recordings above (the newest 20 are listed), and Delete all takes
+  them all, or says so when speech to text did not answer. The logs have no words and no sound.
+
 ### A command said straight after the name
 
 Home Assistant gives speech to text only the audio that comes after the wake word's detection, and the detection comes
@@ -939,7 +948,8 @@ through `say_on_speaker`.
 
 Also: the words said are never logged by any of the services; someone claiming to be another person is checked against
 that person's voice ([voice-prints.md](voice-prints.md#someone-saying-they-are-you)); and nothing of the voice is kept
-unless a person switches on "Help the speaker learn my voice" ([voice-prints.md](voice-prints.md#the-speaker-learns)).
+unless a person switches on "Help the speaker learn my voice" ([voice-prints.md](voice-prints.md#the-speaker-learns)), or
+an admin switches on a [speaker test](#speaker-tests) that keeps recordings (a recorded command stays 7 days at most).
 
 ## What handled a request, and how long it took
 
@@ -989,6 +999,7 @@ Tests**, for whoever manages Logos and the speaker's household admins (the `voic
 | Hearing | End listening early when a TV keeps it open (`tv_end`) | off | speech to text, Logos |
 | Hearing | Say when speech had no words (`unclear_sorry`) | on | Logos |
 | Hearing | Keep unclear speech for 2 hours (`unclear_capture`, timed) | off | speech to text, wake |
+| Hearing | Record every command for 2 hours (`record_commands`, timed) | off | speech to text |
 | Understanding | One unclear word before on or off is "turn" (`turn_guess`): "Sun on the balcony" | on | Logos |
 | Understanding | A cut-off room or light name (`clipped_names`): "Turn off Balk." | on | Logos |
 | Understanding | Polite wordings are quick commands (`polite_commands`) | on | Logos |

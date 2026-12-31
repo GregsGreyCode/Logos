@@ -1,16 +1,18 @@
 """The kept recordings of Settings › Speaker › Tests, to listen to (13 Dec).
 
-Two speaker tests keep short recordings, and until now the page could only count and delete them:
+Three speaker tests keep recordings:
 
 - **the wake word service's** (gateway/wake.py ``keep_clip``; ``clips/`` in its state folder, on disk, 20 at most):
   the 2 s before a wake detection, or a name the second check turned down, with what speech-to-text heard in it;
 - **speech-to-text's** (gateway/stt.py ``keep_clip``; in the container's memory, 20 at most): unclear speech, no words
-  made of it, while "Keep unclear speech" is on.
+  made of it, while "Keep unclear speech" is on;
+- **every command** (gateway/speaker_recordings.py; on disk, 7 days), while "Record every command" is on (31 Dec).
 
-This module lists them (newest first), hands one recording's audio to the page, and deletes one. Nothing new is kept,
-and nothing for longer: the recordings stay where they are, under the same limits, and are deleted as before. The
+This module lists them (newest first), hands one recording's audio to the page, and deletes one. The first
+two stay where they are, under the same limits; listing also fetches recorded commands from speech-to-text to disk. The
 audio and the words go only to whoever may see the Tests page (rbac ``voice_tuning``); the log says only that one was
-deleted. An id is ``w-<stem>`` (wake) or ``s-<stem>`` (speech-to-text), the stem as both make it (``143005-120``).
+deleted. An id is ``w-<stem>`` (wake) or ``s-<stem>`` (speech-to-text), the stem as both make it (``143005-120``), or
+``r-<stem>`` (a recorded command), with the day in front (``20261231-143005-120``).
 
 Every function here blocks: call them with ``asyncio.to_thread``.
 """
@@ -36,6 +38,9 @@ def _wake_dir(env: Optional[Mapping[str, str]] = None) -> Path:
 
 def _parse(cid: str) -> Optional[Tuple[str, str]]:
     src, _, stem = str(cid or "").partition("-")
+    if src == "r":
+        from gateway import speaker_recordings
+        return (src, stem) if speaker_recordings.STEM.fullmatch(stem) else None
     if src not in ("w", "s") or not STEM.fullmatch(stem):
         return None
     return src, stem
@@ -52,7 +57,7 @@ def _row(src: str, stem: str, t: Optional[float], meta: Mapping[str, Any]) -> Di
     except (TypeError, ValueError):
         seconds = None
     heard = meta.get("heard")
-    return {"id": f"{src}-{stem}", "source": "wake" if src == "w" else "stt", "t": t, "seconds": seconds,
+    return {"id": f"{src}-{stem}", "source": {"w": "wake", "s": "stt"}.get(src, "command"), "t": t, "seconds": seconds,
             "heard": str(heard) if heard else None, "phrase": str(meta["phrase"]) if meta.get("phrase") else None,
             "how": str(meta["how"]) if meta.get("how") else None}
 
@@ -126,7 +131,10 @@ def stt_clips(env: Optional[Mapping[str, str]] = None) -> List[Dict[str, Any]]:
 
 def listing(env: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """``{"clips": [...newest first], "problem": ""}``."""
+    from gateway import speaker_recordings
+    speaker_recordings.collect(env)
     clips, problem = wake_clips(env), ""
+    clips += [_row("r", r["stem"], r["t"], _clean(r)) for r in speaker_recordings.rows(env)]
     try:
         clips += stt_clips(env)
     except Unreachable:
@@ -141,6 +149,9 @@ def audio(cid: str, env: Optional[Mapping[str, str]] = None) -> Optional[bytes]:
     if got is None:
         return None
     src, stem = got
+    if src == "r":
+        from gateway import speaker_recordings
+        return speaker_recordings.audio(stem, env)
     if src == "w":
         try:
             return (_wake_dir(env) / (stem + ".wav")).read_bytes()
@@ -160,6 +171,9 @@ def delete(cid: str, env: Optional[Mapping[str, str]] = None) -> bool:
     if got is None:
         return False
     src, stem = got
+    if src == "r":
+        from gateway import speaker_recordings
+        return speaker_recordings.delete(stem, env)
     if src == "w":
         gone = False
         for ext in (".wav", ".json"):

@@ -930,3 +930,19 @@ def test_the_container_gets_its_key(tmp_path):
     stt_host.SttHost(rt, env, probe=lambda a: True).up()
     run = next(a for a in rt.argvs if a[:2] == ["docker", "run"])
     assert f"STT_FILL_KEY={stt_host.fill_key(env)}" in run and stt_host.fill_key(env) != stt_host.token(env)
+
+
+# ── every command recorded (speaker test record_commands, 31 Dec) ─────────────────────────────
+
+def test_a_command_is_recorded_whole_only_while_the_test_is_on(wyoming, tmp_path, monkeypatch):
+    folder = str(tmp_path / "held")
+    monkeypatch.setattr(stt, "REC_DIR", folder)
+    monkeypatch.setattr(stt.keep_recording, "__defaults__", (folder,))
+    ears = ScriptEars({})
+    off, _ = speak(wyoming, ears, REQUEST_THEN_TV(), lambda text: True)
+    assert stt.clip_list(folder) == []
+    ears.set_tests({"record_until": stt.time.time() + 60})
+    on, _ = speak(wyoming, ears, REQUEST_THEN_TV(), lambda text: True)
+    assert on == off                                                 # the answer is the same either way
+    row = stt.clip_list(folder)[0]
+    assert row["seconds"] == 11.8 and row["trimmed"] > 0 and row["heard"] == "2.3" and row["lead"] == 0

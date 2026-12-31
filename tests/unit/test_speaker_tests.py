@@ -117,6 +117,7 @@ def test_speech_to_text_and_the_agents_get_theirs(env):
     flip("stt_trim", False, env)
     got = st.for_stt(env)
     assert got == {"stt_trim": False, "stt_end": False, "tv_end": False, "gap_free_start": True, "capture_until": 0.0,
+                   "record_until": 0.0,                                                              # 31 Dec
                    "tv_firm_trim": True, "tv_opening_voice": True, "tv_front_command": True}       # 16 Dec
     flip("time_and_date", False, env)
     assert st.for_agents(env) == {"turn_time_now": False, "failed_tool_no_claim": True, "voice_note_context": True}

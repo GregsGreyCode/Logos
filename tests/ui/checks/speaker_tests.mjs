@@ -74,6 +74,11 @@ for (const phone of [true, false]) {
   ok(!(await page.locator('[data-test="turn_guess"] input[role="switch"]').isChecked()), `${n}: and it shows off`);
   ok((await page.locator('.speaker-tests-summary .st-short').textContent()) === '40 requests, 73% worked first time', `${n}: the last 7 days, all told`);
   ok(/One unclear word before on or off is “turn”: off\./.test(await page.locator('.appearance-note').textContent()), `${n}: a calm line says what changed`);
+  // 31 Dec: every command recorded: off until turned on, then until when
+  const rec = page.locator('.speaker-tests-hearing [data-test="record_commands"]');
+  ok(await rec.count() === 1 && !(await rec.locator('input[role="switch"]').isChecked()) && await rec.locator('.st-info').count() === 1 && await rec.locator('.st-short').textContent() === '0 kept', `${n}: recording every command is off, with an ⓘ`);
+  await rec.scrollIntoViewIfNeeded(); await tap(rec.locator('.switch-track')); await page.waitForTimeout(600);
+  ok(/^On until .* · 0 kept$/.test(await page.locator('[data-test="record_commands"] .st-short').textContent()), `${n}: turned on, it says until when`);
   // the timed recording: on with an end time, its recordings deletable
   const cap = page.locator('[data-test="unclear_capture"]');
   await cap.scrollIntoViewIfNeeded();

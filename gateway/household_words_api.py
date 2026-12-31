@@ -439,6 +439,8 @@ def sync(runtime: Any, sent: Dict[str, str], env: Optional[Mapping[str, str]] = 
     try:
         from gateway import speaker_tests
         speaker_tests.write_wake_copy(env)
+        from gateway import speaker_recordings
+        speaker_recordings.collect(env)              # 31 Dec: the recorded commands, from speech-to-text's memory to disk
         tests_body = json.dumps(speaker_tests.for_agents(env))
         for name in (runtime.defined() if runtime is not None else []):
             key = f"tests:{name}"

@@ -912,7 +912,7 @@ def _speaker_tests_fake():
     for sw in _st.SWITCHES:
         r = {'id': sw.id, 'label': sw.label, 'group': sw.group, 'tip': sw.tip, 'kind': sw.kind, 'default': sw.default}
         if sw.kind in ('switch', 'timed'): r['on'] = sw.default
-        if sw.kind == 'timed': r['until'] = 0
+        if sw.kind == 'timed': r['until'] = 0; r['kept'] = 0 if sw.id == 'record_commands' else 3
         if sw.kind == 'ha': r.update(on=True, known=True)
         rows.append(r)
     res = {i: {'on': {'n': 0, 'first': 0}, 'off': {'n': 0, 'first': 0}} for i in _st.IDS}
@@ -939,6 +939,9 @@ def _speaker_listen_fake(mode='off'):
     clips = [{'id': 'w-101500-120', 'source': 'wake', 't': now - 3600, 'seconds': 2.0, 'heard': 'juno turn the', 'phrase': None, 'how': 'spotter'},
              {'id': 'w-100200-040', 'source': 'wake', 't': now - 4400, 'seconds': 2.0, 'heard': 'you know', 'phrase': 'Juno', 'how': 'second check turned it down'},
              {'id': 's-095000-300', 'source': 'stt', 't': now - 7000, 'seconds': 3.4, 'heard': None, 'phrase': None, 'how': None}]
+    if mode == 'commands':                   # 31 Dec: every command recorded, more than are listed, two days old
+        clips = clips[:1] + [{'id': f'r-20261229-1015{i:02d}-120', 'source': 'command', 't': now - 2 * 86400 - i * 60, 'seconds': 6.2,
+                              'heard': 'turn off the lounge lights', 'phrase': None, 'how': None} for i in range(23)]
     return {'mode': mode, 'rows': rows, 'clips': clips, 'until': now + 1800 if mode in ('on', 'empty', 'down') else 0}
 SPEAKER_LISTEN = _speaker_listen_fake()
 def speaker_listen_state(rows=True):
@@ -2213,7 +2216,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, json.dumps(speaker_listen_state('rows=0' not in self.path)).encode(), 'application/json')
         if p == '/api/v2/speaker/tests/clips':
             return self.send(200, json.dumps({'clips': SPEAKER_LISTEN['clips'], 'problem': ''}).encode(), 'application/json')
-        if re.fullmatch(r'/api/v2/speaker/tests/clips/[ws]-\d{6}-\d{3}/audio', p):
+        if re.fullmatch(r'/api/v2/speaker/tests/clips/([ws]|r-\d{8})-\d{6}-\d{3}/audio', p):
             return self.send(200, SAMPLE, 'audio/wav')
         if p == '/api/v2/house/switches': return self.send(200, json.dumps(switches_state()).encode(), 'application/json')
         if p == '/invite': return self.send(200, open(os.path.join(REPO, 'gateway/html/invite.html'), 'rb').read(), 'text/html')
@@ -2465,7 +2468,7 @@ class H(http.server.BaseHTTPRequestHandler):
             SPEAKER_LISTEN.clear(); SPEAKER_LISTEN.update(_speaker_listen_fake(body.get('mode', 'off'))); return self.send(200, b'{}', 'application/json')
         if p == '/api/v2/speaker/tests/clips/delete':          # Settings › Speaker › Tests (7 Dec)
             SPEAKER_LISTEN['clips'] = []
-            SPEAKER_TESTS['clips'] = 0; return self.send(200, json.dumps(SPEAKER_TESTS).encode(), 'application/json')
+            SPEAKER_TESTS['clips'] = 0; [r.update(kept=0) for r in SPEAKER_TESTS['switches'] if 'kept' in r]; return self.send(200, json.dumps(SPEAKER_TESTS).encode(), 'application/json')
         if p == '/__speaker_tests':
             SPEAKER_LISTEN.clear(); SPEAKER_LISTEN.update(_speaker_listen_fake())
             SPEAKER_TESTS.clear(); SPEAKER_TESTS.update(_speaker_tests_fake()); return self.send(200, b'{}', 'application/json')
@@ -2609,7 +2612,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     a['spaces'] = [s for s in a['spaces'] if s['id'] != m.group(2)]
                     return self.send(200, b'{"ok": true}', 'application/json')
             return self.send(404, b'{"error": "not_found"}', 'application/json')
-        if method == 'DELETE' and re.fullmatch(r'/api/v2/speaker/tests/clips/[ws]-\d{6}-\d{3}', p):     # 13 Dec: one recording
+        if method == 'DELETE' and re.fullmatch(r'/api/v2/speaker/tests/clips/([ws]|r-\d{8})-\d{6}-\d{3}', p):     # 13 Dec: one recording
             cid = p.rsplit('/', 1)[1]
             if not any(c['id'] == cid for c in SPEAKER_LISTEN['clips']): return self.send(404, b'{"error": "not_found", "message": "That recording is no longer kept."}', 'application/json')
             SPEAKER_LISTEN['clips'] = [c for c in SPEAKER_LISTEN['clips'] if c['id'] != cid]; SPEAKER_TESTS['clips'] = len(SPEAKER_LISTEN['clips'])
