@@ -89,6 +89,15 @@ for (const phone of [true, false]) {
   await tap(page.locator('.speaker-test-clips button')); await page.waitForTimeout(400);
   await tap(page.locator('button[type="submit"].danger').last()); await page.waitForTimeout(600);
   ok(await page.locator('.speaker-test-clips').count() === 0 && /0 kept/.test(await page.locator('[data-test="unclear_capture"] .st-short').textContent()), `${n}: Delete deletes them`);
+  // 1 Jan: a tap far down the page leaves it where it was (a phone was thrown to another section)
+  for (const id of ['stt_end', 'record_commands', 'firm_second_try']) {
+    const row = page.locator(`[data-test="${id}"]`);
+    await row.evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+    const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+    const was = await top(), on = await row.locator('input[role="switch"]').isChecked();
+    await tap(row.locator('.switch-track')); await page.waitForTimeout(700);
+    ok(Math.abs(await top() - was) < 2 && await row.locator('input[role="switch"]').isChecked() === !on, `${n}: ${id} tapped: it changes and the page stays put (${was} → ${await top()})`);
+  }
   const fits = await page.evaluate(() => [...document.querySelectorAll('.speaker-tests-page .st-row')].every((r) => r.getBoundingClientRect().right <= innerWidth + 0.5));
   ok(fits, `${n}: every row fits the screen`);
   await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(200);

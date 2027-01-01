@@ -92,9 +92,9 @@ export function speakerTestsPage(body) {
     note.textContent = '';
     const r = await api(path, init).catch(() => null);
     const got = r ? await r.json().catch(() => ({})) : {};
-    if (r && r.ok && got.switches) { data = got; draw(); note.textContent = what; return true; }
+    if (r && r.ok && got.switches) { data = got; refresh(); note.textContent = what; return true; }
     note.textContent = got.message || 'That did not change just now.';
-    draw();
+    refresh();
     return false;
   }
   const flip = (s, on) => send(URL, { method: 'PUT', body: { id: s.id, on } }, `${s.label}: ${on ? 'on' : 'off'}.`);
@@ -192,7 +192,7 @@ export function speakerTestsPage(body) {
             data.clips = got.clips.length - cmds;
             for (const s of data.switches) if (s.kind === 'timed') s.kept = s.id === 'record_commands' ? cmds : data.clips;
           }
-          if (close) close(); listenNote.textContent = 'Deleted.'; draw();
+          if (close) close(); listenNote.textContent = 'Deleted.'; refresh(); drawListen();
         } else { ev.target.disabled = false; note.textContent = got.message || 'That did not work.'; }
       } });
     close = sheet({ title: c.t ? clipTitle(c) : 'Recording', onClose: () => { close = null; audio.pause(); },
@@ -230,13 +230,33 @@ export function speakerTestsPage(body) {
     }
   }
 
+  // What changed, in the rows already there. Drawing the page again on each tap threw a phone to another section (1 Jan),
+  // and took the focus from the switch. Only when a row's shape changes (Home Assistant's own, now unread) is it all drawn.
+  function refresh() {
+    if (!alive || !data) return;
+    const pairs = data.switches.map((s) => [document.querySelector(`.speaker-tests-page [data-test="${CSS.escape(s.id)}"]`), row(s)].flat());
+    const input = (el) => el.querySelector('input[role="switch"]');
+    if (pairs.some(([old, now]) => !old || !input(old) !== !input(now))) { draw(); return; }
+    const words = (old, now) => { const a = old.querySelector('.st-short'), b = now.querySelector('.st-short'); if (a && b) a.textContent = b.textContent; };
+    for (const [old, now] of pairs) {
+      words(old, now);
+      if (input(old)) input(old).checked = input(now).checked;
+      if (now.dataset.on != null) old.dataset.on = now.dataset.on;
+    }
+    const sum = document.querySelector('.speaker-tests-page .speaker-tests-summary');
+    if (sum) words(sum, summaryRow());
+  }
+
+  function summaryRow() {
+    const r = data.results || {};
+    return setRow({ title: 'Last 7 days', short: r.requests ? `${r.requests} requests, ${pct(r.first || 0, r.requests)} worked first time` : 'No requests yet', more: [FIRST_TIME,
+      'Each row below: requests made with it on and with it off, and the share that worked first time.'],
+    cls: 'speaker-tests-summary' });
+  }
+
   function draw() {
     if (!alive || !data) return;
-    const r = data.results || {};
-    const summary = group('Results', { cls: 'speaker-tests-results', label: 'Results' },
-      setRow({ title: 'Last 7 days', short: r.requests ? `${r.requests} requests, ${pct(r.first || 0, r.requests)} worked first time` : 'No requests yet', more: [FIRST_TIME,
-        'Each row below: requests made with it on and with it off, and the share that worked first time.'],
-      cls: 'speaker-tests-summary' }));
+    const summary = group('Results', { cls: 'speaker-tests-results', label: 'Results' }, summaryRow());
     const groups = (data.groups || []).map((g) => group(g.name, { cls: `speaker-tests-${g.id}`, label: g.name },
       ...data.switches.filter((s) => s.group === g.id).flatMap(row)));
     box.fill(listenGroup(), summary, ...groups);      // test mode first: it is the one thing here that is started
